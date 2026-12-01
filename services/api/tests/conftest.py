@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from app import github_client
+from app import github_client, osv_client
 from app.db import create_db_engine, create_session_factory
 from app.main import app
 
@@ -47,6 +47,32 @@ def fake_github(monkeypatch: pytest.MonkeyPatch) -> FakeGitHub:
         lambda: httpx.AsyncClient(base_url=github_client.GITHUB_API, transport=transport),
     )
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    return fake
+
+
+class FakeOSV:
+    """Stands in for api.osv.dev so tests never make outbound network calls."""
+
+    def __init__(self) -> None:
+        self.requests: list[httpx.Request] = []
+        self.handler: Callable[[httpx.Request], httpx.Response] = lambda request: httpx.Response(
+            200, json={"results": []}
+        )
+
+    def _dispatch(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        return self.handler(request)
+
+
+@pytest.fixture(autouse=True)
+def fake_osv(monkeypatch: pytest.MonkeyPatch) -> FakeOSV:
+    fake = FakeOSV()
+    transport = httpx.MockTransport(fake._dispatch)
+    monkeypatch.setattr(
+        osv_client,
+        "_build_osv_client",
+        lambda: httpx.AsyncClient(transport=transport),
+    )
     return fake
 
 

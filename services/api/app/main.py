@@ -11,6 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.config import load_settings
 from app.db import create_db_engine, create_session_factory
 from app.github_client import build_timeout
+from app.routes.contexts import router as contexts_router
 from app.routes.github import router as github_router
 from app.routes.opportunities import router as opportunities_router
 from app.schemas import HealthResponse
@@ -68,6 +69,7 @@ def create_app() -> FastAPI:
 
     application.include_router(github_router)
     application.include_router(opportunities_router)
+    application.include_router(contexts_router)
 
     @application.get("/health", tags=["health"], response_model=HealthResponse)
     async def health() -> HealthResponse:
