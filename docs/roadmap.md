@@ -57,8 +57,8 @@ GitHub discovery -> opportunity qualification -> repository context -> analysis 
 - [x] Add MIT license and Python/Node `.gitignore`.
 - [ ] Agree on MVP scope, supported languages, and contribution quality rules.
 - [ ] Write architecture decision records and a threat model.
-- [ ] Define local development conventions, environment configuration, and CI baseline.
-**Exit criteria:** a reviewed scope, architecture, security model, and reproducible development setup.
+- [x] Add the initial monorepo-style frontend/backend scaffold, environment template, Dockerfile, and CI workflow (workflow execution still needs verification).
+**Exit criteria:** a reviewed scope, architecture, security model, reproducible development setup, and passing CI. The scaffold is committed; the stage remains in progress until CI passes and the threat model is documented.
 
 ### Stage 1 — GitHub connection and opportunity discovery (first working milestone)
 - [ ] Create FastAPI service and basic health endpoint.
@@ -68,6 +68,8 @@ GitHub discovery -> opportunity qualification -> repository context -> analysis 
 - [ ] Normalize and persist repository and issue metadata.
 - [ ] Add filters, pagination, rate-limit handling, and duplicate suppression.
 - [ ] Build a basic dashboard to browse and save opportunities.
+**Current status:** not started. The API and dashboard are only scaffolds; no GitHub authentication, search, filters, or persistence are implemented.
+
 **Exit criteria:** a user can connect GitHub, search and filter public opportunities, save an issue, and revisit it. No AI code changes or PR creation in this stage.
 
 ### Stage 2 — Repository inspection and context
