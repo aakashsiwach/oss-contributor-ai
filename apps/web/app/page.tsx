@@ -1,4 +1,5 @@
 import Link from "next/link";
+import GitHubConnectionStatus from "./components/github-connection-status";
 import DiscoveryDashboard from "./discovery-dashboard";
 
 export default function Home() {
@@ -8,7 +9,7 @@ export default function Home() {
         <Link className="brand" href="/">
           OSS Contributor AI
         </Link>
-        <span className="status"><span className="dot" /> Stage 1 · Discovery preview</span>
+        <GitHubConnectionStatus />
       </header>
       <section className="hero">
         <p className="eyebrow">OPEN-SOURCE CONTRIBUTION WORKSPACE</p>
