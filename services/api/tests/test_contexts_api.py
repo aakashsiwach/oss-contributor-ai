@@ -22,7 +22,13 @@ def _b64(text: str) -> str:
 
 def test_zero_subprocess_security_invariant() -> None:
     """Threat Model T10 / ADR-0004: inspection & qualification must never call subprocesses."""
-    for module_name in ("repo_inspector.py", "qualifier.py", "osv_client.py"):
+    for module_name in (
+        "repo_inspector.py",
+        "qualifier.py",
+        "osv_client.py",
+        "task_lifecycle.py",
+        "task_planner.py",
+    ):
         source = (API_APP_DIR / module_name).read_text(encoding="utf-8")
         tree = ast.parse(source)
         for node in ast.walk(tree):

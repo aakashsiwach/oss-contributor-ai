@@ -63,6 +63,8 @@ def test_upgrade_creates_schema_matching_models(database_url: str) -> None:
             "users",
             "github_credentials",
             "user_sessions",
+            "contribution_tasks",
+            "task_audit_events",
         } <= set(inspector.get_table_names())
         columns = {column["name"] for column in inspector.get_columns("saved_opportunities")}
         assert columns == OPPORTUNITY_COLUMNS

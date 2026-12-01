@@ -5,9 +5,28 @@ DEFAULT_CORS_ORIGINS = "http://localhost:3000,http://127.0.0.1:3000"
 DEFAULT_GITHUB_API_URL = "https://api.github.com"
 DEFAULT_GITHUB_OAUTH_URL = "https://github.com"
 DEFAULT_GITHUB_TIMEOUT_SECONDS = 15.0
+DEFAULT_LLM_TIMEOUT_SECONDS = 30.0
 DEFAULT_SESSION_TTL_SECONDS = 7 * 24 * 3600
 MIN_SESSION_TTL_SECONDS = 300
 MAX_SESSION_TTL_SECONDS = 30 * 24 * 3600
+
+
+@dataclass(frozen=True)
+class ModelSettings:
+    """Provider-neutral model settings. Secrets excluded from ``repr``."""
+
+    openrouter_api_key: str | None = field(default=None, repr=False)
+    ollama_base_url: str | None = None
+    model_name: str = "deterministic-evidence"
+    llm_timeout_seconds: float = DEFAULT_LLM_TIMEOUT_SECONDS
+
+    @property
+    def active_provider(self) -> str:
+        if self.openrouter_api_key:
+            return "openrouter"
+        if self.ollama_base_url:
+            return "ollama"
+        return "deterministic-evidence"
 
 
 @dataclass(frozen=True)
@@ -47,6 +66,7 @@ class Settings:
     github_timeout_seconds: float
     database_url: str | None = None
     auth: AuthSettings = field(default_factory=AuthSettings)
+    model: ModelSettings = field(default_factory=ModelSettings)
 
 
 def _parse_timeout(raw_value: str | None, default: float) -> float:
@@ -104,6 +124,28 @@ def load_auth_settings() -> AuthSettings:
     )
 
 
+def load_model_settings() -> ModelSettings:
+    openrouter_key = _optional("OPENROUTER_API_KEY")
+    ollama_url = _optional("OLLAMA_BASE_URL")
+    model_name = _optional("LLM_MODEL")
+    if model_name is None:
+        if openrouter_key:
+            model_name = "anthropic/claude-3.5-sonnet"
+        elif ollama_url:
+            model_name = "qwen2.5-coder"
+        else:
+            model_name = "deterministic-evidence"
+    return ModelSettings(
+        openrouter_api_key=openrouter_key,
+        ollama_base_url=ollama_url.rstrip("/") if ollama_url else None,
+        model_name=model_name,
+        llm_timeout_seconds=_parse_timeout(
+            os.getenv("LLM_TIMEOUT_SECONDS"),
+            DEFAULT_LLM_TIMEOUT_SECONDS,
+        ),
+    )
+
+
 def load_settings() -> Settings:
     """Load runtime configuration without exposing secrets."""
     raw_origins = os.getenv("CORS_ORIGINS", DEFAULT_CORS_ORIGINS)
@@ -130,4 +172,5 @@ def load_settings() -> Settings:
         github_timeout_seconds=timeout,
         database_url=raw_database_url or None,
         auth=load_auth_settings(),
+        model=load_model_settings(),
     )

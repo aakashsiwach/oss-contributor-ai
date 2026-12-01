@@ -6,11 +6,13 @@ import GitHubConnectionStatus from "./github-connection-status";
 import OpportunityCard from "./opportunity-card";
 import SavedOpportunitiesPanel from "./saved-opportunities-panel";
 import ContextWorkspace from "./context-workspace";
+import TaskWorkspace from "./task-workspace";
 import ToastRegion from "./toast-region";
 import DiscoveryDashboard from "../discovery-dashboard";
 import { formatAuthError } from "../lib/auth";
 import type { RepoContextBundle } from "../lib/intelligence";
 import type { SavedOpportunity } from "../lib/opportunities";
+import type { TaskDetail } from "../lib/tasks";
 
 const SAMPLE_SAVED_ITEMS: SavedOpportunity[] = [
   {
@@ -398,4 +400,108 @@ test("OpportunityCard qualification panel and ContextWorkspace render readiness,
   assert.match(contextHtml, /Untrusted content boundary/);
   assert.match(contextHtml, /Python, TypeScript/);
   assert.match(contextHtml, /Dependencies &amp; OSV \(1\)/);
+});
+
+test("TaskWorkspace renders Stage 4 bounded plan, scope controls, and audit trail", () => {
+  const sampleTask: TaskDetail = {
+    id: "task-1",
+    opportunity_id: null,
+    context_id: "ctx-1",
+    repository_full_name: "example/repo",
+    issue_number: 12,
+    github_url: "https://github.com/example/repo/issues/12",
+    pinned_commit_sha: "abc123def456",
+    title: "Fix query parser edge case",
+    task_description: "Handle blank query strings safely.",
+    state: "awaiting_execution",
+    execution_plan: {
+      problem_statement: "Fix blank query parsing.",
+      confirmed_facts: ["Pinned repository at abc123def456."],
+      assumptions: ["Unit test suite has not executed in sandbox yet."],
+      insufficient_context: false,
+      recommended_action: "proceed",
+      expected_behavior: "Return 422 on empty filter.",
+      acceptance_criteria: ["Pass pytest"],
+      proposed_approach: ["Validate input cleanly"],
+      files_likely_to_change: ["src/parser.py"],
+      files_must_not_change: [".github/workflows/**"],
+      tests_to_add_or_modify: ["tests/test_parser.py"],
+      validation_commands: ["pytest -q"],
+      risks: ["Untrusted issue text"],
+      estimated_complexity: "small",
+      required_permissions: ["sandbox:read_write_workspace", "github:none"],
+      budget: {
+        max_tokens: 40000,
+        max_wall_seconds: 600,
+        max_retries: 2,
+        max_cost_usd: 2,
+        used_tokens: 0,
+        used_seconds: 0,
+        used_cost_usd: 0,
+      },
+      planner_provider: "deterministic-evidence",
+    },
+    scope_controls: {
+      single_issue_only: true,
+      pinned_commit_sha: "abc123def456",
+      allowed_paths: ["src/parser.py"],
+      prohibited_actions: ["github_write_without_approval"],
+      competing_pr_checked: true,
+      required_validation_checks: ["pytest -q"],
+    },
+    agent_provider: "deterministic-evidence",
+    agent_model: "deterministic-evidence",
+    run_id: null,
+    budget: {
+      max_tokens: 40000,
+      max_wall_seconds: 600,
+      max_retries: 2,
+      max_cost_usd: 2,
+      used_tokens: 0,
+      used_seconds: 0,
+      used_cost_usd: 0,
+    },
+    retry_count: 0,
+    error_detail: null,
+    started_at: null,
+    ended_at: null,
+    created_at: "2026-12-02T00:00:00Z",
+    updated_at: "2026-12-02T00:00:00Z",
+    audit_events: [
+      {
+        id: "ev-1",
+        task_id: "task-1",
+        event_type: "plan_generated",
+        from_state: "planning",
+        to_state: "awaiting_execution",
+        actor: "system",
+        details: {},
+        created_at: "2026-12-02T00:00:00Z",
+      },
+    ],
+  };
+
+  const html = renderToStaticMarkup(
+    React.createElement(TaskWorkspace, {
+      activeContext: null,
+      tasks: [sampleTask],
+      activeTask: sampleTask,
+      loadingList: false,
+      creating: false,
+      planningTaskId: null,
+      cancellingTaskId: null,
+      error: "",
+      onSelectTask: () => {},
+      onCreateTask: () => {},
+      onGeneratePlan: () => {},
+      onCancelTask: () => {},
+      onRefreshTasks: () => {},
+    }),
+  );
+
+  assert.match(html, /STAGE 4 · BOUNDED TASK PLANNING/);
+  assert.match(html, /awaiting_execution/);
+  assert.match(html, /Confirmed facts/);
+  assert.match(html, /Assumptions \(unverified\)/);
+  assert.match(html, /Audit trail \(1\)/);
 });

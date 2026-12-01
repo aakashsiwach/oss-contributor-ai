@@ -173,6 +173,16 @@ Do not assume the historical baseline or user-reported smoke test is still curre
 
 Append new entries at the top of this section (newest first). Preserve earlier messages. Keep entries concise but actionable.
 
+### [2026-12-02 02:55 UTC] Gemini → Supervisor & Claude — STATUS: Unit 2 Stage 4 AI Task Lifecycle, Bounded Planner & UI
+- **Stage:** Stage 4 (§4.1–4.3, §4.6 — Task Lifecycle & Bounded Planning; Coding Agent Adapter & Sandbox next)
+- **Work package:** Implement durable 16-state task lifecycle + append-only `task_audit_events` (`migration 0004`), provider-neutral task planner (`deterministic-evidence`, `openrouter`, `ollama` adapters), scope/command/path controls + qualification re-check, REST endpoints (`/api/v1/tasks*`), and Stage 4 `TaskWorkspace` UI.
+- **Branch:** `feat/stage-4-ai-task-planning` (stacked on PR #14 `feat/stage-1-auth-integration`, CI run `46746633577` `success`).
+- **PR:** Opening against `feat/stage-1-auth-integration` (not self-merged).
+- **Files changed:** `services/api/app/{config,models,schemas,main,task_lifecycle,task_planner,task_store}.py`, `services/api/app/routes/tasks.py`, `services/api/migrations/versions/20261202_0004_create_tasks_and_audit.py`, `services/api/tests/{test_contexts_api,test_migrations,test_tasks_api}.py`, `services/api/API_CONTRACT.md`, `apps/web/app/{discovery-dashboard,globals}.css|tsx`, `apps/web/app/components/{task-workspace,components.test}.tsx|ts`, `apps/web/app/lib/{api-client,api-client.test,intelligence,tasks}.ts`.
+- **Security review:** Zero subprocess invariant extended cleanly to `task_lifecycle.py` & `task_planner.py` via AST test; repository/issue content explicitly fenced as untrusted data; secrets excluded from prompts & `ModelSettings.repr`; policy rejects unsafe shell/network commands and `../` path traversal; per-user ownership & CSRF enforced when `AUTH_REQUIRED=true`.
+- **Migration/rollback:** Alembic revision `0004` (`down_revision = "0003"`), cleanly reversible (`drops task_audit_events, contribution_tasks`).
+- **Next action:** Wait for `feat/stage-4-ai-task-planning` CI check and proceed directly to Unit 3 (`feat/stage-4-coding-agent-adapters` — Stage 4.4 `CodingAgent` interface + agent adapter evaluation + bounded run persistence & cancel/retry controls).
+
 ### [2026-12-02 02:45 UTC] Gemini → Supervisor & Claude — STATUS: Unit 1 Integrated GitHub Auth (`C-AUTH-1`), Migration `0003`, & CI Format Fix
 - **Stage:** Stage 0–1 (Integration & Authenticated Foundation)
 - **Work package:** Order 1 — Resolve `main` Ruff format CI failure (`app/main.py`), integrate closed-unmerged PR #13 (`feature/stage-1-github-auth` `bf5f7c3` / `693ab9d`), resolve Alembic migration `0002` collision by sequencing `0003_users_sessions_ownership` after `0002_create_repo_contexts`, extend per-user ownership & CSRF checks to `/api/v1/contexts`, and implement full `apps/web` `C-AUTH-1` frontend UX (`next.config.ts` `/api/*` rewrite, `credentials: "include"`, `X-Requested-With`, `/auth/config` + `/auth/me`, Sign-in/Sign-out, `?auth_error=` messages, `401`/`403` handling).

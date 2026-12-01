@@ -1,0 +1,306 @@
+"""Routes for Stage 4 bounded contribution task lifecycle and AI planning."""
+
+import uuid
+from typing import Annotated
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from sqlalchemy.orm import Session
+
+from app import context_store, task_store
+from app.auth import OpportunityOwner, get_opportunity_owner, get_settings
+from app.db import get_db_session
+from app.github_client import GitHubAPIError, GitHubClient
+from app.qualifier import qualify_github_target
+from app.routes.github import get_github_client
+from app.schemas import (
+    ErrorResponse,
+    ExecutionBudget,
+    RepoContextResponse,
+    TaskAuditEventResponse,
+    TaskCreate,
+    TaskDetailResponse,
+    TaskListResponse,
+    TaskPlanRequest,
+    TaskResponse,
+    TaskScopeControls,
+    TaskState,
+)
+from app.task_lifecycle import (
+    InvalidStateTransitionError,
+    actor_label,
+    record_audit_event,
+    transition_task_state,
+)
+from app.task_planner import (
+    PlannerConfigError,
+    generate_bounded_task_plan,
+    sanitize_repo_paths,
+)
+
+router = APIRouter(prefix="/api/v1/tasks", tags=["tasks"])
+
+NOT_FOUND_DETAIL = "Contribution task not found."
+DbSession = Annotated[Session, Depends(get_db_session)]
+Owner = Annotated[OpportunityOwner, Depends(get_opportunity_owner)]
+
+COMMON_RESPONSES = {
+    401: {"model": ErrorResponse, "description": "Sign-in required (AUTH_REQUIRED=true)"},
+    403: {"model": ErrorResponse, "description": "CSRF check failed (AUTH_REQUIRED=true)"},
+    503: {"model": ErrorResponse},
+}
+
+
+def _location(request: Request, task_id: uuid.UUID) -> str:
+    return request.url_for("get_task", task_id=str(task_id)).path
+
+
+def _to_detail(session: Session, task) -> TaskDetailResponse:  # type: ignore[no-untyped-def]
+    events = task_store.list_task_audit_events(session, task.id)
+    base = TaskResponse.model_validate(task)
+    return TaskDetailResponse(
+        **base.model_dump(),
+        audit_events=[TaskAuditEventResponse.model_validate(ev) for ev in events],
+    )
+
+
+@router.get("", response_model=TaskListResponse, responses=COMMON_RESPONSES)
+def list_tasks(
+    session: DbSession,
+    owner: Owner,
+    state: Annotated[TaskState | None, Query()] = None,
+    repository_full_name: Annotated[str | None, Query(max_length=150)] = None,
+    page: Annotated[int, Query(ge=1, le=1000)] = 1,
+    per_page: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> TaskListResponse:
+    total, items = task_store.list_tasks(
+        session,
+        owner_id=owner.user_id,
+        state=state,
+        repository_full_name=repository_full_name,
+        page=page,
+        per_page=per_page,
+    )
+    return TaskListResponse(
+        total_count=total,
+        page=page,
+        per_page=per_page,
+        items=[TaskResponse.model_validate(item) for item in items],
+    )
+
+
+@router.post(
+    "",
+    status_code=status.HTTP_201_CREATED,
+    response_model=TaskDetailResponse,
+    responses={
+        404: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+        **COMMON_RESPONSES,
+    },
+)
+def create_task(
+    payload: TaskCreate,
+    session: DbSession,
+    owner: Owner,
+    request: Request,
+    response: Response,
+) -> TaskDetailResponse:
+    try:
+        task = task_store.create_task(session, payload, owner_id=owner.user_id)
+    except (task_store.MissingContextError, context_store.MissingOpportunityError) as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    response.headers["Location"] = _location(request, task.id)
+    return _to_detail(session, task)
+
+
+@router.get(
+    "/{task_id}",
+    name="get_task",
+    response_model=TaskDetailResponse,
+    responses={404: {"model": ErrorResponse}, **COMMON_RESPONSES},
+)
+def get_task(task_id: uuid.UUID, session: DbSession, owner: Owner) -> TaskDetailResponse:
+    task = task_store.get_task(session, task_id, owner_id=owner.user_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail=NOT_FOUND_DETAIL)
+    return _to_detail(session, task)
+
+
+@router.post(
+    "/{task_id}/plan",
+    response_model=TaskDetailResponse,
+    responses={
+        404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+        429: {"model": ErrorResponse},
+        502: {"model": ErrorResponse},
+        504: {"model": ErrorResponse},
+        **COMMON_RESPONSES,
+    },
+)
+async def plan_task(
+    task_id: uuid.UUID,
+    session: DbSession,
+    owner: Owner,
+    client: Annotated[GitHubClient, Depends(get_github_client)],
+    request: Request,
+    payload: TaskPlanRequest | None = None,
+) -> TaskDetailResponse:
+    task = task_store.get_task(session, task_id, owner_id=owner.user_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail=NOT_FOUND_DETAIL)
+
+    actor = actor_label(owner.user_id)
+    try:
+        transition_task_state(
+            session,
+            task,
+            "planning",
+            event_type="planning_started",
+            actor=actor,
+            user_id=owner.user_id,
+        )
+    except InvalidStateTransitionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    session.commit()
+
+    context_row = (
+        context_store.get_repo_context(session, task.context_id, owner_id=owner.user_id)
+        if task.context_id is not None
+        else None
+    )
+    if context_row is None:
+        transition_task_state(
+            session,
+            task,
+            "failed",
+            event_type="planning_failed",
+            actor=actor,
+            user_id=owner.user_id,
+            error_detail="Inspected repository context is missing.",
+        )
+        session.commit()
+        raise HTTPException(status_code=404, detail="Inspected repository context was not found.")
+
+    context_data = RepoContextResponse.model_validate(context_row)
+    try:
+        qualification = await qualify_github_target(task.github_url, client)
+    except GitHubAPIError as exc:
+        transition_task_state(
+            session,
+            task,
+            "failed",
+            event_type="qualification_failed",
+            actor=actor,
+            user_id=owner.user_id,
+            error_detail=exc.detail,
+        )
+        session.commit()
+        headers = {"Retry-After": str(exc.retry_after)} if exc.retry_after is not None else None
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail=exc.detail,
+            headers=headers,
+        ) from exc
+
+    scope = TaskScopeControls.model_validate(task.scope_controls)
+    if payload and payload.allowed_paths is not None:
+        scope.allowed_paths = sanitize_repo_paths(payload.allowed_paths)
+    scope.competing_pr_checked = True
+    scope.required_validation_checks = context_data.detected_stack.test_commands[:5]
+    budget = ExecutionBudget.model_validate(task.budget)
+
+    settings = get_settings(request)
+    try:
+        plan = await generate_bounded_task_plan(
+            title=task.title,
+            description=task.task_description,
+            context=context_data,
+            qualification=qualification,
+            allowed_paths=scope.allowed_paths,
+            budget=budget,
+            model_settings=settings.model,
+            requested_provider=payload.provider if payload else None,
+        )
+    except PlannerConfigError as exc:
+        transition_task_state(
+            session,
+            task,
+            "failed",
+            event_type="planning_failed",
+            actor=actor,
+            user_id=owner.user_id,
+            error_detail=str(exc),
+        )
+        session.commit()
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except (httpx.HTTPError, ValueError) as exc:
+        transition_task_state(
+            session,
+            task,
+            "failed",
+            event_type="planning_failed",
+            actor=actor,
+            user_id=owner.user_id,
+            error_detail="Model provider returned invalid or unavailable planning output.",
+        )
+        session.commit()
+        raise HTTPException(
+            status_code=502,
+            detail="Model provider failed to generate a valid structured plan.",
+        ) from exc
+
+    task.execution_plan = plan.model_dump(mode="json")
+    task.scope_controls = scope.model_dump(mode="json")
+    task.agent_provider = plan.planner_provider
+    task.agent_model = settings.model.model_name
+    record_audit_event(
+        session,
+        task=task,
+        event_type="plan_generated",
+        from_state=task.state,
+        to_state=task.state,
+        actor=actor,
+        user_id=owner.user_id,
+        details={
+            "recommended_action": plan.recommended_action,
+            "planner_provider": plan.planner_provider,
+            "competing_prs": len(qualification.competing_prs),
+        },
+    )
+
+    target_state = "rejected" if plan.recommended_action == "reject" else "awaiting_execution"
+    transition_task_state(
+        session,
+        task,
+        target_state,
+        event_type="plan_finalized",
+        actor=actor,
+        user_id=owner.user_id,
+        error_detail="Issue disqualified by readiness/scope checks."
+        if target_state == "rejected"
+        else None,
+    )
+    session.commit()
+    session.refresh(task)
+    return _to_detail(session, task)
+
+
+@router.post(
+    "/{task_id}/cancel",
+    response_model=TaskDetailResponse,
+    responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}, **COMMON_RESPONSES},
+)
+def cancel_task(task_id: uuid.UUID, session: DbSession, owner: Owner) -> TaskDetailResponse:
+    try:
+        task = task_store.cancel_task(session, task_id, owner_id=owner.user_id)
+    except InvalidStateTransitionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if task is None:
+        raise HTTPException(status_code=404, detail=NOT_FOUND_DETAIL)
+    return _to_detail(session, task)

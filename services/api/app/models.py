@@ -22,6 +22,26 @@ from app.db import Base
 
 OPPORTUNITY_TYPES = ("repository", "issue")
 
+TASK_STATES = (
+    "created",
+    "qualifying",
+    "context_building",
+    "analyzing",
+    "planning",
+    "awaiting_execution",
+    "executing",
+    "validating",
+    "awaiting_review",
+    "approved",
+    "rejected",
+    "revision_requested",
+    "completed",
+    "failed",
+    "cancelled",
+    "expired",
+)
+_TASK_STATES_SQL = ", ".join(f"'{state}'" for state in TASK_STATES)
+
 _OWNED = "user_id IS NOT NULL"
 _UNOWNED = "user_id IS NULL"
 
@@ -201,3 +221,90 @@ class RepoContext(Base):
     )
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = _updated_at()
+
+
+class ContributionTask(Base):
+    """Persisted Stage 4+ bounded contribution task and execution lifecycle state."""
+
+    __tablename__ = "contribution_tasks"
+    __table_args__ = (
+        CheckConstraint(f"state IN ({_TASK_STATES_SQL})", name="task_state"),
+        Index(None, "created_at"),
+        Index(None, "user_id"),
+        Index(None, "state"),
+        Index(None, "repository_full_name"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=True
+    )
+    opportunity_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("saved_opportunities.id", ondelete="SET NULL"), nullable=True
+    )
+    context_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("repo_contexts.id", ondelete="SET NULL"), nullable=True
+    )
+    repository_full_name: Mapped[str] = mapped_column(String(150))
+    issue_number: Mapped[int | None] = mapped_column(Integer)
+    github_url: Mapped[str] = mapped_column(String(500))
+    pinned_commit_sha: Mapped[str] = mapped_column(String(64))
+    title: Mapped[str] = mapped_column(String(500))
+    task_description: Mapped[str] = mapped_column(Text)
+    state: Mapped[str] = mapped_column(String(32), default="created", server_default="created")
+    execution_plan: Mapped[dict | None] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), nullable=True
+    )
+    scope_controls: Mapped[dict] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"),
+        default=dict,
+        server_default=text("'{}'"),
+    )
+    agent_provider: Mapped[str | None] = mapped_column(String(64))
+    agent_model: Mapped[str | None] = mapped_column(String(120))
+    run_id: Mapped[str | None] = mapped_column(String(120))
+    budget: Mapped[dict] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"),
+        default=dict,
+        server_default=text("'{}'"),
+    )
+    retry_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    patch_metadata: Mapped[dict | None] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), nullable=True
+    )
+    validation_results: Mapped[dict | None] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), nullable=True
+    )
+    error_detail: Mapped[str | None] = mapped_column(Text)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _updated_at()
+
+
+class TaskAuditEvent(Base):
+    """Append-only audit trail for task planning, execution, validation, and approval."""
+
+    __tablename__ = "task_audit_events"
+    __table_args__ = (
+        Index(None, "task_id"),
+        Index(None, "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    task_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("contribution_tasks.id", ondelete="CASCADE")
+    )
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    event_type: Mapped[str] = mapped_column(String(64))
+    from_state: Mapped[str | None] = mapped_column(String(32))
+    to_state: Mapped[str | None] = mapped_column(String(32))
+    actor: Mapped[str] = mapped_column(String(120))
+    details: Mapped[dict] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"),
+        default=dict,
+        server_default=text("'{}'"),
+    )
+    created_at: Mapped[datetime] = _created_at()

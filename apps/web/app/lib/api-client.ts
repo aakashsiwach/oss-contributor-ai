@@ -28,6 +28,14 @@ import {
   type RepoContextBundle,
   type RepoContextListResponse,
 } from "./intelligence";
+import {
+  type CreateTaskPayload,
+  normalizeTaskDetail,
+  normalizeTaskList,
+  type PlanTaskPayload,
+  type TaskDetail,
+  type TaskListResponse,
+} from "./tasks";
 
 export const CSRF_HEADER_NAME = "X-Requested-With";
 export const CSRF_HEADER_VALUE = "oss-contributor-ai";
@@ -126,6 +134,18 @@ export type ApiClient = {
   getCurrentUser: (signal?: AbortSignal) => Promise<AuthenticatedUser | null>;
   logout: (signal?: AbortSignal) => Promise<void>;
   getGitHubLoginUrl: () => string;
+  createTask: (payload: CreateTaskPayload, signal?: AbortSignal) => Promise<TaskDetail>;
+  listTasks: (
+    params?: { state?: string; repository_full_name?: string; page?: number; perPage?: number },
+    signal?: AbortSignal,
+  ) => Promise<TaskListResponse>;
+  getTask: (taskId: string, signal?: AbortSignal) => Promise<TaskDetail>;
+  planTask: (
+    taskId: string,
+    payload?: PlanTaskPayload,
+    signal?: AbortSignal,
+  ) => Promise<TaskDetail>;
+  cancelTask: (taskId: string, signal?: AbortSignal) => Promise<TaskDetail>;
 };
 
 export function resolveApiBaseUrl(configuredBase?: string): string {
@@ -566,6 +586,96 @@ export function createApiClient(options?: ApiClientOptions): ApiClient {
 
     getGitHubLoginUrl() {
       return `${baseUrl}/api/v1/auth/github/login`;
+    },
+
+    async createTask(payload, signal) {
+      const url = `${baseUrl}/api/v1/tasks`;
+      const data = await requestJson(
+        fetchImpl,
+        url,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+          signal,
+        },
+        "Create task",
+      );
+      try {
+        return normalizeTaskDetail(data);
+      } catch (err) {
+        throw new ApiClientError(
+          err instanceof Error ? err.message : "Unexpected create task response format.",
+        );
+      }
+    },
+
+    async listTasks(params, signal) {
+      const searchParams = new URLSearchParams({
+        page: String(params?.page ?? 1),
+        per_page: String(params?.perPage ?? 20),
+      });
+      if (params?.state) {
+        searchParams.set("state", params.state);
+      }
+      if (params?.repository_full_name) {
+        searchParams.set("repository_full_name", params.repository_full_name);
+      }
+      const url = `${baseUrl}/api/v1/tasks?${searchParams.toString()}`;
+      const data = await requestJson(fetchImpl, url, { method: "GET", signal }, "Tasks");
+      try {
+        return normalizeTaskList(data);
+      } catch (err) {
+        throw new ApiClientError(
+          err instanceof Error ? err.message : "Unexpected task list response format.",
+        );
+      }
+    },
+
+    async getTask(taskId, signal) {
+      const url = `${baseUrl}/api/v1/tasks/${encodeURIComponent(taskId.trim())}`;
+      const data = await requestJson(fetchImpl, url, { method: "GET", signal }, "Task detail");
+      try {
+        return normalizeTaskDetail(data);
+      } catch (err) {
+        throw new ApiClientError(
+          err instanceof Error ? err.message : "Unexpected task detail response format.",
+        );
+      }
+    },
+
+    async planTask(taskId, payload, signal) {
+      const url = `${baseUrl}/api/v1/tasks/${encodeURIComponent(taskId.trim())}/plan`;
+      const data = await requestJson(
+        fetchImpl,
+        url,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload ?? {}),
+          signal,
+        },
+        "Generate task plan",
+      );
+      try {
+        return normalizeTaskDetail(data);
+      } catch (err) {
+        throw new ApiClientError(
+          err instanceof Error ? err.message : "Unexpected task plan response format.",
+        );
+      }
+    },
+
+    async cancelTask(taskId, signal) {
+      const url = `${baseUrl}/api/v1/tasks/${encodeURIComponent(taskId.trim())}/cancel`;
+      const data = await requestJson(fetchImpl, url, { method: "POST", signal }, "Cancel task");
+      try {
+        return normalizeTaskDetail(data);
+      } catch (err) {
+        throw new ApiClientError(
+          err instanceof Error ? err.message : "Unexpected cancel task response format.",
+        );
+      }
     },
   };
 }
