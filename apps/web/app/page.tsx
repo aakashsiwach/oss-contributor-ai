@@ -1,19 +1,25 @@
+import Link from "next/link";
+import DiscoveryDashboard from "./discovery-dashboard";
+
 export default function Home() {
   return (
     <main className="shell">
       <header className="topbar">
-        <a className="brand" href="/">OSS Contributor AI</a>
-        <span className="status"><span className="dot" /> Foundation preview</span>
+        <Link className="brand" href="/">
+          OSS Contributor AI
+        </Link>
+        <span className="status"><span className="dot" /> Stage 1 · Discovery preview</span>
       </header>
       <section className="hero">
         <p className="eyebrow">OPEN-SOURCE CONTRIBUTION WORKSPACE</p>
         <h1>Find meaningful work.<br /><span>Make it better.</span></h1>
-        <p className="intro">Discover public GitHub projects, investigate contribution opportunities, and prepare thoughtful, well-tested improvements with AI assistance.</p>
+        <p className="intro">Discover public GitHub projects and contribution opportunities. Review the context first; meaningful, maintainer-friendly contributions come before automation.</p>
         <div className="actions">
-          <a className="primary" href="https://github.com/aakashsiwach/oss-contributor-ai">View project on GitHub</a>
-          <a className="secondary" href="https://github.com/aakashsiwach/oss-contributor-ai/blob/main/docs/roadmap.md">View implementation roadmap</a>
+          <a className="primary" href="https://github.com/aakashsiwach/oss-contributor-ai" target="_blank" rel="noopener noreferrer">View project on GitHub</a>
+          <a className="secondary" href="https://github.com/aakashsiwach/oss-contributor-ai/blob/main/docs/roadmap.md" target="_blank" rel="noopener noreferrer">View implementation roadmap</a>
         </div>
       </section>
+      <DiscoveryDashboard />
       <section className="grid" aria-label="Platform workflow">
         <article><span>01</span><h2>Discover</h2><p>Find repositories and open issues that match your interests.</p></article>
         <article><span>02</span><h2>Understand</h2><p>Inspect project guidance, source code, and contribution context.</p></article>
