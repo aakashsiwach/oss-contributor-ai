@@ -6,11 +6,46 @@ OSS Contributor AI is a planned, human-supervised platform that helps developers
 
 The goal is not to generate large numbers of low-quality PRs. The goal is to make **small, useful, reviewable contributions** that respect each project's maintainers, contribution guidelines, tests, and security policies.
 
-**Project status:** Early-stage / planning. This repository currently documents the product vision and implementation roadmap. Features described below are goals, not claims that they are already implemented.
+**Project status:** Early-stage scaffold. The repository now contains the product blueprint, a minimal Next.js dashboard, a FastAPI health endpoint and test, a Dockerfile, environment template, and a GitHub Actions CI workflow. GitHub discovery, AI analysis, coding agents, and PR automation are not implemented yet.
 
 ## Complete product plan
 
 The end-to-end product scope, user journey, architecture, implementation stages, stage exit criteria, MVP boundary, safety requirements, and success metrics are maintained in **[docs/roadmap.md](docs/roadmap.md)**. This is the detailed source of truth for what we are building and the order in which we will build it.
+
+## Current implementation and local development
+
+The current scaffold is intentionally small. It is not yet connected to GitHub or an AI model.
+
+### Backend API
+
+```bash
+cd services/api
+python -m venv .venv
+# Windows PowerShell: .venv\\Scripts\\Activate.ps1
+# macOS/Linux: source .venv/bin/activate
+python -m pip install -e ".[dev]"
+uvicorn app.main:app --reload
+```
+
+Check `http://127.0.0.1:8000/health`. Run tests with `pytest` from `services/api`.
+
+### Frontend
+
+```bash
+cd apps/web
+npm install
+npm run dev
+```
+
+Open `http://localhost:3000`. Use Node.js 20 or newer. The frontend is a starter dashboard shell; live API and GitHub data integration are future work.
+
+### Configuration
+
+Copy `.env.example` to a local `.env` when integrations are introduced. Never commit real API keys, OAuth secrets, private keys, or database credentials.
+
+### CI
+
+GitHub Actions is configured to run the FastAPI tests and frontend lint/build checks on pushes and pull requests to `main`. The workflow must complete successfully before treating the scaffold as verified.
 
 ## Vision
 
