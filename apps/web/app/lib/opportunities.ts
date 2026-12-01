@@ -1,5 +1,4 @@
 import {
-  extractRepoFullName,
   isSafeHttpUrl,
   type Issue,
   type Repository,
