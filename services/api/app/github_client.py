@@ -1,63 +1,402 @@
+import logging
+import re
+import time
 from typing import Any
 
 import httpx
 
-GITHUB_API = "https://api.github.com"
+from app.config import DEFAULT_GITHUB_API_URL, DEFAULT_GITHUB_TIMEOUT_SECONDS, load_settings
+from app.schemas import (
+    IssueItem,
+    IssueSearchResponse,
+    IssueSort,
+    RepositoryItem,
+    RepositorySearchResponse,
+    RepositorySort,
+    SortOrder,
+)
+
+logger = logging.getLogger(__name__)
+
+GITHUB_API = DEFAULT_GITHUB_API_URL
+USER_AGENT = "oss-contributor-ai-api/0.1.0"
+GITHUB_API_VERSION = "2022-11-28"
+MAX_UPSTREAM_MESSAGE_LEN = 200
 
 
 class GitHubAPIError(Exception):
-    """Raised when GitHub returns an unsuccessful response."""
+    """Base error raised when a GitHub API call fails."""
+
+    def __init__(
+        self,
+        detail: str,
+        *,
+        status_code: int = 502,
+        retry_after: int | None = None,
+    ) -> None:
+        super().__init__(detail)
+        self.detail = detail
+        self.status_code = status_code
+        self.retry_after = retry_after
 
 
-async def search_repositories(query: str, per_page: int = 10) -> dict[str, Any]:
-    params = {"q": query, "sort": "updated", "order": "desc", "per_page": per_page}
-    headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        response = await client.get(f"{GITHUB_API}/search/repositories", params=params, headers=headers)
-    if response.is_error:
-        raise GitHubAPIError(f"GitHub repository search failed with status {response.status_code}")
-    data = response.json()
-    return {
-        "total_count": data.get("total_count", 0),
-        "items": [
-            {
-                "id": item["id"],
-                "full_name": item["full_name"],
-                "description": item.get("description"),
-                "html_url": item["html_url"],
-                "language": item.get("language"),
-                "stargazers_count": item.get("stargazers_count", 0),
-                "open_issues_count": item.get("open_issues_count", 0),
-                "updated_at": item.get("updated_at"),
-            }
-            for item in data.get("items", [])
-        ],
-    }
+class GitHubRateLimitError(GitHubAPIError):
+    """Raised when GitHub rejects requests due to primary or secondary rate limits."""
+
+    def __init__(self, detail: str, *, retry_after: int | None = None) -> None:
+        super().__init__(detail, status_code=429, retry_after=retry_after)
 
 
-async def search_issues(query: str, per_page: int = 10) -> dict[str, Any]:
-    qualified_query = f"{query} is:issue is:open"
-    params = {"q": qualified_query, "sort": "updated", "order": "desc", "per_page": per_page}
-    headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        response = await client.get(f"{GITHUB_API}/search/issues", params=params, headers=headers)
-    if response.is_error:
-        raise GitHubAPIError(f"GitHub issue search failed with status {response.status_code}")
-    data = response.json()
-    return {
-        "total_count": data.get("total_count", 0),
-        "items": [
-            {
-                "id": item["id"],
-                "number": item["number"],
-                "title": item["title"],
-                "html_url": item["html_url"],
-                "state": item["state"],
-                "repository_url": item["repository_url"],
-                "labels": [label["name"] for label in item.get("labels", [])],
-                "comments": item.get("comments", 0),
-                "updated_at": item.get("updated_at"),
-            }
-            for item in data.get("items", [])
-        ],
-    }
+class GitHubValidationError(GitHubAPIError):
+    """Raised when GitHub rejects a search query as invalid."""
+
+    def __init__(self, detail: str) -> None:
+        super().__init__(detail, status_code=422)
+
+
+class GitHubTimeoutError(GitHubAPIError):
+    """Raised when an upstream GitHub request times out."""
+
+    def __init__(self, detail: str = "GitHub API request timed out. Please try again.") -> None:
+        super().__init__(detail, status_code=504)
+
+
+class GitHubUpstreamError(GitHubAPIError):
+    """Raised when GitHub is unreachable or returns an unexpected upstream failure."""
+
+    def __init__(self, detail: str) -> None:
+        super().__init__(detail, status_code=502)
+
+
+def build_timeout(timeout_seconds: float = DEFAULT_GITHUB_TIMEOUT_SECONDS) -> httpx.Timeout:
+    """Construct granular connect/read/write/pool timeouts for upstream calls."""
+    short = min(5.0, timeout_seconds)
+    return httpx.Timeout(connect=short, read=timeout_seconds, write=short, pool=short)
+
+
+def _build_client(timeout_seconds: float = DEFAULT_GITHUB_TIMEOUT_SECONDS) -> httpx.AsyncClient:
+    return httpx.AsyncClient(
+        timeout=build_timeout(timeout_seconds),
+        follow_redirects=False,
+    )
+
+
+def _safe_error_json(response: httpx.Response) -> dict[str, Any]:
+    try:
+        payload = response.json()
+    except ValueError:
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
+def _sanitize_upstream_message(raw_message: Any) -> str:
+    if not isinstance(raw_message, str):
+        return ""
+    cleaned = re.sub(r"[\x00-\x1f\x7f]+", " ", raw_message).strip()
+    if len(cleaned) > MAX_UPSTREAM_MESSAGE_LEN:
+        return f"{cleaned[: MAX_UPSTREAM_MESSAGE_LEN - 3].rstrip()}..."
+    return cleaned
+
+
+def _parse_retry_after(response: httpx.Response) -> int | None:
+    raw_retry_after = response.headers.get("Retry-After")
+    if raw_retry_after:
+        try:
+            seconds = int(raw_retry_after.strip())
+            if seconds > 0:
+                return seconds
+        except ValueError:
+            pass
+
+    raw_reset = response.headers.get("X-RateLimit-Reset")
+    if raw_reset:
+        try:
+            reset_epoch = int(raw_reset.strip())
+            wait_seconds = reset_epoch - int(time.time())
+            if wait_seconds > 0:
+                return wait_seconds
+        except ValueError:
+            pass
+
+    return None
+
+
+def _extract_validation_message(payload: dict[str, Any]) -> str:
+    errors = payload.get("errors")
+    if isinstance(errors, list) and errors:
+        first = errors[0]
+        if isinstance(first, dict):
+            msg = _sanitize_upstream_message(first.get("message"))
+            if msg:
+                return msg
+    msg = _sanitize_upstream_message(payload.get("message"))
+    return msg or "Query rejected by GitHub search API."
+
+
+def _normalize_labels(raw_labels: Any) -> list[str]:
+    if not isinstance(raw_labels, list):
+        return []
+    labels: list[str] = []
+    for label in raw_labels:
+        if isinstance(label, dict):
+            name = label.get("name")
+            if isinstance(name, str) and name:
+                labels.append(name)
+        elif isinstance(label, str) and label:
+            labels.append(label)
+    return labels
+
+
+def _normalize_repository_item(item: Any) -> RepositoryItem:
+    if not isinstance(item, dict):
+        raise GitHubUpstreamError("GitHub API returned an unexpected repository item format.")
+    try:
+        return RepositoryItem(
+            id=int(item["id"]),
+            full_name=str(item["full_name"]),
+            description=item.get("description"),
+            html_url=str(item["html_url"]),
+            language=item.get("language"),
+            stargazers_count=int(item.get("stargazers_count") or 0),
+            open_issues_count=int(item.get("open_issues_count") or 0),
+            updated_at=item.get("updated_at"),
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        raise GitHubUpstreamError("GitHub API returned an incomplete repository record.") from exc
+
+
+def _normalize_issue_item(item: Any) -> IssueItem:
+    if not isinstance(item, dict):
+        raise GitHubUpstreamError("GitHub API returned an unexpected issue item format.")
+    try:
+        return IssueItem(
+            id=int(item["id"]),
+            number=int(item["number"]),
+            title=str(item["title"]),
+            html_url=str(item["html_url"]),
+            state=str(item["state"]),
+            repository_url=str(item["repository_url"]),
+            labels=_normalize_labels(item.get("labels")),
+            comments=int(item.get("comments") or 0),
+            updated_at=item.get("updated_at"),
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        raise GitHubUpstreamError("GitHub API returned an incomplete issue record.") from exc
+
+
+def qualify_issue_query(query: str) -> str:
+    """Ensure issue search restricts results to open issues without duplicating qualifiers."""
+    tokens = {token.lower() for token in query.split()}
+    parts = [query]
+    if "is:issue" not in tokens:
+        parts.append("is:issue")
+    if "is:open" not in tokens:
+        parts.append("is:open")
+    return " ".join(parts)
+
+
+class GitHubClient:
+    """Read-only HTTP client for public GitHub repository and issue discovery."""
+
+    def __init__(
+        self,
+        *,
+        http_client: httpx.AsyncClient | None = None,
+        api_url: str | None = None,
+        token: str | None = None,
+        timeout_seconds: float | None = None,
+    ) -> None:
+        settings = load_settings()
+        self._http_client = http_client
+        self._api_url = (api_url or settings.github_api_url).rstrip("/")
+        self._token = token if token is not None else settings.github_token
+        self._timeout_seconds = (
+            timeout_seconds if timeout_seconds is not None else settings.github_timeout_seconds
+        )
+
+    def _build_headers(self) -> dict[str, str]:
+        headers = {
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": GITHUB_API_VERSION,
+            "User-Agent": USER_AGENT,
+        }
+        if self._token:
+            headers["Authorization"] = f"Bearer {self._token}"
+        return headers
+
+    async def _get_json(self, path: str, params: dict[str, Any]) -> dict[str, Any]:
+        url = f"{self._api_url}{path}"
+        headers = self._build_headers()
+
+        try:
+            if self._http_client is not None:
+                response = await self._http_client.get(
+                    url,
+                    params=params,
+                    headers=headers,
+                    timeout=build_timeout(self._timeout_seconds),
+                )
+            else:
+                async with _build_client() as client:
+                    response = await client.get(
+                        url,
+                        params=params,
+                        headers=headers,
+                        timeout=build_timeout(self._timeout_seconds),
+                    )
+        except httpx.TimeoutException as exc:
+            logger.warning("GitHub API request timed out on %s", path)
+            raise GitHubTimeoutError() from exc
+        except httpx.RequestError as exc:
+            logger.warning("GitHub API transport failure on %s: %s", path, type(exc).__name__)
+            raise GitHubUpstreamError("Unable to reach GitHub API.") from exc
+
+        if response.is_error:
+            self._raise_for_error_response(response, path)
+
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            logger.warning("GitHub API returned invalid JSON on %s", path)
+            raise GitHubUpstreamError("GitHub API returned invalid JSON.") from exc
+
+        if not isinstance(payload, dict):
+            logger.warning("GitHub API returned non-object JSON on %s", path)
+            raise GitHubUpstreamError("GitHub API returned an unexpected response format.")
+
+        return payload
+
+    def _raise_for_error_response(self, response: httpx.Response, path: str) -> None:
+        status = response.status_code
+        payload = _safe_error_json(response)
+        raw_message = _sanitize_upstream_message(payload.get("message"))
+        is_rate_limit = status == 429 or (
+            status == 403
+            and (
+                response.headers.get("X-RateLimit-Remaining") == "0"
+                or "rate limit" in raw_message.lower()
+            )
+        )
+
+        if is_rate_limit:
+            retry_after = _parse_retry_after(response)
+            logger.warning("GitHub API rate limit encountered on %s (status=%d)", path, status)
+            detail = "GitHub API rate limit exceeded. Please retry later."
+            if retry_after is not None:
+                detail = f"GitHub API rate limit exceeded. Retry after {retry_after} seconds."
+            raise GitHubRateLimitError(detail, retry_after=retry_after)
+
+        if status == 401:
+            logger.warning("GitHub API returned 401 Unauthorized on %s", path)
+            raise GitHubUpstreamError("GitHub API authentication failed on the server.")
+
+        if status == 403:
+            logger.warning("GitHub API returned 403 Forbidden on %s", path)
+            raise GitHubUpstreamError("GitHub API access was forbidden.")
+
+        if status == 422:
+            message = _extract_validation_message(payload)
+            raise GitHubValidationError(f"Invalid GitHub search query: {message}")
+
+        logger.warning("GitHub API error on %s (status=%d)", path, status)
+        raise GitHubUpstreamError(f"GitHub API request failed with status {status}.")
+
+    async def search_repositories(
+        self,
+        query: str,
+        *,
+        per_page: int = 10,
+        page: int = 1,
+        sort: RepositorySort = "updated",
+        order: SortOrder = "desc",
+    ) -> RepositorySearchResponse:
+        params = {
+            "q": query,
+            "sort": sort,
+            "order": order,
+            "per_page": per_page,
+            "page": page,
+        }
+        data = await self._get_json("/search/repositories", params)
+        raw_items = data.get("items") or []
+        if not isinstance(raw_items, list):
+            raise GitHubUpstreamError("GitHub API returned an unexpected repository list format.")
+
+        items = [_normalize_repository_item(item) for item in raw_items]
+        return RepositorySearchResponse(
+            total_count=int(data.get("total_count") or 0),
+            page=page,
+            per_page=per_page,
+            incomplete_results=bool(data.get("incomplete_results", False)),
+            items=items,
+        )
+
+    async def search_issues(
+        self,
+        query: str,
+        *,
+        per_page: int = 10,
+        page: int = 1,
+        sort: IssueSort = "updated",
+        order: SortOrder = "desc",
+    ) -> IssueSearchResponse:
+        params = {
+            "q": qualify_issue_query(query),
+            "sort": sort,
+            "order": order,
+            "per_page": per_page,
+            "page": page,
+        }
+        data = await self._get_json("/search/issues", params)
+        raw_items = data.get("items") or []
+        if not isinstance(raw_items, list):
+            raise GitHubUpstreamError("GitHub API returned an unexpected issue list format.")
+
+        items = [_normalize_issue_item(item) for item in raw_items]
+        return IssueSearchResponse(
+            total_count=int(data.get("total_count") or 0),
+            page=page,
+            per_page=per_page,
+            incomplete_results=bool(data.get("incomplete_results", False)),
+            items=items,
+        )
+
+
+async def search_repositories(
+    query: str,
+    per_page: int = 10,
+    *,
+    page: int = 1,
+    sort: RepositorySort = "updated",
+    order: SortOrder = "desc",
+) -> dict[str, Any]:
+    """Convenience wrapper preserving module-level search_repositories calls."""
+    client = GitHubClient()
+    result = await client.search_repositories(
+        query,
+        per_page=per_page,
+        page=page,
+        sort=sort,
+        order=order,
+    )
+    return result.model_dump()
+
+
+async def search_issues(
+    query: str,
+    per_page: int = 10,
+    *,
+    page: int = 1,
+    sort: IssueSort = "updated",
+    order: SortOrder = "desc",
+) -> dict[str, Any]:
+    """Convenience wrapper preserving module-level search_issues calls."""
+    client = GitHubClient()
+    result = await client.search_issues(
+        query,
+        per_page=per_page,
+        page=page,
+        sort=sort,
+        order=order,
+    )
+    return result.model_dump()
