@@ -2,7 +2,7 @@
 
 > This document is the source of truth for what OSS Contributor AI is intended to become, how the pieces fit together, and the order in which we will build them.
 
-**Current status (1 December 2026):** The foundation and application scaffold are committed on `main`. A draft Stage 1 pull request (`#1`) adds read-only GitHub repository/issue search and a connected discovery dashboard on `stage-1/github-discovery`. CI has not yet reported a workflow run; implementation in the draft PR is not considered complete until reviewed, tested, and merged. Stage checkboxes reflect verified, merged work.
+**Current status (2 December 2026):** `main` (`4662f8b`) includes the FastAPI discovery and PostgreSQL saved-opportunities API (`services/api/`), connected Next.js dashboard (`apps/web/`), Docker/Render API deployment, Vercel web deployment, and passing CI (`lint`, `build`, `pytest`). Stage 1 GitHub authentication remains blocked pending GitHub App registration and credentials (see `services/api/docs/AUTH_ASSESSMENT.md` and `docs/agent-coordination.md`). Stage checkboxes below reflect verified, merged work only.
 
 ## 1. What we are building
 
@@ -61,14 +61,14 @@ GitHub discovery -> opportunity qualification -> repository context -> analysis 
 **Exit criteria:** a reviewed scope, architecture, security model, reproducible development setup, and passing CI. The scaffold is committed; the stage remains in progress until CI passes and the threat model is documented.
 
 ### Stage 1 — GitHub connection and opportunity discovery (first working milestone)
-- [ ] Create FastAPI service and basic health endpoint.
+- [x] Create FastAPI service and basic health endpoint.
 - [ ] Implement GitHub authentication using least-privilege scopes; do not store raw tokens in logs or agent prompts.
-- [ ] Search public repositories by language, topic, and activity.
-- [ ] Search open issues with labels such as good first issue, help wanted, and bug.
-- [ ] Normalize and persist repository and issue metadata.
+- [x] Search public repositories by language, topic, and activity.
+- [x] Search open issues with labels such as good first issue, help wanted, and bug.
+- [x] Normalize and persist repository and issue metadata.
 - [ ] Add filters, pagination, rate-limit handling, and duplicate suppression.
-- [ ] Build a basic dashboard to browse and save opportunities.
-**Current status:** draft PR #1 implements public repository search, open-issue search, normalized responses, query/page-size validation, and a dashboard connected to the API. Local frontend API configuration and development CORS settings are documented. Authentication, saved candidates, persistence, advanced filters/pagination, rate-limit handling, and verified CI remain pending. Do not mark the stage complete until PR #1 is reviewed, CI passes, and the remaining exit criteria are met.
+- [x] Build a basic dashboard to browse and save opportunities.
+**Current status:** Public repository and open-issue search, structured discovery filter parameters, rate-limit `429` forwarding, PostgreSQL saved-opportunity persistence (`GET`/`POST`/`DELETE /api/v1/opportunities`), and the connected Next.js dashboard are merged on `main` and deployed. Frontend UX hardening (delete confirmation, structured filter UI alignment, notification polish) and GitHub App authentication (blocked on GitHub App registration/secrets) remain in progress.
 
 **Exit criteria:** a user can connect GitHub, search and filter public opportunities, save an issue, and revisit it. No AI code changes or PR creation in this stage.
 

@@ -13,32 +13,48 @@ export type ActionFeedback = {
 
 export type SavedOpportunitiesPanelProps = {
   items: readonly SavedOpportunity[];
+  totalCount?: number;
   loading: boolean;
+  loadingMore?: boolean;
   error: string;
   filter: OpportunityFilter;
   pendingKeys: ReadonlySet<string>;
+  confirmingKey?: string | null;
   feedback: ActionFeedback | null;
   onFilterChange: (filter: OpportunityFilter) => void;
   onRefresh: () => void;
+  onLoadMore?: () => void;
   onRemove: (item: SavedOpportunity) => void;
+  onRequestConfirmRemove?: (key: string) => void;
+  onCancelConfirmRemove?: () => void;
   onDismissFeedback: () => void;
+  onBrowseStarter?: (mode: "issues" | "repositories") => void;
 };
 
 export default function SavedOpportunitiesPanel({
   items,
+  totalCount,
   loading,
+  loadingMore = false,
   error,
   filter,
   pendingKeys,
+  confirmingKey = null,
   feedback,
   onFilterChange,
   onRefresh,
+  onLoadMore,
   onRemove,
+  onRequestConfirmRemove,
+  onCancelConfirmRemove,
   onDismissFeedback,
+  onBrowseStarter,
 }: SavedOpportunitiesPanelProps) {
   const issueCount = items.filter((item) => item.opportunity_type === "issue").length;
   const repoCount = items.filter((item) => item.opportunity_type === "repository").length;
   const visibleItems = filterSavedOpportunities(items, filter);
+  const resolvedTotal = Math.max(items.length, totalCount ?? items.length);
+  const hasMore = resolvedTotal > items.length;
 
   return (
     <section className="saved-section" aria-labelledby="saved-opportunities-title">
@@ -46,7 +62,7 @@ export default function SavedOpportunitiesPanel({
         <div>
           <p className="eyebrow">STAGE 1 · SAVED OPPORTUNITIES</p>
           <h2 id="saved-opportunities-title">
-            Saved opportunities ({items.length})
+            Saved opportunities ({resolvedTotal})
           </h2>
           <p>
             Track repositories and open issues you want to investigate next.
@@ -56,10 +72,11 @@ export default function SavedOpportunitiesPanel({
           type="button"
           className="retry-button"
           onClick={onRefresh}
-          disabled={loading}
+          disabled={loading || loadingMore}
           aria-busy={loading}
         >
-          {loading ? "Refreshing…" : "Refresh saved"}
+          {loading && <span className="spinner" aria-hidden="true" />}
+          <span>{loading ? "Refreshing…" : "Refresh saved"}</span>
         </button>
       </div>
 
@@ -90,6 +107,13 @@ export default function SavedOpportunitiesPanel({
             Repositories ({repoCount})
           </button>
         </div>
+
+        {loading && items.length > 0 && (
+          <span className="refreshing-badge" role="status" aria-live="polite">
+            <span className="spinner" aria-hidden="true" />
+            Syncing saved list…
+          </span>
+        )}
       </div>
 
       {feedback && (
@@ -137,12 +161,30 @@ export default function SavedOpportunitiesPanel({
       )}
 
       {!loading && !error && items.length === 0 && (
-        <div className="empty-panel" role="status">
+        <div className="empty-panel empty-saved-panel" role="status">
           <p className="empty-title">No saved opportunities yet</p>
           <p className="empty-state">
-            Use <strong>Save opportunity</strong> on any discovered repository or open issue above
-            to bookmark it here for review.
+            Bookmark repositories or beginner-friendly open issues from Discovery above to build
+            your contribution shortlist.
           </p>
+          {onBrowseStarter && (
+            <div className="empty-actions">
+              <button
+                type="button"
+                className="save-button"
+                onClick={() => onBrowseStarter("issues")}
+              >
+                Browse good first issues
+              </button>
+              <button
+                type="button"
+                className="page-button"
+                onClick={() => onBrowseStarter("repositories")}
+              >
+                Explore repositories
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -166,39 +208,68 @@ export default function SavedOpportunitiesPanel({
       )}
 
       {visibleItems.length > 0 && (
-        <div className="results-list">
-          {visibleItems.map((item) => {
-            const key = getOpportunityKey(item.opportunity_type, item.github_id);
-            const isPending = pendingKeys.has(key);
-            return (
-              <OpportunityCard
-                key={item.id}
-                opportunityType={item.opportunity_type}
-                title={item.title}
-                htmlUrl={item.html_url}
-                subtitle={
-                  item.opportunity_type === "issue" ? item.repository_full_name : undefined
-                }
-                description={
-                  item.opportunity_type === "repository" ? item.description : undefined
-                }
-                badgeText={
-                  item.opportunity_type === "issue" && item.issue_number !== null
-                    ? `#${item.issue_number}`
-                    : item.language || null
-                }
-                labels={item.labels}
-                stars={item.stargazers_count}
-                comments={item.comments}
-                updatedAt={item.updated_at}
-                savedAt={item.saved_at}
-                isPending={isPending}
-                pendingLabel="Removing…"
-                onRemove={() => onRemove(item)}
-              />
-            );
-          })}
-        </div>
+        <>
+          <div className="results-list">
+            {visibleItems.map((item) => {
+              const key = getOpportunityKey(item.opportunity_type, item.github_id);
+              const isPending = pendingKeys.has(key);
+              const isConfirming = confirmingKey === key;
+              return (
+                <OpportunityCard
+                  key={item.id}
+                  opportunityType={item.opportunity_type}
+                  title={item.title}
+                  htmlUrl={item.html_url}
+                  subtitle={
+                    item.opportunity_type === "issue" ? item.repository_full_name : undefined
+                  }
+                  description={
+                    item.opportunity_type === "repository" ? item.description : undefined
+                  }
+                  badgeText={
+                    item.opportunity_type === "issue" && item.issue_number !== null
+                      ? `#${item.issue_number}`
+                      : item.language || null
+                  }
+                  labels={item.labels}
+                  stars={item.stargazers_count}
+                  comments={item.comments}
+                  updatedAt={item.updated_at}
+                  savedAt={item.saved_at}
+                  isPending={isPending}
+                  pendingLabel="Removing…"
+                  isConfirmingRemove={isConfirming}
+                  onRemove={() => onRemove(item)}
+                  onRequestConfirmRemove={
+                    onRequestConfirmRemove ? () => onRequestConfirmRemove(key) : undefined
+                  }
+                  onCancelConfirmRemove={onCancelConfirmRemove}
+                  onConfirmRemove={() => onRemove(item)}
+                />
+              );
+            })}
+          </div>
+
+          {hasMore && (
+            <div className="saved-pagination">
+              <p className="result-count">
+                Showing {items.length} of {resolvedTotal} saved opportunities
+              </p>
+              {onLoadMore && (
+                <button
+                  type="button"
+                  className="page-button"
+                  disabled={loading || loadingMore}
+                  aria-busy={loadingMore}
+                  onClick={onLoadMore}
+                >
+                  {loadingMore && <span className="spinner" aria-hidden="true" />}
+                  <span>{loadingMore ? "Loading more…" : "Load more saved"}</span>
+                </button>
+              )}
+            </div>
+          )}
+        </>
       )}
     </section>
   );

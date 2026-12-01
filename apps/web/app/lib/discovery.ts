@@ -42,13 +42,26 @@ export type SearchRequestParams = {
   perPage: number;
   sort: SortField;
   order: SortOrder;
+  language?: string;
+  topic?: string;
+  minStars?: number;
+  pushedAfter?: string;
+  excludeArchived?: boolean;
+  labels?: string[];
+  repo?: string;
+  noAssignee?: boolean;
+  updatedAfter?: string;
 };
 
 export type DiscoveryFilters = {
   language: string;
   minStars: string;
+  topic: string;
+  excludeArchived: boolean;
   labels: string[];
   customLabel: string;
+  repo: string;
+  noAssignee: boolean;
   goodFirstIssuesOnly: boolean;
   helpWantedOnly: boolean;
 };
@@ -62,6 +75,9 @@ export type ParsedApiError = {
 export const DEFAULT_API_BASE = "http://localhost:8000";
 export const MAX_GITHUB_SEARCH_RESULTS = 1000;
 export const MAX_PAGE_LIMIT = 100;
+export const MAX_ISSUE_LABELS = 5;
+export const TOPIC_REGEX = /^[a-z0-9][a-z0-9-]{0,49}$/;
+export const REPOSITORY_REGEX = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9._-]{1,100}$/;
 
 export const DEFAULT_QUERY_BY_MODE: Record<SearchMode, string> = {
   issues: "good first issue",
@@ -71,8 +87,12 @@ export const DEFAULT_QUERY_BY_MODE: Record<SearchMode, string> = {
 export const DEFAULT_DISCOVERY_FILTERS: DiscoveryFilters = {
   language: "",
   minStars: "",
+  topic: "",
+  excludeArchived: false,
   labels: [],
   customLabel: "",
+  repo: "",
+  noAssignee: false,
   goodFirstIssuesOnly: false,
   helpWantedOnly: false,
 };
@@ -173,6 +193,42 @@ export function buildSearchUrl(apiBase: string, params: SearchRequestParams): st
     sort: params.sort,
     order: params.order,
   });
+
+  if (params.language?.trim()) {
+    searchParams.set("language", params.language.trim());
+  }
+
+  if (params.mode === "repositories") {
+    if (params.topic?.trim()) {
+      searchParams.set("topic", params.topic.trim());
+    }
+    if (typeof params.minStars === "number" && Number.isFinite(params.minStars)) {
+      searchParams.set("min_stars", String(params.minStars));
+    }
+    if (params.pushedAfter?.trim()) {
+      searchParams.set("pushed_after", params.pushedAfter.trim());
+    }
+    if (params.excludeArchived) {
+      searchParams.set("exclude_archived", "true");
+    }
+  } else {
+    for (const label of (params.labels ?? []).slice(0, MAX_ISSUE_LABELS)) {
+      const cleaned = sanitizeLabelFilter(label);
+      if (cleaned) {
+        searchParams.append("label", cleaned);
+      }
+    }
+    if (params.repo?.trim()) {
+      searchParams.set("repo", params.repo.trim());
+    }
+    if (params.noAssignee) {
+      searchParams.set("no_assignee", "true");
+    }
+    if (params.updatedAfter?.trim()) {
+      searchParams.set("updated_after", params.updatedAfter.trim());
+    }
+  }
+
   return `${base}/api/v1/github/${params.mode}?${searchParams.toString()}`;
 }
 
@@ -299,6 +355,12 @@ export function composeDiscoveryQuery(
       base = base.replace(/(?:^|\s)stars:[^\s]+/gi, " ").trim();
       qualifiers.push(`stars:>=${filters.minStars}`);
     }
+    if (filters.topic.trim() && !/\btopic:/i.test(base)) {
+      qualifiers.push(`topic:${filters.topic.trim().toLowerCase()}`);
+    }
+    if (filters.excludeArchived && !/\barchived:/i.test(base)) {
+      qualifiers.push("archived:false");
+    }
     if (filters.goodFirstIssuesOnly && !/\bgood-first-issues:/i.test(base)) {
       qualifiers.push("good-first-issues:>0");
     }
@@ -330,6 +392,12 @@ export function composeDiscoveryQuery(
         qualifiers.push(qualifier);
       }
     }
+    if (filters.repo.trim() && !/\brepo:/i.test(base)) {
+      qualifiers.push(`repo:${filters.repo.trim()}`);
+    }
+    if (filters.noAssignee && !/\bno:assignee\b/i.test(base)) {
+      qualifiers.push("no:assignee");
+    }
   }
 
   return [base, ...qualifiers].filter(Boolean).join(" ").trim();
@@ -344,6 +412,12 @@ export function countActiveFilters(filters: DiscoveryFilters, mode: SearchMode):
     if (filters.minStars) {
       count += 1;
     }
+    if (filters.topic.trim()) {
+      count += 1;
+    }
+    if (filters.excludeArchived) {
+      count += 1;
+    }
     if (filters.goodFirstIssuesOnly) {
       count += 1;
     }
@@ -351,16 +425,134 @@ export function countActiveFilters(filters: DiscoveryFilters, mode: SearchMode):
       count += 1;
     }
   } else {
-    const uniqueLabels = new Set(
-      [...filters.labels, filters.customLabel]
-        .map((label) => sanitizeLabelFilter(label).toLowerCase())
-        .filter(Boolean),
-    );
-    count += uniqueLabels.size;
+    const uniqueLabels = collectRequestedLabels(filters);
+    count += uniqueLabels.length;
+    if (filters.repo.trim()) {
+      count += 1;
+    }
+    if (filters.noAssignee) {
+      count += 1;
+    }
   }
   return count;
 }
 
 export function hasActiveFilters(filters: DiscoveryFilters, mode: SearchMode): boolean {
   return countActiveFilters(filters, mode) > 0;
+}
+
+export function collectRequestedLabels(filters: DiscoveryFilters): string[] {
+  const seen = new Set<string>();
+  const labels: string[] = [];
+  for (const rawLabel of [...filters.labels, filters.customLabel]) {
+    const cleaned = sanitizeLabelFilter(rawLabel);
+    if (!cleaned) {
+      continue;
+    }
+    const key = cleaned.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      labels.push(cleaned);
+    }
+  }
+  return labels;
+}
+
+export type StructuredSearchSpec = {
+  query: string;
+  language?: string;
+  topic?: string;
+  minStars?: number;
+  excludeArchived?: boolean;
+  labels?: string[];
+  repo?: string;
+  noAssignee?: boolean;
+};
+
+export function buildStructuredSearchSpec(
+  rawQuery: string,
+  mode: SearchMode,
+  filters: DiscoveryFilters,
+): { valid: true; spec: StructuredSearchSpec } | { valid: false; error: string } {
+  let base = rawQuery.trim();
+  const extraQualifiers: string[] = [];
+
+  if (filters.language) {
+    base = base.replace(/(?:^|\s)language:[^\s]+/gi, " ").trim();
+  }
+
+  if (mode === "repositories") {
+    const topic = filters.topic.trim().toLowerCase();
+    if (topic && !TOPIC_REGEX.test(topic)) {
+      return {
+        valid: false,
+        error: "Topic must use lowercase letters, numbers, and hyphens (max 50 chars).",
+      };
+    }
+    if (filters.minStars) {
+      base = base.replace(/(?:^|\s)stars:[^\s]+/gi, " ").trim();
+    }
+    if (filters.goodFirstIssuesOnly && !/\bgood-first-issues:/i.test(base)) {
+      extraQualifiers.push("good-first-issues:>0");
+    }
+    if (filters.helpWantedOnly && !/\bhelp-wanted-issues:/i.test(base)) {
+      extraQualifiers.push("help-wanted-issues:>0");
+    }
+
+    const active = hasActiveFilters(filters, mode);
+    const effectiveQ = [base, ...extraQualifiers].filter(Boolean).join(" ").trim() || (active ? "is:public" : "");
+    const validated = validateSearchQuery(effectiveQ);
+    if (!validated.valid) {
+      return validated;
+    }
+
+    const parsedStars = filters.minStars ? Number.parseInt(filters.minStars, 10) : undefined;
+    return {
+      valid: true,
+      spec: {
+        query: validated.query,
+        language: filters.language || undefined,
+        topic: topic || undefined,
+        minStars:
+          typeof parsedStars === "number" && Number.isFinite(parsedStars)
+            ? parsedStars
+            : undefined,
+        excludeArchived: filters.excludeArchived || undefined,
+      },
+    };
+  }
+
+  const repo = filters.repo.trim();
+  if (repo && !REPOSITORY_REGEX.test(repo)) {
+    return {
+      valid: false,
+      error: "Repository filter must be in owner/name format (for example, tiangolo/fastapi).",
+    };
+  }
+
+  const requestedLabels = collectRequestedLabels(filters);
+  if (requestedLabels.length > MAX_ISSUE_LABELS) {
+    return {
+      valid: false,
+      error: `Select at most ${MAX_ISSUE_LABELS} issue labels at a time.`,
+    };
+  }
+
+  const active = hasActiveFilters(filters, mode);
+  const effectiveQ = base || (active ? "is:open" : "");
+  const validated = validateSearchQuery(effectiveQ);
+  if (!validated.valid) {
+    return validated;
+  }
+
+  return {
+    valid: true,
+    spec: {
+      query: validated.query,
+      language: filters.language || undefined,
+      labels: requestedLabels.length > 0 ? requestedLabels : undefined,
+      repo: repo || undefined,
+      noAssignee: filters.noAssignee || undefined,
+    },
+  };
 }

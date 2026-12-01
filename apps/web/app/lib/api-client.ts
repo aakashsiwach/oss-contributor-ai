@@ -11,6 +11,7 @@ import {
   type CreateOpportunityRequest,
   normalizeSavedOpportunity,
   normalizeSavedOpportunityList,
+  type OpportunityType,
   type SavedOpportunity,
   type SavedOpportunityListResponse,
 } from "./opportunities";
@@ -20,7 +21,11 @@ export class ApiClientError extends Error {
   readonly isRateLimit: boolean;
   readonly retryAfterSeconds: number | null;
   readonly isConflict: boolean;
+  readonly existingId: string | null;
   readonly isNotFound: boolean;
+  readonly isServiceUnavailable: boolean;
+  readonly isTimeout: boolean;
+  readonly isNetworkError: boolean;
 
   constructor(
     message: string,
@@ -28,6 +33,8 @@ export class ApiClientError extends Error {
       status?: number | null;
       isRateLimit?: boolean;
       retryAfterSeconds?: number | null;
+      existingId?: string | null;
+      isNetworkError?: boolean;
     },
   ) {
     super(message);
@@ -36,13 +43,23 @@ export class ApiClientError extends Error {
     this.isRateLimit = Boolean(options?.isRateLimit);
     this.retryAfterSeconds = options?.retryAfterSeconds ?? null;
     this.isConflict = this.status === 409;
+    this.existingId = options?.existingId ?? null;
     this.isNotFound = this.status === 404 || this.status === 405;
+    this.isServiceUnavailable = this.status === 503;
+    this.isTimeout = this.status === 504;
+    this.isNetworkError = Boolean(options?.isNetworkError);
   }
 }
 
 export type ApiClientOptions = {
   baseUrl?: string;
   fetchImpl?: typeof fetch;
+};
+
+export type ListOpportunitiesParams = {
+  page?: number;
+  perPage?: number;
+  type?: OpportunityType;
 };
 
 export type ApiClient = {
@@ -55,7 +72,10 @@ export type ApiClient = {
     params: Omit<SearchRequestParams, "mode">,
     signal?: AbortSignal,
   ) => Promise<SearchResult<Issue>>;
-  listOpportunities: (signal?: AbortSignal) => Promise<SavedOpportunityListResponse>;
+  listOpportunities: (
+    paramsOrSignal?: ListOpportunitiesParams | AbortSignal,
+    signal?: AbortSignal,
+  ) => Promise<SavedOpportunityListResponse>;
   createOpportunity: (
     payload: CreateOpportunityRequest,
     signal?: AbortSignal,
@@ -72,6 +92,17 @@ export function resolveApiBaseUrl(configuredBase?: string): string {
   return cleaned || DEFAULT_API_BASE;
 }
 
+function formatNetworkFailureMessage(err: unknown, fallbackContext: string): string {
+  const raw = err instanceof Error ? err.message : "";
+  if (
+    err instanceof TypeError ||
+    /failed to fetch|networkerror|load failed|fetch failed|econnrefused/i.test(raw)
+  ) {
+    return `Network error while contacting the API for ${fallbackContext}. Verify the backend is running, your internet connection is active, and CORS allows this origin.`;
+  }
+  return raw || `Unable to reach the API for ${fallbackContext}.`;
+}
+
 async function parseErrorResponse(
   response: Response,
   fallbackContext: string,
@@ -83,10 +114,30 @@ async function parseErrorResponse(
     response.headers.get("Retry-After"),
   );
 
+  const existingId =
+    payload &&
+    typeof payload === "object" &&
+    "existing_id" in payload &&
+    typeof (payload as { existing_id?: unknown }).existing_id === "string"
+      ? ((payload as { existing_id: string }).existing_id || null)
+      : null;
+
   if (response.status === 409 && parsed.message.startsWith("Search failed")) {
     return new ApiClientError("This opportunity is already saved.", {
       status: response.status,
+      existingId,
     });
+  }
+
+  if (response.status === 503) {
+    const fallback503 =
+      "Saved opportunities storage is temporarily unavailable (503). Discovery search remains available.";
+    return new ApiClientError(
+      parsed.message.startsWith("Search failed")
+        ? fallback503
+        : `${parsed.message} Discovery search remains available.`,
+      { status: response.status },
+    );
   }
 
   if (
@@ -107,6 +158,7 @@ async function parseErrorResponse(
     status: response.status,
     isRateLimit: parsed.isRateLimit,
     retryAfterSeconds: parsed.retryAfterSeconds,
+    existingId,
   });
 }
 
@@ -126,9 +178,9 @@ async function requestJson(
     if (err instanceof Error && err.name === "AbortError") {
       throw err;
     }
-    throw new ApiClientError(
-      err instanceof Error ? err.message : `Unable to reach the API for ${fallbackContext}.`,
-    );
+    throw new ApiClientError(formatNetworkFailureMessage(err, fallbackContext), {
+      isNetworkError: true,
+    });
   }
 
   if (!response.ok) {
@@ -146,6 +198,15 @@ async function requestJson(
       status: response.status,
     });
   }
+}
+
+function isAbortSignal(value: unknown): value is AbortSignal {
+  return Boolean(
+    value &&
+      typeof value === "object" &&
+      "aborted" in value &&
+      typeof (value as AbortSignal).addEventListener === "function",
+  );
 }
 
 export function createApiClient(options?: ApiClientOptions): ApiClient {
@@ -173,8 +234,21 @@ export function createApiClient(options?: ApiClientOptions): ApiClient {
       return data as SearchResult<Issue>;
     },
 
-    async listOpportunities(signal) {
-      const url = `${baseUrl}/api/v1/opportunities`;
+    async listOpportunities(paramsOrSignal, maybeSignal) {
+      const params: ListOpportunitiesParams = isAbortSignal(paramsOrSignal)
+        ? {}
+        : paramsOrSignal ?? {};
+      const signal = isAbortSignal(paramsOrSignal) ? paramsOrSignal : maybeSignal;
+
+      const searchParams = new URLSearchParams({
+        page: String(params.page ?? 1),
+        per_page: String(params.perPage ?? 100),
+      });
+      if (params.type) {
+        searchParams.set("type", params.type);
+      }
+
+      const url = `${baseUrl}/api/v1/opportunities?${searchParams.toString()}`;
       const data = await requestJson(
         fetchImpl,
         url,
@@ -231,9 +305,9 @@ export function createApiClient(options?: ApiClientOptions): ApiClient {
         if (err instanceof Error && err.name === "AbortError") {
           throw err;
         }
-        throw new ApiClientError(
-          err instanceof Error ? err.message : "Unable to reach the API to remove opportunity.",
-        );
+        throw new ApiClientError(formatNetworkFailureMessage(err, "Remove opportunity"), {
+          isNetworkError: true,
+        });
       }
 
       if (!response.ok) {

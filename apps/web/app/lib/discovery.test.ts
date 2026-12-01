@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   buildSearchUrl,
+  buildStructuredSearchSpec,
   composeDiscoveryQuery,
   computeMaxPage,
   countActiveFilters,
@@ -148,13 +149,84 @@ test("sanitizeLabelFilter, countActiveFilters, and hasActiveFilters track mode-s
     ...DEFAULT_DISCOVERY_FILTERS,
     language: "rust",
     minStars: "1000",
+    topic: "cli",
+    excludeArchived: true,
     goodFirstIssuesOnly: true,
     labels: ["good first issue", "help wanted"],
     customLabel: "bug",
+    repo: "tiangolo/fastapi",
+    noAssignee: true,
   };
 
-  assert.equal(countActiveFilters(filters, "repositories"), 3);
-  assert.equal(countActiveFilters(filters, "issues"), 4);
+  assert.equal(countActiveFilters(filters, "repositories"), 5);
+  assert.equal(countActiveFilters(filters, "issues"), 6);
   assert.equal(hasActiveFilters(DEFAULT_DISCOVERY_FILTERS, "issues"), false);
   assert.equal(hasActiveFilters(filters, "issues"), true);
+});
+
+test("buildSearchUrl and buildStructuredSearchSpec encode backend filter params and validate constraints", () => {
+  const repoSpec = buildStructuredSearchSpec("language:python stars:>100 web", "repositories", {
+    ...DEFAULT_DISCOVERY_FILTERS,
+    language: "typescript",
+    minStars: "500",
+    topic: "FastAPI",
+    excludeArchived: true,
+  });
+  assert.equal(repoSpec.valid, true);
+  if (repoSpec.valid) {
+    const url = buildSearchUrl("http://localhost:8000", {
+      ...repoSpec.spec,
+      mode: "repositories",
+      page: 1,
+      perPage: 10,
+      sort: "stars",
+      order: "desc",
+    });
+    assert.equal(
+      url,
+      "http://localhost:8000/api/v1/github/repositories?q=web&per_page=10&page=1&sort=stars&order=desc&language=typescript&topic=fastapi&min_stars=500&exclude_archived=true",
+    );
+  }
+
+  const issueSpec = buildStructuredSearchSpec("", "issues", {
+    ...DEFAULT_DISCOVERY_FILTERS,
+    language: "python",
+    labels: ["good first issue", "bug"],
+    repo: "tiangolo/fastapi",
+    noAssignee: true,
+  });
+  assert.equal(issueSpec.valid, true);
+  if (issueSpec.valid) {
+    const url = buildSearchUrl("http://localhost:8000", {
+      ...issueSpec.spec,
+      mode: "issues",
+      page: 1,
+      perPage: 10,
+      sort: "updated",
+      order: "desc",
+    });
+    assert.equal(
+      url,
+      "http://localhost:8000/api/v1/github/issues?q=is%3Aopen&per_page=10&page=1&sort=updated&order=desc&language=python&label=good+first+issue&label=bug&repo=tiangolo%2Ffastapi&no_assignee=true",
+    );
+  }
+
+  const badTopic = buildStructuredSearchSpec("fastapi", "repositories", {
+    ...DEFAULT_DISCOVERY_FILTERS,
+    topic: "bad topic!",
+  });
+  assert.equal(badTopic.valid, false);
+
+  const badRepo = buildStructuredSearchSpec("bug", "issues", {
+    ...DEFAULT_DISCOVERY_FILTERS,
+    repo: "not-a-valid-repo",
+  });
+  assert.equal(badRepo.valid, false);
+
+  const tooManyLabels = buildStructuredSearchSpec("bug", "issues", {
+    ...DEFAULT_DISCOVERY_FILTERS,
+    labels: ["a", "b", "c", "d", "e"],
+    customLabel: "f",
+  });
+  assert.equal(tooManyLabels.valid, false);
 });

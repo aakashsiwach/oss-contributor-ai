@@ -16,9 +16,14 @@ export type OpportunityCardProps = {
   savedAt?: string | null;
   isSaved?: boolean;
   isPending?: boolean;
+  isCheckingSaved?: boolean;
   pendingLabel?: string;
+  isConfirmingRemove?: boolean;
   onSave?: () => void;
   onRemove?: () => void;
+  onRequestConfirmRemove?: () => void;
+  onCancelConfirmRemove?: () => void;
+  onConfirmRemove?: () => void;
 };
 
 export default function OpportunityCard({
@@ -36,11 +41,25 @@ export default function OpportunityCard({
   savedAt,
   isSaved = false,
   isPending = false,
+  isCheckingSaved = false,
   pendingLabel,
+  isConfirmingRemove = false,
   onSave,
   onRemove,
+  onRequestConfirmRemove,
+  onCancelConfirmRemove,
+  onConfirmRemove,
 }: OpportunityCardProps) {
   const typeLabel = opportunityType === "repository" ? "Repository" : "Issue";
+  const saveBlocked = isPending || isCheckingSaved;
+
+  function handleRemoveClick() {
+    if (onRequestConfirmRemove) {
+      onRequestConfirmRemove();
+      return;
+    }
+    onRemove?.();
+  }
 
   return (
     <article className="result-card">
@@ -96,34 +115,77 @@ export default function OpportunityCard({
           {savedAt && <span>Saved {formatUpdatedDate(savedAt)}</span>}
         </div>
 
-        {(onSave || onRemove) && (
+        {(onSave || onRemove || onConfirmRemove) && (
           <div className="card-actions">
-            {isSaved && (
-              <span className="saved-pill" aria-label="Already saved">
+            {isSaved && !isConfirmingRemove && (
+              <span className="saved-pill" aria-label="Saved opportunity">
                 Saved
               </span>
             )}
+
             {!isSaved && onSave && (
               <button
                 type="button"
                 className="save-button"
-                disabled={isPending}
-                aria-busy={isPending}
+                disabled={saveBlocked}
+                aria-busy={saveBlocked}
                 onClick={onSave}
               >
-                {isPending ? pendingLabel ?? "Saving…" : "Save opportunity"}
+                {saveBlocked && <span className="spinner" aria-hidden="true" />}
+                <span>
+                  {isPending
+                    ? pendingLabel ?? "Saving…"
+                    : isCheckingSaved
+                      ? "Checking…"
+                      : "Save opportunity"}
+                </span>
               </button>
             )}
-            {onRemove && (isSaved || !onSave) && (
+
+            {(onRemove || onConfirmRemove) && (isSaved || !onSave) && !isConfirmingRemove && (
               <button
                 type="button"
                 className="remove-button"
                 disabled={isPending}
                 aria-busy={isPending}
-                onClick={onRemove}
+                onClick={handleRemoveClick}
               >
-                {isPending ? pendingLabel ?? "Removing…" : "Remove"}
+                {isPending && <span className="spinner" aria-hidden="true" />}
+                <span>{isPending ? pendingLabel ?? "Removing…" : "Remove"}</span>
               </button>
+            )}
+
+            {isConfirmingRemove && (
+              <div
+                className="confirm-remove-group"
+                role="group"
+                aria-label={`Confirm removing ${title}`}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape" && !isPending) {
+                    onCancelConfirmRemove?.();
+                  }
+                }}
+              >
+                <span className="confirm-prompt">Remove saved item?</span>
+                <button
+                  type="button"
+                  className="confirm-remove-button"
+                  disabled={isPending}
+                  aria-busy={isPending}
+                  onClick={onConfirmRemove ?? onRemove}
+                >
+                  {isPending && <span className="spinner" aria-hidden="true" />}
+                  <span>{isPending ? "Removing…" : "Confirm remove"}</span>
+                </button>
+                <button
+                  type="button"
+                  className="cancel-button"
+                  disabled={isPending}
+                  onClick={onCancelConfirmRemove}
+                >
+                  Cancel
+                </button>
+              </div>
             )}
           </div>
         )}

@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import GitHubConnectionStatus from "./github-connection-status";
 import OpportunityCard from "./opportunity-card";
 import SavedOpportunitiesPanel from "./saved-opportunities-panel";
+import ToastRegion from "./toast-region";
 import DiscoveryDashboard from "../discovery-dashboard";
 import type { SavedOpportunity } from "../lib/opportunities";
 
@@ -43,7 +44,7 @@ const SAMPLE_SAVED_ITEMS: SavedOpportunity[] = [
   },
 ];
 
-test("OpportunityCard renders repository/issue badges, save state, and pending duplicate-prevention state", () => {
+test("OpportunityCard renders save, checking lock, pending spinner, and inline delete confirmation", () => {
   const unsavedHtml = renderToStaticMarkup(
     React.createElement(OpportunityCard, {
       opportunityType: "repository",
@@ -63,6 +64,20 @@ test("OpportunityCard renders repository/issue badges, save state, and pending d
   assert.match(unsavedHtml, /Repository/);
   assert.match(unsavedHtml, /Save opportunity/);
   assert.match(unsavedHtml, /tiangolo\/fastapi/);
+
+  const checkingHtml = renderToStaticMarkup(
+    React.createElement(OpportunityCard, {
+      opportunityType: "repository",
+      title: "tiangolo/fastapi",
+      htmlUrl: "https://github.com/tiangolo/fastapi",
+      isSaved: false,
+      isCheckingSaved: true,
+      onSave: () => {},
+    }),
+  );
+  assert.match(checkingHtml, /Checking…/);
+  assert.match(checkingHtml, /disabled=""/);
+  assert.match(checkingHtml, /spinner/);
 
   const savedPendingHtml = renderToStaticMarkup(
     React.createElement(OpportunityCard, {
@@ -85,9 +100,26 @@ test("OpportunityCard renders repository/issue badges, save state, and pending d
   assert.match(savedPendingHtml, /Removing…/);
   assert.match(savedPendingHtml, /disabled=""/);
   assert.match(savedPendingHtml, /aria-busy="true"/);
+  assert.match(savedPendingHtml, /spinner/);
+
+  const confirmingHtml = renderToStaticMarkup(
+    React.createElement(OpportunityCard, {
+      opportunityType: "issue",
+      title: "Improve API error handling",
+      htmlUrl: "https://github.com/example/repo/issues/12",
+      isSaved: true,
+      isConfirmingRemove: true,
+      onConfirmRemove: () => {},
+      onCancelConfirmRemove: () => {},
+    }),
+  );
+  assert.match(confirmingHtml, /Remove saved item\?/);
+  assert.match(confirmingHtml, /Confirm remove/);
+  assert.match(confirmingHtml, /Cancel/);
+  assert.match(confirmingHtml, /Confirm removing Improve API error handling/);
 });
 
-test("SavedOpportunitiesPanel renders loading, error, empty, filtered empty, and populated states", () => {
+test("SavedOpportunitiesPanel renders loading, refreshing, error, empty CTA, filtered empty, and pagination states", () => {
   const baseProps = {
     items: [] as SavedOpportunity[],
     loading: false,
@@ -107,6 +139,16 @@ test("SavedOpportunitiesPanel renders loading, error, empty, filtered empty, and
   assert.match(loadingHtml, /Loading saved opportunities…/);
   assert.match(loadingHtml, /aria-busy="true"/);
 
+  const refreshingPopulatedHtml = renderToStaticMarkup(
+    React.createElement(SavedOpportunitiesPanel, {
+      ...baseProps,
+      items: SAMPLE_SAVED_ITEMS,
+      loading: true,
+    }),
+  );
+  assert.match(refreshingPopulatedHtml, /Syncing saved list…/);
+  assert.match(refreshingPopulatedHtml, /Improve API error handling/);
+
   const errorHtml = renderToStaticMarkup(
     React.createElement(SavedOpportunitiesPanel, {
       ...baseProps,
@@ -117,10 +159,15 @@ test("SavedOpportunitiesPanel renders loading, error, empty, filtered empty, and
   assert.match(errorHtml, /Retry loading/);
   assert.match(errorHtml, /404/);
 
-  const emptyHtml = renderToStaticMarkup(
-    React.createElement(SavedOpportunitiesPanel, baseProps),
+  const emptyWithCtaHtml = renderToStaticMarkup(
+    React.createElement(SavedOpportunitiesPanel, {
+      ...baseProps,
+      onBrowseStarter: () => {},
+    }),
   );
-  assert.match(emptyHtml, /No saved opportunities yet/);
+  assert.match(emptyWithCtaHtml, /No saved opportunities yet/);
+  assert.match(emptyWithCtaHtml, /Browse good first issues/);
+  assert.match(emptyWithCtaHtml, /Explore repositories/);
 
   const filteredEmptyHtml = renderToStaticMarkup(
     React.createElement(SavedOpportunitiesPanel, {
@@ -132,36 +179,55 @@ test("SavedOpportunitiesPanel renders loading, error, empty, filtered empty, and
   assert.match(filteredEmptyHtml, /No saved repositories/);
   assert.match(filteredEmptyHtml, /Show all saved opportunities/);
 
-  const errorFeedbackHtml = renderToStaticMarkup(
+  const paginatedHtml = renderToStaticMarkup(
     React.createElement(SavedOpportunitiesPanel, {
       ...baseProps,
       items: SAMPLE_SAVED_ITEMS,
-      feedback: { kind: "error", message: "Failed to remove opportunity." },
+      totalCount: 150,
+      onLoadMore: () => {},
     }),
   );
-  assert.match(errorFeedbackHtml, /Failed to remove opportunity\./);
-  assert.match(errorFeedbackHtml, /Dismiss/);
-
-  const populatedHtml = renderToStaticMarkup(
-    React.createElement(SavedOpportunitiesPanel, {
-      ...baseProps,
-      items: SAMPLE_SAVED_ITEMS,
-      feedback: { kind: "success", message: 'Saved "Improve API error handling" to your opportunities.' },
-    }),
-  );
-  assert.match(populatedHtml, /Saved opportunities \(2\)/);
-  assert.match(populatedHtml, /Issues \(1\)/);
-  assert.match(populatedHtml, /Repositories \(1\)/);
-  assert.match(populatedHtml, /Improve API error handling/);
-  assert.match(populatedHtml, /tiangolo\/fastapi/);
-  assert.match(populatedHtml, /role="status"/);
+  assert.match(paginatedHtml, /Saved opportunities \(150\)/);
+  assert.match(paginatedHtml, /Showing 2 of 150 saved opportunities/);
+  assert.match(paginatedHtml, /Load more saved/);
 });
 
-test("DiscoveryDashboard and GitHubConnectionStatus render discovery filters, saved panel, and auth readiness", () => {
+test("ToastRegion renders success status and retryable error alerts", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(ToastRegion, {
+      toasts: [
+        {
+          id: "t-1",
+          kind: "success",
+          message: 'Saved "tiangolo/fastapi" to your opportunities.',
+        },
+        {
+          id: "t-2",
+          kind: "error",
+          message: "Network error while contacting the API.",
+          actionLabel: "Retry",
+          onAction: () => {},
+        },
+      ],
+      onDismiss: () => {},
+    }),
+  );
+
+  assert.match(html, /role="status"/);
+  assert.match(html, /role="alert"/);
+  assert.match(html, /Saved &quot;tiangolo\/fastapi&quot; to your opportunities\./);
+  assert.match(html, /Network error while contacting the API\./);
+  assert.match(html, /Retry/);
+  assert.match(html, /Dismiss/);
+});
+
+test("DiscoveryDashboard and GitHubConnectionStatus render structured filters, saved panel, and auth readiness", () => {
   const dashboardHtml = renderToStaticMarkup(React.createElement(DiscoveryDashboard));
   assert.match(dashboardHtml, /Language/);
+  assert.match(dashboardHtml, /Repository/);
   assert.match(dashboardHtml, /Good first issue/);
   assert.match(dashboardHtml, /Help wanted/);
+  assert.match(dashboardHtml, /Unclaimed only/);
   assert.match(dashboardHtml, /Custom label/);
   assert.match(dashboardHtml, /Saved opportunities/);
 
