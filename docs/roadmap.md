@@ -2,7 +2,7 @@
 
 > This document is the source of truth for what OSS Contributor AI is intended to become, how the pieces fit together, and the order in which we will build them.
 
-**Current status (1 December 2026):** Planning foundation committed. The README, MIT license, and `.gitignore` exist. The application itself is not implemented yet. All future stage checkboxes must reflect verified, merged implementation—not intention.
+**Current status (1 December 2026):** The foundation and application scaffold are committed on `main`. A draft Stage 1 pull request (`#1`) adds read-only GitHub repository/issue search and a connected discovery dashboard on `stage-1/github-discovery`. CI has not yet reported a workflow run; implementation in the draft PR is not considered complete until reviewed, tested, and merged. Stage checkboxes reflect verified, merged work.
 
 ## 1. What we are building
 
@@ -68,7 +68,7 @@ GitHub discovery -> opportunity qualification -> repository context -> analysis 
 - [ ] Normalize and persist repository and issue metadata.
 - [ ] Add filters, pagination, rate-limit handling, and duplicate suppression.
 - [ ] Build a basic dashboard to browse and save opportunities.
-**Current status:** not started. The API and dashboard are only scaffolds; no GitHub authentication, search, filters, or persistence are implemented.
+**Current status:** draft PR #1 implements public repository search, open-issue search, normalized responses, query/page-size validation, and a dashboard connected to the API. Local frontend API configuration and development CORS settings are documented. Authentication, saved candidates, persistence, advanced filters/pagination, rate-limit handling, and verified CI remain pending. Do not mark the stage complete until PR #1 is reviewed, CI passes, and the remaining exit criteria are met.
 
 **Exit criteria:** a user can connect GitHub, search and filter public opportunities, save an issue, and revisit it. No AI code changes or PR creation in this stage.
 
