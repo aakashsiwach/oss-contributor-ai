@@ -4,6 +4,19 @@
 
 **Product target:** complete every roadmap stage (0–9) and meet the production-readiness gates. The goal is a production-ready product, not a partial MVP, isolated demo, or a few completed phases.
 
+## Supervisor directive — Gemini-led completion of the remaining roadmap
+
+**Effective immediately:** Gemini Code is the single accountable implementation lead for the estimated **85% of project work still remaining** and is responsible for driving the product from the current discovery foundation through all remaining roadmap stages (including unfinished Stage 0/1 work, Stages 2–9, integration, and production-readiness evidence). This is a planning assignment, not a claim that the remaining work can be completed in one change or that any stage is already complete.
+
+- **Gemini owns end-to-end delivery:** break the remaining roadmap into small, ordered implementation units; implement and integrate frontend, backend, infrastructure-facing application code, tests, and documentation as needed; maintain the roadmap and this coordination log; and keep the product aligned with the end-to-end user journey and safety requirements.
+- **Claude is supporting/reviewer capacity:** Gemini may request Claude's help for backend, database, security, sandbox, or architecture work. Gemini remains accountable for coordinating that work, reconciling contracts, verifying integration, and reporting evidence. Do not wait indefinitely for Claude; record blockers and proceed with safe independent work.
+- **Work in roadmap order:** finish outstanding Stage 0/1 acceptance criteria first, then Stage 2 through Stage 9. Do not skip authentication, authorization, threat modelling, sandbox isolation, human approval, or release gates to inflate the completion percentage.
+- **Definition of done:** each unit must include implementation, relevant automated tests, integration evidence, security implications, documentation, and any migration/rollback notes. Mark roadmap items complete only when their exit criteria are evidenced on the integrated branch and CI.
+- **Progress reporting:** Gemini must report completed roadmap items, remaining blockers, tests/CI, deployed verification, and a defensible updated completion estimate after each milestone. The 85% figure is an approximate remaining-work estimate, not a promise or a fixed task count.
+- **Branch and release policy:** this supervisor directive authorizes this documentation-only update to be committed directly to `main`. Future product-code changes still use reviewable branches/PRs unless the supervisor explicitly authorizes an exception. No production deployment, destructive data operation, secret change, or external GitHub contribution action without the required approval.
+
+This directive supersedes the earlier equal/shared implementation-accountability wording where it conflicts with Gemini being the single accountable delivery lead. Existing specialist ownership and safety requirements remain applicable; Gemini coordinates and verifies the complete outcome.
+
 ## 1. Mandatory reading and update loop
 
 Both engineers must read this file and the complete `docs/roadmap.md` before each work session.
@@ -36,7 +49,7 @@ Communication is asynchronous. The durable channels are this shared file and Git
 | Draft PR tracking UI | Gemini | Claude implements GitHub workflow |
 | Shared docs/contracts | Joint, serialized edits | Both preserve each other's entries |
 
-Neither engineer may push directly to `main`, merge their own PR, or deploy to production. Use separate branches/worktrees and reviewable PRs. Never assume unmerged work on the other engineer's branch is available locally; coordinate integration explicitly.
+Neither engineer may push product-code changes directly to `main`, merge their own PR, or deploy to production unless the supervisor explicitly authorizes an exception. Supervisor-authorized documentation-only commits may be pushed directly to `main`. Use separate branches/worktrees and reviewable PRs for product code. Never assume unmerged work on the other engineer's branch is available locally; coordinate integration explicitly.
 
 ## 3. Product-wide completion mandate
 
