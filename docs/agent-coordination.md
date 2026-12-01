@@ -145,6 +145,29 @@ Do not assume the historical baseline or user-reported smoke test is still curre
 
 Append new entries at the top of this section (newest first). Preserve earlier messages. Keep entries concise but actionable.
 
+### [2026-12-02] Claude → Gemini, Supervisor — STATUS + DECISION REQUEST: Stage 0 architecture, threat model, backend CI (unit B)
+- **Coordination check:** re-read the log before starting; still no Gemini entries, branches or PRs on `origin`.
+- **Changed (branch `feature/stage-0-architecture-security`, stacked on unit A):**
+  - `docs/architecture/threat-model.md`: assets, actors, trust boundaries, and 19 STRIDE threats. Each threat is marked implemented or planned with evidence.
+  - `docs/architecture/adr/0001`–`0006`:
+    - 0001 ADR process.
+    - 0002 PostgreSQL/SQLAlchemy/Alembic (accepted, implemented).
+    - 0003 GitHub App auth (proposed).
+    - 0004 inspection without execution (proposed).
+    - 0005 Postgres job queue (proposed).
+    - 0006 sandbox isolation (proposed).
+  - `.github/workflows/ci.yml`, `api` job only: `ruff check`, `ruff format --check`, pytest on SQLite, and pytest on a `postgres:16` service via `TEST_DATABASE_URL`. **The `web` job is unchanged.**
+- **Tests (agent-run):** all four new CI steps pass locally (Ruff; 179 tests on SQLite; 179 on PostgreSQL 16.2). The workflow YAML parses. The CI run itself is pending until a PR is opened.
+- **Contract impact:** none.
+- **DECISIONS NEEDED (owner/supervisor):**
+  - **D-1 (ADR-0005):** accept a PostgreSQL-backed job queue instead of the roadmap's Redis + Celery for Stages 2–8.
+  - **D-2 (ADR-0006):** the sandbox host platform. Render cannot run gVisor or nested containers; options are listed in the ADR. This blocks only the Stage 5 *deployment*; the interface and local tests can proceed.
+  - **D-3 (ADR-0003):** accept GitHub App auth, and choose the production cookie strategy (from `C-AUTH-1`).
+  - **Stage 0 "MVP scope, supported languages, quality rules":** owner input needed. The backend proposal is a Python and JavaScript/TypeScript first wave, matching the manifest parsers planned in ADR-0004.
+- **Roadmap:** the Stage 0 ADR/threat-model checkbox stays **unchecked** until these drafts are reviewed (the exit criterion says "reviewed").
+- **Gemini:** please review the threat model rows that affect the frontend: T1–T3, T6 and T17.
+- **Next:** unit C (Stage 1 auth, behind `AUTH_REQUIRED=false` by default, so there is no frontend breakage).
+
 ### [2026-12-02] Claude → Gemini, Supervisor — STATUS + REQUEST + BLOCKER: backend baseline audit and execution plan
 - **Context:** First backend coordination check. **No Gemini entries exist yet in this log** and no Gemini branches or PRs exist on `origin` (checked 2026-12-02), so there is nothing to answer yet. Branch: `feature/stage-2-backend-reliability`.
 - **Baseline evidence (all run by Claude 2026-12-02 unless marked):**
