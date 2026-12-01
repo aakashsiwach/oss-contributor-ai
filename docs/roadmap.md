@@ -2,7 +2,7 @@
 
 > This document is the source of truth for what OSS Contributor AI is intended to become, how the pieces fit together, and the order in which we will build them.
 
-**Current status (1 December 2026):** The foundation and application scaffold are committed on `main`. A draft Stage 1 pull request (`#1`) adds read-only GitHub repository/issue search and a connected discovery dashboard on `stage-1/github-discovery`. CI has not yet reported a workflow run; implementation in the draft PR is not considered complete until reviewed, tested, and merged. Stage checkboxes reflect verified, merged work.
+**Current status (2 December 2026, backend audit by Claude):** Stage 1 discovery, saved opportunities (PostgreSQL), and discovery filters are merged (#1, #4, #6, #7) and deployed. CI passes on `main` (run 46717635882, commit `4662f8b`). GitHub authentication is not implemented, so Stage 1 is still in progress. Stages 2–9 have not started. Stage checkboxes reflect verified, merged work; evidence is in `docs/agent-coordination.md`.
 
 ## 1. What we are building
 
@@ -57,18 +57,18 @@ GitHub discovery -> opportunity qualification -> repository context -> analysis 
 - [x] Add MIT license and Python/Node `.gitignore`.
 - [ ] Agree on MVP scope, supported languages, and contribution quality rules.
 - [ ] Write architecture decision records and a threat model.
-- [x] Add the initial monorepo-style frontend/backend scaffold, environment template, Dockerfile, and CI workflow (workflow execution still needs verification).
+- [x] Add the initial monorepo-style frontend/backend scaffold, environment template, Dockerfile, and CI workflow (CI verified passing on `main`, run 46717635882).
 **Exit criteria:** a reviewed scope, architecture, security model, reproducible development setup, and passing CI. The scaffold is committed; the stage remains in progress until CI passes and the threat model is documented.
 
 ### Stage 1 — GitHub connection and opportunity discovery (first working milestone)
-- [ ] Create FastAPI service and basic health endpoint.
+- [x] Create FastAPI service and basic health endpoint.
 - [ ] Implement GitHub authentication using least-privilege scopes; do not store raw tokens in logs or agent prompts.
-- [ ] Search public repositories by language, topic, and activity.
-- [ ] Search open issues with labels such as good first issue, help wanted, and bug.
-- [ ] Normalize and persist repository and issue metadata.
-- [ ] Add filters, pagination, rate-limit handling, and duplicate suppression.
+- [x] Search public repositories by language, topic, and activity.
+- [x] Search open issues with labels such as good first issue, help wanted, and bug.
+- [x] Normalize and persist repository and issue metadata (normalized search results; metadata persisted when an opportunity is saved).
+- [x] Add filters, pagination, rate-limit handling, and duplicate suppression.
 - [ ] Build a basic dashboard to browse and save opportunities.
-**Current status:** draft PR #1 implements public repository search, open-issue search, normalized responses, query/page-size validation, and a dashboard connected to the API. Local frontend API configuration and development CORS settings are documented. Authentication, saved candidates, persistence, advanced filters/pagination, rate-limit handling, and verified CI remain pending. Do not mark the stage complete until PR #1 is reviewed, CI passes, and the remaining exit criteria are met.
+**Current status (2 December 2026):** Backend verified in production (`/health`, repository/issue search with filters, and saved-opportunity list/get/404/422 probed read-only). The dashboard save flow was reported working by the owner but has not yet been verified by the frontend engineer. **Open:** GitHub authentication, and per-user ownership of saved opportunities; today the saved list is shared and writable by anyone. The stage is incomplete until a user can connect GitHub and save and revisit their own opportunities.
 
 **Exit criteria:** a user can connect GitHub, search and filter public opportunities, save an issue, and revisit it. No AI code changes or PR creation in this stage.
 
