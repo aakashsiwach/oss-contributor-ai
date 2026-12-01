@@ -1,0 +1,179 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { ApiClientError, createApiClient, resolveApiBaseUrl } from "./api-client";
+
+test("resolveApiBaseUrl normalizes configured URLs and avoids trailing slashes", () => {
+  assert.equal(resolveApiBaseUrl("http://127.0.0.1:8000///"), "http://127.0.0.1:8000");
+  assert.equal(resolveApiBaseUrl("  https://api.example.com/  "), "https://api.example.com");
+});
+
+test("API client searches repositories and issues and surfaces 429 rate-limit metadata", async () => {
+  const calls: { url: string; method?: string }[] = [];
+  const client = createApiClient({
+    baseUrl: "http://localhost:8000/",
+    fetchImpl: async (input, init) => {
+      calls.push({ url: String(input), method: init?.method });
+      if (String(input).includes("/repositories")) {
+        return new Response(
+          JSON.stringify({
+            total_count: 1,
+            page: 1,
+            per_page: 10,
+            incomplete_results: false,
+            items: [
+              {
+                id: 101,
+                full_name: "tiangolo/fastapi",
+                description: "FastAPI",
+                html_url: "https://github.com/tiangolo/fastapi",
+                language: "Python",
+                stargazers_count: 80000,
+                open_issues_count: 42,
+                updated_at: "2026-12-01T10:00:00Z",
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+
+      return new Response(
+        JSON.stringify({ detail: "GitHub API rate limit exceeded. Retry after 30 seconds." }),
+        { status: 429, headers: { "Retry-After": "30" } },
+      );
+    },
+  });
+
+  const repos = await client.searchRepositories({
+    query: "fastapi",
+    page: 1,
+    perPage: 10,
+    sort: "stars",
+    order: "desc",
+  });
+  assert.equal(repos.items.length, 1);
+  assert.equal(
+    calls[0].url,
+    "http://localhost:8000/api/v1/github/repositories?q=fastapi&per_page=10&page=1&sort=stars&order=desc",
+  );
+
+  await assert.rejects(
+    () =>
+      client.searchIssues({
+        query: "good first issue",
+        page: 1,
+        perPage: 10,
+        sort: "updated",
+        order: "desc",
+      }),
+    (err: unknown) => {
+      assert.ok(err instanceof ApiClientError);
+      assert.equal(err.status, 429);
+      assert.equal(err.isRateLimit, true);
+      assert.equal(err.retryAfterSeconds, 30);
+      return true;
+    },
+  );
+});
+
+test("API client integrates saved opportunity list, create, duplicate 409, and delete endpoints", async () => {
+  const requests: { url: string; method: string; body?: string }[] = [];
+
+  const client = createApiClient({
+    baseUrl: "http://localhost:8000",
+    fetchImpl: async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      requests.push({
+        url,
+        method,
+        body: typeof init?.body === "string" ? init.body : undefined,
+      });
+
+      if (method === "GET" && url.endsWith("/api/v1/opportunities")) {
+        return new Response(
+          JSON.stringify({
+            total_count: 1,
+            items: [
+              {
+                id: "opp-1",
+                opportunity_type: "issue",
+                github_id: 5001,
+                title: "Improve API error handling",
+                repository_full_name: "example/repo",
+                html_url: "https://github.com/example/repo/issues/12",
+                labels: ["good first issue"],
+                comments: 3,
+                issue_number: 12,
+                updated_at: "2026-12-01T09:00:00Z",
+                saved_at: "2026-12-01T10:00:00Z",
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+
+      if (method === "POST" && url.endsWith("/api/v1/opportunities")) {
+        return new Response(JSON.stringify({ detail: "Opportunity already saved." }), {
+          status: 409,
+        });
+      }
+
+      if (method === "DELETE" && url.endsWith("/api/v1/opportunities/opp-1")) {
+        return new Response(null, { status: 204 });
+      }
+
+      return new Response(JSON.stringify({ detail: "Not found" }), { status: 404 });
+    },
+  });
+
+  const listed = await client.listOpportunities();
+  assert.equal(listed.items.length, 1);
+  assert.equal(listed.items[0].id, "opp-1");
+
+  await assert.rejects(
+    () =>
+      client.createOpportunity({
+        opportunity_type: "issue",
+        github_id: 5001,
+        title: "Improve API error handling",
+        repository_full_name: "example/repo",
+        html_url: "https://github.com/example/repo/issues/12",
+        description: null,
+        language: null,
+        stargazers_count: null,
+        issue_number: 12,
+        labels: ["good first issue"],
+        comments: 3,
+        updated_at: "2026-12-01T09:00:00Z",
+      }),
+    (err: unknown) => {
+      assert.ok(err instanceof ApiClientError);
+      assert.equal(err.status, 409);
+      assert.equal(err.isConflict, true);
+      return true;
+    },
+  );
+
+  await client.deleteOpportunity("opp-1");
+  assert.equal(requests[2].method, "DELETE");
+  assert.equal(requests[2].url, "http://localhost:8000/api/v1/opportunities/opp-1");
+});
+
+test("API client surfaces missing backend endpoints honestly without fake success", async () => {
+  const client = createApiClient({
+    baseUrl: "http://localhost:8000",
+    fetchImpl: async () => new Response(null, { status: 404 }),
+  });
+
+  await assert.rejects(
+    () => client.listOpportunities(),
+    (err: unknown) => {
+      assert.ok(err instanceof ApiClientError);
+      assert.equal(err.isNotFound, true);
+      assert.equal(err.status, 404);
+      return true;
+    },
+  );
+});
