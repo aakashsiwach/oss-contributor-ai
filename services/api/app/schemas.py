@@ -394,3 +394,17 @@ class RepoContextListResponse(BaseModel):
     page: int = Field(default=1, ge=1)
     per_page: int = Field(default=20, ge=1, le=100)
     items: list[RepoContextResponse]
+
+
+# --- Authentication -------------------------------------------------------------------
+
+
+class AuthConfigResponse(BaseModel):
+    enabled: bool
+    required: bool
+
+
+class UserResponse(BaseModel):
+    id: uuid.UUID
+    github_login: str
+    avatar_url: str | None = None

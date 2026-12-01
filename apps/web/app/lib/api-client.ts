@@ -1,4 +1,8 @@
 import {
+  type AuthConfig,
+  type AuthenticatedUser,
+} from "./auth";
+import {
   buildSearchUrl,
   DEFAULT_API_BASE,
   extractErrorMessage,
@@ -25,10 +29,17 @@ import {
   type RepoContextListResponse,
 } from "./intelligence";
 
+export const CSRF_HEADER_NAME = "X-Requested-With";
+export const CSRF_HEADER_VALUE = "oss-contributor-ai";
+
+const STATE_CHANGING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
 export class ApiClientError extends Error {
   readonly status: number | null;
   readonly isRateLimit: boolean;
   readonly retryAfterSeconds: number | null;
+  readonly isUnauthorized: boolean;
+  readonly isForbidden: boolean;
   readonly isConflict: boolean;
   readonly existingId: string | null;
   readonly isNotFound: boolean;
@@ -51,6 +62,8 @@ export class ApiClientError extends Error {
     this.status = options?.status ?? null;
     this.isRateLimit = Boolean(options?.isRateLimit);
     this.retryAfterSeconds = options?.retryAfterSeconds ?? null;
+    this.isUnauthorized = this.status === 401;
+    this.isForbidden = this.status === 403;
     this.isConflict = this.status === 409;
     this.existingId = options?.existingId ?? null;
     this.isNotFound = this.status === 404 || this.status === 405;
@@ -109,9 +122,16 @@ export type ApiClient = {
   ) => Promise<RepoContextListResponse>;
   getContext: (id: string, signal?: AbortSignal) => Promise<RepoContextBundle>;
   deleteContext: (id: string, signal?: AbortSignal) => Promise<void>;
+  getAuthConfig: (signal?: AbortSignal) => Promise<AuthConfig>;
+  getCurrentUser: (signal?: AbortSignal) => Promise<AuthenticatedUser | null>;
+  logout: (signal?: AbortSignal) => Promise<void>;
+  getGitHubLoginUrl: () => string;
 };
 
 export function resolveApiBaseUrl(configuredBase?: string): string {
+  if (configuredBase === undefined && process.env.NEXT_PUBLIC_USE_API_PROXY === "true") {
+    return "";
+  }
   const rawBase =
     configuredBase !== undefined
       ? configuredBase
@@ -168,6 +188,19 @@ async function parseErrorResponse(
     );
   }
 
+  if (response.status === 401 && parsed.message.startsWith("Search failed")) {
+    return new ApiClientError("Authentication required. Please sign in with GitHub.", {
+      status: response.status,
+    });
+  }
+
+  if (response.status === 403 && parsed.message.startsWith("Search failed")) {
+    return new ApiClientError(
+      "Request could not be verified. Please refresh the page and try again.",
+      { status: response.status },
+    );
+  }
+
   if (
     (response.status === 404 || response.status === 405) &&
     parsed.message.startsWith("Search failed")
@@ -190,6 +223,43 @@ async function parseErrorResponse(
   });
 }
 
+function buildRequestInit(init: RequestInit): RequestInit {
+  const method = (init.method ?? "GET").toUpperCase();
+  const headers = new Headers(init.headers);
+  if (STATE_CHANGING_METHODS.has(method) && !headers.has(CSRF_HEADER_NAME)) {
+    headers.set(CSRF_HEADER_NAME, CSRF_HEADER_VALUE);
+  }
+  return {
+    cache: "no-store",
+    credentials: "include",
+    ...init,
+    headers,
+  };
+}
+
+async function requestVoid(
+  fetchImpl: typeof fetch,
+  url: string,
+  method: "POST" | "DELETE",
+  signal: AbortSignal | undefined,
+  fallbackContext: string,
+): Promise<void> {
+  let response: Response;
+  try {
+    response = await fetchImpl(url, buildRequestInit({ method, signal }));
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") {
+      throw err;
+    }
+    throw new ApiClientError(formatNetworkFailureMessage(err, fallbackContext), {
+      isNetworkError: true,
+    });
+  }
+  if (!response.ok) {
+    throw await parseErrorResponse(response, fallbackContext);
+  }
+}
+
 async function requestJson(
   fetchImpl: typeof fetch,
   url: string,
@@ -198,10 +268,7 @@ async function requestJson(
 ): Promise<unknown> {
   let response: Response;
   try {
-    response = await fetchImpl(url, {
-      cache: "no-store",
-      ...init,
-    });
+    response = await fetchImpl(url, buildRequestInit(init));
   } catch (err) {
     if (err instanceof Error && err.name === "AbortError") {
       throw err;
@@ -321,26 +388,13 @@ export function createApiClient(options?: ApiClientOptions): ApiClient {
       if (!trimmedId) {
         throw new ApiClientError("Cannot delete a saved opportunity without an ID.");
       }
-      const url = `${baseUrl}/api/v1/opportunities/${encodeURIComponent(trimmedId)}`;
-      let response: Response;
-      try {
-        response = await fetchImpl(url, {
-          method: "DELETE",
-          cache: "no-store",
-          signal,
-        });
-      } catch (err) {
-        if (err instanceof Error && err.name === "AbortError") {
-          throw err;
-        }
-        throw new ApiClientError(formatNetworkFailureMessage(err, "Remove opportunity"), {
-          isNetworkError: true,
-        });
-      }
-
-      if (!response.ok) {
-        throw await parseErrorResponse(response, "Remove opportunity");
-      }
+      await requestVoid(
+        fetchImpl,
+        `${baseUrl}/api/v1/opportunities/${encodeURIComponent(trimmedId)}`,
+        "DELETE",
+        signal,
+        "Remove opportunity",
+      );
     },
 
     async qualifyTarget(githubUrl, signal) {
@@ -444,26 +498,74 @@ export function createApiClient(options?: ApiClientOptions): ApiClient {
       if (!trimmedId) {
         throw new ApiClientError("Context ID is required.");
       }
-      const url = `${baseUrl}/api/v1/contexts/${encodeURIComponent(trimmedId)}`;
+      await requestVoid(
+        fetchImpl,
+        `${baseUrl}/api/v1/contexts/${encodeURIComponent(trimmedId)}`,
+        "DELETE",
+        signal,
+        "Remove repository context",
+      );
+    },
+
+    async getAuthConfig(signal) {
+      const url = `${baseUrl}/api/v1/auth/config`;
+      const data = await requestJson(fetchImpl, url, { method: "GET", signal }, "Auth config");
+      if (
+        !data ||
+        typeof data !== "object" ||
+        typeof (data as { enabled?: unknown }).enabled !== "boolean" ||
+        typeof (data as { required?: unknown }).required !== "boolean"
+      ) {
+        throw new ApiClientError("API returned an unexpected auth configuration response.");
+      }
+      return {
+        enabled: (data as AuthConfig).enabled,
+        required: (data as AuthConfig).required,
+      };
+    },
+
+    async getCurrentUser(signal) {
+      const url = `${baseUrl}/api/v1/auth/me`;
       let response: Response;
       try {
-        response = await fetchImpl(url, {
-          method: "DELETE",
-          cache: "no-store",
-          signal,
-        });
+        response = await fetchImpl(url, buildRequestInit({ method: "GET", signal }));
       } catch (err) {
         if (err instanceof Error && err.name === "AbortError") {
           throw err;
         }
-        throw new ApiClientError(
-          formatNetworkFailureMessage(err, "Remove repository context"),
-          { isNetworkError: true },
-        );
+        throw new ApiClientError(formatNetworkFailureMessage(err, "Current user session"), {
+          isNetworkError: true,
+        });
+      }
+      if (response.status === 401) {
+        return null;
       }
       if (!response.ok) {
-        throw await parseErrorResponse(response, "Remove repository context");
+        throw await parseErrorResponse(response, "Current user session");
       }
+      const data = (await response.json()) as Partial<AuthenticatedUser>;
+      if (!data || typeof data.id !== "string" || typeof data.github_login !== "string") {
+        throw new ApiClientError("API returned an unexpected user session response.");
+      }
+      return {
+        id: data.id,
+        github_login: data.github_login,
+        avatar_url: typeof data.avatar_url === "string" ? data.avatar_url : null,
+      };
+    },
+
+    async logout(signal) {
+      await requestVoid(
+        fetchImpl,
+        `${baseUrl}/api/v1/auth/logout`,
+        "POST",
+        signal,
+        "Sign out",
+      );
+    },
+
+    getGitHubLoginUrl() {
+      return `${baseUrl}/api/v1/auth/github/login`;
     },
   };
 }

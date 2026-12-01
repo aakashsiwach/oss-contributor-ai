@@ -18,6 +18,14 @@ uvicorn app.main:app --reload
 | `DATABASE_URL` | For saved opportunities | PostgreSQL URL, e.g. a Neon URL `postgresql://user:pass@host/db?sslmode=require`. `postgres://` and `postgresql://` are mapped to the psycopg 3 driver automatically. `sqlite:///./local.db` works for quick local experiments. When unset, `/api/v1/opportunities` returns `503` and discovery still works. |
 | `CORS_ORIGINS` | No | Comma-separated allowed origins |
 | `GITHUB_TOKEN` | No | Server-side token for higher GitHub search rate limits |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | For sign-in | GitHub App credentials (secret) |
+| `GITHUB_OAUTH_REDIRECT_URI` | For sign-in | Must exactly match the GitHub App callback, e.g. `https://<frontend>/api/v1/auth/github/callback` |
+| `FRONTEND_URL` | For sign-in | Where users land after sign-in or sign-out; also an allowed CSRF origin |
+| `TOKEN_ENCRYPTION_KEY` | For sign-in | Comma-separated Fernet keys; the first encrypts and all decrypt (rotation). Generate: `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Secret. |
+| `AUTH_REQUIRED` | No (default `false`) | `true` makes saved opportunities per-user and sign-in mandatory. Startup fails if sign-in is not fully configured. |
+| `SESSION_TTL_SECONDS` | No (default 7 days) | Absolute session lifetime, clamped to 5 min to 30 days |
+| `SESSION_COOKIE_SECURE` | No (default `true`) | Set `false` only for local plain-http development |
+| `SESSION_COOKIE_SAMESITE` | No (default `lax`) | `lax`, `strict` or `none` (`none` requires `Secure`) |
 | `GITHUB_API_URL`, `GITHUB_TIMEOUT_SECONDS` | No | Upstream overrides |
 
 An invalid `DATABASE_URL` scheme stops startup with an error that does not echo the URL.

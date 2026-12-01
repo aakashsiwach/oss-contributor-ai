@@ -8,6 +8,7 @@ import SavedOpportunitiesPanel from "./saved-opportunities-panel";
 import ContextWorkspace from "./context-workspace";
 import ToastRegion from "./toast-region";
 import DiscoveryDashboard from "../discovery-dashboard";
+import { formatAuthError } from "../lib/auth";
 import type { RepoContextBundle } from "../lib/intelligence";
 import type { SavedOpportunity } from "../lib/opportunities";
 
@@ -233,24 +234,51 @@ test("DiscoveryDashboard and GitHubConnectionStatus render structured filters, s
   assert.match(dashboardHtml, /Custom label/);
   assert.match(dashboardHtml, /Saved opportunities/);
 
-  const pendingAuthHtml = renderToStaticMarkup(React.createElement(GitHubConnectionStatus));
-  assert.match(pendingAuthHtml, /Public discovery/);
-  assert.match(pendingAuthHtml, /Connect GitHub \(planned\)/);
+  const defaultAuthHtml = renderToStaticMarkup(React.createElement(GitHubConnectionStatus));
+  assert.match(defaultAuthHtml, /Public discovery/);
+  assert.match(defaultAuthHtml, /GitHub auth status/);
+
+  const disconnectedHtml = renderToStaticMarkup(
+    React.createElement(GitHubConnectionStatus, {
+      integration: {
+        state: {
+          status: "disconnected",
+          user: null,
+          required: true,
+          note: "Sign in required",
+        },
+        loginUrl: "http://localhost:8000/api/v1/auth/github/login",
+      },
+    }),
+  );
+  assert.match(disconnectedHtml, /Sign-in required/);
+  assert.match(disconnectedHtml, /href="http:\/\/localhost:8000\/api\/v1\/auth\/github\/login"/);
+  assert.match(disconnectedHtml, /Sign in with GitHub/);
 
   const connectedAuthHtml = renderToStaticMarkup(
     React.createElement(GitHubConnectionStatus, {
       integration: {
         state: {
           status: "connected",
-          user: { login: "octocat" },
+          user: { login: "octocat", avatarUrl: "https://avatars.githubusercontent.com/u/1" },
           note: "Connected",
         },
         onDisconnect: () => {},
       },
     }),
   );
-  assert.match(connectedAuthHtml, /Connected as @octocat/);
-  assert.match(connectedAuthHtml, /Disconnect/);
+  assert.match(connectedAuthHtml, /@octocat/);
+  assert.match(connectedAuthHtml, /Sign out/);
+  assert.match(connectedAuthHtml, /https:\/\/avatars\.githubusercontent\.com\/u\/1/);
+
+  const errorDashboardHtml = renderToStaticMarkup(
+    React.createElement(DiscoveryDashboard, {
+      authErrorMessage: formatAuthError("access_denied"),
+      loginUrl: "/api/v1/auth/github/login",
+    }),
+  );
+  assert.match(errorDashboardHtml, /GitHub sign-in was cancelled/);
+  assert.match(errorDashboardHtml, /href="\/api\/v1\/auth\/github\/login"/);
 });
 
 test("OpportunityCard qualification panel and ContextWorkspace render readiness, untrusted docs, and OSV caveats", () => {

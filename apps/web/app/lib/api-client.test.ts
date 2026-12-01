@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ApiClientError, createApiClient, resolveApiBaseUrl } from "./api-client";
+import {
+  ApiClientError,
+  createApiClient,
+  CSRF_HEADER_NAME,
+  CSRF_HEADER_VALUE,
+  resolveApiBaseUrl,
+} from "./api-client";
+import { formatAuthError } from "./auth";
 
 test("resolveApiBaseUrl normalizes configured URLs and avoids trailing slashes", () => {
   assert.equal(resolveApiBaseUrl("http://127.0.0.1:8000///"), "http://127.0.0.1:8000");
@@ -345,4 +352,110 @@ test("API client integrates qualification and repository context inspection endp
 
   await client.deleteContext("ctx-1");
   assert.equal(calls[3].method, "DELETE");
+});
+
+test("API client handles C-AUTH-1 config, session, CSRF header, credentials, 401/403, and logout", async () => {
+  const recorded: {
+    url: string;
+    method: string;
+    credentials?: RequestCredentials;
+    csrf?: string | null;
+  }[] = [];
+
+  let meStatus = 200;
+  let logoutStatus = 204;
+
+  const client = createApiClient({
+    baseUrl: "http://localhost:8000",
+    fetchImpl: async (input, init) => {
+      const headers = new Headers(init?.headers);
+      recorded.push({
+        url: String(input),
+        method: init?.method ?? "GET",
+        credentials: init?.credentials,
+        csrf: headers.get(CSRF_HEADER_NAME),
+      });
+      const url = String(input);
+      if (url.endsWith("/api/v1/auth/config")) {
+        return new Response(JSON.stringify({ enabled: true, required: true }), { status: 200 });
+      }
+      if (url.endsWith("/api/v1/auth/me")) {
+        if (meStatus === 401) {
+          return new Response(JSON.stringify({ detail: "Authentication required." }), {
+            status: 401,
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            id: "user-1",
+            github_login: "octocat",
+            avatar_url: "https://avatars.githubusercontent.com/u/1",
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith("/api/v1/auth/logout")) {
+        if (logoutStatus === 403) {
+          return new Response(
+            JSON.stringify({ detail: "Missing or invalid CSRF protection header." }),
+            { status: 403 },
+          );
+        }
+        return new Response(null, { status: 204 });
+      }
+      if (url.includes("/api/v1/opportunities")) {
+        return new Response(JSON.stringify({ detail: "Authentication required." }), {
+          status: 401,
+        });
+      }
+      return new Response(null, { status: 404 });
+    },
+  });
+
+  assert.equal(
+    client.getGitHubLoginUrl(),
+    "http://localhost:8000/api/v1/auth/github/login",
+  );
+
+  const config = await client.getAuthConfig();
+  assert.deepEqual(config, { enabled: true, required: true });
+  assert.equal(recorded[0].credentials, "include");
+  assert.equal(recorded[0].csrf, null);
+
+  const user = await client.getCurrentUser();
+  assert.deepEqual(user, {
+    id: "user-1",
+    github_login: "octocat",
+    avatar_url: "https://avatars.githubusercontent.com/u/1",
+  });
+
+  meStatus = 401;
+  assert.equal(await client.getCurrentUser(), null);
+
+  await client.logout();
+  assert.equal(recorded[3].method, "POST");
+  assert.equal(recorded[3].credentials, "include");
+  assert.equal(recorded[3].csrf, CSRF_HEADER_VALUE);
+
+  logoutStatus = 403;
+  await assert.rejects(
+    () => client.logout(),
+    (err: unknown) => {
+      assert.ok(err instanceof ApiClientError);
+      assert.equal(err.isForbidden, true);
+      return true;
+    },
+  );
+
+  await assert.rejects(
+    () => client.listOpportunities(),
+    (err: unknown) => {
+      assert.ok(err instanceof ApiClientError);
+      assert.equal(err.isUnauthorized, true);
+      return true;
+    },
+  );
+
+  assert.match(formatAuthError("invalid_state") ?? "", /expired/i);
+  assert.equal(formatAuthError(null), null);
 });

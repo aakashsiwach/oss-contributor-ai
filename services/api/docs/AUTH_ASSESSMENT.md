@@ -1,6 +1,6 @@
 # GitHub Authentication: Architecture Assessment (Stage 1)
 
-Status: **assessment only, not implemented.** Implementation needs a GitHub App registration and credentials from the project owner (see [Blockers](#blockers)).
+Status: **implemented and tested with GitHub mocked** (branch `feature/stage-1-github-auth`; contract in `../API_CONTRACT.md` section 5). **Not deployed:** production needs the GitHub App registration and secrets listed in [Blockers](#blockers), and the frontend proxy (option (a)) before `AUTH_REQUIRED=true` can be set.
 
 ## 1. What authentication is for
 
