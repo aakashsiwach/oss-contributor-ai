@@ -225,3 +225,17 @@ class OpportunityListResponse(BaseModel):
 class OpportunityConflictResponse(BaseModel):
     detail: str
     existing_id: uuid.UUID
+
+
+# --- Authentication -------------------------------------------------------------------
+
+
+class AuthConfigResponse(BaseModel):
+    enabled: bool
+    required: bool
+
+
+class UserResponse(BaseModel):
+    id: uuid.UUID
+    github_login: str
+    avatar_url: str | None = None

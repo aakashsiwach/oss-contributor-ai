@@ -7,7 +7,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.config import load_settings
+from app.config import Settings, load_settings
+from app.crypto import TokenCipher
 from app.db import create_db_engine, create_session_factory
 from app.errors import (
     MaxBodySizeMiddleware,
@@ -15,6 +16,7 @@ from app.errors import (
     database_error_handler,
 )
 from app.github_client import build_timeout
+from app.routes.auth import router as auth_router
 from app.routes.github import router as github_router
 from app.routes.opportunities import router as opportunities_router
 from app.schemas import HealthResponse
@@ -22,9 +24,30 @@ from app.schemas import HealthResponse
 logger = logging.getLogger(__name__)
 
 
+class AuthConfigError(ValueError):
+    """Raised at startup when sign-in settings are inconsistent."""
+
+
+def build_token_cipher(settings: Settings) -> TokenCipher | None:
+    """Validate sign-in configuration and return the token cipher, failing fast."""
+    auth = settings.auth
+    if auth.auth_required and not auth.configured:
+        raise AuthConfigError(
+            "AUTH_REQUIRED=true needs GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, "
+            "GITHUB_OAUTH_REDIRECT_URI, FRONTEND_URL and TOKEN_ENCRYPTION_KEY."
+        )
+    if auth.cookie_samesite == "none" and not auth.cookie_secure:
+        raise AuthConfigError("SESSION_COOKIE_SAMESITE=none requires SESSION_COOKIE_SECURE=true.")
+    if not auth.configured:
+        logger.info("GitHub sign-in is not configured; /api/v1/auth/github/* returns 503.")
+        return None
+    return TokenCipher(auth.token_encryption_keys)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    settings = load_settings()
+    settings: Settings = getattr(app.state, "settings", None) or load_settings()
+    app.state.token_cipher = build_token_cipher(settings)
     engine = create_db_engine(settings.database_url) if settings.database_url else None
     if engine is None:
         logger.warning("DATABASE_URL is not set; saved-opportunity endpoints will return 503.")
@@ -54,16 +77,19 @@ def create_app() -> FastAPI:
     # are applied to the JSON 413/500 responses produced by the inner middleware.
     application.add_middleware(UnhandledErrorMiddleware)
     application.add_middleware(MaxBodySizeMiddleware)
+    application.state.settings = settings
     application.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
-        allow_credentials=False,
+        # Session cookies need credentialed CORS; never combine credentials with "*".
+        allow_credentials="*" not in settings.cors_origins,
         allow_methods=["GET", "POST", "DELETE"],
         allow_headers=["*"],
         expose_headers=["Retry-After", "Location"],
     )
     application.add_exception_handler(SQLAlchemyError, database_error_handler)
 
+    application.include_router(auth_router)
     application.include_router(github_router)
     application.include_router(opportunities_router)
 

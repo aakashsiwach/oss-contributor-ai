@@ -6,11 +6,11 @@ from sqlalchemy import (
     BigInteger,
     CheckConstraint,
     DateTime,
+    ForeignKey,
     Index,
     Integer,
     String,
     Text,
-    UniqueConstraint,
     Uuid,
     func,
     text,
@@ -22,21 +22,79 @@ from app.db import Base
 
 OPPORTUNITY_TYPES = ("repository", "issue")
 
+_OWNED = "user_id IS NOT NULL"
+_UNOWNED = "user_id IS NULL"
+
 
 def utcnow() -> datetime:
     return datetime.now(UTC)
 
 
-class SavedOpportunity(Base):
-    """A GitHub repository or issue the user saved from discovery.
+def _created_at() -> Mapped[datetime]:
+    return mapped_column(DateTime(timezone=True), default=utcnow, server_default=func.now())
 
-    ``github_id`` is GitHub's numeric id, which is unique per object type, so
-    ``(opportunity_type, github_id)`` identifies a GitHub object and prevents duplicates.
+
+def _updated_at() -> Mapped[datetime]:
+    return mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, server_default=func.now()
+    )
+
+
+class User(Base):
+    """A person who signed in with GitHub. Keyed by GitHub's stable numeric user id."""
+
+    __tablename__ = "users"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    github_user_id: Mapped[int] = mapped_column(BigInteger, unique=True)
+    github_login: Mapped[str] = mapped_column(String(100))
+    avatar_url: Mapped[str | None] = mapped_column(String(500))
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _updated_at()
+
+
+class GitHubCredential(Base):
+    """A user's GitHub tokens, encrypted with TOKEN_ENCRYPTION_KEY. Never returned by the API."""
+
+    __tablename__ = "github_credentials"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    access_token_encrypted: Mapped[str] = mapped_column(Text)
+    access_token_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    refresh_token_encrypted: Mapped[str | None] = mapped_column(Text)
+    refresh_token_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    scopes: Mapped[str] = mapped_column(String(500), default="", server_default="")
+    updated_at: Mapped[datetime] = _updated_at()
+
+
+class UserSession(Base):
+    """Server-side session. Only the SHA-256 of the cookie value is stored."""
+
+    __tablename__ = "user_sessions"
+    __table_args__ = (Index(None, "user_id"), Index(None, "expires_at"))
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"))
+    created_at: Mapped[datetime] = _created_at()
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, server_default=func.now()
+    )
+
+
+class SavedOpportunity(Base):
+    """A GitHub repository or issue saved from discovery.
+
+    ``github_id`` is GitHub's numeric id, unique per object type. Each owner can save a
+    GitHub object once. ``user_id`` is NULL for records saved while sign-in was not
+    required; those form one shared list with the same one-save-per-object rule.
     """
 
     __tablename__ = "saved_opportunities"
     __table_args__ = (
-        UniqueConstraint("opportunity_type", "github_id"),
         CheckConstraint(
             "opportunity_type IN ('repository', 'issue')",
             name="opportunity_type",
@@ -48,9 +106,29 @@ class SavedOpportunity(Base):
         ),
         Index(None, "created_at"),
         Index(None, "repository_full_name"),
+        Index(
+            "uq_saved_opportunities_owner_object",
+            "user_id",
+            "opportunity_type",
+            "github_id",
+            unique=True,
+            postgresql_where=text(_OWNED),
+            sqlite_where=text(_OWNED),
+        ),
+        Index(
+            "uq_saved_opportunities_shared_object",
+            "opportunity_type",
+            "github_id",
+            unique=True,
+            postgresql_where=text(_UNOWNED),
+            sqlite_where=text(_UNOWNED),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE")
+    )
     opportunity_type: Mapped[str] = mapped_column(String(20))
     github_id: Mapped[int] = mapped_column(BigInteger)
     github_url: Mapped[str] = mapped_column(String(500))
@@ -65,14 +143,5 @@ class SavedOpportunity(Base):
         server_default=text("'[]'"),
     )
     state: Mapped[str | None] = mapped_column(String(20))
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        default=utcnow,
-        server_default=func.now(),
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        default=utcnow,
-        onupdate=utcnow,
-        server_default=func.now(),
-    )
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _updated_at()

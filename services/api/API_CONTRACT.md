@@ -10,7 +10,7 @@ OpenAPI / Swagger UI: `http://localhost:8000/docs`
 ## CORS & Headers
 
 - Allowed origins are configured via `CORS_ORIGINS` (default: `http://localhost:3000,http://127.0.0.1:3000`).
-- Allowed HTTP methods: `GET`, `POST`, `DELETE`.
+- Allowed HTTP methods: `GET`, `POST`, `DELETE`. Credentials (cookies) are allowed for the listed origins; credentials are never enabled when `CORS_ORIGINS` contains `*`.
 - Exposed headers: `Retry-After` (sent on `429 Too Many Requests` when GitHub provides rate-limit timing) and `Location` (sent on `201`/`409` from `POST /api/v1/opportunities`).
 - `GITHUB_TOKEN` (optional server-side env var) increases GitHub Search API rate limits from 10 to 30 requests/minute without exposing credentials to the client.
 
@@ -262,6 +262,59 @@ Sorted newest first.
 
 ---
 
+## 5. Authentication (contract `C-AUTH-1`)
+
+GitHub sign-in uses the GitHub App web flow with PKCE and a server-side session cookie. GitHub tokens never reach the browser. Design: `docs/AUTH_ASSESSMENT.md`.
+
+### Rollout flag
+
+| `AUTH_REQUIRED` | Saved-opportunity behavior |
+| --- | --- |
+| `false` (default) | Unchanged: one shared list, no sign-in, no CSRF header needed. |
+| `true` | Every `/api/v1/opportunities*` call needs a session (`401` otherwise). Each user sees and modifies only their own records; another user's id returns `404`. `POST`/`DELETE` also need the CSRF header (`403` otherwise). Records saved while the flag was `false` are hidden, not deleted. Each user can save a given GitHub object once (`409`), and different users can save the same object. |
+
+### Browser requirements
+
+- Send every API request with `credentials: "include"`.
+- On every `POST`/`DELETE` while signed in, send the header `X-Requested-With: oss-contributor-ai`. If the browser sends an `Origin` header, it must be in `CORS_ORIGINS` or equal to `FRONTEND_URL`.
+- Start sign-in with a **top-level navigation** (a link or `window.location`) to `/api/v1/auth/github/login`, never with `fetch`.
+- The session cookie is `oca_session` (`HttpOnly`, `Path=/`, `SameSite=Lax` by default, `Secure` in production). The frontend cannot and need not read it.
+- In production, serve the API through the frontend's domain (a Next.js rewrite of `/api/*`) so the cookie is first-party (agreed option (a)).
+
+### `GET /api/v1/auth/config`
+
+`200 {"enabled": true, "required": false}`. `enabled` means sign-in is configured on the server; `required` reflects `AUTH_REQUIRED`. Use it to decide whether to show the sign-in UI.
+
+### `GET /api/v1/auth/github/login`
+
+`302` to GitHub's authorize page. Sets a short-lived (10 min) encrypted `oca_oauth` cookie holding `state` and the PKCE verifier. `503 {"detail": "GitHub sign-in is not configured on this server."}` when not configured.
+
+### `GET /api/v1/auth/github/callback`
+
+GitHub redirects here; the frontend never calls it directly. It always answers `302`:
+
+- Success: to `FRONTEND_URL`, with the `oca_session` cookie set.
+- Failure: to `FRONTEND_URL/?auth_error=<code>`, with no session.
+
+| `auth_error` | Meaning |
+| --- | --- |
+| `access_denied` | The user cancelled on GitHub. |
+| `invalid_state` | Missing, expired (>10 min), tampered or mismatched login state. Start again. |
+| `authorization_failed` | GitHub returned another authorization error. |
+| `exchange_failed` | GitHub rejected the code exchange. |
+| `identity_failed` | Could not read the GitHub profile. |
+| `github_unavailable` | GitHub could not be reached. |
+
+### `GET /api/v1/auth/me`
+
+`200 {"id": "uuid", "github_login": "octocat", "avatar_url": "https://..." | null}`, or `401 {"detail": "Authentication required."}`. Sent with `Cache-Control: no-store`.
+
+### `POST /api/v1/auth/logout`
+
+`204`; clears the cookie and revokes the session server-side. Requires the CSRF header when a session cookie is present (`403` otherwise). Idempotent: returns `204` when already signed out.
+
+---
+
 ## Error Format
 
 Every error response is JSON with a `detail` field, including unexpected server errors. `detail` is a string, except for request validation errors, where it is FastAPI's array of `{type, loc, msg, input, ...}` objects. Error responses carry CORS headers, so browsers can read them.
@@ -276,6 +329,8 @@ Every error response is JSON with a `detail` field, including unexpected server 
 
 | Status | Meaning | Notes |
 | --- | --- | --- |
+| `401` | Not signed in | `{"detail": "Authentication required."}`: `/auth/me`, and opportunity endpoints when `AUTH_REQUIRED=true`. |
+| `403` | CSRF check failed | Signed-in `POST`/`DELETE` without the `X-Requested-With: oss-contributor-ai` header, or with a disallowed `Origin`. |
 | `404` | Not found | Saved opportunity id does not exist. |
 | `409` | Duplicate | Saved opportunity already exists; body also contains `existing_id`. |
 | `413` | Payload too large | Request body over 64 KiB, rejected before parsing: `{"detail": "Request body is too large."}`. |

@@ -1,9 +1,40 @@
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 DEFAULT_CORS_ORIGINS = "http://localhost:3000,http://127.0.0.1:3000"
 DEFAULT_GITHUB_API_URL = "https://api.github.com"
+DEFAULT_GITHUB_OAUTH_URL = "https://github.com"
 DEFAULT_GITHUB_TIMEOUT_SECONDS = 15.0
+DEFAULT_SESSION_TTL_SECONDS = 7 * 24 * 3600
+MIN_SESSION_TTL_SECONDS = 300
+MAX_SESSION_TTL_SECONDS = 30 * 24 * 3600
+
+
+@dataclass(frozen=True)
+class AuthSettings:
+    """GitHub sign-in configuration. Secrets are excluded from ``repr``."""
+
+    client_id: str | None = None
+    client_secret: str | None = field(default=None, repr=False)
+    redirect_uri: str | None = None
+    frontend_url: str | None = None
+    token_encryption_keys: tuple[str, ...] = field(default=(), repr=False)
+    oauth_url: str = DEFAULT_GITHUB_OAUTH_URL
+    session_ttl_seconds: int = DEFAULT_SESSION_TTL_SECONDS
+    cookie_secure: bool = True
+    cookie_samesite: str = "lax"
+    auth_required: bool = False
+
+    @property
+    def configured(self) -> bool:
+        """True when every value needed for the sign-in flow is present."""
+        return bool(
+            self.client_id
+            and self.client_secret
+            and self.redirect_uri
+            and self.frontend_url
+            and self.token_encryption_keys
+        )
 
 
 @dataclass(frozen=True)
@@ -15,6 +46,7 @@ class Settings:
     github_token: str | None
     github_timeout_seconds: float
     database_url: str | None = None
+    auth: AuthSettings = field(default_factory=AuthSettings)
 
 
 def _parse_timeout(raw_value: str | None, default: float) -> float:
@@ -27,6 +59,49 @@ def _parse_timeout(raw_value: str | None, default: float) -> float:
     if parsed <= 0 or parsed > 60:
         return default
     return parsed
+
+
+def _parse_bool(raw_value: str | None, default: bool) -> bool:
+    if raw_value is None or not raw_value.strip():
+        return default
+    return raw_value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _parse_session_ttl(raw_value: str | None) -> int:
+    if not raw_value:
+        return DEFAULT_SESSION_TTL_SECONDS
+    try:
+        parsed = int(raw_value)
+    except ValueError:
+        return DEFAULT_SESSION_TTL_SECONDS
+    return min(max(parsed, MIN_SESSION_TTL_SECONDS), MAX_SESSION_TTL_SECONDS)
+
+
+def _optional(name: str) -> str | None:
+    value = os.getenv(name, "").strip()
+    return value or None
+
+
+def load_auth_settings() -> AuthSettings:
+    samesite = (os.getenv("SESSION_COOKIE_SAMESITE", "lax").strip().lower()) or "lax"
+    if samesite not in {"lax", "strict", "none"}:
+        samesite = "lax"
+    raw_keys = os.getenv("TOKEN_ENCRYPTION_KEY", "")
+    keys = tuple(key.strip() for key in raw_keys.split(",") if key.strip())
+    frontend_url = _optional("FRONTEND_URL")
+    oauth_url = (_optional("GITHUB_OAUTH_URL") or DEFAULT_GITHUB_OAUTH_URL).rstrip("/")
+    return AuthSettings(
+        client_id=_optional("GITHUB_CLIENT_ID"),
+        client_secret=_optional("GITHUB_CLIENT_SECRET"),
+        redirect_uri=_optional("GITHUB_OAUTH_REDIRECT_URI"),
+        frontend_url=frontend_url.rstrip("/") if frontend_url else None,
+        token_encryption_keys=keys,
+        oauth_url=oauth_url,
+        session_ttl_seconds=_parse_session_ttl(os.getenv("SESSION_TTL_SECONDS")),
+        cookie_secure=_parse_bool(os.getenv("SESSION_COOKIE_SECURE"), True),
+        cookie_samesite=samesite,
+        auth_required=_parse_bool(os.getenv("AUTH_REQUIRED"), False),
+    )
 
 
 def load_settings() -> Settings:
@@ -54,4 +129,5 @@ def load_settings() -> Settings:
         github_token=github_token,
         github_timeout_seconds=timeout,
         database_url=raw_database_url or None,
+        auth=load_auth_settings(),
     )

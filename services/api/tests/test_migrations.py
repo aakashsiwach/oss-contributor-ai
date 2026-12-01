@@ -1,13 +1,49 @@
+import uuid
+
 import pytest
 from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
-from sqlalchemy import inspect
+from sqlalchemy import Uuid, bindparam, inspect, text
 
 from app import models  # noqa: F401
 from app.db import Base, create_db_engine
 from tests.conftest import alembic_config
+
+OPPORTUNITY_COLUMNS = {
+    "id",
+    "user_id",
+    "opportunity_type",
+    "github_id",
+    "github_url",
+    "title",
+    "repository_full_name",
+    "issue_number",
+    "description",
+    "language",
+    "labels",
+    "state",
+    "created_at",
+    "updated_at",
+}
+
+
+def _insert_opportunity(connection, *, user_id: str | None = None, github_id: int = 1) -> str:  # type: ignore[no-untyped-def]
+    opportunity_id = uuid.uuid4()
+    columns = "id, opportunity_type, github_id, github_url, title, repository_full_name"
+    values = ":id, 'repository', :gid, 'https://github.com/a/b', 'a/b', 'a/b'"
+    params: dict[str, object] = {"id": opportunity_id, "gid": github_id}
+    if user_id is not None:
+        columns += ", user_id"
+        values += ", :uid"
+        params["uid"] = uuid.UUID(user_id)
+    statement = text(f"INSERT INTO saved_opportunities ({columns}) VALUES ({values})")
+    statement = statement.bindparams(bindparam("id", type_=Uuid()))
+    if user_id is not None:
+        statement = statement.bindparams(bindparam("uid", type_=Uuid()))
+    connection.execute(statement, params)
+    return str(opportunity_id)
 
 
 def test_single_migration_head() -> None:
@@ -21,38 +57,97 @@ def test_upgrade_creates_schema_matching_models(database_url: str) -> None:
     engine = create_db_engine(database_url)
     try:
         inspector = inspect(engine)
-        assert "saved_opportunities" in inspector.get_table_names()
-
-        columns = {column["name"] for column in inspector.get_columns("saved_opportunities")}
-        assert columns == {
-            "id",
-            "opportunity_type",
-            "github_id",
-            "github_url",
-            "title",
-            "repository_full_name",
-            "issue_number",
-            "description",
-            "language",
-            "labels",
-            "state",
-            "created_at",
-            "updated_at",
-        }
-        unique_constraints = inspector.get_unique_constraints("saved_opportunities")
-        assert any(
-            constraint["column_names"] == ["opportunity_type", "github_id"]
-            for constraint in unique_constraints
+        assert {"saved_opportunities", "users", "github_credentials", "user_sessions"} <= set(
+            inspector.get_table_names()
         )
-        index_names = {index["name"] for index in inspector.get_indexes("saved_opportunities")}
+        columns = {column["name"] for column in inspector.get_columns("saved_opportunities")}
+        assert columns == OPPORTUNITY_COLUMNS
+
+        indexes = {index["name"]: index for index in inspector.get_indexes("saved_opportunities")}
         assert {
             "ix_saved_opportunities_created_at",
             "ix_saved_opportunities_repository_full_name",
-        } <= index_names
+            "uq_saved_opportunities_owner_object",
+            "uq_saved_opportunities_shared_object",
+        } <= set(indexes)
+        assert indexes["uq_saved_opportunities_owner_object"]["unique"]
+        assert indexes["uq_saved_opportunities_shared_object"]["unique"]
 
         with engine.connect() as connection:
             context = MigrationContext.configure(connection, opts={"compare_type": True})
             assert compare_metadata(context, Base.metadata) == []
+    finally:
+        engine.dispose()
+        command.downgrade(config, "base")
+
+
+def test_upgrade_from_0001_preserves_existing_opportunities(database_url: str) -> None:
+    config = alembic_config(database_url)
+    command.upgrade(config, "0001")
+    engine = create_db_engine(database_url)
+    try:
+        with engine.begin() as connection:
+            existing_id = _insert_opportunity(connection)
+
+        command.upgrade(config, "head")
+
+        with engine.connect() as connection:
+            row = connection.execute(
+                text("SELECT id, user_id, title FROM saved_opportunities").columns(
+                    id=Uuid(), user_id=Uuid()
+                )
+            ).one()
+        assert str(row.id) == existing_id
+        assert row.user_id is None
+        assert row.title == "a/b"
+    finally:
+        engine.dispose()
+        command.downgrade(config, "base")
+
+
+def test_downgrade_refuses_to_drop_user_owned_data(database_url: str) -> None:
+    config = alembic_config(database_url)
+    command.upgrade(config, "head")
+    engine = create_db_engine(database_url)
+    user_id = str(uuid.uuid4())
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO users (id, github_user_id, github_login) VALUES (:id, 1, 'octo')"
+                ).bindparams(bindparam("id", type_=Uuid())),
+                {"id": uuid.UUID(user_id)},
+            )
+            _insert_opportunity(connection, user_id=user_id)
+
+        with pytest.raises(RuntimeError, match="Refusing to downgrade"):
+            command.downgrade(config, "0001")
+
+        with engine.begin() as connection:
+            connection.execute(text("DELETE FROM saved_opportunities"))
+            connection.execute(text("DELETE FROM users"))
+    finally:
+        engine.dispose()
+        command.downgrade(config, "base")
+
+
+def test_downgrade_to_0001_keeps_shared_opportunities(database_url: str) -> None:
+    config = alembic_config(database_url)
+    command.upgrade(config, "head")
+    engine = create_db_engine(database_url)
+    try:
+        with engine.begin() as connection:
+            _insert_opportunity(connection)
+
+        command.downgrade(config, "0001")
+
+        inspector = inspect(engine)
+        assert "users" not in inspector.get_table_names()
+        assert "user_id" not in {c["name"] for c in inspector.get_columns("saved_opportunities")}
+        with engine.connect() as connection:
+            assert (
+                connection.execute(text("SELECT COUNT(*) FROM saved_opportunities")).scalar() == 1
+            )
     finally:
         engine.dispose()
         command.downgrade(config, "base")
@@ -65,7 +160,8 @@ def test_downgrade_removes_schema(database_url: str) -> None:
 
     engine = create_db_engine(database_url)
     try:
-        assert "saved_opportunities" not in inspect(engine).get_table_names()
+        tables = set(inspect(engine).get_table_names())
+        assert not {"saved_opportunities", "users", "user_sessions"} & tables
     finally:
         engine.dispose()
 

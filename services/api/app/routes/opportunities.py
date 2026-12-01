@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app import opportunity_store
+from app.auth import OpportunityOwner, get_opportunity_owner
 from app.db import get_db_session
 from app.schemas import (
     ErrorResponse,
@@ -22,8 +23,11 @@ NOT_FOUND_DETAIL = "Saved opportunity not found."
 DUPLICATE_DETAIL = "This GitHub object is already saved."
 
 DbSession = Annotated[Session, Depends(get_db_session)]
+Owner = Annotated[OpportunityOwner, Depends(get_opportunity_owner)]
 
-UNAVAILABLE_RESPONSE = {
+COMMON_RESPONSES = {
+    401: {"model": ErrorResponse, "description": "Sign-in required (AUTH_REQUIRED=true)"},
+    403: {"model": ErrorResponse, "description": "CSRF check failed (AUTH_REQUIRED=true)"},
     503: {"model": ErrorResponse, "description": "Database not configured or unavailable"},
 }
 
@@ -33,9 +37,10 @@ def _location(request: Request, opportunity_id: uuid.UUID) -> str:
     return request.url_for("get_opportunity", opportunity_id=str(opportunity_id)).path
 
 
-@router.get("", response_model=OpportunityListResponse, responses=UNAVAILABLE_RESPONSE)
+@router.get("", response_model=OpportunityListResponse, responses=COMMON_RESPONSES)
 def list_opportunities(
     session: DbSession,
+    owner: Owner,
     opportunity_type: Annotated[
         OpportunityType | None,
         Query(alias="type", description="Only return repositories or only issues."),
@@ -45,6 +50,7 @@ def list_opportunities(
 ) -> OpportunityListResponse:
     total, items = opportunity_store.list_opportunities(
         session,
+        owner_id=owner.user_id,
         opportunity_type=opportunity_type,
         page=page,
         per_page=per_page,
@@ -63,17 +69,18 @@ def list_opportunities(
     response_model=OpportunityResponse,
     responses={
         409: {"model": OpportunityConflictResponse, "description": "Already saved"},
-        **UNAVAILABLE_RESPONSE,
+        **COMMON_RESPONSES,
     },
 )
 def create_opportunity(
     payload: OpportunityCreate,
     session: DbSession,
+    owner: Owner,
     request: Request,
     response: Response,
 ) -> OpportunityResponse | JSONResponse:
     try:
-        opportunity = opportunity_store.create_opportunity(session, payload)
+        opportunity = opportunity_store.create_opportunity(session, payload, owner_id=owner.user_id)
     except opportunity_store.DuplicateOpportunityError as exc:
         conflict = OpportunityConflictResponse(
             detail=DUPLICATE_DETAIL,
@@ -92,10 +99,12 @@ def create_opportunity(
     "/{opportunity_id}",
     name="get_opportunity",
     response_model=OpportunityResponse,
-    responses={404: {"model": ErrorResponse}, **UNAVAILABLE_RESPONSE},
+    responses={404: {"model": ErrorResponse}, **COMMON_RESPONSES},
 )
-def get_opportunity(opportunity_id: uuid.UUID, session: DbSession) -> OpportunityResponse:
-    opportunity = opportunity_store.get_opportunity(session, opportunity_id)
+def get_opportunity(
+    opportunity_id: uuid.UUID, session: DbSession, owner: Owner
+) -> OpportunityResponse:
+    opportunity = opportunity_store.get_opportunity(session, opportunity_id, owner_id=owner.user_id)
     if opportunity is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=NOT_FOUND_DETAIL)
     return OpportunityResponse.model_validate(opportunity)
@@ -105,9 +114,9 @@ def get_opportunity(opportunity_id: uuid.UUID, session: DbSession) -> Opportunit
     "/{opportunity_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     response_class=Response,
-    responses={404: {"model": ErrorResponse}, **UNAVAILABLE_RESPONSE},
+    responses={404: {"model": ErrorResponse}, **COMMON_RESPONSES},
 )
-def delete_opportunity(opportunity_id: uuid.UUID, session: DbSession) -> Response:
-    if not opportunity_store.delete_opportunity(session, opportunity_id):
+def delete_opportunity(opportunity_id: uuid.UUID, session: DbSession, owner: Owner) -> Response:
+    if not opportunity_store.delete_opportunity(session, opportunity_id, owner_id=owner.user_id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=NOT_FOUND_DETAIL)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
