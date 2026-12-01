@@ -11,7 +11,7 @@ import {
   type SavedOpportunity,
 } from "./opportunities";
 
-test("repositoryToOpportunityRequest and issueToOpportunityRequest map discovery items accurately", () => {
+test("repositoryToOpportunityRequest and issueToOpportunityRequest match the backend POST contract", () => {
   const repoPayload = repositoryToOpportunityRequest({
     id: 101,
     full_name: "tiangolo/fastapi",
@@ -23,12 +23,17 @@ test("repositoryToOpportunityRequest and issueToOpportunityRequest map discovery
     updated_at: "2026-12-01T10:00:00Z",
   });
 
-  assert.equal(repoPayload.opportunity_type, "repository");
-  assert.equal(repoPayload.github_id, 101);
-  assert.equal(repoPayload.title, "tiangolo/fastapi");
-  assert.equal(repoPayload.repository_full_name, "tiangolo/fastapi");
-  assert.equal(repoPayload.stargazers_count, 80000);
-  assert.equal(repoPayload.issue_number, null);
+  assert.deepEqual(repoPayload, {
+    opportunity_type: "repository",
+    github_id: 101,
+    github_url: "https://github.com/tiangolo/fastapi",
+    title: "tiangolo/fastapi",
+    description: "FastAPI framework",
+    language: "Python",
+    labels: [],
+  });
+  assert.equal("repository_full_name" in repoPayload, false);
+  assert.equal("stargazers_count" in repoPayload, false);
 
   const issuePayload = issueToOpportunityRequest({
     id: 5001,
@@ -42,35 +47,47 @@ test("repositoryToOpportunityRequest and issueToOpportunityRequest map discovery
     updated_at: "2026-12-01T09:00:00Z",
   });
 
-  assert.equal(issuePayload.opportunity_type, "issue");
-  assert.equal(issuePayload.github_id, 5001);
-  assert.equal(issuePayload.repository_full_name, "example/repo");
-  assert.equal(issuePayload.issue_number, 12);
-  assert.deepEqual(issuePayload.labels, ["good first issue", "help wanted"]);
+  assert.deepEqual(issuePayload, {
+    opportunity_type: "issue",
+    github_id: 5001,
+    github_url: "https://github.com/example/repo/issues/12",
+    title: "Improve API error handling",
+    labels: ["good first issue", "help wanted"],
+    state: "open",
+  });
+  assert.equal("repository_full_name" in issuePayload, false);
+  assert.equal("issue_number" in issuePayload, false);
 });
 
-test("normalizeSavedOpportunity and normalizeSavedOpportunityList validate and normalize payloads", () => {
+test("normalizer consumes the backend OpportunityResponse and created_at timestamp", () => {
   const normalized = normalizeSavedOpportunityList({
     total_count: 1,
+    page: 1,
+    per_page: 20,
     items: [
       {
-        id: 42,
+        id: "3f1c2d9e-7c1b-4d3a-9a51-0e6c2f1b8a77",
         opportunity_type: "issue",
         github_id: 5001,
+        github_url: "https://github.com/example/repo/issues/12",
         title: "Improve API error handling",
         repository_full_name: "example/repo",
-        html_url: "https://github.com/example/repo/issues/12",
-        labels: ["good first issue", 123, ""],
-        comments: 3,
         issue_number: 12,
-        updated_at: "2026-12-01T09:00:00Z",
-        saved_at: "2026-12-01T11:00:00Z",
+        description: null,
+        language: null,
+        labels: ["good first issue", 123, ""],
+        state: "open",
+        created_at: "2026-12-01T11:00:00Z",
+        updated_at: "2026-12-01T11:00:00Z",
       },
     ],
   });
 
   assert.equal(normalized.total_count, 1);
-  assert.equal(normalized.items[0].id, "42");
+  assert.equal(normalized.items[0].id, "3f1c2d9e-7c1b-4d3a-9a51-0e6c2f1b8a77");
+  assert.equal(normalized.items[0].html_url, "https://github.com/example/repo/issues/12");
+  assert.equal(normalized.items[0].saved_at, "2026-12-01T11:00:00Z");
+  assert.equal(normalized.items[0].updated_at, null);
   assert.deepEqual(normalized.items[0].labels, ["good first issue"]);
 
   assert.throws(() =>
@@ -80,7 +97,8 @@ test("normalizeSavedOpportunity and normalizeSavedOpportunityList validate and n
       github_id: 1,
       title: "Bad type",
       repository_full_name: "a/b",
-      html_url: "https://github.com/a/b",
+      github_url: "https://github.com/a/b",
+      created_at: "2026-12-01T11:00:00Z",
     }),
   );
 
@@ -91,7 +109,8 @@ test("normalizeSavedOpportunity and normalizeSavedOpportunityList validate and n
       github_id: 1,
       title: "Unsafe URL",
       repository_full_name: "a/b",
-      html_url: "javascript:alert(1)",
+      github_url: "javascript:alert(1)",
+      created_at: "2026-12-01T11:00:00Z",
     }),
   );
 });
@@ -107,11 +126,11 @@ test("duplicate matching and type filtering distinguish repositories and issues"
       html_url: "https://github.com/tiangolo/fastapi",
       description: "FastAPI",
       language: "Python",
-      stargazers_count: 80000,
+      stargazers_count: null,
       issue_number: null,
       labels: [],
       comments: null,
-      updated_at: "2026-12-01T10:00:00Z",
+      updated_at: null,
       saved_at: "2026-12-01T12:00:00Z",
     },
     {
@@ -126,8 +145,8 @@ test("duplicate matching and type filtering distinguish repositories and issues"
       stargazers_count: null,
       issue_number: 1,
       labels: ["good first issue"],
-      comments: 2,
-      updated_at: "2026-12-01T10:00:00Z",
+      comments: null,
+      updated_at: null,
       saved_at: "2026-12-01T12:05:00Z",
     },
   ];
