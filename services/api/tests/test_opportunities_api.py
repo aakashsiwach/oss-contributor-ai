@@ -7,7 +7,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.db import DATABASE_NOT_CONFIGURED_DETAIL, create_db_engine, create_session_factory
-from app.main import DATABASE_UNAVAILABLE_DETAIL, app
+from app.errors import DATABASE_UNAVAILABLE_DETAIL
+from app.main import app
 
 BASE = "/api/v1/opportunities"
 
@@ -63,7 +64,7 @@ def test_save_repository_returns_201_with_record_and_location(api_client: TestCl
     assert body["state"] is None
     _parse_timestamp(body["created_at"])
     _parse_timestamp(body["updated_at"])
-    assert response.headers["Location"].endswith(f"{BASE}/{body['id']}")
+    assert response.headers["Location"] == f"{BASE}/{body['id']}"
 
 
 def test_save_issue_derives_repository_and_issue_number(api_client: TestClient) -> None:
@@ -112,7 +113,7 @@ def test_duplicate_save_returns_409_with_existing_id(api_client: TestClient) -> 
         "detail": "This GitHub object is already saved.",
         "existing_id": first["id"],
     }
-    assert response.headers["Location"].endswith(f"{BASE}/{first['id']}")
+    assert response.headers["Location"] == f"{BASE}/{first['id']}"
     listing = api_client.get(BASE).json()
     assert listing["total_count"] == 1
     assert listing["items"][0]["title"] == "tiangolo/fastapi"

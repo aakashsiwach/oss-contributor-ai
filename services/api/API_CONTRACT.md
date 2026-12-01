@@ -190,7 +190,7 @@ Mapping from search results: for a `RepositoryItem`, send `github_id=id`, `githu
 
 Responses:
 
-- `201 Created`: the opportunity object, with a `Location` header pointing at the new resource.
+- `201 Created`: the opportunity object, with a relative `Location` header pointing at the new resource.
 - `409 Conflict`: the same GitHub object (`opportunity_type` + `github_id`) is already saved. The existing record is unchanged, and `Location` points at it.
 
   ```json
@@ -242,11 +242,29 @@ Sorted newest first.
 
 `204 No Content`. `404 {"detail": "Saved opportunity not found."}`. `422` if `id` is not a UUID. After deletion the same GitHub object can be saved again.
 
+### Consistency guarantees
+
+- **Duplicates:** at most one record per (`opportunity_type`, `github_id`). The database's unique constraint enforces this even when saves arrive concurrently: exactly one gets `201`, and the others get `409` with the winner's `existing_id`.
+- **Deletes:** exactly one of several concurrent deletes of the same id gets `204`; the rest get `404`. Repeating a delete returns `404`. Clients that treat "already gone" as success can treat `404` on DELETE that way.
+- **Atomicity:** each write commits in a single transaction. If the request fails (`5xx`), nothing from it is stored and a retry is safe.
+- **Saved data is not re-validated against GitHub.** `github_id` and `github_url` come from the client and are checked for format only.
+
+### Error responses by endpoint
+
+| Endpoint | 201/200/204 | 404 | 409 | 413 | 422 | 500 | 503 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `GET /api/v1/opportunities` | 200 | — | — | — | bad `type`/`page`/`per_page` | unexpected error | DB not configured / unreachable |
+| `POST /api/v1/opportunities` | 201 | — | already saved | body > 64 KiB | invalid or non-JSON body | unexpected error | DB not configured / unreachable |
+| `GET /api/v1/opportunities/{id}` | 200 | unknown id | — | — | `id` not a UUID | unexpected error | DB not configured / unreachable |
+| `DELETE /api/v1/opportunities/{id}` | 204 | unknown or already deleted id | — | — | `id` not a UUID | unexpected error | DB not configured / unreachable |
+
+`Location` headers are relative paths (for example `/api/v1/opportunities/3f1c…`). A trailing slash (`/api/v1/opportunities/`) is answered with a `307` redirect to the path without the slash; clients should call the canonical path.
+
 ---
 
 ## Error Format
 
-Application/upstream errors return JSON with a `detail` string (compatible with `payload?.detail` in `apps/web/app/discovery-dashboard.tsx`):
+Every error response is JSON with a `detail` field, including unexpected server errors. `detail` is a string, except for request validation errors, where it is FastAPI's array of `{type, loc, msg, input, ...}` objects. Error responses carry CORS headers, so browsers can read them.
 
 ```json
 {
@@ -260,8 +278,10 @@ Application/upstream errors return JSON with a `detail` string (compatible with 
 | --- | --- | --- |
 | `404` | Not found | Saved opportunity id does not exist. |
 | `409` | Duplicate | Saved opportunity already exists; body also contains `existing_id`. |
+| `413` | Payload too large | Request body over 64 KiB, rejected before parsing: `{"detail": "Request body is too large."}`. |
 | `422` | Validation error | FastAPI query/pagination validation (standard `detail` array) or invalid GitHub search qualifier (`{"detail": "Invalid GitHub search query: ..."}`). |
 | `429` | GitHub rate limit exceeded | Includes `Retry-After` response header (seconds) when provided by GitHub. |
 | `502` | GitHub upstream failure | Unreachable GitHub API, upstream 5xx/401/403, or malformed upstream response. Never exposes tokens or internal traces. |
-| `503` | Database unavailable | Saved-opportunity endpoints only: `DATABASE_URL` not configured, or the database could not be reached. Never exposes connection details. |
+| `500` | Internal error | Unexpected failure, including non-transient database errors (such as a schema mismatch): `{"detail": "Internal server error."}`. Retrying will not help; the incident is logged server-side. |
+| `503` | Database unavailable | Saved-opportunity endpoints only: `DATABASE_URL` not configured, or a transient database failure (connection lost, pool exhausted, timeout). Safe to retry. Never exposes connection details. |
 | `504` | GitHub API timeout | Upstream GitHub request exceeded configured timeout (`GITHUB_TIMEOUT_SECONDS`, default `15.0`s). |

@@ -2,7 +2,7 @@
 
 import uuid
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -94,10 +94,11 @@ def get_opportunity(session: Session, opportunity_id: uuid.UUID) -> SavedOpportu
 
 
 def delete_opportunity(session: Session, opportunity_id: uuid.UUID) -> bool:
-    """Delete by id. Returns ``False`` when no such record exists."""
-    opportunity = session.get(SavedOpportunity, opportunity_id)
-    if opportunity is None:
-        return False
-    session.delete(opportunity)
+    """Delete by id. Returns ``False`` when no such record exists.
+
+    A single DELETE statement means concurrent deletes of the same id cannot both
+    report success: exactly one affects a row.
+    """
+    result = session.execute(delete(SavedOpportunity).where(SavedOpportunity.id == opportunity_id))
     session.commit()
-    return True
+    return bool(result.rowcount)
