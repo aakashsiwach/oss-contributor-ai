@@ -8,6 +8,7 @@ import {
 export type OpportunityType = "repository" | "issue";
 export type OpportunityFilter = "all" | OpportunityType;
 
+/** UI model normalized from the backend's OpportunityResponse. */
 export type SavedOpportunity = {
   id: string;
   opportunity_type: OpportunityType;
@@ -25,7 +26,17 @@ export type SavedOpportunity = {
   saved_at: string | null;
 };
 
-export type CreateOpportunityRequest = Omit<SavedOpportunity, "id" | "saved_at">;
+/** Exact POST /api/v1/opportunities request shape; backend rejects unknown fields. */
+export type CreateOpportunityRequest = {
+  opportunity_type: OpportunityType;
+  github_id: number;
+  github_url: string;
+  title: string;
+  description?: string | null;
+  language?: string | null;
+  labels?: string[];
+  state?: "open" | "closed" | null;
+};
 
 export type SavedOpportunityListResponse = {
   items: SavedOpportunity[];
@@ -43,16 +54,11 @@ export function repositoryToOpportunityRequest(repo: Repository): CreateOpportun
   return {
     opportunity_type: "repository",
     github_id: repo.id,
+    github_url: repo.html_url,
     title: repo.full_name,
-    repository_full_name: repo.full_name,
-    html_url: repo.html_url,
     description: repo.description,
     language: repo.language,
-    stargazers_count: repo.stargazers_count,
-    issue_number: null,
     labels: [],
-    comments: null,
-    updated_at: repo.updated_at,
   };
 }
 
@@ -60,16 +66,10 @@ export function issueToOpportunityRequest(issue: Issue): CreateOpportunityReques
   return {
     opportunity_type: "issue",
     github_id: issue.id,
+    github_url: issue.html_url,
     title: issue.title,
-    repository_full_name: extractRepoFullName(issue.repository_url),
-    html_url: issue.html_url,
-    description: null,
-    language: null,
-    stargazers_count: null,
-    issue_number: issue.number,
     labels: [...issue.labels],
-    comments: issue.comments,
-    updated_at: issue.updated_at,
+    state: issue.state === "open" || issue.state === "closed" ? issue.state : undefined,
   };
 }
 
@@ -115,12 +115,16 @@ export function normalizeSavedOpportunity(raw: unknown): SavedOpportunity {
     typeof record.repository_full_name === "string"
       ? record.repository_full_name.trim()
       : "";
-  const htmlUrl = typeof record.html_url === "string" ? record.html_url.trim() : "";
+  const githubUrl = typeof record.github_url === "string" ? record.github_url.trim() : "";
+  const issueNumber = asOptionalCount(record.issue_number);
+  const createdAt = asOptionalString(record.created_at);
 
-  if (!title || !repoFullName || !isSafeHttpUrl(htmlUrl)) {
+  if (!title || !repoFullName || !isSafeHttpUrl(githubUrl)) {
     throw new Error("Saved opportunity record is missing required repository/issue details.");
   }
 
+  // The API's created_at is when the item was saved. Its updated_at is the
+  // database record timestamp, not the source repository/issue update time.
   const rawLabels = Array.isArray(record.labels) ? record.labels : [];
   const labels = rawLabels.filter(
     (label): label is string => typeof label === "string" && label.trim().length > 0,
@@ -132,15 +136,15 @@ export function normalizeSavedOpportunity(raw: unknown): SavedOpportunity {
     github_id: Math.trunc(githubId),
     title,
     repository_full_name: repoFullName,
-    html_url: htmlUrl,
+    html_url: githubUrl,
     description: asOptionalString(record.description),
     language: asOptionalString(record.language),
-    stargazers_count: asOptionalCount(record.stargazers_count),
-    issue_number: asOptionalCount(record.issue_number),
+    stargazers_count: null,
+    issue_number: issueNumber,
     labels,
-    comments: asOptionalCount(record.comments),
-    updated_at: asOptionalString(record.updated_at),
-    saved_at: asOptionalString(record.saved_at),
+    comments: null,
+    updated_at: null,
+    saved_at: createdAt,
   };
 }
 
