@@ -3,15 +3,15 @@
 Base URL (local development): `http://localhost:8000`  
 OpenAPI / Swagger UI: `http://localhost:8000/docs`
 
-> **Compatibility guarantee:** All changes on `agent/claude-backend` preserve backward compatibility with the existing `stage-1/github-discovery` frontend (`apps/web/app/discovery-dashboard.tsx`). New query parameters (`page`, `sort`, `order`) and response metadata fields (`page`, `per_page`, `incomplete_results`) are strictly additive.
+> **Compatibility guarantee:** Changes preserve backward compatibility with the existing discovery frontend (`apps/web/app/discovery-dashboard.tsx`). New query parameters (`page`, `sort`, `order`, and the structured filters in §2–3) and response metadata fields (`page`, `per_page`, `incomplete_results`) are strictly additive; omitting them yields the previous behavior. The saved-opportunity endpoints (§4) are new.
 
 ---
 
 ## CORS & Headers
 
 - Allowed origins are configured via `CORS_ORIGINS` (default: `http://localhost:3000,http://127.0.0.1:3000`).
-- Allowed HTTP methods: `GET`.
-- Exposed headers: `Retry-After` (sent on `429 Too Many Requests` when GitHub provides rate-limit timing).
+- Allowed HTTP methods: `GET`, `POST`, `DELETE`.
+- Exposed headers: `Retry-After` (sent on `429 Too Many Requests` when GitHub provides rate-limit timing) and `Location` (sent on `201`/`409` from `POST /api/v1/opportunities`).
 - `GITHUB_TOKEN` (optional server-side env var) increases GitHub Search API rate limits from 10 to 30 requests/minute without exposing credentials to the client.
 
 ---
@@ -44,6 +44,13 @@ OpenAPI / Swagger UI: `http://localhost:8000/docs`
 | `page` | `integer` | No | `1` | `1 <= page <= 100`; `(page - 1) * per_page < 1000` | 1-based page number |
 | `sort` | `string` | No | `"updated"` | `"updated"`, `"stars"`, `"forks"`, `"help-wanted-issues"` | Sort field |
 | `order` | `string` | No | `"desc"` | `"desc"`, `"asc"` | Sort direction |
+| `language` | `string` | No | — | 1–50 chars: letters, digits, space, `+ # . -` | Appends `language:<value>` (quoted if it contains spaces) |
+| `topic` | `string` | No | — | lowercase letters, digits, `-`; 1–50 chars | Appends `topic:<value>` |
+| `min_stars` | `integer` | No | — | `0 <= min_stars <= 10,000,000` | Appends `stars:>=<value>` |
+| `pushed_after` | `date` | No | — | `YYYY-MM-DD` | Appends `pushed:>=<date>` (recently active repositories) |
+| `exclude_archived` | `boolean` | No | `false` | — | Appends `archived:false` when `true` |
+
+Filters are validated against strict patterns and appended to `q` as GitHub search qualifiers, so they cannot inject additional qualifiers. Example: `?q=web&language=python&min_stars=100` is sent to GitHub as `web language:python stars:>=100`.
 
 ### Response (`200 OK`)
 
@@ -97,6 +104,11 @@ Automatically qualifies the query with `is:issue is:open` unless already present
 | `page` | `integer` | No | `1` | `1 <= page <= 100`; `(page - 1) * per_page < 1000` | 1-based page number |
 | `sort` | `string` | No | `"updated"` | `"updated"`, `"comments"`, `"created"` | Sort field |
 | `order` | `string` | No | `"desc"` | `"desc"`, `"asc"` | Sort direction |
+| `language` | `string` | No | — | same as repository search | Appends `language:<value>` |
+| `label` | `string` (repeatable) | No | — | up to 5 values; each 1–50 chars, no quotes, backslashes, or control chars | Appends `label:<value>` per value. **All** labels must match (GitHub AND semantics). Example: `?label=good%20first%20issue&label=bug` |
+| `repo` | `string` | No | — | `owner/name` | Appends `repo:owner/name` |
+| `no_assignee` | `boolean` | No | `false` | — | Appends `no:assignee` (unclaimed issues) when `true` |
+| `updated_after` | `date` | No | — | `YYYY-MM-DD` | Appends `updated:>=<date>` |
 
 ### Response (`200 OK`)
 
@@ -124,6 +136,114 @@ Automatically qualifies the query with `is:issue is:open` unless already present
 
 ---
 
+## 4. Saved Opportunities
+
+Persisted in PostgreSQL (`DATABASE_URL`). If `DATABASE_URL` is not set, these endpoints return `503` and discovery keeps working. Saved opportunities are not yet scoped to a user. Per-user ownership arrives with GitHub OAuth (see `docs/AUTH_ASSESSMENT.md`).
+
+### Opportunity object
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `id` | `string` (UUID) | Server-generated identifier |
+| `opportunity_type` | `"repository"` \| `"issue"` | |
+| `github_id` | `integer` | GitHub's numeric id (`RepositoryItem.id` / `IssueItem.id`) |
+| `github_url` | `string` | Canonical `https://github.com/{owner}/{repo}` or `.../issues/{number}` |
+| `title` | `string` | Repository `full_name` or issue title |
+| `repository_full_name` | `string` | Derived from `github_url` |
+| `issue_number` | `integer` \| `null` | Derived from `github_url`; `null` for repositories |
+| `description` | `string` \| `null` | |
+| `language` | `string` \| `null` | |
+| `labels` | `string[]` | |
+| `state` | `"open"` \| `"closed"` \| `null` | Issues only |
+| `created_at` | `string` (ISO 8601, UTC) | When it was saved |
+| `updated_at` | `string` (ISO 8601, UTC) | |
+
+### `POST /api/v1/opportunities`: save
+
+Request body (unknown fields are rejected):
+
+```json
+{
+  "opportunity_type": "issue",
+  "github_id": 5001,
+  "github_url": "https://github.com/example/repo/issues/12",
+  "title": "Improve API error handling",
+  "description": null,
+  "language": null,
+  "labels": ["good first issue", "help wanted"],
+  "state": "open"
+}
+```
+
+| Field | Required | Constraints |
+| --- | --- | --- |
+| `opportunity_type` | Yes | `"repository"` or `"issue"` |
+| `github_id` | Yes | positive 64-bit integer |
+| `github_url` | Yes | must match the type: `https://github.com/{owner}/{repo}` for repositories, `https://github.com/{owner}/{repo}/issues/{number}` for issues. A trailing slash on repository URLs is removed. |
+| `title` | Yes | 1–500 chars after trimming; control characters become spaces |
+| `description` | No | ≤ 2000 chars |
+| `language` | No | ≤ 100 chars |
+| `labels` | No | ≤ 50 labels, each 1–100 chars; duplicates removed |
+| `state` | No | `"open"` / `"closed"`; issues only |
+
+Mapping from search results: for a `RepositoryItem`, send `github_id=id`, `github_url=html_url`, `title=full_name`, `description`, `language`. For an `IssueItem`, send `github_id=id`, `github_url=html_url`, `title`, `labels`, `state`.
+
+Responses:
+
+- `201 Created`: the opportunity object, with a `Location` header pointing at the new resource.
+- `409 Conflict`: the same GitHub object (`opportunity_type` + `github_id`) is already saved. The existing record is unchanged, and `Location` points at it.
+
+  ```json
+  { "detail": "This GitHub object is already saved.", "existing_id": "3f1c...-uuid" }
+  ```
+
+- `422`: validation error (standard FastAPI `detail` array).
+
+### `GET /api/v1/opportunities`: list
+
+| Parameter | Type | Default | Constraints |
+| --- | --- | --- | --- |
+| `type` | `string` | — | `"repository"` or `"issue"` |
+| `page` | `integer` | `1` | `1–1000` |
+| `per_page` | `integer` | `20` | `1–100` |
+
+Sorted newest first.
+
+```json
+{
+  "total_count": 1,
+  "page": 1,
+  "per_page": 20,
+  "items": [
+    {
+      "id": "3f1c2d9e-7c1b-4d3a-9a51-0e6c2f1b8a77",
+      "opportunity_type": "issue",
+      "github_id": 5001,
+      "github_url": "https://github.com/example/repo/issues/12",
+      "title": "Improve API error handling",
+      "repository_full_name": "example/repo",
+      "issue_number": 12,
+      "description": null,
+      "language": null,
+      "labels": ["good first issue", "help wanted"],
+      "state": "open",
+      "created_at": "2026-12-01T10:00:00Z",
+      "updated_at": "2026-12-01T10:00:00Z"
+    }
+  ]
+}
+```
+
+### `GET /api/v1/opportunities/{id}`: retrieve
+
+`200` with the opportunity object. `404 {"detail": "Saved opportunity not found."}`. `422` if `id` is not a UUID.
+
+### `DELETE /api/v1/opportunities/{id}`: remove
+
+`204 No Content`. `404 {"detail": "Saved opportunity not found."}`. `422` if `id` is not a UUID. After deletion the same GitHub object can be saved again.
+
+---
+
 ## Error Format
 
 Application/upstream errors return JSON with a `detail` string (compatible with `payload?.detail` in `apps/web/app/discovery-dashboard.tsx`):
@@ -138,7 +258,10 @@ Application/upstream errors return JSON with a `detail` string (compatible with 
 
 | Status | Meaning | Notes |
 | --- | --- | --- |
+| `404` | Not found | Saved opportunity id does not exist. |
+| `409` | Duplicate | Saved opportunity already exists; body also contains `existing_id`. |
 | `422` | Validation error | FastAPI query/pagination validation (standard `detail` array) or invalid GitHub search qualifier (`{"detail": "Invalid GitHub search query: ..."}`). |
 | `429` | GitHub rate limit exceeded | Includes `Retry-After` response header (seconds) when provided by GitHub. |
 | `502` | GitHub upstream failure | Unreachable GitHub API, upstream 5xx/401/403, or malformed upstream response. Never exposes tokens or internal traces. |
+| `503` | Database unavailable | Saved-opportunity endpoints only: `DATABASE_URL` not configured, or the database could not be reached. Never exposes connection details. |
 | `504` | GitHub API timeout | Upstream GitHub request exceeded configured timeout (`GITHUB_TIMEOUT_SECONDS`, default `15.0`s). |
