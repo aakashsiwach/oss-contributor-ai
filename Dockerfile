@@ -7,5 +7,6 @@ RUN pip install --no-cache-dir .
 COPY alembic.ini ./
 COPY migrations ./migrations
 EXPOSE 8000
-# Apply schema changes before starting, e.g. `docker run ... alembic upgrade head`.
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+
+# Apply database migrations before serving API requests.
+CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000"]
