@@ -30,6 +30,21 @@ class ModelSettings:
 
 
 @dataclass(frozen=True)
+class SandboxSettings:
+    """Isolated sandbox runner & coding agent control-plane configuration."""
+
+    runner_url: str | None = None
+    runner_token: str | None = field(default=None, repr=False)
+    default_agent: str = "mini-swe-agent"
+    openhands_runtime_url: str | None = None
+    runner_timeout_seconds: float = 30.0
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.runner_url)
+
+
+@dataclass(frozen=True)
 class AuthSettings:
     """GitHub sign-in configuration. Secrets are excluded from ``repr``."""
 
@@ -67,6 +82,7 @@ class Settings:
     database_url: str | None = None
     auth: AuthSettings = field(default_factory=AuthSettings)
     model: ModelSettings = field(default_factory=ModelSettings)
+    sandbox: SandboxSettings = field(default_factory=SandboxSettings)
 
 
 def _parse_timeout(raw_value: str | None, default: float) -> float:
@@ -146,6 +162,25 @@ def load_model_settings() -> ModelSettings:
     )
 
 
+def load_sandbox_settings() -> SandboxSettings:
+    runner_url = _optional("SANDBOX_RUNNER_URL")
+    runner_token = _optional("SANDBOX_RUNNER_TOKEN")
+    default_agent = (_optional("CODING_AGENT_DEFAULT") or "mini-swe-agent").lower()
+    if default_agent not in {"mini-swe-agent", "openhands"}:
+        default_agent = "mini-swe-agent"
+    openhands_url = _optional("OPENHANDS_RUNTIME_URL")
+    return SandboxSettings(
+        runner_url=runner_url.rstrip("/") if runner_url else None,
+        runner_token=runner_token,
+        default_agent=default_agent,
+        openhands_runtime_url=openhands_url.rstrip("/") if openhands_url else None,
+        runner_timeout_seconds=_parse_timeout(
+            os.getenv("SANDBOX_RUNNER_TIMEOUT_SECONDS"),
+            30.0,
+        ),
+    )
+
+
 def load_settings() -> Settings:
     """Load runtime configuration without exposing secrets."""
     raw_origins = os.getenv("CORS_ORIGINS", DEFAULT_CORS_ORIGINS)
@@ -173,4 +208,5 @@ def load_settings() -> Settings:
         database_url=raw_database_url or None,
         auth=load_auth_settings(),
         model=load_model_settings(),
+        sandbox=load_sandbox_settings(),
     )

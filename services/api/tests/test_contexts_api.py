@@ -28,6 +28,7 @@ def test_zero_subprocess_security_invariant() -> None:
         "osv_client.py",
         "task_lifecycle.py",
         "task_planner.py",
+        "coding_agent.py",
     ):
         source = (API_APP_DIR / module_name).read_text(encoding="utf-8")
         tree = ast.parse(source)

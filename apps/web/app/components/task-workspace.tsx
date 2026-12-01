@@ -15,6 +15,8 @@ export type TaskWorkspaceProps = {
   loadingList: boolean;
   creating: boolean;
   planningTaskId: string | null;
+  executingTaskId?: string | null;
+  retryingTaskId?: string | null;
   cancellingTaskId: string | null;
   error: string;
   onSelectTask: (taskId: string) => void;
@@ -28,6 +30,8 @@ export type TaskWorkspaceProps = {
     maxWallSeconds: number;
   }) => void;
   onGeneratePlan: (taskId: string) => void;
+  onExecuteTask?: (taskId: string) => void;
+  onRetryTask?: (taskId: string) => void;
   onCancelTask: (taskId: string) => void;
   onRefreshTasks: () => void;
 };
@@ -39,11 +43,15 @@ export default function TaskWorkspace({
   loadingList,
   creating,
   planningTaskId,
+  executingTaskId,
+  retryingTaskId,
   cancellingTaskId,
   error,
   onSelectTask,
   onCreateTask,
   onGeneratePlan,
+  onExecuteTask,
+  onRetryTask,
   onCancelTask,
   onRefreshTasks,
 }: TaskWorkspaceProps) {
@@ -83,7 +91,20 @@ export default function TaskWorkspace({
   const plan = activeTask?.execution_plan ?? null;
   const isTerminal = activeTask ? TERMINAL_TASK_STATES.has(activeTask.state) : false;
   const isPlanning = activeTask ? planningTaskId === activeTask.id : false;
+  const isExecuting = activeTask ? executingTaskId === activeTask.id : false;
+  const isRetrying = activeTask ? retryingTaskId === activeTask.id : false;
   const isCancelling = activeTask ? cancellingTaskId === activeTask.id : false;
+  const canExecute =
+    Boolean(onExecuteTask) &&
+    activeTask?.state === "awaiting_execution" &&
+    plan?.recommended_action !== "reject";
+  const canRetry =
+    Boolean(onRetryTask) &&
+    Boolean(
+      activeTask &&
+        (activeTask.state === "failed" || activeTask.state === "revision_requested") &&
+        activeTask.retry_count < activeTask.budget.max_retries,
+    );
 
   return (
     <section className="task-workspace" aria-labelledby="task-workspace-heading">
@@ -214,9 +235,11 @@ export default function TaskWorkspace({
               <strong>{activeTask.title}</strong>
               <span className="commit-pill">
                 State: <strong>{activeTask.state}</strong> · SHA{" "}
-                <code>{activeTask.pinned_commit_sha.slice(0, 7)}</code> · Budget{" "}
-                {activeTask.budget.max_tokens.toLocaleString()} tok /{" "}
-                {activeTask.budget.max_wall_seconds}s
+                <code>{activeTask.pinned_commit_sha.slice(0, 7)}</code> · Tokens{" "}
+                {activeTask.budget.used_tokens.toLocaleString()}/
+                {activeTask.budget.max_tokens.toLocaleString()} · Time{" "}
+                {activeTask.budget.used_seconds}/{activeTask.budget.max_wall_seconds}s · Retries{" "}
+                {activeTask.retry_count}/{activeTask.budget.max_retries}
               </span>
             </div>
             <div className="card-actions">
@@ -228,6 +251,26 @@ export default function TaskWorkspace({
                   onClick={() => onGeneratePlan(activeTask.id)}
                 >
                   {isPlanning ? "Generating plan…" : plan ? "Regenerate plan" : "Generate AI plan"}
+                </button>
+              )}
+              {canExecute && (
+                <button
+                  type="button"
+                  className="save-button"
+                  disabled={isExecuting}
+                  onClick={() => onExecuteTask?.(activeTask.id)}
+                >
+                  {isExecuting ? "Running agent…" : "Run coding agent"}
+                </button>
+              )}
+              {canRetry && (
+                <button
+                  type="button"
+                  className="apply-filter-button"
+                  disabled={isRetrying}
+                  onClick={() => onRetryTask?.(activeTask.id)}
+                >
+                  {isRetrying ? "Retrying…" : "Retry task"}
                 </button>
               )}
               {!isTerminal && (
@@ -242,6 +285,21 @@ export default function TaskWorkspace({
               )}
             </div>
           </div>
+
+          {activeTask.patch_metadata && (
+            <div className="context-box">
+              <h4>
+                Generated patch summary ({activeTask.patch_metadata.changed_files.length} file
+                {activeTask.patch_metadata.changed_files.length === 1 ? "" : "s"}, +
+                {activeTask.patch_metadata.added_lines} / -{activeTask.patch_metadata.deleted_lines})
+              </h4>
+              <p className="doc-meta">
+                SHA-256: <code>{activeTask.patch_metadata.patch_sha256}</code> · Changed:{" "}
+                {activeTask.patch_metadata.changed_files.join(", ")}
+              </p>
+              <pre className="untrusted-pre">{activeTask.patch_metadata.diff_text}</pre>
+            </div>
+          )}
 
           {activeTask.error_detail && (
             <div className="state-banner warning" role="status">

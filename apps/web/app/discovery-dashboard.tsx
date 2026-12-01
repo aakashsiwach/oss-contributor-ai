@@ -125,6 +125,8 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
   const [tasksLoading, setTasksLoading] = useState<boolean>(false);
   const [creatingTask, setCreatingTask] = useState<boolean>(false);
   const [planningTaskId, setPlanningTaskId] = useState<string | null>(null);
+  const [executingTaskId, setExecutingTaskId] = useState<string | null>(null);
+  const [retryingTaskId, setRetryingTaskId] = useState<string | null>(null);
   const [cancellingTaskId, setCancellingTaskId] = useState<string | null>(null);
   const [taskError, setTaskError] = useState<string>("");
 
@@ -914,6 +916,55 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
     }
   }
 
+  async function handleExecuteTask(taskId: string) {
+    if (executingTaskId === taskId) {
+      return;
+    }
+    setExecutingTaskId(taskId);
+    setTaskError("");
+    try {
+      const updated = await apiClient.executeTask(taskId);
+      setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+      setActiveTask(updated);
+      pushToast({
+        kind: "success",
+        message: `Sandbox coding run finished (state: ${updated.state}).`,
+      });
+    } catch (err) {
+      if (err instanceof ApiClientError && err.isUnauthorized) {
+        onUnauthorized?.();
+      }
+      const msg = err instanceof Error ? err.message : "Coding execution failed.";
+      setTaskError(msg);
+      pushToast({ kind: "error", message: msg });
+    } finally {
+      setExecutingTaskId(null);
+    }
+  }
+
+  async function handleRetryTask(taskId: string) {
+    if (retryingTaskId === taskId) {
+      return;
+    }
+    setRetryingTaskId(taskId);
+    setTaskError("");
+    try {
+      const updated = await apiClient.retryTask(taskId);
+      setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+      setActiveTask(updated);
+      pushToast({ kind: "success", message: `Task queued for retry #${updated.retry_count}.` });
+    } catch (err) {
+      if (err instanceof ApiClientError && err.isUnauthorized) {
+        onUnauthorized?.();
+      }
+      const msg = err instanceof Error ? err.message : "Retry failed.";
+      setTaskError(msg);
+      pushToast({ kind: "error", message: msg });
+    } finally {
+      setRetryingTaskId(null);
+    }
+  }
+
   async function handleCancelTask(taskId: string) {
     if (cancellingTaskId === taskId) {
       return;
@@ -1604,11 +1655,15 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
         loadingList={tasksLoading}
         creating={creatingTask}
         planningTaskId={planningTaskId}
+        executingTaskId={executingTaskId}
+        retryingTaskId={retryingTaskId}
         cancellingTaskId={cancellingTaskId}
         error={taskError}
         onSelectTask={(id) => void handleSelectTask(id)}
         onCreateTask={(input) => void handleCreateTask(input)}
         onGeneratePlan={(id) => void handleGeneratePlan(id)}
+        onExecuteTask={(id) => void handleExecuteTask(id)}
+        onRetryTask={(id) => void handleRetryTask(id)}
         onCancelTask={(id) => void handleCancelTask(id)}
         onRefreshTasks={() => void loadTasks()}
       />

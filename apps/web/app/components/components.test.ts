@@ -462,6 +462,13 @@ test("TaskWorkspace renders Stage 4 bounded plan, scope controls, and audit trai
       used_cost_usd: 0,
     },
     retry_count: 0,
+    patch_metadata: {
+      diff_text: "--- a/src/parser.py\n+++ b/src/parser.py\n@@ -1 +1,2 @@\n+# fixed\n",
+      patch_sha256: "f1e2d3c4b5a69788",
+      changed_files: ["src/parser.py"],
+      added_lines: 1,
+      deleted_lines: 0,
+    },
     error_detail: null,
     started_at: null,
     ended_at: null,
@@ -494,6 +501,8 @@ test("TaskWorkspace renders Stage 4 bounded plan, scope controls, and audit trai
       onSelectTask: () => {},
       onCreateTask: () => {},
       onGeneratePlan: () => {},
+      onExecuteTask: () => {},
+      onRetryTask: () => {},
       onCancelTask: () => {},
       onRefreshTasks: () => {},
     }),
@@ -504,4 +513,7 @@ test("TaskWorkspace renders Stage 4 bounded plan, scope controls, and audit trai
   assert.match(html, /Confirmed facts/);
   assert.match(html, /Assumptions \(unverified\)/);
   assert.match(html, /Audit trail \(1\)/);
+  assert.match(html, /Run coding agent/);
+  assert.match(html, /Generated patch summary/);
+  assert.match(html, /f1e2d3c4b5a69788/);
 });

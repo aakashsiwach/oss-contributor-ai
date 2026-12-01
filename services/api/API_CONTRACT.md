@@ -330,7 +330,9 @@ Stage 4 bounded contribution task persistence (`contribution_tasks`, `task_audit
 - `GET /api/v1/tasks` — Query: `state?`, `repository_full_name?`, `page` (`1..1000`), `per_page` (`1..100`) → `200 OK` (`TaskListResponse`).
 - `GET /api/v1/tasks/{task_id}` → `200 OK` (`TaskDetailResponse`) or `404`.
 - `POST /api/v1/tasks/{task_id}/plan` — Re-qualifies target issue via GitHub REST, validates command/path policies, distinguishes `confirmed_facts` vs `assumptions`, and transitions to `"awaiting_execution"` or `"rejected"` (`409` on invalid transition).
-- `POST /api/v1/tasks/{task_id}/cancel` → Transitions active/planned task to `"cancelled"` (`409` if already terminal).
+- `POST /api/v1/tasks/{task_id}/execute` — Body: `{ "agent"?: "mini-swe-agent" | "openhands" }`. Fails closed with `503` if `SANDBOX_RUNNER_URL` is unset (never runs repo code on API host). Delegates to `CodingAgent` in isolated sandbox, enforces token/time budget + `ScopeViolationError` checks on changed files, stores SHA-256 `patch_metadata`, and transitions to `"validating"`.
+- `POST /api/v1/tasks/{task_id}/retry` — Increments `retry_count` (enforcing `budget.max_retries`, `409` at cap) and transitions retryable `"failed"`/`"revision_requested"` tasks back to `"planning"`.
+- `POST /api/v1/tasks/{task_id}/cancel` → Cancels active sandbox run (if running) and transitions task to `"cancelled"` (`409` if already terminal).
 
 ---
 

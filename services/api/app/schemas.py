@@ -517,6 +517,20 @@ class TaskPlanRequest(BaseModel):
     allowed_paths: list[str] | None = Field(default=None, max_length=25)
 
 
+class TaskExecuteRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    agent: str | None = Field(default=None, max_length=64)
+
+
+class PatchMetadata(BaseModel):
+    diff_text: str
+    patch_sha256: str
+    changed_files: list[str] = Field(default_factory=list)
+    added_lines: int = Field(default=0, ge=0)
+    deleted_lines: int = Field(default=0, ge=0)
+
+
 class TaskAuditEventResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -555,7 +569,7 @@ class TaskResponse(BaseModel):
     run_id: str | None = None
     budget: ExecutionBudget
     retry_count: int
-    patch_metadata: dict | None = None
+    patch_metadata: PatchMetadata | None = None
     validation_results: dict | None = None
     error_detail: str | None = None
     started_at: datetime | None = None

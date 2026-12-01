@@ -519,6 +519,28 @@ test("API client creates, lists, plans, and cancels Stage 4 bounded tasks", asyn
       if (method === "POST" && url.endsWith("/api/v1/tasks/task-1/plan")) {
         return new Response(JSON.stringify(sampleTask), { status: 200 });
       }
+      if (method === "POST" && url.endsWith("/api/v1/tasks/task-1/execute")) {
+        return new Response(
+          JSON.stringify({
+            ...sampleTask,
+            state: "validating",
+            patch_metadata: {
+              diff_text: "--- a/src/index.ts\n+++ b/src/index.ts\n+return q;\n",
+              patch_sha256: "abc123",
+              changed_files: ["src/index.ts"],
+              added_lines: 1,
+              deleted_lines: 0,
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (method === "POST" && url.endsWith("/api/v1/tasks/task-1/retry")) {
+        return new Response(
+          JSON.stringify({ ...sampleTask, state: "planning", retry_count: 1 }),
+          { status: 200 },
+        );
+      }
       if (method === "POST" && url.endsWith("/api/v1/tasks/task-1/cancel")) {
         return new Response(JSON.stringify({ ...sampleTask, state: "cancelled" }), { status: 200 });
       }
@@ -532,6 +554,11 @@ test("API client creates, lists, plans, and cancels Stage 4 bounded tasks", asyn
   assert.equal(listed.items.length, 1);
   const planned = await client.planTask("task-1", {});
   assert.equal(planned.state, "awaiting_execution");
+  const executed = await client.executeTask("task-1", "mini-swe-agent");
+  assert.equal(executed.state, "validating");
+  assert.equal(executed.patch_metadata?.patch_sha256, "abc123");
+  const retried = await client.retryTask("task-1");
+  assert.equal(retried.retry_count, 1);
   const cancelled = await client.cancelTask("task-1");
   assert.equal(cancelled.state, "cancelled");
 });

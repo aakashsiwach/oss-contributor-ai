@@ -145,6 +145,12 @@ export type ApiClient = {
     payload?: PlanTaskPayload,
     signal?: AbortSignal,
   ) => Promise<TaskDetail>;
+  executeTask: (
+    taskId: string,
+    agent?: string,
+    signal?: AbortSignal,
+  ) => Promise<TaskDetail>;
+  retryTask: (taskId: string, signal?: AbortSignal) => Promise<TaskDetail>;
   cancelTask: (taskId: string, signal?: AbortSignal) => Promise<TaskDetail>;
 };
 
@@ -674,6 +680,40 @@ export function createApiClient(options?: ApiClientOptions): ApiClient {
       } catch (err) {
         throw new ApiClientError(
           err instanceof Error ? err.message : "Unexpected cancel task response format.",
+        );
+      }
+    },
+
+    async executeTask(taskId, agent, signal) {
+      const url = `${baseUrl}/api/v1/tasks/${encodeURIComponent(taskId.trim())}/execute`;
+      const data = await requestJson(
+        fetchImpl,
+        url,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(agent ? { agent } : {}),
+          signal,
+        },
+        "Execute coding task",
+      );
+      try {
+        return normalizeTaskDetail(data);
+      } catch (err) {
+        throw new ApiClientError(
+          err instanceof Error ? err.message : "Unexpected task execution response format.",
+        );
+      }
+    },
+
+    async retryTask(taskId, signal) {
+      const url = `${baseUrl}/api/v1/tasks/${encodeURIComponent(taskId.trim())}/retry`;
+      const data = await requestJson(fetchImpl, url, { method: "POST", signal }, "Retry task");
+      try {
+        return normalizeTaskDetail(data);
+      } catch (err) {
+        throw new ApiClientError(
+          err instanceof Error ? err.message : "Unexpected retry task response format.",
         );
       }
     },
