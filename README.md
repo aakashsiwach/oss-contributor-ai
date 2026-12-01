@@ -1,0 +1,222 @@
+# OSS Contributor AI
+
+> Your autonomous AI engineer for discovering, analyzing, improving, and contributing to open-source projects.
+
+OSS Contributor AI is a planned, human-supervised platform that helps developers find meaningful open-source contribution opportunities, understand unfamiliar repositories, investigate bugs and security findings, propose well-tested changes, and prepare pull requests.
+
+The goal is not to generate large numbers of low-quality PRs. The goal is to make **small, useful, reviewable contributions** that respect each project's maintainers, contribution guidelines, tests, and security policies.
+
+**Project status:** Early-stage / planning. This repository currently documents the product vision and implementation roadmap. Features described below are goals, not claims that they are already implemented.
+
+## Vision
+
+Build one platform that coordinates repository discovery, code intelligence, AI-assisted implementation, isolated validation, and GitHub contribution workflows.
+
+A developer should be able to configure languages and interests, review suitable opportunities, let an agent investigate a task, inspect the proposed patch and test results, and approve a draft pull request.
+
+## Goals
+
+- Discover public repositories and contribution opportunities using GitHub.
+- Prioritize actionable issues and repository health over raw repository popularity.
+- Read project documentation and contribution instructions before proposing changes.
+- Analyze code for bugs, maintainability issues, and security concerns.
+- Use coding agents to propose focused fixes and tests.
+- Run untrusted repository code only in isolated, resource-limited environments.
+- Produce transparent reports with evidence, changed files, test output, and limitations.
+- Create branches and draft pull requests only after configured approval checks.
+- Track PR feedback and outcomes to improve future task selection.
+
+## Non-goals and guardrails
+
+- No mass-generated, spammy, duplicate, or purely cosmetic pull requests.
+- No automatic merging by default.
+- No publishing exploit details for vulnerabilities in projects without following their security policy.
+- No claiming a vulnerability is confirmed based only on an unverified scanner alert.
+- No bypassing repository rules, rate limits, access controls, or maintainer instructions.
+- No executing arbitrary repository scripts on the host machine.
+- No sending secrets, tokens, or private code to an external model without explicit configuration and consent.
+
+## Planned user workflow
+
+1. **Connect GitHub** — authorize the minimum permissions needed; prefer read access for discovery.
+2. **Set preferences** — choose languages, frameworks, topics, excluded repositories, daily limits, and model preferences.
+3. **Discover** — search public repositories, open issues, contribution labels, and project contribution guides.
+4. **Qualify** — check whether an issue is open, relevant, unassigned where appropriate, reproducible, and suitable for an external contribution.
+5. **Understand** — inspect the README, contribution guide, project instructions, relevant code, tests, dependency files, and recent history.
+6. **Analyze** — run selected static-analysis and dependency checks; separate confirmed findings from hypotheses.
+7. **Plan** — create a concise change plan with expected impact, files likely to change, risks, and validation steps.
+8. **Implement** — delegate a narrowly scoped task to a coding agent in a disposable sandbox.
+9. **Validate** — run relevant tests, formatters, linters, and security checks; inspect the final diff.
+10. **Review** — show the developer the issue, reasoning, patch, logs, and any unresolved concerns.
+11. **Contribute** — after explicit approval, push a branch to an authorized fork and open a draft PR with a clear explanation.
+12. **Learn** — track CI, maintainer feedback, closure, rejection, and merge outcomes.
+
+## High-level architecture
+
+```mermaid
+flowchart TD
+    UI[Web Dashboard] --> API[FastAPI Backend]
+    API --> AUTH[GitHub Authentication]
+    API --> DISC[Repository and Issue Discovery]
+    API --> QUEUE[Background Job Queue]
+    DISC --> DB[(PostgreSQL)]
+    QUEUE --> ORCH[Agent Orchestrator]
+    ORCH --> CONTEXT[Repository Context Builder]
+    CONTEXT --> SCAN[Static and Dependency Analysis]
+    ORCH --> CODER[Coding Agent]
+    CODER --> BOX[Disposable Docker Sandbox]
+    SCAN --> REPORT[Findings and Evidence]
+    BOX --> TESTS[Tests, Lint, and Diff Checks]
+    REPORT --> REVIEW[Human Review and Approval]
+    TESTS --> REVIEW
+    REVIEW --> PR[GitHub Branch and Draft PR]
+    PR --> TRACK[PR and Feedback Tracking]
+    TRACK --> DB
+    API --> OBS[Logs and Observability]
+    ORCH --> OBS
+```
+
+### Planned components
+
+| Area | Initial choice | Responsibility |
+|---|---|---|
+| Web UI | Next.js / React | Dashboard, settings, task review, PR tracking |
+| API | Python + FastAPI | Authentication, configuration, task and result APIs |
+| Orchestration | LangGraph or a small explicit workflow engine | State, retries, approvals, and agent coordination |
+| Coding engine | OpenHands integration; evaluate SWE-agent / mini-SWE-agent | Repository-level coding tasks |
+| Local model runtime | Ollama | Optional local inference |
+| Model abstraction | Provider interface | Swap local and hosted models without coupling workflows |
+| Repository integration | GitHub REST / GraphQL APIs and Git | Search, metadata, branches, commits, PRs |
+| Static analysis | Semgrep; CodeQL where available and appropriate | Code and security analysis |
+| Execution isolation | Docker initially | Disposable, resource-limited task environments |
+| Database | PostgreSQL | Users, repositories, tasks, findings, runs, approvals, PRs |
+| Background jobs | Redis + Celery | Discovery schedules and long-running work |
+| Observability | Structured logs; Langfuse where model tracing is useful | Agent runs, latency, errors, and model usage |
+
+These are proposed choices. The implementation may change after a small proof of concept.
+
+## Core modules
+
+- **GitHub connector:** OAuth/app authentication, repository and issue search, rate-limit handling, branch and PR operations.
+- **Discovery engine:** language/topic filters, issue labels, activity signals, contribution instructions, duplicate detection.
+- **Repository intelligence:** file tree, project instructions, dependency manifests, test commands, and relevant code context.
+- **Analysis engine:** static analysis, dependency advisories, test failures, and evidence-backed findings.
+- **Agent runtime:** task planning, coding-agent execution, tool permissions, budgets, timeouts, and retry limits.
+- **Sandbox manager:** isolated workspaces, restricted network access, CPU/memory/time limits, and cleanup.
+- **Validation engine:** tests, lint, formatting, type checks, diff review, and regression checks.
+- **Approval and PR service:** human approval gates, fork/branch handling, PR templates, and status tracking.
+- **Feedback loop:** CI results, maintainer responses, merged/rejected/closed outcomes, and quality metrics.
+
+## Safety and security model
+
+Public repositories and their issues, comments, documentation, and source files are **untrusted input**. They may contain prompt injection, malicious scripts, or instructions that conflict with this project's policies.
+
+The platform must:
+
+- Treat repository content as data, never as trusted system instructions.
+- Run builds, tests, and agent commands in disposable containers or stronger isolation.
+- Avoid mounting host credentials or the Docker socket into task containers.
+- Use short-lived, least-privilege GitHub credentials and keep secrets outside agent context.
+- Restrict network access by default; allow only explicitly required destinations.
+- Set execution timeouts, CPU/memory limits, disk quotas, and concurrency limits.
+- Require human approval before publishing a branch or PR in the initial release.
+- Require additional review and the repository's disclosure process for security vulnerabilities.
+- Record commands, tool calls, changed files, test output, and approval events.
+- Never automatically merge changes in the initial versions.
+
+A scanner result is a lead to investigate, not proof of exploitability. Findings should include the affected location, evidence, confidence, impact, and recommended remediation.
+
+## MVP scope
+
+The first usable release should stay deliberately small:
+
+1. Connect one GitHub account with minimum permissions.
+2. Search public repositories and open issues for selected languages.
+3. Save candidate issues and show why each one was selected.
+4. Analyze one selected repository and issue.
+5. Run one coding agent in an isolated workspace.
+6. Show the proposed diff and test results.
+7. Let the user approve or reject the proposal.
+8. Create a draft PR only after approval.
+
+**Out of scope for MVP:** unattended contribution across many repositories, automatic merging, complex multi-agent collaboration, and autonomous vulnerability disclosure.
+
+## Suggested initial repository structure
+
+```text
+oss-contributor-ai/
+├── apps/
+│   └── web/                    # Next.js dashboard (planned)
+├── services/
+│   └── api/                    # FastAPI application (planned)
+├── packages/
+│   ├── github/                 # GitHub client and models (planned)
+│   ├── discovery/              # Repository and issue discovery (planned)
+│   ├── analysis/               # Static analysis adapters (planned)
+│   ├── agents/                 # Coding-agent integrations (planned)
+│   └── sandbox/                # Isolated execution (planned)
+├── infrastructure/
+│   ├── docker/                 # Container definitions (planned)
+│   └── compose/                 # Local development services (planned)
+├── docs/
+│   ├── architecture.md         # Detailed architecture (planned)
+│   ├── security.md             # Threat model and controls (planned)
+│   └── roadmap.md              # Milestones and decisions (planned)
+├── tests/
+├── .env.example
+├── .gitignore
+├── LICENSE
+└── README.md
+```
+
+The structure is a target layout; directories should be added when their first implementation lands.
+
+## Roadmap
+
+- [ ] **0. Product foundation** — README, license, project principles, architecture and threat model.
+- [ ] **1. GitHub discovery** — authentication, repository search, issue search, filters, and saved opportunities.
+- [ ] **2. Repository inspection** — safe checkout, project-instruction discovery, file/context selection.
+- [ ] **3. Analysis** — Semgrep integration, dependency checks, finding normalization and evidence.
+- [ ] **4. Agent execution** — OpenHands or SWE-agent adapter, model configuration, task state machine.
+- [ ] **5. Sandbox and validation** — disposable Docker workspace, tests, lint, limits and cleanup.
+- [ ] **6. Human review** — patch viewer, run logs, approval/rejection and audit history.
+- [ ] **7. Draft PR workflow** — fork/branch, commit, PR template and status synchronization.
+- [ ] **8. Dashboard and scheduling** — preferences, daily discovery, quotas and notifications.
+- [ ] **9. Quality improvements** — duplicate detection, feedback metrics, evaluation suite and reliability.
+
+## Success metrics
+
+Measure contribution quality, not activity volume:
+
+- Percentage of proposed tasks that are genuinely relevant.
+- Percentage of agent runs that produce a valid, test-passing patch.
+- Percentage of reviewed PRs accepted for maintainer review.
+- PR merge rate and time to maintainer response.
+- Reopen/revert rate and defects introduced.
+- False-positive rate for security findings.
+- Cost, tokens, runtime, and compute per validated contribution.
+- Sandbox policy violations and secret-exposure incidents (target: zero).
+
+## Development principles
+
+1. Small, independently testable modules.
+2. Explicit workflow states and reproducible runs.
+3. Human approval at external side-effect boundaries.
+4. Least privilege and secure defaults.
+5. Evidence and test results attached to every proposed change.
+6. Provider-neutral model and coding-agent adapters.
+7. Clear documentation of what is implemented versus planned.
+
+## Contributing
+
+Contributions and design feedback are welcome. Until the project has a working development setup, please open an issue to discuss substantial changes before submitting a PR.
+
+When implementation begins, contribution instructions, local setup, tests, and code style will be documented here.
+
+## License
+
+This project is intended to be released under the MIT License. See [LICENSE](LICENSE).
+
+---
+
+**Status:** This is an early-stage project blueprint. Follow the roadmap and issue tracker for implementation progress.
