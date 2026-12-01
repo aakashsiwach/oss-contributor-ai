@@ -8,6 +8,10 @@ The goal is not to generate large numbers of low-quality PRs. The goal is to mak
 
 **Project status:** Early-stage / planning. This repository currently documents the product vision and implementation roadmap. Features described below are goals, not claims that they are already implemented.
 
+## Complete product plan
+
+The end-to-end product scope, user journey, architecture, implementation stages, stage exit criteria, MVP boundary, safety requirements, and success metrics are maintained in **[docs/roadmap.md](docs/roadmap.md)**. This is the detailed source of truth for what we are building and the order in which we will build it.
+
 ## Vision
 
 Build one platform that coordinates repository discovery, code intelligence, AI-assisted implementation, isolated validation, and GitHub contribution workflows.
