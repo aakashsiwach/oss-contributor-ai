@@ -44,6 +44,15 @@ export type SearchRequestParams = {
   order: SortOrder;
 };
 
+export type DiscoveryFilters = {
+  language: string;
+  minStars: string;
+  labels: string[];
+  customLabel: string;
+  goodFirstIssuesOnly: boolean;
+  helpWantedOnly: boolean;
+};
+
 export type ParsedApiError = {
   message: string;
   isRateLimit: boolean;
@@ -58,6 +67,45 @@ export const DEFAULT_QUERY_BY_MODE: Record<SearchMode, string> = {
   issues: "good first issue",
   repositories: "language:python stars:>100",
 };
+
+export const DEFAULT_DISCOVERY_FILTERS: DiscoveryFilters = {
+  language: "",
+  minStars: "",
+  labels: [],
+  customLabel: "",
+  goodFirstIssuesOnly: false,
+  helpWantedOnly: false,
+};
+
+export const LANGUAGE_OPTIONS: readonly { value: string; label: string }[] = [
+  { value: "", label: "All languages" },
+  { value: "python", label: "Python" },
+  { value: "typescript", label: "TypeScript" },
+  { value: "javascript", label: "JavaScript" },
+  { value: "go", label: "Go" },
+  { value: "rust", label: "Rust" },
+  { value: "java", label: "Java" },
+  { value: "cpp", label: "C++" },
+  { value: "csharp", label: "C#" },
+  { value: "ruby", label: "Ruby" },
+];
+
+export const MIN_STARS_OPTIONS: readonly { value: string; label: string }[] = [
+  { value: "", label: "Any stars" },
+  { value: "50", label: "50+ stars" },
+  { value: "100", label: "100+ stars" },
+  { value: "500", label: "500+ stars" },
+  { value: "1000", label: "1,000+ stars" },
+  { value: "5000", label: "5,000+ stars" },
+];
+
+export const ISSUE_LABEL_OPTIONS: readonly { value: string; label: string }[] = [
+  { value: "good first issue", label: "Good first issue" },
+  { value: "help wanted", label: "Help wanted" },
+  { value: "bug", label: "Bug" },
+  { value: "documentation", label: "Documentation" },
+  { value: "enhancement", label: "Enhancement" },
+];
 
 export const SORT_OPTIONS_BY_MODE: Record<
   SearchMode,
@@ -217,4 +265,102 @@ export function formatUpdatedDate(isoDate: string | null): string {
     month: "short",
     day: "numeric",
   });
+}
+
+export function sanitizeLabelFilter(rawLabel: string): string {
+  return rawLabel
+    .replace(/[\x00-\x1f\x7f"\\]/g, "")
+    .trim();
+}
+
+export function formatLabelQualifier(label: string): string {
+  const cleaned = sanitizeLabelFilter(label);
+  if (!cleaned) {
+    return "";
+  }
+  return /\s/.test(cleaned) ? `label:"${cleaned}"` : `label:${cleaned}`;
+}
+
+export function composeDiscoveryQuery(
+  rawQuery: string,
+  mode: SearchMode,
+  filters: DiscoveryFilters,
+): string {
+  let base = rawQuery.trim();
+  const qualifiers: string[] = [];
+
+  if (filters.language) {
+    base = base.replace(/(?:^|\s)language:[^\s]+/gi, " ").trim();
+    qualifiers.push(`language:${filters.language}`);
+  }
+
+  if (mode === "repositories") {
+    if (filters.minStars) {
+      base = base.replace(/(?:^|\s)stars:[^\s]+/gi, " ").trim();
+      qualifiers.push(`stars:>=${filters.minStars}`);
+    }
+    if (filters.goodFirstIssuesOnly && !/\bgood-first-issues:/i.test(base)) {
+      qualifiers.push("good-first-issues:>0");
+    }
+    if (filters.helpWantedOnly && !/\bhelp-wanted-issues:/i.test(base)) {
+      qualifiers.push("help-wanted-issues:>0");
+    }
+  } else {
+    const labelSet = new Set<string>();
+    const requestedLabels: string[] = [];
+
+    for (const rawLabel of [...filters.labels, filters.customLabel]) {
+      const cleaned = sanitizeLabelFilter(rawLabel);
+      if (!cleaned) {
+        continue;
+      }
+      const key = cleaned.toLowerCase();
+      if (!labelSet.has(key)) {
+        labelSet.add(key);
+        requestedLabels.push(cleaned);
+      }
+    }
+
+    const loweredBase = base.toLowerCase();
+    for (const label of requestedLabels) {
+      const qualifier = formatLabelQualifier(label);
+      const loweredQualifier = qualifier.toLowerCase();
+      const unquoted = `label:${label.toLowerCase()}`;
+      if (!loweredBase.includes(loweredQualifier) && !loweredBase.includes(unquoted)) {
+        qualifiers.push(qualifier);
+      }
+    }
+  }
+
+  return [base, ...qualifiers].filter(Boolean).join(" ").trim();
+}
+
+export function countActiveFilters(filters: DiscoveryFilters, mode: SearchMode): number {
+  let count = 0;
+  if (filters.language) {
+    count += 1;
+  }
+  if (mode === "repositories") {
+    if (filters.minStars) {
+      count += 1;
+    }
+    if (filters.goodFirstIssuesOnly) {
+      count += 1;
+    }
+    if (filters.helpWantedOnly) {
+      count += 1;
+    }
+  } else {
+    const uniqueLabels = new Set(
+      [...filters.labels, filters.customLabel]
+        .map((label) => sanitizeLabelFilter(label).toLowerCase())
+        .filter(Boolean),
+    );
+    count += uniqueLabels.size;
+  }
+  return count;
+}
+
+export function hasActiveFilters(filters: DiscoveryFilters, mode: SearchMode): boolean {
+  return countActiveFilters(filters, mode) > 0;
 }
