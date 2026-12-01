@@ -11,7 +11,7 @@ export default function Home() {
         <p className="intro">Discover public GitHub projects, investigate contribution opportunities, and prepare thoughtful, well-tested improvements with AI assistance.</p>
         <div className="actions">
           <a className="primary" href="https://github.com/aakashsiwach/oss-contributor-ai">View project on GitHub</a>
-          <a className="secondary" href="/api-status">API integration coming next</a>
+          <a className="secondary" href="https://github.com/aakashsiwach/oss-contributor-ai/blob/main/docs/roadmap.md">View implementation roadmap</a>
         </div>
       </section>
       <section className="grid" aria-label="Platform workflow">
