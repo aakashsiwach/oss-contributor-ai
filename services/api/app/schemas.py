@@ -1,6 +1,17 @@
-from typing import Literal
+import re
+import uuid
+from datetime import UTC, datetime
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    PrivateAttr,
+    field_validator,
+    model_validator,
+)
 
 RepositorySort = Literal["updated", "stars", "forks", "help-wanted-issues"]
 IssueSort = Literal["updated", "comments", "created"]
@@ -53,3 +64,164 @@ class IssueSearchResponse(BaseModel):
     per_page: int = Field(default=10, ge=1, le=30)
     incomplete_results: bool = False
     items: list[IssueItem]
+
+
+# --- Saved opportunities -------------------------------------------------------------
+
+OpportunityType = Literal["repository", "issue"]
+
+_CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
+_CONTROL_CHARS_EXCEPT_NEWLINE_TAB = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+_GITHUB_OWNER = r"(?P<owner>[A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))"
+_GITHUB_REPO = r"(?P<repo>[A-Za-z0-9._-]{1,100})"
+REPOSITORY_URL_PATTERN = re.compile(rf"^https://github\.com/{_GITHUB_OWNER}/{_GITHUB_REPO}/?$")
+ISSUE_URL_PATTERN = re.compile(
+    rf"^https://github\.com/{_GITHUB_OWNER}/{_GITHUB_REPO}/issues/(?P<number>[1-9][0-9]{{0,9}})$"
+)
+MAX_ISSUE_NUMBER = 2_147_483_647
+
+
+def _single_line(value: str) -> str:
+    """Replace control characters with spaces and trim."""
+    return _CONTROL_CHARS.sub(" ", value).strip()
+
+
+def _multi_line(value: str | None) -> str | None:
+    if value is None:
+        return None
+    cleaned = _CONTROL_CHARS_EXCEPT_NEWLINE_TAB.sub("", value).strip()
+    return cleaned or None
+
+
+def _optional_single_line(value: str | None) -> str | None:
+    if value is None:
+        return None
+    return _single_line(value) or None
+
+
+Label = Annotated[str, AfterValidator(_single_line), Field(min_length=1, max_length=100)]
+
+
+class ParsedGitHubUrl(BaseModel):
+    canonical_url: str
+    repository_full_name: str
+    issue_number: int | None = None
+
+
+def parse_opportunity_url(opportunity_type: OpportunityType, url: str) -> ParsedGitHubUrl:
+    """Validate that ``url`` is a github.com URL of the given type and extract its parts."""
+    pattern = ISSUE_URL_PATTERN if opportunity_type == "issue" else REPOSITORY_URL_PATTERN
+    match = pattern.match(url)
+    if match is None:
+        expected = (
+            "https://github.com/{owner}/{repo}/issues/{number}"
+            if opportunity_type == "issue"
+            else "https://github.com/{owner}/{repo}"
+        )
+        raise ValueError(f"github_url must have the form {expected} for a {opportunity_type}.")
+
+    owner, repo = match.group("owner"), match.group("repo")
+    if repo in {".", ".."}:
+        raise ValueError("github_url contains an invalid repository name.")
+    full_name = f"{owner}/{repo}"
+
+    if opportunity_type == "issue":
+        number = int(match.group("number"))
+        if number > MAX_ISSUE_NUMBER:
+            raise ValueError("github_url contains an out-of-range issue number.")
+        return ParsedGitHubUrl(
+            canonical_url=f"https://github.com/{full_name}/issues/{number}",
+            repository_full_name=full_name,
+            issue_number=number,
+        )
+    return ParsedGitHubUrl(
+        canonical_url=f"https://github.com/{full_name}",
+        repository_full_name=full_name,
+    )
+
+
+class OpportunityCreate(BaseModel):
+    """Request body for saving a discovered repository or issue."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    opportunity_type: OpportunityType
+    github_id: int = Field(gt=0, le=9_223_372_036_854_775_807)
+    github_url: str = Field(min_length=1, max_length=500)
+    title: str = Field(min_length=1, max_length=500)
+    description: str | None = Field(default=None, max_length=2000)
+    language: str | None = Field(default=None, max_length=100)
+    labels: list[Label] = Field(default_factory=list, max_length=50)
+    state: Literal["open", "closed"] | None = None
+
+    _parsed_url: ParsedGitHubUrl = PrivateAttr()
+
+    @field_validator("title", mode="after")
+    @classmethod
+    def _clean_title(cls, value: str) -> str:
+        cleaned = _single_line(value)
+        if not cleaned:
+            raise ValueError("title must contain visible characters.")
+        return cleaned
+
+    @field_validator("description", mode="after")
+    @classmethod
+    def _clean_description(cls, value: str | None) -> str | None:
+        return _multi_line(value)
+
+    @field_validator("language", mode="after")
+    @classmethod
+    def _clean_language(cls, value: str | None) -> str | None:
+        return _optional_single_line(value)
+
+    @field_validator("labels", mode="after")
+    @classmethod
+    def _dedupe_labels(cls, value: list[str]) -> list[str]:
+        return list(dict.fromkeys(value))
+
+    @model_validator(mode="after")
+    def _validate_url_and_type(self) -> "OpportunityCreate":
+        self._parsed_url = parse_opportunity_url(self.opportunity_type, self.github_url)
+        if self.opportunity_type == "repository" and self.state is not None:
+            raise ValueError("state applies only to issues.")
+        return self
+
+    @property
+    def parsed_url(self) -> ParsedGitHubUrl:
+        return self._parsed_url
+
+
+class OpportunityResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    opportunity_type: OpportunityType
+    github_id: int
+    github_url: str
+    title: str
+    repository_full_name: str
+    issue_number: int | None = None
+    description: str | None = None
+    language: str | None = None
+    labels: list[str] = Field(default_factory=list)
+    state: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+    @field_validator("created_at", "updated_at", mode="after")
+    @classmethod
+    def _assume_utc(cls, value: datetime) -> datetime:
+        # SQLite drops tzinfo; every timestamp we store is UTC.
+        return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
+class OpportunityListResponse(BaseModel):
+    total_count: int = Field(default=0, ge=0)
+    page: int = Field(default=1, ge=1)
+    per_page: int = Field(default=20, ge=1, le=100)
+    items: list[OpportunityResponse]
+
+
+class OpportunityConflictResponse(BaseModel):
+    detail: str
+    existing_id: uuid.UUID
