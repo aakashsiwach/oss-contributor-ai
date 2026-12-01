@@ -2,13 +2,18 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   buildSearchUrl,
+  composeDiscoveryQuery,
   computeMaxPage,
+  countActiveFilters,
+  DEFAULT_DISCOVERY_FILTERS,
   extractErrorMessage,
   extractRepoFullName,
   formatUpdatedDate,
+  hasActiveFilters,
   isSafeHttpUrl,
+  sanitizeLabelFilter,
   validateSearchQuery,
-} from "./discovery.ts";
+} from "./discovery";
 
 test("validateSearchQuery trims whitespace and enforces length and character rules", () => {
   assert.deepEqual(validateSearchQuery("  fastapi  "), {
@@ -98,4 +103,58 @@ test("extractRepoFullName, isSafeHttpUrl, and formatUpdatedDate handle edge case
   assert.equal(formatUpdatedDate(null), "unknown");
   assert.equal(formatUpdatedDate("invalid-date"), "unknown");
   assert.notEqual(formatUpdatedDate("2026-12-01T10:00:00Z"), "unknown");
+});
+
+test("composeDiscoveryQuery composes repository filters and replaces conflicting qualifiers", () => {
+  const composed = composeDiscoveryQuery("language:python stars:>100 fastapi", "repositories", {
+    ...DEFAULT_DISCOVERY_FILTERS,
+    language: "typescript",
+    minStars: "500",
+    goodFirstIssuesOnly: true,
+    helpWantedOnly: true,
+  });
+
+  assert.equal(
+    composed,
+    "fastapi language:typescript stars:>=500 good-first-issues:>0 help-wanted-issues:>0",
+  );
+});
+
+test("composeDiscoveryQuery composes issue label filters without duplicates and quotes multi-word labels", () => {
+  const composed = composeDiscoveryQuery("api timeout label:bug", "issues", {
+    ...DEFAULT_DISCOVERY_FILTERS,
+    language: "python",
+    labels: ["good first issue", "help wanted", "bug"],
+    customLabel: ' "docs & tests" ',
+  });
+
+  assert.equal(
+    composed,
+    'api timeout label:bug language:python label:"good first issue" label:"help wanted" label:"docs & tests"',
+  );
+
+  const filterOnly = composeDiscoveryQuery("", "issues", {
+    ...DEFAULT_DISCOVERY_FILTERS,
+    language: "go",
+    labels: ["good first issue"],
+  });
+  assert.equal(filterOnly, 'language:go label:"good first issue"');
+});
+
+test("sanitizeLabelFilter, countActiveFilters, and hasActiveFilters track mode-specific filters", () => {
+  assert.equal(sanitizeLabelFilter('  "help\nwanted"  '), "helpwanted");
+
+  const filters = {
+    ...DEFAULT_DISCOVERY_FILTERS,
+    language: "rust",
+    minStars: "1000",
+    goodFirstIssuesOnly: true,
+    labels: ["good first issue", "help wanted"],
+    customLabel: "bug",
+  };
+
+  assert.equal(countActiveFilters(filters, "repositories"), 3);
+  assert.equal(countActiveFilters(filters, "issues"), 4);
+  assert.equal(hasActiveFilters(DEFAULT_DISCOVERY_FILTERS, "issues"), false);
+  assert.equal(hasActiveFilters(filters, "issues"), true);
 });
