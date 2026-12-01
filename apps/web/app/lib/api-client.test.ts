@@ -76,8 +76,24 @@ test("API client searches repositories and issues and surfaces 429 rate-limit me
   );
 });
 
-test("API client integrates saved opportunity list, create, duplicate 409, and delete endpoints", async () => {
+test("API client integrates the backend saved-opportunity list, create, duplicate, and delete contract", async () => {
   const requests: { url: string; method: string; body?: string }[] = [];
+  let createCount = 0;
+  const savedRecord = {
+    id: "3f1c2d9e-7c1b-4d3a-9a51-0e6c2f1b8a77",
+    opportunity_type: "issue",
+    github_id: 5001,
+    github_url: "https://github.com/example/repo/issues/12",
+    title: "Improve API error handling",
+    repository_full_name: "example/repo",
+    issue_number: 12,
+    description: null,
+    language: null,
+    labels: ["good first issue"],
+    state: "open",
+    created_at: "2026-12-01T10:00:00Z",
+    updated_at: "2026-12-01T10:00:00Z",
+  };
 
   const client = createApiClient({
     baseUrl: "http://localhost:8000",
@@ -94,33 +110,29 @@ test("API client integrates saved opportunity list, create, duplicate 409, and d
         return new Response(
           JSON.stringify({
             total_count: 1,
-            items: [
-              {
-                id: "opp-1",
-                opportunity_type: "issue",
-                github_id: 5001,
-                title: "Improve API error handling",
-                repository_full_name: "example/repo",
-                html_url: "https://github.com/example/repo/issues/12",
-                labels: ["good first issue"],
-                comments: 3,
-                issue_number: 12,
-                updated_at: "2026-12-01T09:00:00Z",
-                saved_at: "2026-12-01T10:00:00Z",
-              },
-            ],
+            page: 1,
+            per_page: 20,
+            items: [savedRecord],
           }),
           { status: 200 },
         );
       }
 
       if (method === "POST" && url.endsWith("/api/v1/opportunities")) {
-        return new Response(JSON.stringify({ detail: "Opportunity already saved." }), {
-          status: 409,
-        });
+        createCount += 1;
+        if (createCount === 1) {
+          return new Response(JSON.stringify(savedRecord), { status: 201 });
+        }
+        return new Response(
+          JSON.stringify({
+            detail: "This GitHub object is already saved.",
+            existing_id: savedRecord.id,
+          }),
+          { status: 409 },
+        );
       }
 
-      if (method === "DELETE" && url.endsWith("/api/v1/opportunities/opp-1")) {
+      if (method === "DELETE" && url.endsWith(`/api/v1/opportunities/${savedRecord.id}`)) {
         return new Response(null, { status: 204 });
       }
 
@@ -130,23 +142,38 @@ test("API client integrates saved opportunity list, create, duplicate 409, and d
 
   const listed = await client.listOpportunities();
   assert.equal(listed.items.length, 1);
-  assert.equal(listed.items[0].id, "opp-1");
+  assert.equal(listed.items[0].id, savedRecord.id);
+  assert.equal(listed.items[0].html_url, savedRecord.github_url);
+  assert.equal(listed.items[0].saved_at, savedRecord.created_at);
+
+  const created = await client.createOpportunity({
+    opportunity_type: "issue",
+    github_id: 5001,
+    github_url: "https://github.com/example/repo/issues/12",
+    title: "Improve API error handling",
+    labels: ["good first issue"],
+    state: "open",
+  });
+  assert.equal(created.id, savedRecord.id);
+
+  assert.deepEqual(JSON.parse(requests[1].body ?? "{}"), {
+    opportunity_type: "issue",
+    github_id: 5001,
+    github_url: "https://github.com/example/repo/issues/12",
+    title: "Improve API error handling",
+    labels: ["good first issue"],
+    state: "open",
+  });
 
   await assert.rejects(
     () =>
       client.createOpportunity({
         opportunity_type: "issue",
         github_id: 5001,
+        github_url: "https://github.com/example/repo/issues/12",
         title: "Improve API error handling",
-        repository_full_name: "example/repo",
-        html_url: "https://github.com/example/repo/issues/12",
-        description: null,
-        language: null,
-        stargazers_count: null,
-        issue_number: 12,
         labels: ["good first issue"],
-        comments: 3,
-        updated_at: "2026-12-01T09:00:00Z",
+        state: "open",
       }),
     (err: unknown) => {
       assert.ok(err instanceof ApiClientError);
@@ -156,9 +183,12 @@ test("API client integrates saved opportunity list, create, duplicate 409, and d
     },
   );
 
-  await client.deleteOpportunity("opp-1");
-  assert.equal(requests[2].method, "DELETE");
-  assert.equal(requests[2].url, "http://localhost:8000/api/v1/opportunities/opp-1");
+  await client.deleteOpportunity(savedRecord.id);
+  assert.equal(requests[3].method, "DELETE");
+  assert.equal(
+    requests[3].url,
+    `http://localhost:8000/api/v1/opportunities/${savedRecord.id}`,
+  );
 });
 
 test("API client surfaces missing backend endpoints honestly without fake success", async () => {
