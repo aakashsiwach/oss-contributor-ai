@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -11,6 +12,15 @@ from app.schemas import (
     RepositorySearchResponse,
     RepositorySort,
     SortOrder,
+)
+from app.search_filters import (
+    LANGUAGE_PATTERN,
+    MAX_LABELS,
+    REPOSITORY_PATTERN,
+    TOPIC_PATTERN,
+    build_issue_query,
+    build_repository_query,
+    validate_labels,
 )
 
 router = APIRouter(prefix="/api/v1/github", tags=["github"])
@@ -66,6 +76,24 @@ PageParam = Annotated[
     int,
     Query(ge=1, le=100, description="Page number (1-100)."),
 ]
+LanguageFilter = Annotated[
+    str | None,
+    Query(
+        pattern=LANGUAGE_PATTERN,
+        description="Adds `language:` (e.g. `python`, `C++`, `Jupyter Notebook`).",
+    ),
+]
+LabelFilter = Annotated[
+    list[str] | None,
+    Query(
+        alias="label",
+        description=(
+            f"Adds `label:` per value (repeatable, up to {MAX_LABELS}). "
+            "Multiple labels must all match."
+        ),
+    ),
+    AfterValidator(validate_labels),
+]
 
 
 @router.get(
@@ -85,11 +113,38 @@ async def repositories(
     page: PageParam = 1,
     sort: Annotated[RepositorySort, Query(description="Repository sort field.")] = "updated",
     order: Annotated[SortOrder, Query(description="Sort direction.")] = "desc",
+    language: LanguageFilter = None,
+    topic: Annotated[
+        str | None,
+        Query(
+            pattern=TOPIC_PATTERN, description="Adds `topic:` (lowercase, e.g. `machine-learning`)."
+        ),
+    ] = None,
+    min_stars: Annotated[
+        int | None,
+        Query(ge=0, le=10_000_000, description="Adds `stars:>=N`."),
+    ] = None,
+    pushed_after: Annotated[
+        date | None,
+        Query(description="Adds `pushed:>=YYYY-MM-DD` to find recently active repositories."),
+    ] = None,
+    exclude_archived: Annotated[
+        bool,
+        Query(description="Adds `archived:false` when true."),
+    ] = False,
 ) -> RepositorySearchResponse:
     _validate_pagination_window(page, per_page)
+    query = build_repository_query(
+        q,
+        language=language,
+        topic=topic,
+        min_stars=min_stars,
+        pushed_after=pushed_after,
+        exclude_archived=exclude_archived,
+    )
     try:
         return await client.search_repositories(
-            q,
+            query,
             per_page=per_page,
             page=page,
             sort=sort,
@@ -116,11 +171,33 @@ async def issues(
     page: PageParam = 1,
     sort: Annotated[IssueSort, Query(description="Issue sort field.")] = "updated",
     order: Annotated[SortOrder, Query(description="Sort direction.")] = "desc",
+    language: LanguageFilter = None,
+    labels: LabelFilter = None,
+    repo: Annotated[
+        str | None,
+        Query(pattern=REPOSITORY_PATTERN, description="Adds `repo:owner/name`."),
+    ] = None,
+    no_assignee: Annotated[
+        bool,
+        Query(description="Adds `no:assignee` to find unclaimed issues when true."),
+    ] = False,
+    updated_after: Annotated[
+        date | None,
+        Query(description="Adds `updated:>=YYYY-MM-DD`."),
+    ] = None,
 ) -> IssueSearchResponse:
     _validate_pagination_window(page, per_page)
+    query = build_issue_query(
+        q,
+        language=language,
+        labels=labels,
+        repository=repo,
+        no_assignee=no_assignee,
+        updated_after=updated_after,
+    )
     try:
         return await client.search_issues(
-            q,
+            query,
             per_page=per_page,
             page=page,
             sort=sort,
