@@ -68,7 +68,7 @@ GitHub discovery -> opportunity qualification -> repository context -> analysis 
 - [ ] Normalize and persist repository and issue metadata.
 - [ ] Add filters, pagination, rate-limit handling, and duplicate suppression.
 - [ ] Build a basic dashboard to browse and save opportunities.
-**Current status:** not started. The API and dashboard are only scaffolds; no GitHub authentication, search, filters, or persistence are implemented.
+**Current status:** first read-only discovery endpoints are implemented on `stage-1/github-discovery`: repository search and open-issue search through GitHub's public API, with query/page-size validation and response normalization. Authentication, saved candidates, UI integration, and persistence remain pending.
 
 **Exit criteria:** a user can connect GitHub, search and filter public opportunities, save an issue, and revisit it. No AI code changes or PR creation in this stage.
 
