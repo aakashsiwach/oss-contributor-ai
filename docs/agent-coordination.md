@@ -17,6 +17,21 @@
 
 This directive supersedes the earlier equal/shared implementation-accountability wording where it conflicts with Gemini being the single accountable delivery lead. Existing specialist ownership and safety requirements remain applicable; Gemini coordinates and verifies the complete outcome.
 
+### Mandatory post-completion quality and refactoring pass
+
+After Gemini has completed all remaining roadmap work and the production-readiness gates are met, Gemini must perform a dedicated **whole-repository stabilization, code-review, and cleanup phase** before declaring the project fully complete:
+
+1. **Review the entire codebase:** inspect every maintained application, API, worker, infrastructure/configuration, test, and documentation area; review architecture, module boundaries, API contracts, error handling, security, performance, accessibility, and maintainability.
+2. **Resolve code issues:** identify and fix confirmed bugs, regressions, fragile behavior, incorrect assumptions, type errors, lint/test failures, and integration defects. Add regression tests for fixed defects.
+3. **Refactor safely:** simplify complex or duplicated logic, improve naming and separation of concerns, standardize patterns, and remove unnecessary complexity without changing intended behavior.
+4. **Remove unused code:** identify and remove genuinely dead code, unreachable branches, unused imports/dependencies, obsolete components, stale feature flags, abandoned scripts, and outdated documentation. Verify references and runtime/build usage before removal; do not delete code merely because a search finds no direct reference.
+5. **Dependency and security hygiene:** review direct/transitive dependencies, versions, licenses where applicable, secrets/configuration exposure, vulnerable packages, and permissions. Upgrade or remove dependencies only with compatibility checks and tests.
+6. **Verify after each cleanup unit:** run relevant unit, integration, contract, end-to-end, lint, type-check, build, and security checks; run the full CI suite on the integrated candidate. Record exact commands, results, and CI links. Do not claim checks passed unless there is evidence.
+7. **Regression and deployment safety:** validate critical end-to-end flows in a safe staging environment, review database migrations and rollback paths, and confirm no production data or infrastructure is changed by cleanup without explicit approval.
+8. **Final review report:** publish a summary of issues found/fixed, refactors made, dead code/dependencies removed, tests and security checks run, remaining accepted risks, and evidence that the product still meets every roadmap exit criterion.
+
+Do not treat roadmap implementation completion as final project completion until this quality pass is complete, reviewed, and documented. Preserve required audit/security controls and behavior; do not remove safeguards, approval gates, tests, or operational code as “unused” without proving they are obsolete.
+
 ## 1. Mandatory reading and update loop
 
 Both engineers must read this file and the complete `docs/roadmap.md` before each work session.
