@@ -1,11 +1,20 @@
-from collections.abc import Callable
+import os
+from collections.abc import Callable, Iterator
+from pathlib import Path
 
 import httpx
 import pytest
+from alembic import command
+from alembic.config import Config
 from fastapi.testclient import TestClient
+from sqlalchemy import Engine
+from sqlalchemy.orm import Session, sessionmaker
 
 from app import github_client
+from app.db import create_db_engine, create_session_factory
 from app.main import app
+
+API_ROOT = Path(__file__).resolve().parents[1]
 
 
 class FakeGitHub:
@@ -44,3 +53,57 @@ def fake_github(monkeypatch: pytest.MonkeyPatch) -> FakeGitHub:
 @pytest.fixture
 def client() -> TestClient:
     return TestClient(app)
+
+
+# --- Database fixtures ----------------------------------------------------------------
+
+
+def alembic_config(database_url: str) -> Config:
+    config = Config(str(API_ROOT / "alembic.ini"))
+    config.attributes["database_url"] = database_url
+    config.attributes["configure_logger"] = False
+    return config
+
+
+@pytest.fixture
+def database_url(tmp_path: Path) -> str:
+    """A fresh SQLite file per test, or PostgreSQL when TEST_DATABASE_URL is set.
+
+    PostgreSQL runs are isolated by migrating up before and down after each test, so
+    TEST_DATABASE_URL must point at a disposable database.
+    """
+    return os.getenv("TEST_DATABASE_URL") or f"sqlite:///{(tmp_path / 'test.db').as_posix()}"
+
+
+@pytest.fixture
+def db_engine(database_url: str) -> Iterator[Engine]:
+    config = alembic_config(database_url)
+    command.upgrade(config, "head")
+    engine = create_db_engine(database_url)
+    try:
+        yield engine
+    finally:
+        engine.dispose()
+        command.downgrade(config, "base")
+
+
+@pytest.fixture
+def session_factory(db_engine: Engine) -> sessionmaker[Session]:
+    return create_session_factory(db_engine)
+
+
+@pytest.fixture
+def db_session(session_factory: sessionmaker[Session]) -> Iterator[Session]:
+    with session_factory() as session:
+        yield session
+
+
+@pytest.fixture
+def api_client(session_factory: sessionmaker[Session]) -> Iterator[TestClient]:
+    """Test client whose saved-opportunity endpoints use the migrated test database."""
+    previous = getattr(app.state, "session_factory", None)
+    app.state.session_factory = session_factory
+    try:
+        yield TestClient(app)
+    finally:
+        app.state.session_factory = previous

@@ -14,6 +14,7 @@ class Settings:
     github_api_url: str
     github_token: str | None
     github_timeout_seconds: float
+    database_url: str | None = None
 
 
 def _parse_timeout(raw_value: str | None, default: float) -> float:
@@ -45,9 +46,12 @@ def load_settings() -> Settings:
         DEFAULT_GITHUB_TIMEOUT_SECONDS,
     )
 
+    raw_database_url = os.getenv("DATABASE_URL", "").strip()
+
     return Settings(
         cors_origins=cors_origins,
         github_api_url=github_api_url,
         github_token=github_token,
         github_timeout_seconds=timeout,
+        database_url=raw_database_url or None,
     )
