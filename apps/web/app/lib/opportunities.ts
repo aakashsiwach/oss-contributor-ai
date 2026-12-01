@@ -40,6 +40,8 @@ export type CreateOpportunityRequest = {
 export type SavedOpportunityListResponse = {
   items: SavedOpportunity[];
   total_count: number;
+  page: number;
+  per_page: number;
 };
 
 export function getOpportunityKey(
@@ -152,14 +154,29 @@ export function normalizeSavedOpportunityList(raw: unknown): SavedOpportunityLis
     throw new Error("API returned an unexpected saved opportunities list format.");
   }
 
-  const record = raw as { items: unknown[]; total_count?: unknown };
+  const record = raw as {
+    items: unknown[];
+    total_count?: unknown;
+    page?: unknown;
+    per_page?: unknown;
+  };
   const items = record.items.map((item) => normalizeSavedOpportunity(item));
   const totalCount =
     typeof record.total_count === "number" && Number.isFinite(record.total_count)
       ? Math.max(items.length, Math.trunc(record.total_count))
       : items.length;
+  const page =
+    typeof record.page === "number" && Number.isFinite(record.page) && record.page >= 1
+      ? Math.trunc(record.page)
+      : 1;
+  const perPage =
+    typeof record.per_page === "number" &&
+    Number.isFinite(record.per_page) &&
+    record.per_page >= 1
+      ? Math.trunc(record.per_page)
+      : Math.max(items.length, 20);
 
-  return { items, total_count: totalCount };
+  return { items, total_count: totalCount, page, per_page: perPage };
 }
 
 export function findSavedOpportunityMatch(

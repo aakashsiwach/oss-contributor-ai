@@ -106,12 +106,12 @@ test("API client integrates the backend saved-opportunity list, create, duplicat
         body: typeof init?.body === "string" ? init.body : undefined,
       });
 
-      if (method === "GET" && url.endsWith("/api/v1/opportunities")) {
+      if (method === "GET" && url.includes("/api/v1/opportunities")) {
         return new Response(
           JSON.stringify({
             total_count: 1,
             page: 1,
-            per_page: 20,
+            per_page: 100,
             items: [savedRecord],
           }),
           { status: 200 },
@@ -141,6 +141,10 @@ test("API client integrates the backend saved-opportunity list, create, duplicat
   });
 
   const listed = await client.listOpportunities();
+  assert.equal(
+    requests[0].url,
+    "http://localhost:8000/api/v1/opportunities?page=1&per_page=100",
+  );
   assert.equal(listed.items.length, 1);
   assert.equal(listed.items[0].id, savedRecord.id);
   assert.equal(listed.items[0].html_url, savedRecord.github_url);
@@ -179,6 +183,7 @@ test("API client integrates the backend saved-opportunity list, create, duplicat
       assert.ok(err instanceof ApiClientError);
       assert.equal(err.status, 409);
       assert.equal(err.isConflict, true);
+      assert.equal(err.existingId, savedRecord.id);
       return true;
     },
   );
@@ -203,6 +208,45 @@ test("API client surfaces missing backend endpoints honestly without fake succes
       assert.ok(err instanceof ApiClientError);
       assert.equal(err.isNotFound, true);
       assert.equal(err.status, 404);
+      return true;
+    },
+  );
+});
+
+test("API client translates network failures and 503 service unavailable errors clearly", async () => {
+  const networkClient = createApiClient({
+    baseUrl: "http://localhost:8000",
+    fetchImpl: async () => {
+      throw new TypeError("Failed to fetch");
+    },
+  });
+
+  await assert.rejects(
+    () => networkClient.listOpportunities(),
+    (err: unknown) => {
+      assert.ok(err instanceof ApiClientError);
+      assert.equal(err.isNetworkError, true);
+      assert.match(err.message, /Network error while contacting the API/);
+      return true;
+    },
+  );
+
+  const dbDownClient = createApiClient({
+    baseUrl: "http://localhost:8000",
+    fetchImpl: async () =>
+      new Response(
+        JSON.stringify({ detail: "Database is temporarily unavailable. Please try again." }),
+        { status: 503 },
+      ),
+  });
+
+  await assert.rejects(
+    () => dbDownClient.listOpportunities(),
+    (err: unknown) => {
+      assert.ok(err instanceof ApiClientError);
+      assert.equal(err.isServiceUnavailable, true);
+      assert.equal(err.status, 503);
+      assert.match(err.message, /Discovery search remains available/);
       return true;
     },
   );

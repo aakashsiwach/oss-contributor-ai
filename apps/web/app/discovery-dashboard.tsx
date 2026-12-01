@@ -2,11 +2,12 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import OpportunityCard from "./components/opportunity-card";
-import SavedOpportunitiesPanel, {
-  type ActionFeedback,
-} from "./components/saved-opportunities-panel";
+import SavedOpportunitiesPanel from "./components/saved-opportunities-panel";
+import ToastRegion, { type ToastItem } from "./components/toast-region";
 import { ApiClientError, createApiClient } from "./lib/api-client";
 import {
+  buildStructuredSearchSpec,
+  collectRequestedLabels,
   composeDiscoveryQuery,
   computeMaxPage,
   countActiveFilters,
@@ -20,6 +21,7 @@ import {
   ISSUE_LABEL_OPTIONS,
   type IssueSort,
   LANGUAGE_OPTIONS,
+  MAX_ISSUE_LABELS,
   MIN_STARS_OPTIONS,
   type Repository,
   type RepositorySort,
@@ -28,7 +30,6 @@ import {
   SORT_OPTIONS_BY_MODE,
   type SortField,
   type SortOrder,
-  validateSearchQuery,
 } from "./lib/discovery";
 import {
   type CreateOpportunityRequest,
@@ -40,9 +41,7 @@ import {
   type SavedOpportunity,
 } from "./lib/opportunities";
 
-type ScopedFeedback = ActionFeedback & {
-  scope: "discovery" | "saved";
-};
+const SUCCESS_TOAST_TIMEOUT_MS = 5000;
 
 export default function DiscoveryDashboard() {
   const apiClient = useMemo(() => createApiClient(), []);
@@ -64,53 +63,129 @@ export default function DiscoveryDashboard() {
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string>("");
   const [isRateLimited, setIsRateLimited] = useState<boolean>(false);
+  const [retryCountdownSeconds, setRetryCountdownSeconds] = useState<number>(0);
 
   const [savedItems, setSavedItems] = useState<SavedOpportunity[]>([]);
+  const [savedTotal, setSavedTotal] = useState<number>(0);
+  const [savedPage, setSavedPage] = useState<number>(1);
   const [savedLoading, setSavedLoading] = useState<boolean>(true);
+  const [savedLoadingMore, setSavedLoadingMore] = useState<boolean>(false);
+  const [savedHydrated, setSavedHydrated] = useState<boolean>(false);
   const [savedError, setSavedError] = useState<string>("");
   const [savedFilter, setSavedFilter] = useState<OpportunityFilter>("all");
   const [pendingKeys, setPendingKeys] = useState<Set<string>>(() => new Set());
-  const [feedback, setFeedback] = useState<ScopedFeedback | null>(null);
+  const [confirmingKey, setConfirmingKey] = useState<string | null>(null);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   const searchAbortRef = useRef<AbortController | null>(null);
   const savedAbortRef = useRef<AbortController | null>(null);
   const pendingKeysRef = useRef<Set<string>>(new Set());
+  const toastTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const toastCounterRef = useRef<number>(0);
+  const queryInputRef = useRef<HTMLInputElement | null>(null);
 
-  const loadSavedOpportunities = useCallback(async () => {
-    savedAbortRef.current?.abort();
-    const controller = new AbortController();
-    savedAbortRef.current = controller;
-
-    setSavedLoading(true);
-    setSavedError("");
-
-    try {
-      const response = await apiClient.listOpportunities(controller.signal);
-      if (controller.signal.aborted) {
-        return;
-      }
-      setSavedItems(response.items);
-    } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") {
-        return;
-      }
-      setSavedError(
-        err instanceof Error ? err.message : "Unable to load saved opportunities.",
-      );
-    } finally {
-      if (savedAbortRef.current === controller) {
-        setSavedLoading(false);
-      }
+  const dismissToast = useCallback((id: string) => {
+    const timer = toastTimersRef.current.get(id);
+    if (timer) {
+      clearTimeout(timer);
+      toastTimersRef.current.delete(id);
     }
-  }, [apiClient]);
+    setToasts((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
+  const pushToast = useCallback(
+    (toast: Omit<ToastItem, "id">) => {
+      toastCounterRef.current += 1;
+      const id = `toast-${toastCounterRef.current}`;
+      setToasts((prev) => [...prev.slice(-2), { ...toast, id }]);
+
+      if (toast.kind === "success") {
+        const timer = setTimeout(() => {
+          dismissToast(id);
+        }, SUCCESS_TOAST_TIMEOUT_MS);
+        toastTimersRef.current.set(id, timer);
+      }
+    },
+    [dismissToast],
+  );
+
+  const loadSavedOpportunities = useCallback(
+    async (options?: { appendPage?: number }) => {
+      const targetPage = options?.appendPage ?? 1;
+      const isAppend = targetPage > 1;
+
+      savedAbortRef.current?.abort();
+      const controller = new AbortController();
+      savedAbortRef.current = controller;
+
+      if (isAppend) {
+        setSavedLoadingMore(true);
+      } else {
+        setSavedLoading(true);
+        setConfirmingKey(null);
+      }
+      setSavedError("");
+
+      try {
+        const response = await apiClient.listOpportunities(
+          { page: targetPage, perPage: 100 },
+          controller.signal,
+        );
+        if (controller.signal.aborted) {
+          return;
+        }
+        setSavedTotal(response.total_count);
+        setSavedPage(response.page);
+        setSavedItems((prev) => {
+          if (!isAppend) {
+            return response.items;
+          }
+          const seenIds = new Set(prev.map((item) => item.id));
+          return [
+            ...prev,
+            ...response.items.filter((item) => !seenIds.has(item.id)),
+          ];
+        });
+        setSavedHydrated(true);
+      } catch (err) {
+        if (err instanceof Error && err.name === "AbortError") {
+          return;
+        }
+        setSavedError(
+          err instanceof Error ? err.message : "Unable to load saved opportunities.",
+        );
+      } finally {
+        if (savedAbortRef.current === controller) {
+          setSavedLoading(false);
+          setSavedLoadingMore(false);
+        }
+      }
+    },
+    [apiClient],
+  );
 
   useEffect(() => {
     void loadSavedOpportunities();
+    const timers = toastTimersRef.current;
     return () => {
       searchAbortRef.current?.abort();
       savedAbortRef.current?.abort();
+      for (const timer of timers.values()) {
+        clearTimeout(timer);
+      }
+      timers.clear();
     };
   }, [loadSavedOpportunities]);
+
+  useEffect(() => {
+    if (retryCountdownSeconds <= 0) {
+      return;
+    }
+    const timer = setInterval(() => {
+      setRetryCountdownSeconds((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [retryCountdownSeconds]);
 
   async function executeSearch(overrides?: {
     mode?: SearchMode;
@@ -129,11 +204,11 @@ export default function DiscoveryDashboard() {
     const targetSort = overrides?.sort ?? sort;
     const targetOrder = overrides?.order ?? order;
 
-    const composedQuery = composeDiscoveryQuery(rawQuery, targetMode, targetFilters);
-    const validation = validateSearchQuery(composedQuery);
-    if (!validation.valid) {
-      setError(validation.error);
+    const built = buildStructuredSearchSpec(rawQuery, targetMode, targetFilters);
+    if (!built.valid) {
+      setError(built.error);
       setIsRateLimited(false);
+      setRetryCountdownSeconds(0);
       return;
     }
 
@@ -144,12 +219,15 @@ export default function DiscoveryDashboard() {
     setLoading(true);
     setError("");
     setIsRateLimited(false);
+    setRetryCountdownSeconds(0);
     setHasSearched(true);
-    setLastSearchedQuery(validation.query);
+    setLastSearchedQuery(
+      composeDiscoveryQuery(rawQuery, targetMode, targetFilters) || built.spec.query,
+    );
 
     try {
       const requestParams = {
-        query: validation.query,
+        ...built.spec,
         page: targetPage,
         perPage: targetPerPage,
         sort: targetSort,
@@ -183,7 +261,13 @@ export default function DiscoveryDashboard() {
       setIssues([]);
       setTotal(0);
       setIncompleteResults(false);
-      setIsRateLimited(err instanceof ApiClientError && err.isRateLimit);
+      const rateLimited = err instanceof ApiClientError && err.isRateLimit;
+      setIsRateLimited(rateLimited);
+      setRetryCountdownSeconds(
+        rateLimited && err instanceof ApiClientError && err.retryAfterSeconds
+          ? err.retryAfterSeconds
+          : 0,
+      );
       setError(err instanceof Error ? err.message : "Unable to reach the API.");
     } finally {
       if (searchAbortRef.current === controller) {
@@ -225,6 +309,7 @@ export default function DiscoveryDashboard() {
     setLoading(false);
     setError("");
     setIsRateLimited(false);
+    setRetryCountdownSeconds(0);
   }
 
   function handleExampleClick(example: (typeof EXAMPLE_QUERIES)[number]) {
@@ -245,10 +330,33 @@ export default function DiscoveryDashboard() {
     });
   }
 
-  function updateFilters(nextFilters: DiscoveryFilters) {
+  function handleBrowseStarter(targetMode: SearchMode) {
+    const starterQuery =
+      targetMode === "issues"
+        ? DEFAULT_QUERY_BY_MODE.issues
+        : DEFAULT_QUERY_BY_MODE.repositories;
+    const resetFilters = { ...DEFAULT_DISCOVERY_FILTERS };
+    setMode(targetMode);
+    setQuery(starterQuery);
+    setFilters(resetFilters);
+    setSort("updated");
+    setOrder("desc");
+    setPage(1);
+    queryInputRef.current?.focus();
+    void executeSearch({
+      mode: targetMode,
+      query: starterQuery,
+      filters: resetFilters,
+      sort: "updated",
+      order: "desc",
+      page: 1,
+    });
+  }
+
+  function updateFilters(nextFilters: DiscoveryFilters, triggerSearch = hasSearched) {
     setFilters(nextFilters);
     setPage(1);
-    if (hasSearched) {
+    if (triggerSearch) {
       void executeSearch({ filters: nextFilters, page: 1 });
     }
   }
@@ -257,12 +365,51 @@ export default function DiscoveryDashboard() {
     const exists = filters.labels.some(
       (label) => label.toLowerCase() === labelValue.toLowerCase(),
     );
+    if (!exists && collectRequestedLabels(filters).length >= MAX_ISSUE_LABELS) {
+      pushToast({
+        kind: "error",
+        message: `You can filter by up to ${MAX_ISSUE_LABELS} labels at once.`,
+      });
+      return;
+    }
     const nextLabels = exists
       ? filters.labels.filter(
           (label) => label.toLowerCase() !== labelValue.toLowerCase(),
         )
       : [...filters.labels, labelValue];
     updateFilters({ ...filters, labels: nextLabels });
+  }
+
+  function handleApplyCustomLabel() {
+    const cleaned = sanitizeLabelFilter(filters.customLabel);
+    if (!cleaned) {
+      if (hasSearched) {
+        void executeSearch({ page: 1 });
+      }
+      return;
+    }
+    const alreadySelected = filters.labels.some(
+      (label) => label.toLowerCase() === cleaned.toLowerCase(),
+    );
+    if (alreadySelected) {
+      updateFilters({ ...filters, customLabel: "" }, hasSearched);
+      return;
+    }
+    if (filters.labels.length >= MAX_ISSUE_LABELS) {
+      pushToast({
+        kind: "error",
+        message: `You can filter by up to ${MAX_ISSUE_LABELS} labels at once.`,
+      });
+      return;
+    }
+    updateFilters(
+      {
+        ...filters,
+        labels: [...filters.labels, cleaned],
+        customLabel: "",
+      },
+      true,
+    );
   }
 
   function handleResetFilters() {
@@ -314,10 +461,7 @@ export default function DiscoveryDashboard() {
     setPendingKeys(next);
   }
 
-  async function handleSaveOpportunity(
-    payload: CreateOpportunityRequest,
-    scope: "discovery" | "saved" = "discovery",
-  ) {
+  async function handleSaveOpportunity(payload: CreateOpportunityRequest) {
     const key = getOpportunityKey(payload.opportunity_type, payload.github_id);
     if (pendingKeysRef.current.has(key)) {
       return;
@@ -328,16 +472,15 @@ export default function DiscoveryDashboard() {
       payload.github_id,
     );
     if (existing) {
-      setFeedback({
-        scope,
+      pushToast({
         kind: "error",
-        message: `"${payload.title}" is already saved.`,
+        message: `"${payload.title}" is already in your saved opportunities.`,
       });
       return;
     }
 
+    setConfirmingKey(null);
     markKeyPending(key, true);
-    setFeedback(null);
 
     try {
       const created = await apiClient.createOpportunity(payload);
@@ -345,59 +488,78 @@ export default function DiscoveryDashboard() {
         if (findSavedOpportunityMatch(prev, created.opportunity_type, created.github_id)) {
           return prev;
         }
+        setSavedTotal((prevTotal) => Math.max(prev.length + 1, prevTotal + 1));
         return [created, ...prev];
       });
+      setSavedHydrated(true);
       setSavedError("");
-      setFeedback({
-        scope,
+      pushToast({
         kind: "success",
         message: `Saved "${created.title}" to your opportunities.`,
       });
     } catch (err) {
       if (err instanceof ApiClientError && err.isConflict) {
-        void loadSavedOpportunities();
+        await loadSavedOpportunities();
+        pushToast({
+          kind: "error",
+          message: `"${payload.title}" was already saved. Synced your saved list.`,
+        });
+        return;
       }
-      setFeedback({
-        scope,
+      pushToast({
         kind: "error",
         message:
           err instanceof Error
             ? err.message
             : `Failed to save "${payload.title}".`,
+        actionLabel: "Retry",
+        onAction: () => {
+          void handleSaveOpportunity(payload);
+        },
       });
     } finally {
       markKeyPending(key, false);
     }
   }
 
-  async function handleRemoveOpportunity(
-    item: SavedOpportunity,
-    scope: "discovery" | "saved" = "saved",
-  ) {
+  async function handleRemoveOpportunity(item: SavedOpportunity) {
     const key = getOpportunityKey(item.opportunity_type, item.github_id);
     if (pendingKeysRef.current.has(key)) {
       return;
     }
 
     markKeyPending(key, true);
-    setFeedback(null);
 
     try {
       await apiClient.deleteOpportunity(item.id);
+      setConfirmingKey((prev) => (prev === key ? null : prev));
       setSavedItems((prev) => prev.filter((entry) => entry.id !== item.id));
-      setFeedback({
-        scope,
+      setSavedTotal((prevTotal) => Math.max(0, prevTotal - 1));
+      pushToast({
         kind: "success",
         message: `Removed "${item.title}" from saved opportunities.`,
       });
     } catch (err) {
-      setFeedback({
-        scope,
+      if (err instanceof ApiClientError && err.status === 404) {
+        setConfirmingKey((prev) => (prev === key ? null : prev));
+        setSavedItems((prev) => prev.filter((entry) => entry.id !== item.id));
+        setSavedTotal((prevTotal) => Math.max(0, prevTotal - 1));
+        pushToast({
+          kind: "success",
+          message: `"${item.title}" was already removed. Synced your saved list.`,
+        });
+        return;
+      }
+      pushToast({
         kind: "error",
         message:
           err instanceof Error
             ? err.message
             : `Failed to remove "${item.title}".`,
+        actionLabel: "Retry",
+        onAction: () => {
+          void handleRemoveOpportunity(item);
+        },
       });
     } finally {
       markKeyPending(key, false);
@@ -410,15 +572,18 @@ export default function DiscoveryDashboard() {
   const filtersActive = hasActiveFilters(filters, mode);
   const activeFilterCount = countActiveFilters(filters, mode);
   const previewQuery = composeDiscoveryQuery(query, mode, filters);
+  const isCheckingInitialSaved = savedLoading && !savedHydrated && !savedError;
 
   return (
     <section className="discovery" aria-labelledby="discovery-title">
+      <ToastRegion toasts={toasts} onDismiss={dismissToast} />
+
       <div className="section-heading">
         <div>
           <p className="eyebrow">STAGE 1 · LIVE DISCOVERY</p>
           <h2 id="discovery-title">Find your next contribution</h2>
           <p>
-            Search public GitHub repositories and open issues, apply beginner-friendly
+            Search public GitHub repositories and open issues, apply structured
             filters, and save opportunities to revisit later.
           </p>
         </div>
@@ -452,6 +617,7 @@ export default function DiscoveryDashboard() {
             GitHub search query
           </label>
           <input
+            ref={queryInputRef}
             id="discovery-query"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
@@ -465,7 +631,8 @@ export default function DiscoveryDashboard() {
             }
           />
           <button className="search-button" type="submit" disabled={loading}>
-            {loading ? "Searching…" : "Search GitHub"}
+            {loading && <span className="spinner spinner-dark" aria-hidden="true" />}
+            <span>{loading ? "Searching…" : "Search GitHub"}</span>
           </button>
         </form>
 
@@ -489,22 +656,73 @@ export default function DiscoveryDashboard() {
           </div>
 
           {mode === "repositories" && (
+            <>
+              <div className="control-group">
+                <label htmlFor="discovery-min-stars">Stars</label>
+                <select
+                  id="discovery-min-stars"
+                  value={filters.minStars}
+                  disabled={loading}
+                  onChange={(event) =>
+                    updateFilters({ ...filters, minStars: event.target.value })
+                  }
+                >
+                  {MIN_STARS_OPTIONS.map((option) => (
+                    <option key={option.value || "any"} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="control-group">
+                <label htmlFor="discovery-topic">Topic</label>
+                <input
+                  id="discovery-topic"
+                  type="text"
+                  value={filters.topic}
+                  disabled={loading}
+                  maxLength={50}
+                  placeholder="e.g. fastapi"
+                  onChange={(event) =>
+                    setFilters((prev) => ({
+                      ...prev,
+                      topic: event.target.value.toLowerCase(),
+                    }))
+                  }
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      setPage(1);
+                      void executeSearch({ page: 1 });
+                    }
+                  }}
+                />
+              </div>
+            </>
+          )}
+
+          {mode === "issues" && (
             <div className="control-group">
-              <label htmlFor="discovery-min-stars">Stars</label>
-              <select
-                id="discovery-min-stars"
-                value={filters.minStars}
+              <label htmlFor="discovery-repo">Repository</label>
+              <input
+                id="discovery-repo"
+                type="text"
+                value={filters.repo}
                 disabled={loading}
+                maxLength={140}
+                placeholder="owner/repo"
                 onChange={(event) =>
-                  updateFilters({ ...filters, minStars: event.target.value })
+                  setFilters((prev) => ({ ...prev, repo: event.target.value }))
                 }
-              >
-                {MIN_STARS_OPTIONS.map((option) => (
-                  <option key={option.value || "any"} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    setPage(1);
+                    void executeSearch({ page: 1 });
+                  }
+                }}
+              />
             </div>
           )}
 
@@ -577,6 +795,37 @@ export default function DiscoveryDashboard() {
                     </button>
                   );
                 })}
+                {filters.labels
+                  .filter(
+                    (label) =>
+                      !ISSUE_LABEL_OPTIONS.some(
+                        (preset) => preset.value.toLowerCase() === label.toLowerCase(),
+                      ),
+                  )
+                  .map((custom) => (
+                    <button
+                      key={custom}
+                      type="button"
+                      className="chip active"
+                      aria-pressed={true}
+                      disabled={loading}
+                      onClick={() => handleToggleIssueLabel(custom)}
+                      title="Remove custom label filter"
+                    >
+                      {custom} ×
+                    </button>
+                  ))}
+                <button
+                  type="button"
+                  className={filters.noAssignee ? "chip active" : "chip"}
+                  aria-pressed={filters.noAssignee}
+                  disabled={loading}
+                  onClick={() =>
+                    updateFilters({ ...filters, noAssignee: !filters.noAssignee })
+                  }
+                >
+                  Unclaimed only
+                </button>
               </div>
 
               <div className="control-group custom-label-group">
@@ -594,7 +843,21 @@ export default function DiscoveryDashboard() {
                       customLabel: sanitizeLabelFilter(event.target.value),
                     }))
                   }
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      handleApplyCustomLabel();
+                    }
+                  }}
                 />
+                <button
+                  type="button"
+                  className="apply-filter-button"
+                  disabled={loading || !filters.customLabel.trim()}
+                  onClick={handleApplyCustomLabel}
+                >
+                  Add
+                </button>
               </div>
             </>
           ) : (
@@ -603,7 +866,21 @@ export default function DiscoveryDashboard() {
               role="group"
               aria-label="Repository contribution filters"
             >
-              <span className="filter-label">Activity:</span>
+              <span className="filter-label">Filters:</span>
+              <button
+                type="button"
+                className={filters.excludeArchived ? "chip active" : "chip"}
+                aria-pressed={filters.excludeArchived}
+                disabled={loading}
+                onClick={() =>
+                  updateFilters({
+                    ...filters,
+                    excludeArchived: !filters.excludeArchived,
+                  })
+                }
+              >
+                Exclude archived
+              </button>
               <button
                 type="button"
                 className={filters.goodFirstIssuesOnly ? "chip active" : "chip"}
@@ -649,7 +926,7 @@ export default function DiscoveryDashboard() {
 
         {filtersActive && previewQuery && (
           <p className="query-preview">
-            Composed query: <code>{previewQuery}</code>
+            Active search: <code>{previewQuery}</code>
           </p>
         )}
 
@@ -674,33 +951,21 @@ export default function DiscoveryDashboard() {
         <div className="notice error" role="alert">
           <p>
             {error}
-            {!isRateLimited &&
-              " Make sure the FastAPI service is running and NEXT_PUBLIC_API_BASE_URL points to it."}
+            {isRateLimited && retryCountdownSeconds > 0
+              ? ` Retry will unlock in ${retryCountdownSeconds}s.`
+              : !isRateLimited
+                ? " Make sure the FastAPI service is running and NEXT_PUBLIC_API_BASE_URL points to it."
+                : ""}
           </p>
           <button
             type="button"
             className="retry-button"
             onClick={() => void executeSearch()}
-            disabled={loading}
+            disabled={loading || retryCountdownSeconds > 0}
           >
-            Retry search
-          </button>
-        </div>
-      )}
-
-      {feedback && feedback.scope === "discovery" && (
-        <div
-          className={feedback.kind === "success" ? "notice success" : "notice error"}
-          role={feedback.kind === "success" ? "status" : "alert"}
-        >
-          <p>{feedback.message}</p>
-          <button
-            type="button"
-            className="dismiss-button"
-            onClick={() => setFeedback(null)}
-            aria-label="Dismiss notification"
-          >
-            Dismiss
+            {retryCountdownSeconds > 0
+              ? `Retry in ${retryCountdownSeconds}s`
+              : "Retry search"}
           </button>
         </div>
       )}
@@ -775,16 +1040,24 @@ export default function DiscoveryDashboard() {
                     updatedAt={repo.updated_at}
                     isSaved={Boolean(savedMatch)}
                     isPending={isPending}
+                    isCheckingSaved={isCheckingInitialSaved}
                     pendingLabel={savedMatch ? "Removing…" : "Saving…"}
+                    isConfirmingRemove={confirmingKey === key}
                     onSave={() =>
-                      void handleSaveOpportunity(
-                        repositoryToOpportunityRequest(repo),
-                        "discovery",
-                      )
+                      void handleSaveOpportunity(repositoryToOpportunityRequest(repo))
                     }
                     onRemove={
                       savedMatch
-                        ? () => void handleRemoveOpportunity(savedMatch, "discovery")
+                        ? () => void handleRemoveOpportunity(savedMatch)
+                        : undefined
+                    }
+                    onRequestConfirmRemove={
+                      savedMatch ? () => setConfirmingKey(key) : undefined
+                    }
+                    onCancelConfirmRemove={() => setConfirmingKey(null)}
+                    onConfirmRemove={
+                      savedMatch
+                        ? () => void handleRemoveOpportunity(savedMatch)
                         : undefined
                     }
                   />
@@ -814,16 +1087,24 @@ export default function DiscoveryDashboard() {
                     updatedAt={issue.updated_at}
                     isSaved={Boolean(savedMatch)}
                     isPending={isPending}
+                    isCheckingSaved={isCheckingInitialSaved}
                     pendingLabel={savedMatch ? "Removing…" : "Saving…"}
+                    isConfirmingRemove={confirmingKey === key}
                     onSave={() =>
-                      void handleSaveOpportunity(
-                        issueToOpportunityRequest(issue),
-                        "discovery",
-                      )
+                      void handleSaveOpportunity(issueToOpportunityRequest(issue))
                     }
                     onRemove={
                       savedMatch
-                        ? () => void handleRemoveOpportunity(savedMatch, "discovery")
+                        ? () => void handleRemoveOpportunity(savedMatch)
+                        : undefined
+                    }
+                    onRequestConfirmRemove={
+                      savedMatch ? () => setConfirmingKey(key) : undefined
+                    }
+                    onCancelConfirmRemove={() => setConfirmingKey(null)}
+                    onConfirmRemove={
+                      savedMatch
+                        ? () => void handleRemoveOpportunity(savedMatch)
                         : undefined
                     }
                   />
@@ -859,15 +1140,22 @@ export default function DiscoveryDashboard() {
 
       <SavedOpportunitiesPanel
         items={savedItems}
+        totalCount={savedTotal}
         loading={savedLoading}
+        loadingMore={savedLoadingMore}
         error={savedError}
         filter={savedFilter}
         pendingKeys={pendingKeys}
-        feedback={feedback && feedback.scope === "saved" ? feedback : null}
+        confirmingKey={confirmingKey}
+        feedback={null}
         onFilterChange={setSavedFilter}
         onRefresh={() => void loadSavedOpportunities()}
-        onRemove={(item) => void handleRemoveOpportunity(item, "saved")}
-        onDismissFeedback={() => setFeedback(null)}
+        onLoadMore={() => void loadSavedOpportunities({ appendPage: savedPage + 1 })}
+        onRemove={(item) => void handleRemoveOpportunity(item)}
+        onRequestConfirmRemove={(key) => setConfirmingKey(key)}
+        onCancelConfirmRemove={() => setConfirmingKey(null)}
+        onDismissFeedback={() => {}}
+        onBrowseStarter={handleBrowseStarter}
       />
     </section>
   );
