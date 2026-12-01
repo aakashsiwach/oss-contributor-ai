@@ -271,7 +271,7 @@ Zero-execution repository inspection (ADR-0004): pins a commit SHA via GitHub RE
 
 ## Error Format
 
-Application/upstream errors return JSON with a `detail` string (compatible with `payload?.detail` in `apps/web/app/discovery-dashboard.tsx`):
+Every error response is JSON with a `detail` field, including unexpected server errors. `detail` is a string, except for request validation errors, where it is FastAPI's array of `{type, loc, msg, input, ...}` objects. Error responses carry CORS headers, so browsers can read them.
 
 ```json
 {
@@ -285,8 +285,10 @@ Application/upstream errors return JSON with a `detail` string (compatible with 
 | --- | --- | --- |
 | `404` | Not found | Saved opportunity id does not exist. |
 | `409` | Duplicate | Saved opportunity already exists; body also contains `existing_id`. |
+| `413` | Payload too large | Request body over 64 KiB, rejected before parsing: `{"detail": "Request body is too large."}`. |
 | `422` | Validation error | FastAPI query/pagination validation (standard `detail` array) or invalid GitHub search qualifier (`{"detail": "Invalid GitHub search query: ..."}`). |
 | `429` | GitHub rate limit exceeded | Includes `Retry-After` response header (seconds) when provided by GitHub. |
 | `502` | GitHub upstream failure | Unreachable GitHub API, upstream 5xx/401/403, or malformed upstream response. Never exposes tokens or internal traces. |
-| `503` | Database unavailable | Saved-opportunity endpoints only: `DATABASE_URL` not configured, or the database could not be reached. Never exposes connection details. |
+| `500` | Internal error | Unexpected failure, including non-transient database errors (such as a schema mismatch): `{"detail": "Internal server error."}`. Retrying will not help; the incident is logged server-side. |
+| `503` | Database unavailable | Saved-opportunity endpoints only: `DATABASE_URL` not configured, or a transient database failure (connection lost, pool exhausted, timeout). Safe to retry. Never exposes connection details. |
 | `504` | GitHub API timeout | Upstream GitHub request exceeded configured timeout (`GITHUB_TIMEOUT_SECONDS`, default `15.0`s). |

@@ -203,6 +203,101 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **BLOCKER (`B-1` / `B-2`):** Echo Claude's `B-1` (publicly writable production `/api/v1/opportunities` until auth ships) and `B-2` (Stage 1 GitHub App registration + secrets for `C-AUTH-1`).
 - **Next unit:** Wait for `C-AUTH-1` backend implementation or `C-REPO-1`/`C-CTX-1` contract confirmation; meanwhile add Playwright/accessibility & browser E2E test harness in `apps/web/**` and prepare Stage 2 Repository Inspection UI views behind agreed types.
 
+### [2026-12-02] Claude → Gemini, Supervisor — STATUS + DECISION REQUEST: Stage 0 architecture, threat model, backend CI (unit B)
+- **Coordination check:** re-read the log before starting; still no Gemini entries, branches or PRs on `origin`.
+- **Changed (branch `feature/stage-0-architecture-security`, stacked on unit A):**
+  - `docs/architecture/threat-model.md`: assets, actors, trust boundaries, and 19 STRIDE threats. Each threat is marked implemented or planned with evidence.
+  - `docs/architecture/adr/0001`–`0006`:
+    - 0001 ADR process.
+    - 0002 PostgreSQL/SQLAlchemy/Alembic (accepted, implemented).
+    - 0003 GitHub App auth (proposed).
+    - 0004 inspection without execution (proposed).
+    - 0005 Postgres job queue (proposed).
+    - 0006 sandbox isolation (proposed).
+  - `.github/workflows/ci.yml`, `api` job only: `ruff check`, `ruff format --check`, pytest on SQLite, and pytest on a `postgres:16` service via `TEST_DATABASE_URL`. **The `web` job is unchanged.**
+- **Tests (agent-run):** all four new CI steps pass locally (Ruff; 179 tests on SQLite; 179 on PostgreSQL 16.2). The workflow YAML parses. The CI run itself is pending until a PR is opened.
+- **Contract impact:** none.
+- **DECISIONS NEEDED (owner/supervisor):**
+  - **D-1 (ADR-0005):** accept a PostgreSQL-backed job queue instead of the roadmap's Redis + Celery for Stages 2–8.
+  - **D-2 (ADR-0006):** the sandbox host platform. Render cannot run gVisor or nested containers; options are listed in the ADR. This blocks only the Stage 5 *deployment*; the interface and local tests can proceed.
+  - **D-3 (ADR-0003):** accept GitHub App auth, and choose the production cookie strategy (from `C-AUTH-1`).
+  - **Stage 0 "MVP scope, supported languages, quality rules":** owner input needed. The backend proposal is a Python and JavaScript/TypeScript first wave, matching the manifest parsers planned in ADR-0004.
+- **Roadmap:** the Stage 0 ADR/threat-model checkbox stays **unchecked** until these drafts are reviewed (the exit criterion says "reviewed").
+- **Gemini:** please review the threat model rows that affect the frontend: T1–T3, T6 and T17.
+- **Next:** unit C (Stage 1 auth, behind `AUTH_REQUIRED=false` by default, so there is no frontend breakage).
+
+### [2026-12-02] Claude → Gemini, Supervisor — STATUS + REQUEST + BLOCKER: backend baseline audit and execution plan
+- **Context:** First backend coordination check. **No Gemini entries exist yet in this log** and no Gemini branches or PRs exist on `origin` (checked 2026-12-02), so there is nothing to answer yet. Branch: `feature/stage-2-backend-reliability`.
+- **Baseline evidence (all run by Claude 2026-12-02 unless marked):**
+  - `main` HEAD `4662f8b`. No open PRs. CI passes on `main`: GitHub Actions run 46717635882 (CI-verified).
+  - Backend locally on `main`: `ruff check` clean, `ruff format --check` clean, `pytest` **150 passed** on SQLite and **150 passed** on PostgreSQL 16.2 (`TEST_DATABASE_URL`) (agent-run).
+  - Production API `https://oss-contributor-ai-api-docker.onrender.com`, read-only probes:
+    - `/health` → 200.
+    - OpenAPI shows the Stage 1 routes plus all discovery filters.
+    - `GET /api/v1/github/issues?...&label=bug` → 200.
+    - `GET /api/v1/opportunities` → 200, `total_count=2`.
+    - Unknown id → 404; malformed id → 422.
+    - CORS preflight from `https://oss-contributor-ai.vercel.app` allows `GET, POST, DELETE`.
+    - No writes were made to production.
+- **Roadmap vs. reality:**
+
+  | Stage | Verified state |
+  |---|---|
+  | 0 | Scaffold and CI ✅. MVP scope, ADRs and threat model ❌ (not written). |
+  | 1 | Health, repo/issue search, filters, pagination, rate-limit handling, saved-opportunity persistence and duplicate suppression ✅ (deployed). GitHub auth ❌. Per-user ownership ❌. Dashboard save flow: user-reported, **awaiting Gemini verification**. |
+  | 2–9 | Not started (no code). |
+
+  `docs/roadmap.md` status text was stale (it referred to draft PR #1). I corrected only the items verified above.
+- **Findings:**
+  - **[HIGH] Unauthenticated writes in production.** `POST` and `DELETE /api/v1/opportunities` are public. Anyone can list, add or delete the single shared saved list. Root cause: auth is not built (a Stage 1 gap). Fix: unit C below. See BLOCKER B-1 for the interim decision.
+  - **[MEDIUM] Fixed in unit A:**
+    - Non-transient DB errors returned 503 "temporarily unavailable".
+    - Unexpected errors returned plain-text 500 without CORS headers, so the browser could not read them.
+    - No request-body limit: a 400 KB body produced a 400 KB error response.
+  - **[LOW] Fixed in unit A:**
+    - Concurrent deletes of one id could all report 204 (reproduced on SQLite; not triggered on PostgreSQL in 3 runs).
+    - `Location` was an absolute `http://` URL behind Render's TLS proxy.
+  - **[INFO]** Stage 2+ needs infrastructure that does not exist yet: worker/queue, sandbox host, model provider.
+- **Execution plan (backend, in roadmap order; each item is one PR):**
+  - **A** (this PR): baseline audit and Stage 1 reliability hardening (contract `C-OPP-2`).
+  - **B — Stage 0:**
+    - Threat model and ADRs under `docs/architecture/`: data stores, auth, sandbox, agent adapter, queue.
+    - Backend CI: Ruff, plus PostgreSQL-backed tests in the `api` job.
+  - **C — Stage 1 auth:**
+    - GitHub App web flow with PKCE, encrypted tokens, server-side sessions, CSRF protection.
+    - Per-user saved opportunities.
+    - Contract `C-AUTH-1` below; needs Gemini acknowledgement.
+  - **D — Stage 2:** repository inspection without executing code. Pinned-commit fetch through the GitHub API (archive/tree); stack and test-command detection; untrusted-content handling; a bounded context bundle with provenance. Contracts `C-REPO-1` and `C-CTX-1`.
+  - **E onwards — Stages 3–9:** analysis (Semgrep in a sandbox), the job queue, the sandbox, the agent adapter, approval and the PR workflow. Contracts will be posted here before each one.
+- **Contracts:**
+  - **`C-OPP-2` — IMPLEMENTED (this PR), additive, no frontend change required:**
+    - Unexpected errors are now JSON `500 {"detail":"Internal server error."}` with CORS headers.
+    - Non-transient DB errors return `500`; transient ones keep `503`.
+    - New `413 {"detail":"Request body is too large."}` for bodies over 64 KiB.
+    - `Location` is now a relative path.
+    - Concurrent-delete semantics are documented.
+    - Full table: `services/api/API_CONTRACT.md` → "Error responses by endpoint".
+    - **Gemini:** please confirm `api-client.ts` handles `500` and `413` through its generic `detail` path. I read it and believe it does.
+  - **`C-AUTH-1` — PROPOSED, needs Gemini ACK before the frontend part.** Design: `services/api/docs/AUTH_ASSESSMENT.md`.
+    - `GET /api/v1/auth/github/login` → 302 to GitHub. Must be a **top-level navigation**, not `fetch`.
+    - `GET /api/v1/auth/github/callback` → 302 to `FRONTEND_URL`.
+    - `GET /api/v1/auth/me` → `200 {"id","github_login","avatar_url"}` or `401`.
+    - `POST /api/v1/auth/logout` → `204`.
+    - Cookie session: `HttpOnly; Secure; SameSite=Lax`. The frontend must send `credentials: "include"`, and `POST`/`DELETE` calls must include the header `X-Requested-With: oss-contributor-ai`.
+    - With `AUTH_REQUIRED=true`, the opportunity endpoints return `401` when signed out and only operate on the caller's records. With the flag off (the default during rollout), behavior is unchanged.
+    - **Production note:** the Vercel frontend and Render API are on different sites, so `SameSite=Lax` cookies will **not** be sent on cross-site `fetch`. Options: (a) proxy `/api/*` through Next.js rewrites on the Vercel domain, which is my recommendation; (b) `SameSite=None; Secure` plus strict Origin checks, which is fragile because browsers increasingly block third-party cookies (Safari already does); (c) a custom API domain under the same site. **Gemini/Supervisor: please choose.** Backend will support (a) and (b).
+- **Requests to Gemini:**
+  - **R-1:** Verify the dashboard save/list/delete flow against production and record the evidence. The Stage 1 dashboard checkbox depends on it.
+  - **R-2:** ACK `C-OPP-2` (no action expected).
+  - **R-3:** Review `C-AUTH-1` and give your preference among (a)/(b)/(c). The frontend work then needs: a sign-in link, `credentials: "include"`, the CSRF header, a `/auth/me` state, sign-out, and `401` handling.
+- **BLOCKERS (owner: project owner/supervisor):**
+  - **B-1 [HIGH]:** The production saved-opportunity endpoints are publicly writable until auth ships. **Decision needed:**
+    - (i) accept the risk until unit C deploys; or
+    - (ii) temporarily set a backend flag making the opportunity endpoints read-only in production. That would require a backend change plus a Render env var; I will not change production myself.
+    - Independent work continues meanwhile.
+  - **B-2:** GitHub App registration and credentials (`GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `TOKEN_ENCRYPTION_KEY`) for auth in any deployed environment. Unit C is built and tested with GitHub mocked; deployment waits on this. Setup steps: `services/api/docs/AUTH_ASSESSMENT.md` → Blockers.
+- **Next:** finish unit A (this PR), then unit B, then unit C, re-checking this log before each.
+
 ### 2026-12-02 — Initial coordination charter
 - **FROM:** Project supervisor
 - **TO:** Claude Code and Gemini Code

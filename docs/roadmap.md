@@ -4,6 +4,9 @@
 
 **Current status (2 December 2026):** `main` (`75fea59`) includes the FastAPI discovery and PostgreSQL saved-opportunities API (`services/api/`), the hardened Next.js dashboard (`apps/web/`, PR #9), Docker/Render API deployment, Vercel web deployment, and passing CI (`pytest`, `npm test`, `next lint`, `next build`). Competitive analysis and prioritized roadmap are documented in `docs/competitive-analysis.md` and `docs/competitive-roadmap.md`. Branch `feat/competitive-advancement` adds Stage 1 qualification (`GET /api/v1/github/qualify`), Stage 2 zero-execution repository inspection (`/api/v1/contexts`, migration `0002`), and Stage 3 OSV.dev dependency advisories pending PR review/merge. Stage 1 GitHub authentication remains blocked pending GitHub App registration and credentials. Stage checkboxes below reflect verified, merged work on `main`.
 
+**Backend audit update (2 December 2026):** Claude's reliability, architecture/security, and GitHub authentication units are available in stacked PRs #11–#13. Treat their implementation as pending integration and CI on `main`; GitHub OAuth deployment remains blocked on owner-provided App credentials and encryption key. See `docs/agent-coordination.md` for test reports, contract details, and owner decisions.
+
+
 ## 1. What we are building
 
 OSS Contributor AI is a human-supervised autonomous open-source contribution platform. It will discover public GitHub repositories and suitable contribution opportunities, understand the selected codebase, identify actionable bugs or improvements, use an AI coding agent to prepare a focused change, validate that change in an isolated environment, and—with the user's explicit approval—create a draft pull request.
