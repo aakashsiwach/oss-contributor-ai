@@ -1,4 +1,5 @@
 import OpportunityCard from "./opportunity-card";
+import type { QualificationReport } from "../lib/intelligence";
 import {
   filterSavedOpportunities,
   getOpportunityKey,
@@ -20,6 +21,10 @@ export type SavedOpportunitiesPanelProps = {
   filter: OpportunityFilter;
   pendingKeys: ReadonlySet<string>;
   confirmingKey?: string | null;
+  qualifyingKeys?: ReadonlySet<string>;
+  qualifications?: ReadonlyMap<string, QualificationReport>;
+  qualificationErrors?: ReadonlyMap<string, string>;
+  inspectingKey?: string | null;
   feedback: ActionFeedback | null;
   onFilterChange: (filter: OpportunityFilter) => void;
   onRefresh: () => void;
@@ -27,6 +32,8 @@ export type SavedOpportunitiesPanelProps = {
   onRemove: (item: SavedOpportunity) => void;
   onRequestConfirmRemove?: (key: string) => void;
   onCancelConfirmRemove?: () => void;
+  onQualify?: (key: string, githubUrl: string) => void;
+  onInspect?: (key: string, githubUrl: string, opportunityId: string) => void;
   onDismissFeedback: () => void;
   onBrowseStarter?: (mode: "issues" | "repositories") => void;
 };
@@ -40,6 +47,10 @@ export default function SavedOpportunitiesPanel({
   filter,
   pendingKeys,
   confirmingKey = null,
+  qualifyingKeys,
+  qualifications,
+  qualificationErrors,
+  inspectingKey = null,
   feedback,
   onFilterChange,
   onRefresh,
@@ -47,6 +58,8 @@ export default function SavedOpportunitiesPanel({
   onRemove,
   onRequestConfirmRemove,
   onCancelConfirmRemove,
+  onQualify,
+  onInspect,
   onDismissFeedback,
   onBrowseStarter,
 }: SavedOpportunitiesPanelProps) {
@@ -214,6 +227,9 @@ export default function SavedOpportunitiesPanel({
               const key = getOpportunityKey(item.opportunity_type, item.github_id);
               const isPending = pendingKeys.has(key);
               const isConfirming = confirmingKey === key;
+              const isQualifying = qualifyingKeys?.has(key) ?? false;
+              const qualification = qualifications?.get(key) ?? null;
+              const qualificationError = qualificationErrors?.get(key) ?? null;
               return (
                 <OpportunityCard
                   key={item.id}
@@ -239,12 +255,20 @@ export default function SavedOpportunitiesPanel({
                   isPending={isPending}
                   pendingLabel="Removing…"
                   isConfirmingRemove={isConfirming}
+                  isQualifying={isQualifying}
+                  qualification={qualification}
+                  qualificationError={qualificationError}
+                  isInspecting={inspectingKey === key}
                   onRemove={() => onRemove(item)}
                   onRequestConfirmRemove={
                     onRequestConfirmRemove ? () => onRequestConfirmRemove(key) : undefined
                   }
                   onCancelConfirmRemove={onCancelConfirmRemove}
                   onConfirmRemove={() => onRemove(item)}
+                  onQualify={onQualify ? () => onQualify(key, item.html_url) : undefined}
+                  onInspect={
+                    onInspect ? () => onInspect(key, item.html_url, item.id) : undefined
+                  }
                 />
               );
             })}

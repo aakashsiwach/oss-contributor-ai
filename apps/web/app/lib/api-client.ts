@@ -15,6 +15,15 @@ import {
   type SavedOpportunity,
   type SavedOpportunityListResponse,
 } from "./opportunities";
+import {
+  type InspectRepositoryPayload,
+  normalizeQualificationReport,
+  normalizeRepoContext,
+  normalizeRepoContextList,
+  type QualificationReport,
+  type RepoContextBundle,
+  type RepoContextListResponse,
+} from "./intelligence";
 
 export class ApiClientError extends Error {
   readonly status: number | null;
@@ -72,6 +81,10 @@ export type ApiClient = {
     params: Omit<SearchRequestParams, "mode">,
     signal?: AbortSignal,
   ) => Promise<SearchResult<Issue>>;
+  qualifyTarget: (
+    githubUrl: string,
+    signal?: AbortSignal,
+  ) => Promise<QualificationReport>;
   listOpportunities: (
     paramsOrSignal?: ListOpportunitiesParams | AbortSignal,
     signal?: AbortSignal,
@@ -81,6 +94,21 @@ export type ApiClient = {
     signal?: AbortSignal,
   ) => Promise<SavedOpportunity>;
   deleteOpportunity: (id: string, signal?: AbortSignal) => Promise<void>;
+  inspectRepository: (
+    payload: InspectRepositoryPayload,
+    signal?: AbortSignal,
+  ) => Promise<RepoContextBundle>;
+  listContexts: (
+    params?: {
+      repository_full_name?: string;
+      opportunity_id?: string;
+      page?: number;
+      perPage?: number;
+    },
+    signal?: AbortSignal,
+  ) => Promise<RepoContextListResponse>;
+  getContext: (id: string, signal?: AbortSignal) => Promise<RepoContextBundle>;
+  deleteContext: (id: string, signal?: AbortSignal) => Promise<void>;
 };
 
 export function resolveApiBaseUrl(configuredBase?: string): string {
@@ -312,6 +340,129 @@ export function createApiClient(options?: ApiClientOptions): ApiClient {
 
       if (!response.ok) {
         throw await parseErrorResponse(response, "Remove opportunity");
+      }
+    },
+
+    async qualifyTarget(githubUrl, signal) {
+      const searchParams = new URLSearchParams({ github_url: githubUrl });
+      const url = `${baseUrl}/api/v1/github/qualify?${searchParams.toString()}`;
+      const data = await requestJson(
+        fetchImpl,
+        url,
+        { method: "GET", signal },
+        "Opportunity qualification",
+      );
+      try {
+        return normalizeQualificationReport(data);
+      } catch (err) {
+        throw new ApiClientError(
+          err instanceof Error
+            ? err.message
+            : "Unexpected qualification response format.",
+        );
+      }
+    },
+
+    async inspectRepository(payload, signal) {
+      const url = `${baseUrl}/api/v1/contexts`;
+      const data = await requestJson(
+        fetchImpl,
+        url,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+          signal,
+        },
+        "Repository inspection",
+      );
+      try {
+        return normalizeRepoContext(data);
+      } catch (err) {
+        throw new ApiClientError(
+          err instanceof Error
+            ? err.message
+            : "Unexpected repository inspection response format.",
+        );
+      }
+    },
+
+    async listContexts(params, signal) {
+      const searchParams = new URLSearchParams({
+        page: String(params?.page ?? 1),
+        per_page: String(params?.perPage ?? 20),
+      });
+      if (params?.repository_full_name) {
+        searchParams.set("repository_full_name", params.repository_full_name);
+      }
+      if (params?.opportunity_id) {
+        searchParams.set("opportunity_id", params.opportunity_id);
+      }
+      const url = `${baseUrl}/api/v1/contexts?${searchParams.toString()}`;
+      const data = await requestJson(
+        fetchImpl,
+        url,
+        { method: "GET", signal },
+        "Repository contexts",
+      );
+      try {
+        return normalizeRepoContextList(data);
+      } catch (err) {
+        throw new ApiClientError(
+          err instanceof Error
+            ? err.message
+            : "Unexpected repository context list response format.",
+        );
+      }
+    },
+
+    async getContext(id, signal) {
+      const trimmedId = id.trim();
+      if (!trimmedId) {
+        throw new ApiClientError("Context ID is required.");
+      }
+      const url = `${baseUrl}/api/v1/contexts/${encodeURIComponent(trimmedId)}`;
+      const data = await requestJson(
+        fetchImpl,
+        url,
+        { method: "GET", signal },
+        "Repository context",
+      );
+      try {
+        return normalizeRepoContext(data);
+      } catch (err) {
+        throw new ApiClientError(
+          err instanceof Error
+            ? err.message
+            : "Unexpected repository context response format.",
+        );
+      }
+    },
+
+    async deleteContext(id, signal) {
+      const trimmedId = id.trim();
+      if (!trimmedId) {
+        throw new ApiClientError("Context ID is required.");
+      }
+      const url = `${baseUrl}/api/v1/contexts/${encodeURIComponent(trimmedId)}`;
+      let response: Response;
+      try {
+        response = await fetchImpl(url, {
+          method: "DELETE",
+          cache: "no-store",
+          signal,
+        });
+      } catch (err) {
+        if (err instanceof Error && err.name === "AbortError") {
+          throw err;
+        }
+        throw new ApiClientError(
+          formatNetworkFailureMessage(err, "Remove repository context"),
+          { isNetworkError: true },
+        );
+      }
+      if (!response.ok) {
+        throw await parseErrorResponse(response, "Remove repository context");
       }
     },
   };

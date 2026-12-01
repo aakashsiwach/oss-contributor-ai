@@ -5,8 +5,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import GitHubConnectionStatus from "./github-connection-status";
 import OpportunityCard from "./opportunity-card";
 import SavedOpportunitiesPanel from "./saved-opportunities-panel";
+import ContextWorkspace from "./context-workspace";
 import ToastRegion from "./toast-region";
 import DiscoveryDashboard from "../discovery-dashboard";
+import type { RepoContextBundle } from "../lib/intelligence";
 import type { SavedOpportunity } from "../lib/opportunities";
 
 const SAMPLE_SAVED_ITEMS: SavedOpportunity[] = [
@@ -249,4 +251,123 @@ test("DiscoveryDashboard and GitHubConnectionStatus render structured filters, s
   );
   assert.match(connectedAuthHtml, /Connected as @octocat/);
   assert.match(connectedAuthHtml, /Disconnect/);
+});
+
+test("OpportunityCard qualification panel and ContextWorkspace render readiness, untrusted docs, and OSV caveats", () => {
+  const qualifiedCardHtml = renderToStaticMarkup(
+    React.createElement(OpportunityCard, {
+      opportunityType: "issue",
+      title: "Fix query bug",
+      htmlUrl: "https://github.com/example/repo/issues/12",
+      qualification: {
+        github_url: "https://github.com/example/repo/issues/12",
+        target_type: "issue",
+        repository_full_name: "example/repo",
+        issue_number: 12,
+        readiness_tier: "caution",
+        score: 70,
+        signals: [
+          {
+            id: "competing_prs",
+            label: "Duplicate PR check",
+            status: "warn",
+            detail: "Found 1 open PR referencing #12.",
+          },
+        ],
+        competing_prs: [
+          {
+            number: 45,
+            title: "Draft fix",
+            html_url: "https://github.com/example/repo/pull/45",
+          },
+        ],
+        warnings: ["1 open PR already references #12."],
+        checked_at: "2026-12-02T00:00:00Z",
+      },
+      onQualify: () => {},
+      onInspect: () => {},
+    }),
+  );
+
+  assert.match(qualifiedCardHtml, /CAUTION · 70\/100/);
+  assert.match(qualifiedCardHtml, /Duplicate PR check/);
+  assert.match(qualifiedCardHtml, /#45 \(Draft fix\)/);
+  assert.match(qualifiedCardHtml, /Inspect context/);
+
+  const sampleContext: RepoContextBundle = {
+    id: "ctx-1",
+    opportunity_id: null,
+    repository_full_name: "example/repo",
+    github_url: "https://github.com/example/repo",
+    ref_requested: null,
+    commit_sha: "abc123def456789",
+    status: "ready",
+    trust_warning: "Repository files are untrusted external content.",
+    osv_status: "checked",
+    detected_stack: {
+      languages: ["Python", "TypeScript"],
+      frameworks: ["fastapi", "next"],
+      package_managers: ["pip", "npm"],
+      test_commands: ["pytest", "npm test"],
+      lint_commands: ["ruff check ."],
+      ci_workflows: [".github/workflows/ci.yml"],
+    },
+    repo_map: {
+      default_branch: "main",
+      total_files: 42,
+      truncated: false,
+      directories: [{ path: "services", file_count: 20, sample_files: ["services/api/app/main.py"] }],
+      entrypoints: ["services/api/app/main.py"],
+      manifests: ["pyproject.toml"],
+    },
+    project_docs: [
+      {
+        name: "README",
+        path: "README.md",
+        sha256: "abc123",
+        size_bytes: 120,
+        truncated: false,
+        content: "# Example Repo",
+        untrusted: true,
+      },
+    ],
+    dependencies: [],
+    vulnerabilities: [
+      {
+        package: "fastapi",
+        version: "0.115.0",
+        ecosystem: "PyPI",
+        osv_id: "GHSA-demo-1",
+        summary: "Test advisory",
+        severity: "MODERATE",
+        fixed_versions: ["0.115.5"],
+        reference_url: "https://osv.dev/vulnerability/GHSA-demo-1",
+        caveat: "Unconfirmed until verified in sandbox.",
+      },
+    ],
+    created_at: "2026-12-02T00:00:00Z",
+    updated_at: "2026-12-02T00:00:00Z",
+  };
+
+  const contextHtml = renderToStaticMarkup(
+    React.createElement(ContextWorkspace, {
+      contexts: [sampleContext],
+      activeContext: sampleContext,
+      loadingList: false,
+      inspecting: false,
+      deletingId: null,
+      error: "",
+      onSelectContext: () => {},
+      onInspectUrl: () => {},
+      onCancelInspect: () => {},
+      onDeleteContext: () => {},
+      onRefreshContexts: () => {},
+    }),
+  );
+
+  assert.match(contextHtml, /Pinned Context/);
+  assert.match(contextHtml, /abc123def456/);
+  assert.match(contextHtml, /Untrusted content boundary/);
+  assert.match(contextHtml, /Python, TypeScript/);
+  assert.match(contextHtml, /Dependencies &amp; OSV \(1\)/);
 });

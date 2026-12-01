@@ -251,3 +251,98 @@ test("API client translates network failures and 503 service unavailable errors 
     },
   );
 });
+
+test("API client integrates qualification and repository context inspection endpoints", async () => {
+  const calls: { url: string; method: string }[] = [];
+  const sampleContext = {
+    id: "ctx-1",
+    opportunity_id: null,
+    repository_full_name: "tiangolo/fastapi",
+    github_url: "https://github.com/tiangolo/fastapi",
+    ref_requested: null,
+    commit_sha: "abc123def456",
+    status: "ready",
+    trust_warning: "Untrusted repository content.",
+    osv_status: "checked",
+    detected_stack: {
+      languages: ["Python"],
+      frameworks: ["fastapi"],
+      package_managers: ["pip"],
+      test_commands: ["pytest"],
+      lint_commands: [],
+      ci_workflows: [],
+    },
+    repo_map: {
+      default_branch: "main",
+      total_files: 10,
+      truncated: false,
+      directories: [],
+      entrypoints: [],
+      manifests: ["pyproject.toml"],
+    },
+    project_docs: [],
+    dependencies: [],
+    vulnerabilities: [],
+    created_at: "2026-12-02T00:00:00Z",
+    updated_at: "2026-12-02T00:00:00Z",
+  };
+
+  const client = createApiClient({
+    baseUrl: "http://localhost:8000",
+    fetchImpl: async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      calls.push({ url, method });
+
+      if (url.includes("/api/v1/github/qualify")) {
+        return new Response(
+          JSON.stringify({
+            github_url: "https://github.com/tiangolo/fastapi",
+            target_type: "repository",
+            repository_full_name: "tiangolo/fastapi",
+            issue_number: null,
+            readiness_tier: "ready",
+            score: 100,
+            signals: [],
+            competing_prs: [],
+            warnings: [],
+            checked_at: "2026-12-02T00:00:00Z",
+          }),
+          { status: 200 },
+        );
+      }
+
+      if (method === "POST" && url.endsWith("/api/v1/contexts")) {
+        return new Response(JSON.stringify(sampleContext), { status: 201 });
+      }
+      if (method === "GET" && url.includes("/api/v1/contexts?")) {
+        return new Response(
+          JSON.stringify({ total_count: 1, page: 1, per_page: 20, items: [sampleContext] }),
+          { status: 200 },
+        );
+      }
+      if (method === "DELETE" && url.endsWith("/api/v1/contexts/ctx-1")) {
+        return new Response(null, { status: 204 });
+      }
+      return new Response(null, { status: 404 });
+    },
+  });
+
+  const qualified = await client.qualifyTarget("https://github.com/tiangolo/fastapi");
+  assert.equal(qualified.readiness_tier, "ready");
+  assert.equal(
+    calls[0].url,
+    "http://localhost:8000/api/v1/github/qualify?github_url=https%3A%2F%2Fgithub.com%2Ftiangolo%2Ffastapi",
+  );
+
+  const inspected = await client.inspectRepository({
+    github_url: "https://github.com/tiangolo/fastapi",
+  });
+  assert.equal(inspected.commit_sha, "abc123def456");
+
+  const listed = await client.listContexts({ repository_full_name: "tiangolo/fastapi" });
+  assert.equal(listed.items.length, 1);
+
+  await client.deleteContext("ctx-1");
+  assert.equal(calls[3].method, "DELETE");
+});

@@ -1,7 +1,9 @@
+import base64
 import logging
 import re
 import time
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
@@ -66,6 +68,13 @@ class GitHubUpstreamError(GitHubAPIError):
 
     def __init__(self, detail: str) -> None:
         super().__init__(detail, status_code=502)
+
+
+class GitHubNotFoundError(GitHubAPIError):
+    """Raised when the requested GitHub repository, issue, ref, or file does not exist."""
+
+    def __init__(self, detail: str = "GitHub resource not found.") -> None:
+        super().__init__(detail, status_code=404)
 
 
 def build_timeout(timeout_seconds: float = DEFAULT_GITHUB_TIMEOUT_SECONDS) -> httpx.Timeout:
@@ -294,6 +303,9 @@ class GitHubClient:
             logger.warning("GitHub API returned 403 Forbidden on %s", path)
             raise GitHubUpstreamError("GitHub API access was forbidden.")
 
+        if status == 404:
+            raise GitHubNotFoundError("Requested GitHub repository, issue, or ref was not found.")
+
         if status == 422:
             message = _extract_validation_message(payload)
             raise GitHubValidationError(f"Invalid GitHub search query: {message}")
@@ -360,6 +372,64 @@ class GitHubClient:
             incomplete_results=bool(data.get("incomplete_results", False)),
             items=items,
         )
+
+    async def get_repository(self, owner: str, repo: str) -> dict[str, Any]:
+        return await self._get_json(f"/repos/{owner}/{repo}", {})
+
+    async def get_community_profile(self, owner: str, repo: str) -> dict[str, Any] | None:
+        try:
+            return await self._get_json(f"/repos/{owner}/{repo}/community/profile", {})
+        except GitHubNotFoundError:
+            return None
+
+    async def get_issue(self, owner: str, repo: str, number: int) -> dict[str, Any]:
+        return await self._get_json(f"/repos/{owner}/{repo}/issues/{number}", {})
+
+    async def get_commit(self, owner: str, repo: str, ref: str) -> dict[str, Any]:
+        encoded_ref = quote(ref, safe="")
+        return await self._get_json(f"/repos/{owner}/{repo}/commits/{encoded_ref}", {})
+
+    async def get_tree(self, owner: str, repo: str, sha: str) -> dict[str, Any]:
+        encoded_sha = quote(sha, safe="")
+        return await self._get_json(
+            f"/repos/{owner}/{repo}/git/trees/{encoded_sha}",
+            {"recursive": "1"},
+        )
+
+    async def get_file_content(
+        self,
+        owner: str,
+        repo: str,
+        path: str,
+        *,
+        ref: str,
+        max_bytes: int = 65_536,
+    ) -> tuple[str, int] | None:
+        encoded_path = "/".join(quote(segment, safe="") for segment in path.split("/") if segment)
+        try:
+            payload = await self._get_json(
+                f"/repos/{owner}/{repo}/contents/{encoded_path}",
+                {"ref": ref},
+            )
+        except GitHubNotFoundError:
+            return None
+
+        if payload.get("type") != "file":
+            return None
+        size = int(payload.get("size") or 0)
+        raw_content = payload.get("content")
+        encoding = payload.get("encoding")
+        if not isinstance(raw_content, str) or encoding != "base64":
+            return None
+
+        try:
+            decoded = base64.b64decode(raw_content, validate=False)
+        except ValueError:
+            return None
+        if len(decoded) > max_bytes:
+            decoded = decoded[:max_bytes]
+        text = decoded.decode("utf-8", errors="replace")
+        return text, size
 
 
 async def search_repositories(

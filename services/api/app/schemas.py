@@ -225,3 +225,172 @@ class OpportunityListResponse(BaseModel):
 class OpportunityConflictResponse(BaseModel):
     detail: str
     existing_id: uuid.UUID
+
+
+# --- Opportunity Qualification (P1-1) -----------------------------------------------
+
+ReadinessTier = Literal["ready", "caution", "avoid"]
+SignalStatus = Literal["pass", "warn", "fail"]
+
+
+class QualificationSignal(BaseModel):
+    id: str
+    label: str
+    status: SignalStatus
+    detail: str
+
+
+class CompetingPullRequest(BaseModel):
+    number: int
+    title: str
+    html_url: str
+
+
+class QualificationResponse(BaseModel):
+    github_url: str
+    target_type: OpportunityType
+    repository_full_name: str
+    issue_number: int | None = None
+    readiness_tier: ReadinessTier
+    score: int = Field(ge=0, le=100)
+    signals: list[QualificationSignal] = Field(default_factory=list)
+    competing_prs: list[CompetingPullRequest] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    checked_at: datetime
+
+
+# --- Repository Inspection & Context Bundles (Stage 2 & Stage 3 OSV) ----------------
+
+_SAFE_REF_PATTERN = re.compile(r"^[A-Za-z0-9._/-]{1,120}$")
+
+
+class ContextCreate(BaseModel):
+    """Request body for inspecting a repository at a pinned commit without executing code."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    github_url: str = Field(min_length=1, max_length=500)
+    opportunity_id: uuid.UUID | None = None
+    ref: str | None = Field(default=None, min_length=1, max_length=120)
+
+    _repository_full_name: str = PrivateAttr()
+    _canonical_repo_url: str = PrivateAttr()
+
+    @field_validator("ref", mode="after")
+    @classmethod
+    def _validate_ref(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if (
+            not _SAFE_REF_PATTERN.match(value)
+            or ".." in value
+            or value.startswith(("-", "/"))
+            or value.endswith("/")
+        ):
+            raise ValueError("ref contains invalid git reference characters.")
+        return value
+
+    @model_validator(mode="after")
+    def _validate_github_url(self) -> "ContextCreate":
+        if ISSUE_URL_PATTERN.match(self.github_url):
+            parsed = parse_opportunity_url("issue", self.github_url)
+        else:
+            parsed = parse_opportunity_url("repository", self.github_url)
+        self._repository_full_name = parsed.repository_full_name
+        self._canonical_repo_url = f"https://github.com/{parsed.repository_full_name}"
+        return self
+
+    @property
+    def repository_full_name(self) -> str:
+        return self._repository_full_name
+
+    @property
+    def canonical_repo_url(self) -> str:
+        return self._canonical_repo_url
+
+
+class DetectedStack(BaseModel):
+    languages: list[str] = Field(default_factory=list)
+    frameworks: list[str] = Field(default_factory=list)
+    package_managers: list[str] = Field(default_factory=list)
+    test_commands: list[str] = Field(default_factory=list)
+    lint_commands: list[str] = Field(default_factory=list)
+    ci_workflows: list[str] = Field(default_factory=list)
+
+
+class RepoMapDirectory(BaseModel):
+    path: str
+    file_count: int = Field(ge=0)
+    sample_files: list[str] = Field(default_factory=list)
+
+
+class RepoMap(BaseModel):
+    default_branch: str
+    total_files: int = Field(ge=0)
+    truncated: bool = False
+    directories: list[RepoMapDirectory] = Field(default_factory=list)
+    entrypoints: list[str] = Field(default_factory=list)
+    manifests: list[str] = Field(default_factory=list)
+
+
+class UntrustedDocument(BaseModel):
+    name: str
+    path: str
+    sha256: str
+    size_bytes: int = Field(ge=0)
+    truncated: bool = False
+    content: str
+    untrusted: bool = True
+
+
+class DependencyItem(BaseModel):
+    name: str
+    version: str | None = None
+    ecosystem: str
+    manifest_path: str
+    pinned: bool = False
+
+
+class DependencyVulnerability(BaseModel):
+    package: str
+    version: str
+    ecosystem: str
+    osv_id: str
+    summary: str
+    severity: str
+    fixed_versions: list[str] = Field(default_factory=list)
+    reference_url: str | None = None
+    caveat: str
+
+
+class RepoContextResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    opportunity_id: uuid.UUID | None = None
+    repository_full_name: str
+    github_url: str
+    ref_requested: str | None = None
+    commit_sha: str
+    status: str
+    trust_warning: str
+    osv_status: str
+    detected_stack: DetectedStack
+    repo_map: RepoMap
+    project_docs: list[UntrustedDocument] = Field(default_factory=list)
+    dependencies: list[DependencyItem] = Field(default_factory=list)
+    vulnerabilities: list[DependencyVulnerability] = Field(default_factory=list)
+    created_at: datetime
+    updated_at: datetime
+
+    @field_validator("created_at", "updated_at", mode="after")
+    @classmethod
+    def _assume_utc(cls, value: datetime) -> datetime:
+        return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
+class RepoContextListResponse(BaseModel):
+    total_count: int = Field(default=0, ge=0)
+    page: int = Field(default=1, ge=1)
+    per_page: int = Field(default=20, ge=1, le=100)
+    items: list[RepoContextResponse]

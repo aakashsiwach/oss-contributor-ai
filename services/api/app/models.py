@@ -6,6 +6,7 @@ from sqlalchemy import (
     BigInteger,
     CheckConstraint,
     DateTime,
+    ForeignKey,
     Index,
     Integer,
     String,
@@ -65,6 +66,67 @@ class SavedOpportunity(Base):
         server_default=text("'[]'"),
     )
     state: Mapped[str | None] = mapped_column(String(20))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utcnow,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utcnow,
+        onupdate=utcnow,
+        server_default=func.now(),
+    )
+
+
+class RepoContext(Base):
+    """Persisted Stage 2 zero-execution repository inspection and Stage 3 OSV findings."""
+
+    __tablename__ = "repo_contexts"
+    __table_args__ = (
+        Index(None, "created_at"),
+        Index(None, "repository_full_name"),
+        Index(None, "opportunity_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    opportunity_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("saved_opportunities.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    repository_full_name: Mapped[str] = mapped_column(String(150))
+    github_url: Mapped[str] = mapped_column(String(500))
+    ref_requested: Mapped[str | None] = mapped_column(String(120))
+    commit_sha: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(20), default="ready", server_default="ready")
+    trust_warning: Mapped[str] = mapped_column(Text)
+    osv_status: Mapped[str] = mapped_column(String(32))
+    detected_stack: Mapped[dict] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"),
+        default=dict,
+        server_default=text("'{}'"),
+    )
+    repo_map: Mapped[dict] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"),
+        default=dict,
+        server_default=text("'{}'"),
+    )
+    project_docs: Mapped[list[dict]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"),
+        default=list,
+        server_default=text("'[]'"),
+    )
+    dependencies: Mapped[list[dict]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"),
+        default=list,
+        server_default=text("'[]'"),
+    )
+    vulnerabilities: Mapped[list[dict]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"),
+        default=list,
+        server_default=text("'[]'"),
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utcnow,

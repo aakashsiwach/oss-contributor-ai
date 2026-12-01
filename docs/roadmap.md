@@ -2,7 +2,7 @@
 
 > This document is the source of truth for what OSS Contributor AI is intended to become, how the pieces fit together, and the order in which we will build them.
 
-**Current status (2 December 2026):** `main` (`4662f8b`) includes the FastAPI discovery and PostgreSQL saved-opportunities API (`services/api/`), connected Next.js dashboard (`apps/web/`), Docker/Render API deployment, Vercel web deployment, and passing CI (`lint`, `build`, `pytest`). Stage 1 GitHub authentication remains blocked pending GitHub App registration and credentials (see `services/api/docs/AUTH_ASSESSMENT.md` and `docs/agent-coordination.md`). Stage checkboxes below reflect verified, merged work only.
+**Current status (2 December 2026):** `main` (`75fea59`) includes the FastAPI discovery and PostgreSQL saved-opportunities API (`services/api/`), the hardened Next.js dashboard (`apps/web/`, PR #9), Docker/Render API deployment, Vercel web deployment, and passing CI (`pytest`, `npm test`, `next lint`, `next build`). Competitive analysis and prioritized roadmap are documented in `docs/competitive-analysis.md` and `docs/competitive-roadmap.md`. Branch `feat/competitive-advancement` adds Stage 1 qualification (`GET /api/v1/github/qualify`), Stage 2 zero-execution repository inspection (`/api/v1/contexts`, migration `0002`), and Stage 3 OSV.dev dependency advisories pending PR review/merge. Stage 1 GitHub authentication remains blocked pending GitHub App registration and credentials. Stage checkboxes below reflect verified, merged work on `main`.
 
 ## 1. What we are building
 
@@ -66,9 +66,9 @@ GitHub discovery -> opportunity qualification -> repository context -> analysis 
 - [x] Search public repositories by language, topic, and activity.
 - [x] Search open issues with labels such as good first issue, help wanted, and bug.
 - [x] Normalize and persist repository and issue metadata.
-- [ ] Add filters, pagination, rate-limit handling, and duplicate suppression.
+- [x] Add filters, pagination, rate-limit handling, and duplicate suppression.
 - [x] Build a basic dashboard to browse and save opportunities.
-**Current status:** Public repository and open-issue search, structured discovery filter parameters, rate-limit `429` forwarding, PostgreSQL saved-opportunity persistence (`GET`/`POST`/`DELETE /api/v1/opportunities`), and the connected Next.js dashboard are merged on `main` and deployed. Frontend UX hardening (delete confirmation, structured filter UI alignment, notification polish) and GitHub App authentication (blocked on GitHub App registration/secrets) remain in progress.
+**Current status:** Public repository and open-issue search, validated structured filter params, pagination, `429` rate-limit countdown/handling, PostgreSQL saved-opportunity persistence (`GET`/`POST`/`DELETE /api/v1/opportunities`), two-step delete confirmation, and toast notifications are merged on `main` (#9). GitHub App authentication (blocked on GitHub App registration/secrets) remains pending.
 
 **Exit criteria:** a user can connect GitHub, search and filter public opportunities, save an issue, and revisit it. No AI code changes or PR creation in this stage.
 

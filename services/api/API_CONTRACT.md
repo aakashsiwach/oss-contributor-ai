@@ -244,6 +244,31 @@ Sorted newest first.
 
 ---
 
+## 5. Opportunity Qualification (`GET /api/v1/github/qualify`)
+
+Assesses whether a GitHub repository or open issue is active, licensed, unclaimed, and free of competing open PRs before starting work.
+
+### Query Parameters
+
+- `github_url` (required): Canonical `https://github.com/{owner}/{repo}` or `https://github.com/{owner}/{repo}/issues/{number}`. Non-GitHub or malformed URLs return `422`.
+
+### Response (`200 OK`)
+
+Returns `{ github_url, target_type, repository_full_name, issue_number, readiness_tier ("ready" | "caution" | "avoid"), score (0..100), signals: [{ id, label, status ("pass" | "warn" | "fail"), detail }], competing_prs: [{ number, title, html_url }], warnings: string[], checked_at }`.
+
+---
+
+## 6. Repository Inspection & Dependency Advisories (`/api/v1/contexts`)
+
+Zero-execution repository inspection (ADR-0004): pins a commit SHA via GitHub REST API, builds a path-sanitized repo map, extracts manifest/workflow hints, fetches untrusted docs (`README`, `CONTRIBUTING`, `AGENTS.md`, `LICENSE`), and queries OSV.dev (`POST https://api.osv.dev/v1/querybatch`) for pinned manifest dependencies. Persisted in PostgreSQL (`repo_contexts`, migration `0002`).
+
+- `POST /api/v1/contexts` — Body: `{ "github_url": str, "opportunity_id"?: uuid, "ref"?: str }` → `201 Created` (`RepoContextResponse` with `commit_sha`, `trust_warning`, `osv_status`, `detected_stack`, `repo_map`, `project_docs`, `dependencies`, `vulnerabilities`).
+- `GET /api/v1/contexts` — Query: `repository_full_name?`, `opportunity_id?`, `page` (`1..1000`), `per_page` (`1..100`) → `200 OK` (`RepoContextListResponse`).
+- `GET /api/v1/contexts/{id}` → `200 OK` or `404`.
+- `DELETE /api/v1/contexts/{id}` → `204 No Content` or `404`.
+
+---
+
 ## Error Format
 
 Application/upstream errors return JSON with a `detail` string (compatible with `payload?.detail` in `apps/web/app/discovery-dashboard.tsx`):

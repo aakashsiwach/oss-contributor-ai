@@ -1,10 +1,12 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import ContextWorkspace from "./components/context-workspace";
 import OpportunityCard from "./components/opportunity-card";
 import SavedOpportunitiesPanel from "./components/saved-opportunities-panel";
 import ToastRegion, { type ToastItem } from "./components/toast-region";
 import { ApiClientError, createApiClient } from "./lib/api-client";
+import type { QualificationReport, RepoContextBundle } from "./lib/intelligence";
 import {
   buildStructuredSearchSpec,
   collectRequestedLabels,
@@ -77,8 +79,25 @@ export default function DiscoveryDashboard() {
   const [confirmingKey, setConfirmingKey] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
+  const [qualifyingKeys, setQualifyingKeys] = useState<Set<string>>(() => new Set());
+  const [qualifications, setQualifications] = useState<Map<string, QualificationReport>>(
+    () => new Map(),
+  );
+  const [qualificationErrors, setQualificationErrors] = useState<Map<string, string>>(
+    () => new Map(),
+  );
+
+  const [contexts, setContexts] = useState<RepoContextBundle[]>([]);
+  const [activeContext, setActiveContext] = useState<RepoContextBundle | null>(null);
+  const [contextsLoading, setContextsLoading] = useState<boolean>(false);
+  const [inspectingKey, setInspectingKey] = useState<string | null>(null);
+  const [deletingContextId, setDeletingContextId] = useState<string | null>(null);
+  const [contextError, setContextError] = useState<string>("");
+
   const searchAbortRef = useRef<AbortController | null>(null);
   const savedAbortRef = useRef<AbortController | null>(null);
+  const contextsAbortRef = useRef<AbortController | null>(null);
+  const inspectAbortRef = useRef<AbortController | null>(null);
   const pendingKeysRef = useRef<Set<string>>(new Set());
   const toastTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const toastCounterRef = useRef<number>(0);
@@ -164,18 +183,54 @@ export default function DiscoveryDashboard() {
     [apiClient],
   );
 
+  const loadContexts = useCallback(async () => {
+    contextsAbortRef.current?.abort();
+    const controller = new AbortController();
+    contextsAbortRef.current = controller;
+    setContextsLoading(true);
+    setContextError("");
+    try {
+      const response = await apiClient.listContexts({ page: 1, perPage: 20 }, controller.signal);
+      if (controller.signal.aborted) {
+        return;
+      }
+      setContexts(response.items);
+      setActiveContext((prev) => {
+        if (prev && response.items.some((item) => item.id === prev.id)) {
+          return prev;
+        }
+        return response.items[0] ?? null;
+      });
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") {
+        return;
+      }
+      if (err instanceof ApiClientError && err.isNotFound) {
+        return;
+      }
+      setContextError(err instanceof Error ? err.message : "Unable to load repository contexts.");
+    } finally {
+      if (contextsAbortRef.current === controller) {
+        setContextsLoading(false);
+      }
+    }
+  }, [apiClient]);
+
   useEffect(() => {
     void loadSavedOpportunities();
+    void loadContexts();
     const timers = toastTimersRef.current;
     return () => {
       searchAbortRef.current?.abort();
       savedAbortRef.current?.abort();
+      contextsAbortRef.current?.abort();
+      inspectAbortRef.current?.abort();
       for (const timer of timers.values()) {
         clearTimeout(timer);
       }
       timers.clear();
     };
-  }, [loadSavedOpportunities]);
+  }, [loadSavedOpportunities, loadContexts]);
 
   useEffect(() => {
     if (retryCountdownSeconds <= 0) {
@@ -563,6 +618,98 @@ export default function DiscoveryDashboard() {
       });
     } finally {
       markKeyPending(key, false);
+    }
+  }
+
+  async function handleQualifyTarget(key: string, githubUrl: string) {
+    if (qualifyingKeys.has(key)) {
+      return;
+    }
+    setQualifyingKeys((prev) => new Set(prev).add(key));
+    setQualificationErrors((prev) => {
+      const next = new Map(prev);
+      next.delete(key);
+      return next;
+    });
+
+    try {
+      const report = await apiClient.qualifyTarget(githubUrl);
+      setQualifications((prev) => new Map(prev).set(key, report));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Unable to qualify opportunity.";
+      setQualificationErrors((prev) => new Map(prev).set(key, msg));
+    } finally {
+      setQualifyingKeys((prev) => {
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
+    }
+  }
+
+  async function handleInspectRepository(
+    key: string,
+    githubUrl: string,
+    opportunityId?: string,
+    ref?: string,
+  ) {
+    inspectAbortRef.current?.abort();
+    const controller = new AbortController();
+    inspectAbortRef.current = controller;
+
+    setInspectingKey(key);
+    setContextError("");
+
+    try {
+      const bundle = await apiClient.inspectRepository(
+        { github_url: githubUrl, opportunity_id: opportunityId ?? null, ref },
+        controller.signal,
+      );
+      if (controller.signal.aborted) {
+        return;
+      }
+      setContexts((prev) => [bundle, ...prev.filter((entry) => entry.id !== bundle.id)]);
+      setActiveContext(bundle);
+      pushToast({
+        kind: "success",
+        message: `Inspected ${bundle.repository_full_name} @ ${bundle.commit_sha.slice(0, 7)}.`,
+      });
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") {
+        return;
+      }
+      const msg = err instanceof Error ? err.message : "Repository inspection failed.";
+      setContextError(msg);
+      pushToast({ kind: "error", message: msg });
+    } finally {
+      if (inspectAbortRef.current === controller) {
+        setInspectingKey(null);
+      }
+    }
+  }
+
+  async function handleDeleteContext(contextId: string) {
+    if (deletingContextId === contextId) {
+      return;
+    }
+    setDeletingContextId(contextId);
+    try {
+      await apiClient.deleteContext(contextId);
+      setContexts((prev) => {
+        const remaining = prev.filter((item) => item.id !== contextId);
+        setActiveContext((current) =>
+          current?.id === contextId ? remaining[0] ?? null : current,
+        );
+        return remaining;
+      });
+      pushToast({ kind: "success", message: "Removed inspected repository context." });
+    } catch (err) {
+      pushToast({
+        kind: "error",
+        message: err instanceof Error ? err.message : "Failed to remove context.",
+      });
+    } finally {
+      setDeletingContextId(null);
     }
   }
 
@@ -1043,6 +1190,10 @@ export default function DiscoveryDashboard() {
                     isCheckingSaved={isCheckingInitialSaved}
                     pendingLabel={savedMatch ? "Removing…" : "Saving…"}
                     isConfirmingRemove={confirmingKey === key}
+                    isQualifying={qualifyingKeys.has(key)}
+                    qualification={qualifications.get(key) ?? null}
+                    qualificationError={qualificationErrors.get(key) ?? null}
+                    isInspecting={inspectingKey === key}
                     onSave={() =>
                       void handleSaveOpportunity(repositoryToOpportunityRequest(repo))
                     }
@@ -1059,6 +1210,10 @@ export default function DiscoveryDashboard() {
                       savedMatch
                         ? () => void handleRemoveOpportunity(savedMatch)
                         : undefined
+                    }
+                    onQualify={() => void handleQualifyTarget(key, repo.html_url)}
+                    onInspect={() =>
+                      void handleInspectRepository(key, repo.html_url, savedMatch?.id)
                     }
                   />
                 );
@@ -1090,6 +1245,10 @@ export default function DiscoveryDashboard() {
                     isCheckingSaved={isCheckingInitialSaved}
                     pendingLabel={savedMatch ? "Removing…" : "Saving…"}
                     isConfirmingRemove={confirmingKey === key}
+                    isQualifying={qualifyingKeys.has(key)}
+                    qualification={qualifications.get(key) ?? null}
+                    qualificationError={qualificationErrors.get(key) ?? null}
+                    isInspecting={inspectingKey === key}
                     onSave={() =>
                       void handleSaveOpportunity(issueToOpportunityRequest(issue))
                     }
@@ -1106,6 +1265,10 @@ export default function DiscoveryDashboard() {
                       savedMatch
                         ? () => void handleRemoveOpportunity(savedMatch)
                         : undefined
+                    }
+                    onQualify={() => void handleQualifyTarget(key, issue.html_url)}
+                    onInspect={() =>
+                      void handleInspectRepository(key, issue.html_url, savedMatch?.id)
                     }
                   />
                 );
@@ -1147,6 +1310,10 @@ export default function DiscoveryDashboard() {
         filter={savedFilter}
         pendingKeys={pendingKeys}
         confirmingKey={confirmingKey}
+        qualifyingKeys={qualifyingKeys}
+        qualifications={qualifications}
+        qualificationErrors={qualificationErrors}
+        inspectingKey={inspectingKey}
         feedback={null}
         onFilterChange={setSavedFilter}
         onRefresh={() => void loadSavedOpportunities()}
@@ -1154,8 +1321,29 @@ export default function DiscoveryDashboard() {
         onRemove={(item) => void handleRemoveOpportunity(item)}
         onRequestConfirmRemove={(key) => setConfirmingKey(key)}
         onCancelConfirmRemove={() => setConfirmingKey(null)}
+        onQualify={(key, url) => void handleQualifyTarget(key, url)}
+        onInspect={(key, url, id) => void handleInspectRepository(key, url, id)}
         onDismissFeedback={() => {}}
         onBrowseStarter={handleBrowseStarter}
+      />
+
+      <ContextWorkspace
+        contexts={contexts}
+        activeContext={activeContext}
+        loadingList={contextsLoading}
+        inspecting={inspectingKey !== null}
+        deletingId={deletingContextId}
+        error={contextError}
+        onSelectContext={setActiveContext}
+        onInspectUrl={(url, ref) =>
+          void handleInspectRepository(`manual:${url}`, url, undefined, ref)
+        }
+        onCancelInspect={() => {
+          inspectAbortRef.current?.abort();
+          setInspectingKey(null);
+        }}
+        onDeleteContext={(id) => void handleDeleteContext(id)}
+        onRefreshContexts={() => void loadContexts()}
       />
     </section>
   );

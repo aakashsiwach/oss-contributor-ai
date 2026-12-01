@@ -1,4 +1,5 @@
 import { formatUpdatedDate, isSafeHttpUrl } from "../lib/discovery";
+import type { QualificationReport } from "../lib/intelligence";
 import type { OpportunityType } from "../lib/opportunities";
 
 export type OpportunityCardProps = {
@@ -19,11 +20,17 @@ export type OpportunityCardProps = {
   isCheckingSaved?: boolean;
   pendingLabel?: string;
   isConfirmingRemove?: boolean;
+  isQualifying?: boolean;
+  qualification?: QualificationReport | null;
+  qualificationError?: string | null;
+  isInspecting?: boolean;
   onSave?: () => void;
   onRemove?: () => void;
   onRequestConfirmRemove?: () => void;
   onCancelConfirmRemove?: () => void;
   onConfirmRemove?: () => void;
+  onQualify?: () => void;
+  onInspect?: () => void;
 };
 
 export default function OpportunityCard({
@@ -44,11 +51,17 @@ export default function OpportunityCard({
   isCheckingSaved = false,
   pendingLabel,
   isConfirmingRemove = false,
+  isQualifying = false,
+  qualification = null,
+  qualificationError = null,
+  isInspecting = false,
   onSave,
   onRemove,
   onRequestConfirmRemove,
   onCancelConfirmRemove,
   onConfirmRemove,
+  onQualify,
+  onInspect,
 }: OpportunityCardProps) {
   const typeLabel = opportunityType === "repository" ? "Repository" : "Issue";
   const saveBlocked = isPending || isCheckingSaved;
@@ -115,8 +128,34 @@ export default function OpportunityCard({
           {savedAt && <span>Saved {formatUpdatedDate(savedAt)}</span>}
         </div>
 
-        {(onSave || onRemove || onConfirmRemove) && (
+        {(onSave || onRemove || onConfirmRemove || onQualify || onInspect) && (
           <div className="card-actions">
+            {onQualify && (
+              <button
+                type="button"
+                className="page-button action-compact"
+                disabled={isQualifying}
+                aria-busy={isQualifying}
+                onClick={onQualify}
+              >
+                {isQualifying && <span className="spinner" aria-hidden="true" />}
+                <span>{isQualifying ? "Qualifying…" : qualification ? "Re-check fit" : "Qualify"}</span>
+              </button>
+            )}
+
+            {onInspect && (
+              <button
+                type="button"
+                className="page-button action-compact"
+                disabled={isInspecting}
+                aria-busy={isInspecting}
+                onClick={onInspect}
+              >
+                {isInspecting && <span className="spinner" aria-hidden="true" />}
+                <span>{isInspecting ? "Inspecting…" : "Inspect context"}</span>
+              </button>
+            )}
+
             {isSaved && !isConfirmingRemove && (
               <span className="saved-pill" aria-label="Saved opportunity">
                 Saved
@@ -190,6 +229,50 @@ export default function OpportunityCard({
           </div>
         )}
       </div>
+
+      {qualificationError && (
+        <div className="notice error qualification-notice" role="alert">
+          <p>{qualificationError}</p>
+        </div>
+      )}
+
+      {qualification && (
+        <div className="qualification-panel" aria-label="Readiness qualification">
+          <div className="qualification-header">
+            <span
+              className={`readiness-pill readiness-${qualification.readiness_tier}`}
+            >
+              {qualification.readiness_tier.toUpperCase()} · {qualification.score}/100
+            </span>
+            {qualification.warnings.length > 0 && (
+              <span className="qualification-warning-summary">
+                {qualification.warnings.join(" ")}
+              </span>
+            )}
+          </div>
+          <ul className="qualification-signals">
+            {qualification.signals.map((sig) => (
+              <li key={sig.id} className={`signal-item signal-${sig.status}`}>
+                <span className="signal-badge">{sig.status.toUpperCase()}</span>
+                <strong>{sig.label}:</strong> {sig.detail}
+              </li>
+            ))}
+          </ul>
+          {qualification.competing_prs.length > 0 && (
+            <p className="competing-prs">
+              Competing open PRs:{" "}
+              {qualification.competing_prs.map((pr, idx) => (
+                <span key={pr.number}>
+                  {idx > 0 ? ", " : ""}
+                  <a href={pr.html_url} target="_blank" rel="noopener noreferrer">
+                    #{pr.number} ({pr.title})
+                  </a>
+                </span>
+              ))}
+            </p>
+          )}
+        </div>
+      )}
     </article>
   );
 }

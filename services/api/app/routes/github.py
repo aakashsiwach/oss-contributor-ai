@@ -5,10 +5,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import AfterValidator
 
 from app.github_client import GitHubAPIError, GitHubClient
+from app.qualifier import qualify_github_target
 from app.schemas import (
     ErrorResponse,
     IssueSearchResponse,
     IssueSort,
+    QualificationResponse,
     RepositorySearchResponse,
     RepositorySort,
     SortOrder,
@@ -203,5 +205,35 @@ async def issues(
             sort=sort,
             order=order,
         )
+    except GitHubAPIError as exc:
+        raise _to_http_exception(exc) from exc
+
+
+@router.get(
+    "/qualify",
+    response_model=QualificationResponse,
+    responses={
+        404: {"model": ErrorResponse, "description": "GitHub repository or issue not found"},
+        422: {"model": ErrorResponse, "description": "Invalid GitHub repository or issue URL"},
+        429: {"model": ErrorResponse, "description": "GitHub API rate limit exceeded"},
+        502: {"model": ErrorResponse, "description": "GitHub API upstream failure"},
+        504: {"model": ErrorResponse, "description": "GitHub API timeout"},
+    },
+)
+async def qualify(
+    github_url: Annotated[
+        str,
+        Query(
+            min_length=19,
+            max_length=500,
+            description="Canonical GitHub repository or issue URL.",
+        ),
+    ],
+    client: Annotated[GitHubClient, Depends(get_github_client)],
+) -> QualificationResponse:
+    try:
+        return await qualify_github_target(github_url, client)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except GitHubAPIError as exc:
         raise _to_http_exception(exc) from exc
