@@ -3,13 +3,13 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import httpx
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.config import load_settings
 from app.db import create_db_engine, create_session_factory
+from app.errors import MaxBodySizeMiddleware, UnhandledErrorMiddleware, database_error_handler
 from app.github_client import build_timeout
 from app.routes.contexts import router as contexts_router
 from app.routes.github import router as github_router
@@ -17,9 +17,6 @@ from app.routes.opportunities import router as opportunities_router
 from app.schemas import HealthResponse
 
 logger = logging.getLogger(__name__)
-
-DATABASE_UNAVAILABLE_DETAIL = "Database is temporarily unavailable. Please try again."
-
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -40,14 +37,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             engine.dispose()
 
 
-async def database_error_handler(request: Request, exc: Exception) -> JSONResponse:
-    # Log only the exception type: driver messages can contain hostnames or SQL.
-    logger.error(
-        "Database error on %s %s: %s", request.method, request.url.path, type(exc).__name__
-    )
-    return JSONResponse(status_code=503, content={"detail": DATABASE_UNAVAILABLE_DETAIL})
-
-
 def create_app() -> FastAPI:
     settings = load_settings()
     application = FastAPI(
@@ -57,6 +46,8 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
+    application.add_middleware(UnhandledErrorMiddleware)
+    application.add_middleware(MaxBodySizeMiddleware)
     application.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,

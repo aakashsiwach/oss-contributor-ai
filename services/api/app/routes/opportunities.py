@@ -29,7 +29,8 @@ UNAVAILABLE_RESPONSE = {
 
 
 def _location(request: Request, opportunity_id: uuid.UUID) -> str:
-    return str(request.url_for("get_opportunity", opportunity_id=str(opportunity_id)))
+    # Relative reference (RFC 9110 §10.2.2): stays correct behind TLS-terminating proxies.
+    return request.url_for("get_opportunity", opportunity_id=str(opportunity_id)).path
 
 
 @router.get("", response_model=OpportunityListResponse, responses=UNAVAILABLE_RESPONSE)
