@@ -355,7 +355,11 @@ def list_repository_issues(
 
 @router.get("/repositories/{owner}/{repo}/pulls")
 def list_repository_pull_requests(
-    owner: str, repo: str, request: Request, user: CurrentUser, session: DbSession,
+    owner: str,
+    repo: str,
+    request: Request,
+    user: CurrentUser,
+    session: DbSession,
     state: Annotated[str, Query(pattern="^(open|closed|all)$")] = "open",
     page: Annotated[int, Query(ge=1, le=1000)] = 1,
     per_page: Annotated[int, Query(ge=1, le=100)] = 30,
@@ -373,7 +377,11 @@ def list_repository_pull_requests(
 
 @router.get("/repositories/{owner}/{repo}/branches")
 def list_repository_branches(
-    owner: str, repo: str, request: Request, user: CurrentUser, session: DbSession,
+    owner: str,
+    repo: str,
+    request: Request,
+    user: CurrentUser,
+    session: DbSession,
     page: Annotated[int, Query(ge=1, le=1000)] = 1,
     per_page: Annotated[int, Query(ge=1, le=100)] = 30,
 ) -> Any:
@@ -390,7 +398,11 @@ def list_repository_branches(
 
 @router.get("/repositories/{owner}/{repo}/commits")
 def list_repository_commits(
-    owner: str, repo: str, request: Request, user: CurrentUser, session: DbSession,
+    owner: str,
+    repo: str,
+    request: Request,
+    user: CurrentUser,
+    session: DbSession,
     page: Annotated[int, Query(ge=1, le=1000)] = 1,
     per_page: Annotated[int, Query(ge=1, le=100)] = 30,
     sha: Annotated[str | None, Query(max_length=200)] = None,
@@ -483,7 +495,9 @@ def search_connected_code(
 
 @router.get("/search/issues")
 def search_connected_issues(
-    request: Request, user: CurrentUser, session: DbSession,
+    request: Request,
+    user: CurrentUser,
+    session: DbSession,
     q: Annotated[str, Query(min_length=2, max_length=200)],
     page: Annotated[int, Query(ge=1, le=100)] = 1,
     per_page: Annotated[int, Query(ge=1, le=100)] = 30,
