@@ -41,8 +41,10 @@ ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
         {"approved", "rejected", "revision_requested", "cancelled", "expired"}
     ),
     "approved": frozenset({"completed", "rejected", "revision_requested", "cancelled"}),
-    "revision_requested": frozenset({"planning", "awaiting_execution", "cancelled", "expired"}),
-    "failed": frozenset({"planning", "awaiting_execution", "cancelled", "expired"}),
+    "revision_requested": frozenset(
+        {"created", "planning", "awaiting_execution", "cancelled", "expired"}
+    ),
+    "failed": frozenset({"created", "planning", "awaiting_execution", "cancelled", "expired"}),
     "completed": frozenset(),
     "rejected": frozenset(),
     "cancelled": frozenset(),

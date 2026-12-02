@@ -137,6 +137,7 @@ def api_client(session_factory: sessionmaker[Session]) -> Iterator[TestClient]:
     previous = getattr(app.state, "session_factory", None)
     previous_settings = getattr(app.state, "settings", None)
     previous_http = getattr(app.state, "http_client", None)
+    previous_sandbox_http = getattr(app.state, "sandbox_http_client", None)
     app.state.session_factory = session_factory
     try:
         yield TestClient(app)
@@ -145,3 +146,4 @@ def api_client(session_factory: sessionmaker[Session]) -> Iterator[TestClient]:
         if previous_settings is not None:
             app.state.settings = previous_settings
         app.state.http_client = previous_http
+        app.state.sandbox_http_client = previous_sandbox_http

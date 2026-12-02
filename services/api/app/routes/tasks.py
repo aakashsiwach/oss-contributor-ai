@@ -329,7 +329,7 @@ async def execute_task(
         )
 
     settings = get_settings(request)
-    http_client = getattr(request.app.state, "http_client", None)
+    http_client = getattr(request.app.state, "sandbox_http_client", None)
     try:
         agent = select_coding_agent(
             settings.sandbox,
@@ -485,7 +485,7 @@ async def validate_task(
         )
 
     settings = get_settings(request)
-    http_client = getattr(request.app.state, "http_client", None)
+    http_client = getattr(request.app.state, "sandbox_http_client", None)
     actor = actor_label(owner.user_id)
     try:
         report = await validate_task_patch(
@@ -558,11 +558,12 @@ def retry_task(task_id: uuid.UUID, session: DbSession, owner: Owner) -> TaskDeta
         )
 
     actor = actor_label(owner.user_id)
+    next_state = "awaiting_execution" if task.execution_plan is not None else "created"
     try:
         transition_task_state(
             session,
             task,
-            "planning",
+            next_state,
             event_type="task_retried",
             actor=actor,
             user_id=owner.user_id,
@@ -594,7 +595,7 @@ async def cancel_task(
         raise HTTPException(status_code=404, detail=NOT_FOUND_DETAIL)
     if existing.run_id and existing.state == "executing":
         settings = get_settings(request)
-        http_client = getattr(request.app.state, "http_client", None)
+        http_client = getattr(request.app.state, "sandbox_http_client", None)
         try:
             agent = select_coding_agent(
                 settings.sandbox,

@@ -38,12 +38,21 @@ def is_egress_destination_allowed(url_or_host: str, *, allow_package_registries:
     if not allow_package_registries:
         return False
     parsed = urlparse(url_or_host if "://" in url_or_host else f"https://{url_or_host}")
+    if parsed.scheme.lower() not in {"", "https"}:
+        return False
     host = (parsed.hostname or "").strip().lower()
     if not host or host in {"localhost", "metadata.google.internal"}:
         return False
     try:
         ip = ipaddress.ip_address(host)
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+        if (
+            ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_reserved
+            or ip.is_multicast
+            or ip.is_unspecified
+        ):
             return False
     except ValueError:
         pass
@@ -62,7 +71,13 @@ def build_hardened_docker_args(
     """Construct a strict non-privileged container argv for isolated command execution."""
     if not _SAFE_IMAGE_RE.match(image):
         raise SandboxPolicyViolationError(f"Rejected unsafe container image reference '{image}'.")
-    if "/var/run/docker.sock" in workspace_host_dir or ".." in workspace_host_dir:
+    if (
+        not workspace_host_dir.startswith("/")
+        or "docker.sock" in workspace_host_dir.lower()
+        or ".." in workspace_host_dir
+        or ":" in workspace_host_dir
+        or any(ch.isspace() or ord(ch) < 32 for ch in workspace_host_dir)
+    ):
         raise SandboxPolicyViolationError("Forbidden host mount path for sandbox workspace.")
     if runtime not in {"runsc", "kata", "runc"}:
         raise SandboxPolicyViolationError(f"Unsupported container runtime '{runtime}'.")

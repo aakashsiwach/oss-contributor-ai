@@ -916,6 +916,14 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
     } catch (err) {
       if (err instanceof ApiClientError && err.isUnauthorized) {
         onUnauthorized?.();
+      } else {
+        try {
+          const synced = await apiClient.getTask(taskId);
+          setTasks((prev) => prev.map((t) => (t.id === synced.id ? synced : t)));
+          setActiveTask((prev) => (prev?.id === synced.id ? synced : prev));
+        } catch {
+          // Best-effort sync; keep primary error toast intact.
+        }
       }
       const msg = err instanceof Error ? err.message : fallbackError;
       setTaskError(msg);

@@ -82,7 +82,7 @@ async def destroy_workspace(
         return SandboxWorkspaceResponse.model_validate(ws)
 
     settings = get_settings(request)
-    http_client = getattr(request.app.state, "http_client", None)
+    http_client = getattr(request.app.state, "sandbox_http_client", None)
     try:
         runner = sandbox_manager.SandboxRunnerClient(settings.sandbox, http_client=http_client)
         out = await runner.destroy_workspace(workspace_id)
