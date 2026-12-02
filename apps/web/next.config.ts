@@ -12,6 +12,11 @@ const nextConfig: NextConfig = {
         source: "/api/:path*",
         destination: `${apiProxyTarget}/api/:path*`,
       },
+      {
+        // The readiness client calls /ready (outside the /api namespace).
+        source: "/ready",
+        destination: `${apiProxyTarget}/ready`,
+      },
     ];
   },
 };
