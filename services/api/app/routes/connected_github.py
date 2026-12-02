@@ -45,15 +45,23 @@ def _access_token(request: Request, user: User, session: Session) -> str:
         access_token = cipher.decrypt(credential.access_token_encrypted)
     except DecryptionError as exc:
         logger.error("GitHub credential decryption failed for user_id=%s", user.id)
-        raise HTTPException(status_code=401, detail="GitHub connection needs to be renewed.") from exc
+        raise HTTPException(
+            status_code=401, detail="GitHub connection needs to be renewed."
+        ) from exc
 
     expires_at = credential.access_token_expires_at
     if expires_at is not None:
         if expires_at.tzinfo is None:
             expires_at = expires_at.replace(tzinfo=UTC)
         if expires_at <= datetime.now(UTC) + timedelta(minutes=2):
-            if not credential.refresh_token_encrypted or not settings.auth.client_id or not settings.auth.client_secret:
-                raise HTTPException(status_code=401, detail="GitHub token expired. Reconnect GitHub.")
+            if (
+                not credential.refresh_token_encrypted
+                or not settings.auth.client_id
+                or not settings.auth.client_secret
+            ):
+                raise HTTPException(
+                    status_code=401, detail="GitHub token expired. Reconnect GitHub."
+                )
             try:
                 refresh_token = cipher.decrypt(credential.refresh_token_encrypted)
                 with httpx.Client(timeout=10.0, follow_redirects=False) as client:
@@ -67,22 +75,34 @@ def _access_token(request: Request, user: User, session: Session) -> str:
                         },
                         headers={"Accept": "application/json", "User-Agent": USER_AGENT},
                     )
-                payload = response.json() if response.headers.get("content-type", "").startswith("application/json") else {}
-                if response.is_error or not isinstance(payload, dict) or not payload.get("access_token"):
+                payload = (
+                    response.json()
+                    if response.headers.get("content-type", "").startswith("application/json")
+                    else {}
+                )
+                if (
+                    response.is_error
+                    or not isinstance(payload, dict)
+                    or not payload.get("access_token")
+                ):
                     raise ValueError("GitHub token refresh was rejected.")
                 now = datetime.now(UTC)
                 credential.access_token_encrypted = cipher.encrypt(str(payload["access_token"]))
                 credential.access_token_expires_at = now + timedelta(seconds=int(payload.get("expires_in", 28800)))
                 if payload.get("refresh_token"):
                     credential.refresh_token_encrypted = cipher.encrypt(str(payload["refresh_token"]))
-                    credential.refresh_token_expires_at = now + timedelta(seconds=int(payload.get("refresh_token_expires_in", 15811200)))
+                    credential.refresh_token_expires_at = now + timedelta(
+                        seconds=int(payload.get("refresh_token_expires_in", 15811200))
+                    )
                 if payload.get("scope") is not None:
                     credential.scopes = str(payload["scope"])[:500]
                 session.commit()
                 access_token = str(payload["access_token"])
             except (httpx.HTTPError, ValueError, KeyError, TypeError, DecryptionError) as exc:
                 session.rollback()
-                logger.warning("GitHub token refresh failed for user_id=%s (%s)", user.id, type(exc).__name__)
+                logger.warning(
+                    "GitHub token refresh failed for user_id=%s (%s)", user.id, type(exc).__name__
+                )
                 raise HTTPException(status_code=401, detail="GitHub token expired. Reconnect GitHub.") from exc
     return access_token
 
@@ -157,7 +177,11 @@ def connected_account(request: Request, user: CurrentUser, session: DbSession) -
         "login": user.github_login,
         "avatar_url": user.avatar_url,
         "scopes": [scope for scope in (credential.scopes or "").split() if scope],
-        "token_expires_at": credential.access_token_expires_at.isoformat() if credential.access_token_expires_at else None,
+        "token_expires_at": (
+            credential.access_token_expires_at.isoformat()
+            if credential.access_token_expires_at
+            else None
+        ),
         "permissions_model": "GitHub App permissions are enforced by GitHub per repository.",
     }
 
