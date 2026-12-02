@@ -1,0 +1,194 @@
+# OSS Contributor AI — Implementation Roadmap & Delivery Tracker
+
+> Living project checklist. Update the status, evidence, and date in this document whenever work is started, completed, deferred, or blocked. A feature is **Implemented** only when code, tests, and documentation are present. A merged PR alone is not proof that a production integration is configured or working.
+
+**Last reviewed:** 2026-12-02  
+**Current milestone:** M1 — Per-user AI Provider Management & Model Router foundation  
+**Production deployment:** Deferred until deployment quota is available; do not use deployment as a prerequisite for branch/PR implementation and local/CI validation.
+
+## Status legend
+
+- [ ] **Pending** — not started.
+- [~] **In progress** — implementation started; acceptance criteria not all met.
+- [x] **Implemented** — code and required tests are complete.
+- [!] **Blocked** — external dependency or decision prevents progress.
+- [>] **Deferred** — intentionally scheduled for a later milestone.
+
+## Product goal
+
+Build a safe, multi-user autonomous open-source contribution workspace. Every user signs in with their own GitHub identity, connects their own AI providers, configures multiple specialized agents, and can discover, qualify, inspect, plan, implement, test, review, approve, and submit open-source contributions. The platform must preserve strict per-user data and credential isolation, bounded execution, auditability, and human approval before creating/publishing a draft PR.
+
+## Delivery principles and non-goals
+
+1. User-owned GitHub OAuth credentials and AI provider credentials must never be shared across users or placed in global environment variables.
+2. Provider credentials must be encrypted at rest. API responses, logs, metrics, traces, and frontend state must never expose raw secrets.
+3. Model provider, model router, and AI agent are separate abstractions:
+   - **Provider**: inference service (OpenRouter, Ollama, or compatible endpoint).
+   - **Model router**: selects a configured model, applies fallback and retry policy, and enforces budgets.
+   - **Agent**: role/task behavior (research, qualification, planning, coding, testing, review, security).
+4. A provider being listed in the UI does not mean it is connected or available. Availability must be verified.
+5. Free model availability, model IDs, quotas, and rate limits change. Do not hardcode a claim that a model is permanently free.
+6. Ollama is reachable only if the backend can securely reach the user's configured Ollama endpoint. A localhost URL in a cloud-hosted API points to the API container, not the user's laptop.
+7. Generated changes run only in the isolated sandbox. Never execute untrusted repository code in the API process.
+8. Agents may prepare and validate changes, but a user must explicitly approve the exact patch hash before a draft PR is created. No autonomous merge or direct push to protected branches.
+9. Deployment is a separate release gate. Continue implementation on feature branches and use CI/local tests while deployment capacity is unavailable.
+
+## Existing foundation (verified from the current main branch)
+
+- [x] GitHub OAuth/session model, encrypted GitHub tokens, and user identity model exist in code.
+- [x] Per-user GitHub credential record keyed by user ID exists.
+- [x] Provider-neutral structured model interface exists in `services/api/app/task_planner.py`.
+- [x] Environment-configured OpenRouter and Ollama adapters exist in `task_planner.py`.
+- [x] Existing model configuration is environment-based (`OPENROUTER_API_KEY`, `OLLAMA_BASE_URL`, `LLM_MODEL`); it is **not yet per-user provider management**.
+- [x] A provider-neutral coding-agent interface and sandbox-backed coding adapters exist.
+- [x] Task planning, patch scope checks, validation, human approval, and draft-PR workflow components exist.
+- [x] User preferences, background jobs, sandbox quotas/usage ledger, and operations dashboard exist.
+- [x] Dashboard has authenticated workspace navigation and Operations & Settings section.
+- [!] Production auth, OAuth secrets, encryption key, database and sandbox readiness still require deployment-environment verification. Do not infer readiness from source code.
+- [!] End-to-end autonomous flow must be proven against real integrations; the existence of individual modules is not proof of full workflow completion.
+
+## Milestone plan
+
+### M0 — Baseline and project control
+
+- [x] Confirm current branch baseline and existing architecture.
+- [x] Create this living implementation roadmap.
+- [ ] Reconcile every README/roadmap stage against actual route, test, and integration evidence.
+- [ ] Add CI status and test evidence links for every milestone.
+- [ ] Maintain a release checklist and known-blockers section.
+
+### M1 — Per-user AI Provider Management & Model Router foundation
+
+**Goal:** Each approved user can securely configure their own inference provider(s), choose a model, validate connectivity, and define primary/fallback routing without sharing credentials with other users.
+
+#### M1.1 Provider configuration and secret storage
+
+- [ ] Add persistent provider-credential records owned by `user_id`.
+- [ ] Support OpenRouter API key configuration.
+- [ ] Support Ollama endpoint configuration (with SSRF-safe host validation / explicit allowlist strategy).
+- [ ] Support an OpenAI-compatible provider only after its endpoint validation and security policy are defined.
+- [ ] Encrypt provider API keys with the existing `TokenCipher` / `TOKEN_ENCRYPTION_KEY` key ring.
+- [ ] Never return stored ciphertext or plaintext secrets from APIs.
+- [ ] Return only safe metadata: provider, configured, enabled, selected model, masked key hint, last validation status/time.
+- [ ] Add create/update, list, validate/test-connection, enable/disable, and delete operations.
+- [ ] Require authenticated, approved user; enforce CSRF on writes; scope every DB query by current user.
+- [ ] Add migration, downgrade, schema validation, and encryption/decryption tests.
+- [ ] Ensure provider secret values are excluded from repr, errors, logs, and telemetry.
+
+#### M1.2 Model catalog and connection validation
+
+- [ ] Fetch model catalog from provider where supported; do not assume all models are free.
+- [ ] Show provider-supplied free/paid metadata only when source supplies it, with retrieval timestamp.
+- [ ] Validate selected model against the connected provider catalog or provider-specific validation endpoint.
+- [ ] Add request timeouts, response-size limits, safe error normalization, and rate-limit handling.
+- [ ] Prevent arbitrary internal/private network endpoint access (SSRF protections for custom/Ollama URLs).
+- [ ] Add provider health status and last successful validation time.
+
+#### M1.3 Model routing and fallback
+
+- [ ] Define a typed provider/model configuration and router interface.
+- [ ] Support primary model and ordered fallback models per user.
+- [ ] Retry only transient failures (429, 5xx, timeout, connection errors); do not silently fallback on auth/configuration or malformed-request errors.
+- [ ] Bound retries, total latency, tokens, and per-user spend/usage.
+- [ ] Record provider/model, latency, token usage, retry/fallback reason, and outcome without storing prompts or secrets by default.
+- [ ] Preserve existing deterministic-evidence behavior when no external model is configured.
+- [ ] Integrate planner and coding agent through the router; remove accidental dependence on global model secrets for user work.
+- [ ] Add unit and integration tests for primary success, fallback success, exhausted fallback, non-retryable errors, and user isolation.
+
+#### M1 acceptance criteria
+
+- [ ] User A can save and use their provider key; User B cannot read, overwrite, delete, or invoke it.
+- [ ] No secret appears in GET responses, logs, errors, traces, or test snapshots.
+- [ ] Invalid provider credentials fail validation with a safe actionable message.
+- [ ] A configured fallback is used only for retryable provider failures and stays within the user's budget.
+- [ ] Existing deterministic mode and existing environment-configured deployments remain backward-compatible during migration.
+- [ ] Alembic upgrade/downgrade and full API test suite pass.
+- [ ] Security tests prove per-user provider isolation and SSRF protections.
+- [ ] API contract is documented before frontend integration.
+
+### M2 — AI Agents dashboard and agent profiles
+
+- [ ] Add a dedicated **AI Agents** dashboard tab.
+- [ ] Add agent registry: Research, Issue Qualification, Repository Analysis/Security, Planning, Coding, Testing, Code Review.
+- [ ] Allow users to enable/disable agents and select provider/model per agent.
+- [ ] Configure role instructions, allowed tools, context budget, token/time/cost limits, and fallback policy.
+- [ ] Provide test-run/preview action and safe execution history.
+- [ ] Keep user-level configuration isolated and auditable.
+- [ ] Add API, UI, accessibility, and cross-user tests.
+
+### M3 — Multi-agent orchestration
+
+- [ ] Define workflow graph, agent inputs/outputs, typed contracts, and shared task state.
+- [ ] Support sequential and bounded parallel stages; define dependencies and cancellation behavior.
+- [ ] Add retry policy, idempotency, timeout, concurrency and budget controls.
+- [ ] Persist agent run records, events, statuses, outputs, model/provider usage, and failure reasons.
+- [ ] Prevent agents from overriding policy, approval state, protected paths, or user settings.
+- [ ] Add observability and replayable audit trail.
+
+### M4 — Complete autonomous contribution workflow
+
+- [ ] Discovery of public repositories/issues with each user's own GitHub access where needed.
+- [ ] Qualification: maintainer activity, issue freshness, labels, competing PRs, complexity and eligibility.
+- [ ] Repository inspection and pinned commit context.
+- [ ] Analysis and structured implementation plan with allowed file paths and safe validation commands.
+- [ ] Human confirmation of task scope/budget before execution.
+- [ ] Isolated coding-agent execution and patch collection.
+- [ ] Patch scope/protected-file validation and sandbox tests.
+- [ ] Independent code review and security review.
+- [ ] Explicit human approval bound to patch SHA-256.
+- [ ] Create draft PR from user's own GitHub identity/token.
+- [ ] Sync CI/maintainer outcomes and record feedback.
+- [ ] E2E tests for success, failure, cancellation, retries, stale commit, policy violation and cross-user access.
+
+### M5 — Production readiness and release
+
+- [ ] Verify production OAuth callback and session-cookie configuration.
+- [ ] Verify `AUTH_REQUIRED=true` only after all OAuth, DB and encryption settings are provisioned.
+- [ ] Verify database migrations and backup/restore strategy.
+- [ ] Verify sandbox runner secrets, isolation, quotas, cleanup, and concurrency.
+- [ ] Verify per-user GitHub and AI credentials isolation in deployed environment.
+- [ ] Verify CORS, CSRF, rate limits, request limits, security headers and secret redaction.
+- [ ] Verify readiness endpoint and monitoring/alerts.
+- [ ] Verify frontend routes, SEO, login, dashboard, AI Agents, provider test, task execution and draft PR.
+- [ ] Run full production smoke test after deployment capacity is available.
+- [ ] Record release commit, deployment IDs, test date, and rollback procedure.
+
+## Current implementation tracker
+
+| Work item | Status | Evidence / notes |
+|---|---|---|
+| OAuth and user identity foundation | Implemented in source | `auth.py`, `models.py`, OAuth routes |
+| Encrypted GitHub credential storage | Implemented in source | `GitHubCredential`, `crypto.py` |
+| OpenRouter adapter | Implemented, env-configured | `task_planner.py` |
+| Ollama adapter | Implemented, env-configured | `task_planner.py` |
+| Per-user AI provider storage/API | Pending | M1.1 |
+| Model catalog and provider validation | Pending | M1.2 |
+| Per-user model router/fallback | Pending | M1.3 |
+| AI Agents dashboard tab | Pending | M2 |
+| Multi-agent orchestration | Pending | M3 |
+| End-to-end autonomous workflow proof | Pending | M4 |
+| Production deployment verification | Deferred | Deployment capacity unavailable |
+
+## Decisions and constraints
+
+- Default provider order is user-configurable; do not hardcode one provider as universally preferred.
+- Initial supported providers: OpenRouter and Ollama. Add generic OpenAI-compatible endpoints only with strict SSRF protections.
+- User-provided keys are the default for multi-user operation. Platform-wide shared provider keys are not used for user-specific inference.
+- Store credentials encrypted using the existing application key ring. Key rotation must preserve decryptability.
+- Do not store raw prompts/responses in observability by default; collect metadata and redact sensitive content.
+- A model's "free" status is advisory and must be refreshed from the provider catalog; usage caps and fallbacks still apply.
+- Keep human approval mandatory before PR creation and never auto-merge.
+
+## Blockers / external dependencies
+
+- [ ] Confirm deployment quota availability before production rollout.
+- [ ] Confirm production `TOKEN_ENCRYPTION_KEY` is configured and backed up securely.
+- [ ] Confirm production database supports Alembic migration execution.
+- [ ] Confirm sandbox runner is provisioned and within free-tier limits.
+- [ ] Decide whether generic custom OpenAI-compatible endpoints are included in initial M1 or deferred until SSRF controls are reviewed.
+
+## Change log
+
+| Date | Change |
+|---|---|
+| 2026-12-02 | Created living roadmap and acceptance checklist. Verified current source includes env-configured OpenRouter/Ollama adapters, GitHub OAuth/token encryption, sandbox coding-agent interface, task workflow components, preferences and operations UI. M1 per-user provider management remains pending. |
