@@ -25,7 +25,6 @@ from app.coding_agent import (
 from app.db import get_db_session
 from app.github_client import GitHubAPIError
 from app.qualifier import qualify_github_target
-from app.user_github_client import get_user_github_client
 from app.sandbox_quota import SandboxQuotaExceededError, enforce_sandbox_quota
 from app.schemas import (
     ErrorResponse,
@@ -51,6 +50,7 @@ from app.task_lifecycle import (
     transition_task_state,
 )
 from app.task_planner import (
+from app.user_github_client import get_user_github_client
     PlannerConfigError,
     generate_bounded_task_plan,
     sanitize_repo_paths,
