@@ -425,6 +425,8 @@ class UserResponse(BaseModel):
     id: uuid.UUID
     github_login: str
     avatar_url: str | None = None
+    access_status: Literal["pending", "approved", "rejected"] = "approved"
+    is_admin: bool = False
 
 
 # --- Stage 4: AI Task Lifecycle & Bounded Planning ----------------------------------

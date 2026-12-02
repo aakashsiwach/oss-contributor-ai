@@ -89,6 +89,8 @@ class AuthSettings:
     cookie_secure: bool = True
     cookie_samesite: str = "lax"
     auth_required: bool = False
+    require_user_approval: bool = False
+    admin_github_logins: tuple[str, ...] = ()
 
     @property
     def configured(self) -> bool:
@@ -170,6 +172,10 @@ def load_auth_settings() -> AuthSettings:
         cookie_secure=_parse_bool(os.getenv("SESSION_COOKIE_SECURE"), True),
         cookie_samesite=samesite,
         auth_required=_parse_bool(os.getenv("AUTH_REQUIRED"), False),
+        require_user_approval=_parse_bool(os.getenv("REQUIRE_USER_APPROVAL"), True),
+        admin_github_logins=tuple(
+            x.strip().lower() for x in os.getenv("GITHUB_ADMIN_LOGINS", "").split(",") if x.strip()
+        ),
     )
 
 

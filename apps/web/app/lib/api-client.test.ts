@@ -427,6 +427,8 @@ test("API client handles C-AUTH-1 config, session, CSRF header, credentials, 401
     id: "user-1",
     github_login: "octocat",
     avatar_url: "https://avatars.githubusercontent.com/u/1",
+    access_status: "approved",
+    is_admin: false,
   });
 
   meStatus = 401;

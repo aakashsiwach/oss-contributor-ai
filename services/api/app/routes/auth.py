@@ -8,6 +8,7 @@ from urllib.parse import urlencode
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import auth as auth_core
@@ -165,7 +166,16 @@ def github_callback(
 
     # Prevent session fixation: any session presented with the callback is discarded.
     auth_core.revoke_session(session, request.cookies.get(auth_core.SESSION_COOKIE))
+    existing_user = session.scalars(
+        select(User).where(User.github_user_id == identity.github_user_id)
+    ).one_or_none()
     user = upsert_user(session, identity)
+    if existing_user is None:
+        user.access_status = "pending" if settings.auth.require_user_approval else "approved"
+    is_bootstrap_admin = identity.login.lower() in settings.auth.admin_github_logins
+    if is_bootstrap_admin:
+        user.is_admin = True
+        user.access_status = "approved"
     store_credentials(session, user, tokens, cipher)
     session_token = auth_core.create_session(session, user, settings.auth.session_ttl_seconds)
     session.commit()
@@ -184,7 +194,13 @@ def github_callback(
 )
 def me(user: Annotated[User, Depends(auth_core.require_user)], response: Response) -> UserResponse:
     response.headers["Cache-Control"] = "no-store"
-    return UserResponse(id=user.id, github_login=user.github_login, avatar_url=user.avatar_url)
+    return UserResponse(
+        id=user.id,
+        github_login=user.github_login,
+        avatar_url=user.avatar_url,
+        access_status=user.access_status,
+        is_admin=user.is_admin,
+    )
 
 
 @router.post(

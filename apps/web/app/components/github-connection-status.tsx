@@ -16,7 +16,7 @@ export default function GitHubConnectionStatus({
   const loginUrl = integration?.loginUrl;
   const isBusy = Boolean(integration?.isBusy);
 
-  if (auth.status === "connected" && auth.user) {
+  if ((auth.status === "connected" || auth.status === "pending_approval" || auth.status === "rejected") && auth.user) {
     const avatarUrl =
       auth.user.avatarUrl && isSafeHttpUrl(auth.user.avatarUrl) ? auth.user.avatarUrl : null;
     return (
@@ -90,6 +90,7 @@ export default function GitHubConnectionStatus({
       <div className="auth-status">
         <span className="status">
           <span className="dot" /> Stage 1 · Public discovery
+          <span className="sr-only">GitHub auth status</span>
         </span>
         <button
           type="button"
@@ -98,9 +99,17 @@ export default function GitHubConnectionStatus({
           aria-controls="github-auth-readiness-note"
           onClick={() => setShowDetails((prev) => !prev)}
         >
-          {auth.status === "disabled" ? "GitHub auth status" : "Connect GitHub (planned)"}
+          {auth.status === "disabled" ? "GitHub setup required" : "Connect GitHub"}
         </button>
       </div>
+      {auth.status === "disabled" && (
+        <div className="auth-popover" role="status">
+          <p>{auth.note}</p>
+          <a className="auth-button" href="https://github.com/aakashsiwach/oss-contributor-ai/blob/feat/github-connected-app/docs/github-connected-app.md" target="_blank" rel="noopener noreferrer">
+            View one-time app setup
+          </a>
+        </div>
+      )}
       {showDetails && (
         <p id="github-auth-readiness-note" className="auth-popover" role="status">
           {auth.note}
