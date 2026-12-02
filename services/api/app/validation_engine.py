@@ -33,6 +33,15 @@ _SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("private_key_header", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA |)?PRIVATE KEY-----")),
     ("google_api_key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
 )
+_BEARER_HEADER_RE = re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._-]{12,}")
+
+
+def redact_secrets(text: str) -> str:
+    """Mask accidental credentials or bearer headers before persistence or display."""
+    redacted = _BEARER_HEADER_RE.sub("Bearer [REDACTED]", text)
+    for pattern_name, pattern in _SECRET_PATTERNS:
+        redacted = pattern.sub(f"[REDACTED:{pattern_name}]", redacted)
+    return redacted
 
 
 def scan_diff_for_secrets(diff_text: str) -> list[SecretFinding]:
@@ -183,12 +192,16 @@ async def validate_task_patch(
             commands=commands,
             sandbox_ref=sandbox_ref,
         )
-        checks.extend(
-            ValidationCheckResult.model_validate(item) for item in run_out.get("checks", [])
-        )
+        for item in run_out.get("checks", []):
+            validated_check = ValidationCheckResult.model_validate(item)
+            checks.append(
+                validated_check.model_copy(
+                    update={"output_excerpt": redact_secrets(validated_check.output_excerpt)}
+                )
+            )
         raw_usage = run_out.get("resource_usage") or {}
         usage = SandboxResourceUsage.model_validate(raw_usage)
-        logs_excerpt = str(run_out.get("logs_excerpt", ""))
+        logs_excerpt = redact_secrets(str(run_out.get("logs_excerpt", "")))
     except Exception:
         execution_error = True
         raise

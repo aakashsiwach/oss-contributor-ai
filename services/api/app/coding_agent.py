@@ -219,6 +219,10 @@ def _matches_protected_pattern(path: str, pattern: str) -> bool:
     return norm_path == norm_pat or norm_path.split("/")[-1] == norm_pat
 
 
+_MAX_PATCH_BYTES = 262_144
+_MAX_PATCH_FILES = 25
+
+
 def parse_and_validate_patch(
     diff_text: str,
     *,
@@ -229,8 +233,14 @@ def parse_and_validate_patch(
     cleaned = diff_text.strip("\r\n")
     if not cleaned:
         raise ScopeViolationError("Agent produced an empty patch.")
+    if len(cleaned.encode("utf-8")) > _MAX_PATCH_BYTES:
+        raise ScopeViolationError("Patch exceeds maximum permitted size (256 KiB).")
     if "GIT binary patch" in cleaned or "Binary files " in cleaned:
         raise ScopeViolationError("Binary file modifications in patches are prohibited.")
+    if "file mode 120000" in cleaned or "\nindex " in cleaned and " 120000\n" in cleaned:
+        raise ScopeViolationError("Symbolic link modifications in patches are prohibited.")
+    if "new file mode 100755" in cleaned or "new mode 100755" in cleaned:
+        raise ScopeViolationError("Executable file permission changes (100755) are prohibited.")
 
     changed_files: list[str] = []
     added_lines = 0
@@ -271,6 +281,12 @@ def parse_and_validate_patch(
 
     if not changed_files:
         raise ScopeViolationError("Diff did not modify any valid repository file.")
+    if len(changed_files) > _MAX_PATCH_FILES:
+        raise ScopeViolationError(
+            f"Patch modifies too many files ({len(changed_files)} > {_MAX_PATCH_FILES})."
+        )
+    if added_lines == 0 and deleted_lines == 0:
+        raise ScopeViolationError("Corrupted or metadata-only diff contains no content edits.")
 
     protected = protected_paths or list(DEFAULT_PROTECTED_PATHS)
     for path in changed_files:

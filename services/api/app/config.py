@@ -47,6 +47,7 @@ class SandboxSettings:
     max_session_timeout_seconds: int = 1800
     poll_interval_seconds: float = 1.5
     max_poll_seconds: float = 60.0
+    free_tier_mode: bool = True
 
     @property
     def configured(self) -> bool:
@@ -114,6 +115,7 @@ class Settings:
     model: ModelSettings = field(default_factory=ModelSettings)
     sandbox: SandboxSettings = field(default_factory=SandboxSettings)
     rate_limit: RateLimitSettings = field(default_factory=RateLimitSettings)
+    free_tier_mode: bool = True
 
 
 def _parse_timeout(raw_value: str | None, default: float) -> float:
@@ -214,6 +216,7 @@ def load_sandbox_settings() -> SandboxSettings:
     if provider not in {"auto", "vercel", "legacy"}:
         provider = "auto"
     vercel_image = _optional("VERCEL_SANDBOX_IMAGE") or "vercel/sandbox/universal"
+    free_tier_mode = _parse_bool(os.getenv("FREE_TIER_MODE"), True)
     return SandboxSettings(
         runner_url=runner_url.rstrip("/") if runner_url else None,
         runner_token=runner_token,
@@ -229,22 +232,32 @@ def load_sandbox_settings() -> SandboxSettings:
             os.getenv("SANDBOX_MONTHLY_CPU_LIMIT_MS"),
             14_400_000,
             minimum=60_000,
-            maximum=18_000_000,
+            maximum=14_400_000 if free_tier_mode else 18_000_000,
         ),
         monthly_run_limit=_parse_int(
-            os.getenv("SANDBOX_MONTHLY_RUN_LIMIT"), 150, minimum=1, maximum=5000
+            os.getenv("SANDBOX_MONTHLY_RUN_LIMIT"),
+            150,
+            minimum=1,
+            maximum=150 if free_tier_mode else 5000,
         ),
         per_user_monthly_run_limit=_parse_int(
             os.getenv("SANDBOX_USER_MONTHLY_RUN_LIMIT"), 30, minimum=1, maximum=1000
         ),
         max_concurrent_sandboxes=_parse_int(
-            os.getenv("SANDBOX_MAX_CONCURRENT"), 2, minimum=1, maximum=10
+            os.getenv("SANDBOX_MAX_CONCURRENT"),
+            2,
+            minimum=1,
+            maximum=2 if free_tier_mode else 10,
         ),
         max_session_timeout_seconds=_parse_int(
-            os.getenv("SANDBOX_SESSION_TIMEOUT_SECONDS"), 1800, minimum=60, maximum=2700
+            os.getenv("SANDBOX_SESSION_TIMEOUT_SECONDS"),
+            1800,
+            minimum=60,
+            maximum=1800 if free_tier_mode else 2700,
         ),
         poll_interval_seconds=_parse_timeout(os.getenv("SANDBOX_POLL_INTERVAL_SECONDS"), 1.5),
         max_poll_seconds=_parse_timeout(os.getenv("SANDBOX_MAX_POLL_SECONDS"), 60.0),
+        free_tier_mode=free_tier_mode,
     )
 
 
@@ -292,4 +305,5 @@ def load_settings() -> Settings:
         model=load_model_settings(),
         sandbox=load_sandbox_settings(),
         rate_limit=load_rate_limit_settings(),
+        free_tier_mode=_parse_bool(os.getenv("FREE_TIER_MODE"), True),
     )

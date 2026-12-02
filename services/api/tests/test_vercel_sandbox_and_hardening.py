@@ -1,5 +1,6 @@
 """Tests for Vercel Sandbox provider, Hobby quotas, /ready probe, rate limits, and adversarial cases."""
 
+import uuid
 from dataclasses import replace
 
 import httpx
@@ -13,6 +14,7 @@ from app.main import create_app
 from app.models import SandboxUsageLedger
 from tests.conftest import FakeGitHub, FakeOSV
 from tests.test_coding_agent import VALID_DIFF, _create_planned_task
+from tests.test_tasks_api import _seed_context
 
 
 def test_ready_endpoint_and_rate_limiting(
@@ -319,3 +321,117 @@ def test_app_boots_cleanly_with_rate_limit_middleware() -> None:
     fresh = create_app()
     with TestClient(fresh) as c:
         assert c.get("/health").status_code == 200
+
+
+def test_patch_validation_rejects_symlinks_executables_oversized_and_empty_edits() -> None:
+    from app.coding_agent import ScopeViolationError, parse_and_validate_patch
+
+    symlink_diff = (
+        "diff --git a/link b/link\nnew file mode 120000\n--- /dev/null\n+++ b/link\n+/etc/passwd\n"
+    )
+    with pytest.raises(ScopeViolationError, match="Symbolic link"):
+        parse_and_validate_patch(symlink_diff, allowed_paths=["link"])
+
+    exec_diff = (
+        "diff --git a/run.sh b/run.sh\n"
+        "new file mode 100755\n"
+        "--- /dev/null\n"
+        "+++ b/run.sh\n"
+        "+echo hi\n"
+    )
+    with pytest.raises(ScopeViolationError, match="Executable file permission"):
+        parse_and_validate_patch(exec_diff, allowed_paths=["run.sh"])
+
+    empty_hunk_diff = "--- a/src/index.ts\n+++ b/src/index.ts\n"
+    with pytest.raises(ScopeViolationError, match="no content edits"):
+        parse_and_validate_patch(empty_hunk_diff, allowed_paths=["src/index.ts"])
+
+    oversized_diff = "--- a/src/index.ts\n+++ b/src/index.ts\n+" + ("a" * 270_000) + "\n"
+    with pytest.raises(ScopeViolationError, match="256 KiB"):
+        parse_and_validate_patch(oversized_diff, allowed_paths=["src/index.ts"])
+
+
+def test_secret_redaction_and_free_tier_mode_caps(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.config import load_sandbox_settings
+    from app.validation_engine import redact_secrets
+
+    sample = (
+        "Authorization: Bearer super_secret_token_value_123456\n"
+        "LEAK=ghp_" + ("X" * 36) + "\nKEY=AIza" + ("Y" * 35)
+    )
+    cleaned = redact_secrets(sample)
+    assert "super_secret_token_value" not in cleaned
+    assert "ghp_" not in cleaned
+    assert "AIza" not in cleaned
+    assert "[REDACTED]" in cleaned
+
+    monkeypatch.setenv("FREE_TIER_MODE", "true")
+    monkeypatch.setenv("SANDBOX_MONTHLY_CPU_LIMIT_MS", "18000000")
+    monkeypatch.setenv("SANDBOX_MAX_CONCURRENT", "10")
+    cfg = load_sandbox_settings()
+    assert cfg.free_tier_mode is True
+    assert cfg.monthly_cpu_limit_ms == 14_400_000
+    assert cfg.max_concurrent_sandboxes == 2
+
+
+def test_retention_preserves_approvals_and_reconciles_stale_workspaces(
+    db_session,
+    api_client: TestClient,
+    fake_github: FakeGitHub,
+    fake_osv: FakeOSV,
+) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from app.models import (
+        BackgroundJob,
+        ContributionTask,
+        SandboxWorkspace,
+        TaskApproval,
+    )
+    from app.sandbox_manager import reconcile_stale_workspaces
+    from app.worker import _run_retention_cleanup
+
+    ctx_id = _seed_context(api_client, fake_github, fake_osv)
+    t_approved = api_client.post(
+        "/api/v1/tasks",
+        json={
+            "context_id": ctx_id,
+            "github_url": "https://github.com/example/demo/issues/42",
+            "title": "Approved historical task",
+        },
+    ).json()["id"]
+
+    with api_client.app.state.session_factory() as s:  # type: ignore[attr-defined]
+        old_time = datetime.now(UTC) - timedelta(days=120)
+        row = s.get(ContributionTask, uuid.UUID(t_approved))
+        assert row is not None
+        row.state = "completed"
+        row.updated_at = old_time
+        approval = TaskApproval(
+            task_id=row.id,
+            decision="approved",
+            patch_sha256="a" * 64,
+            actor="user:test",
+        )
+        s.add(approval)
+        stale_ws = SandboxWorkspace(
+            task_id=row.id,
+            repository_full_name="example/demo",
+            pinned_commit_sha="a" * 40,
+            status="running",
+            cleanup_status="pending",
+            started_at=old_time,
+        )
+        s.add(stale_ws)
+        s.commit()
+
+        recovered = reconcile_stale_workspaces(s, max_age_seconds=1800)
+        assert recovered == 1
+        s.refresh(stale_ws)
+        assert stale_ws.status == "failed"
+        assert stale_ws.cleanup_status == "cleanup_unknown"
+
+        dummy_job = BackgroundJob(job_type="retention_cleanup", payload={})
+        summary = _run_retention_cleanup(s, dummy_job)
+        assert summary["deleted_tasks"] == 0  # Protected because approval exists!
+        assert s.get(ContributionTask, row.id) is not None

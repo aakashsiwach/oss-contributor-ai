@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.config import SandboxSettings
 from app.models import SandboxUsageLedger, SandboxWorkspace
+from app.sandbox_manager import reconcile_stale_workspaces
 from app.schemas import SandboxQuotaResponse
 
 SOFT_WARNING_RATIO = 0.75
@@ -62,6 +63,9 @@ def get_sandbox_quota_status(
         user_runs_stmt = user_runs_stmt.where(SandboxUsageLedger.user_id == owner_id)
     user_runs = int(session.scalar(user_runs_stmt) or 0)
 
+    reconcile_stale_workspaces(
+        session, max_age_seconds=max(settings.max_session_timeout_seconds + 300, 2400)
+    )
     active_sandboxes = int(
         session.scalar(
             select(func.count())
@@ -102,6 +106,7 @@ def get_sandbox_quota_status(
         period_month=period,
         provider=settings.effective_provider,
         configured=settings.configured,
+        free_tier_mode=settings.free_tier_mode,
         used_cpu_ms=used_cpu_ms,
         monthly_cpu_limit_ms=settings.monthly_cpu_limit_ms,
         remaining_cpu_ms=remaining_cpu_ms,

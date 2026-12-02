@@ -5,11 +5,11 @@ Never runs containers, Docker sockets, or repository commands on the API host.
 """
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.auth import owned_by
@@ -167,3 +167,26 @@ def get_workspace(
         owned_by(SandboxWorkspace, owner_id),
     )
     return session.scalars(stmt).one_or_none()
+
+
+def reconcile_stale_workspaces(session: Session, *, max_age_seconds: int = 2400) -> int:
+    """Recover orphaned running workspaces past TTL so crashes do not wedge concurrency quotas."""
+    now = datetime.now(UTC)
+    cutoff = now - timedelta(seconds=max(60, int(max_age_seconds)))
+    stmt = (
+        update(SandboxWorkspace)
+        .where(
+            SandboxWorkspace.status == "running",
+            SandboxWorkspace.started_at.is_not(None),
+            SandboxWorkspace.started_at < cutoff,
+        )
+        .values(
+            status="failed",
+            cleanup_status="cleanup_unknown",
+            destroyed_at=now,
+        )
+    )
+    updated = int(session.execute(stmt).rowcount or 0)
+    if updated > 0:
+        session.commit()
+    return updated

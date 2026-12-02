@@ -36,6 +36,7 @@ class ReadinessResponse(BaseModel):
     auth: ReadinessCheck
     sandbox_provider: str
     sandbox_configured: bool
+    free_tier_mode: bool = True
 
 
 class ErrorResponse(BaseModel):
@@ -621,6 +622,7 @@ class SandboxQuotaResponse(BaseModel):
     period_month: str
     provider: str
     configured: bool
+    free_tier_mode: bool = True
     used_cpu_ms: int = Field(default=0, ge=0)
     monthly_cpu_limit_ms: int = Field(ge=1)
     remaining_cpu_ms: int = Field(default=0, ge=0)

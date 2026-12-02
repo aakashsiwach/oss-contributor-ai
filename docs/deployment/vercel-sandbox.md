@@ -14,6 +14,8 @@ This guide configures the Option A control-plane adapter ([ADR-0008](../architec
   - `POST /vercel-sandbox/sandboxes/[name]/files`
   - `POST /vercel-sandbox/sandboxes/[name]/stop`
 - All routes live outside `/api/:path*` so `apps/web/next.config.ts` API proxy rewrites never hijack them.
+- **Snapshots & persistence disabled for free-tier safety:** `sandbox.snapshot()` and `persistent: true` are never called so zero snapshot storage fees accumulate. Ephemeral sandboxes are explicitly stopped and deleted (`cleanup_verified`) after each validation run.
+- **Render worker sleep resilience:** `reconcile_stale_workspaces` automatically recovers any `"running"` workspace records orphaned by process restarts once past session TTL so concurrency slots never permanently wedge.
 - Each handler exports `export const runtime = "nodejs"` and authenticates incoming requests from Render using constant-time `Authorization: Bearer <SANDBOX_RUNNER_TOKEN>`.
 
 ## Environment variables

@@ -178,6 +178,7 @@ def create_app() -> FastAPI:
             auth=auth_check,
             sandbox_provider=sandbox_cfg.effective_provider,
             sandbox_configured=sandbox_cfg.configured,
+            free_tier_mode=app_settings.free_tier_mode,
         )
         return JSONResponse(
             status_code=503 if db_failed else 200,
