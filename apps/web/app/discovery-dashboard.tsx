@@ -1282,7 +1282,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
   const isCheckingInitialSaved = savedLoading && !savedHydrated && !savedError;
 
   return (
-    <section className="discovery" aria-labelledby="discovery-title">
+    <section id="discover" className="discovery" aria-labelledby="discovery-title">
       <ToastRegion toasts={toasts} onDismiss={dismissToast} />
 
       {authErrorMessage && (

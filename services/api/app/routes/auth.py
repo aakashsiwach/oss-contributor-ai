@@ -60,9 +60,9 @@ def get_token_cipher(request: Request) -> TokenCipher:
 
 
 def _frontend_redirect(settings: Settings, error_code: str | None = None) -> RedirectResponse:
-    target = settings.auth.frontend_url or "/"
+    base = (settings.auth.frontend_url or "").rstrip("/")
+    target = f"{base}/dashboard" if base else "/dashboard"
     if error_code:
-        base = (settings.auth.frontend_url or "").rstrip("/")
         target = f"{base}/?{urlencode({'auth_error': error_code})}"
     return RedirectResponse(target, status_code=status.HTTP_302_FOUND, headers=NO_STORE)
 

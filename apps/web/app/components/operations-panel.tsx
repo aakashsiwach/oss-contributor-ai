@@ -87,7 +87,7 @@ export default function OperationsPanel({
   }
 
   return (
-    <section className="task-workspace" aria-labelledby="operations-heading">
+    <section id="operations" className="task-workspace" aria-labelledby="operations-heading">
       <div className="saved-header">
         <div>
           <p className="eyebrow">STAGES 8 & 9 · PREFERENCES, QUEUE & METRICS</p>

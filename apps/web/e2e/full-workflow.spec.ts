@@ -18,13 +18,21 @@ test("full OSS Contributor AI end-to-end journey with live Next.js + FastAPI + m
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
 
-  // Confirm live Next.js App Router serves /vercel-sandbox/health natively (not rewritten by /api/*) and fails closed (503) without SANDBOX_RUNNER_TOKEN
+  // The public homepage is crawlable marketing content; the application lives behind login.
+  await expect(page.getByRole("heading", { name: /Find meaningful work/i })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Get started with GitHub/i })).toHaveAttribute("href", "/dashboard");
+  await page.getByRole("link", { name: /Get started with GitHub/i }).click();
+  await expect(page.getByRole("heading", { name: "Connect your GitHub account" })).toBeVisible();
+  await page.getByRole("link", { name: "Continue with GitHub" }).click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page.getByRole("heading", { name: "Find your next contribution" })).toBeVisible();
+  await expect(page.getByText("@e2e-user")).toBeVisible();
+
+  // Confirm the readiness route remains distinct from the API proxy.
   const sbxHealth = await page.request.get("/vercel-sandbox/health");
   assert.equal(sbxHealth.status(), 503);
   const sbxJson = (await sbxHealth.json()) as { detail?: string };
   assert.match(sbxJson.detail ?? "", /SANDBOX_RUNNER_TOKEN/i);
-
-  await expect(page.getByRole("heading", { name: "Find your next contribution" })).toBeVisible();
 
   // Search open issues
   await page.getByRole("tab", { name: "Open issues" }).click();
@@ -73,24 +81,13 @@ test("full OSS Contributor AI end-to-end journey with live Next.js + FastAPI + m
   await page.getByRole("button", { name: "Approve exact patch" }).click();
   await expect(page.locator(".commit-pill").getByText(/State:\s*approved/i)).toBeVisible();
 
-  // An unowned/anonymous E2E session must not borrow a server-wide GitHub PAT.
+  // Open and sync a draft PR using only this E2E user's OAuth identity.
   await page.getByLabel(/Confirm opening draft PR on GitHub/i).check();
-  const prResponsePromise = page.waitForResponse(
-    (response) =>
-      response.request().method() === "POST" &&
-      response.url().includes("/api/v1/tasks/") &&
-      response.url().endsWith("/pull-request"),
-  );
   await page.getByRole("button", { name: "Open draft pull request" }).click();
-  const prResponse = await prResponsePromise;
-  assert.equal(prResponse.status(), 503);
-  const prError = (await prResponse.json()) as { detail?: string };
-  assert.match(prError.detail ?? "", /shared server token is not permitted/i);
-  // The browser logs the expected rejected API response as a failed resource load.
-  const expected503 = consoleErrors.findIndex((message) =>
-    message.includes("status of 503 (Service Unavailable)"),
-  );
-  if (expected503 >= 0) consoleErrors.splice(expected503, 1);
+  await expect(page.getByRole("heading", { name: /Stage 7 · Pull Request #77/i })).toBeVisible();
+
+  await page.getByRole("button", { name: "Sync PR & CI status" }).click();
+  await expect(page.getByLabel("Submitted draft pull request").getByText(/merged/i).first()).toBeVisible();
 
   // Verify OperationsPanel renders Sandbox quota card & keyboard focus works
   await page.getByRole("button", { name: "Refresh metrics & jobs" }).click();

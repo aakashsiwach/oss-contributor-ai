@@ -70,7 +70,7 @@ export default function SavedOpportunitiesPanel({
   const hasMore = resolvedTotal > items.length;
 
   return (
-    <section className="saved-section" aria-labelledby="saved-opportunities-title">
+    <section id="saved" className="saved-section" aria-labelledby="saved-opportunities-title">
       <div className="section-heading saved-heading">
         <div>
           <p className="eyebrow">STAGE 1 · SAVED OPPORTUNITIES</p>

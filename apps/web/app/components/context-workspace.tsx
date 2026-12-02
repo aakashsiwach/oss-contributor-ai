@@ -43,7 +43,7 @@ export default function ContextWorkspace({
   const activeDoc = docs[safeDocIndex] ?? null;
 
   return (
-    <section className="context-section" aria-labelledby="context-workspace-title">
+    <section id="contexts" className="context-section" aria-labelledby="context-workspace-title">
       <div className="section-heading saved-heading">
         <div>
           <p className="eyebrow">STAGE 2 &amp; 3 · REPOSITORY CONTEXT &amp; OSV INTELLIGENCE</p>
