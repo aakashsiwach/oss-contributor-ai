@@ -9,7 +9,6 @@ from app.auth import require_user
 from app.crypto import TokenCipher
 from app.main import app
 from app.models import User
-
 from app.routes.ai_providers import _validate_base_url
 
 
@@ -85,8 +84,6 @@ def test_provider_crud_is_user_scoped_and_secrets_are_never_returned(
     session_factory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from app.routes.ai_providers import ProviderUpsert
-
     with session_factory() as session:
         alice = User(github_user_id=91001, github_login="alice", access_status="approved")
         bob = User(github_user_id=91002, github_login="bob", access_status="approved")
