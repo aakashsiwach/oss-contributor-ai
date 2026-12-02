@@ -150,7 +150,7 @@ def _identity(token: str, request: Request) -> dict[str, Any]:
 
 @router.get("/account")
 def connected_account(request: Request, user: CurrentUser, session: DbSession) -> dict[str, Any]:
-    token = _access_token(request, user, session)
+    _access_token(request, user, session)
     credential = session.get(GitHubCredential, user.id)
     return {
         "connected": True,
