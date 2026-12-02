@@ -21,7 +21,9 @@ from app.task_planner import OllamaModelProvider, OpenRouterModelProvider
 class CompletionProvider(Protocol):
     name: str
 
-    async def generate_plan_json(self, *, system_prompt: str, user_payload: dict[str, Any]) -> dict[str, Any]: ...
+    async def generate_plan_json(
+        self, *, system_prompt: str, user_payload: dict[str, Any]
+    ) -> dict[str, Any]: ...
 
 
 @dataclass(frozen=True)
@@ -84,14 +86,15 @@ async def generate_with_fallback(
                     fallback_used=target is not primary,
                     attempts=attempts,
                 )
-            except BaseException as exc:
-                # Cancellation must always propagate; do not convert it into fallback.
-                if isinstance(exc, asyncio.CancelledError):
-                    raise
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
                 failures.append(exc)
                 if not is_retryable_provider_error(exc):
                     raise
-    raise ModelRouteExhausted("All configured model targets are temporarily unavailable.") from (failures[-1] if failures else None)
+    raise ModelRouteExhausted(
+        "All configured model targets are temporarily unavailable."
+    ) from (failures[-1] if failures else None)
 
 
 def load_user_model_targets(
@@ -110,7 +113,9 @@ def load_user_model_targets(
     ).all()
     targets: list[ModelTarget] = []
     # Stable provider ordering until an explicit per-user priority column is introduced.
-    for row in sorted(rows, key=lambda item: (0 if item.provider == "openrouter" else 1, item.provider)):
+    for row in sorted(
+        rows, key=lambda item: (0 if item.provider == "openrouter" else 1, item.provider)
+    ):
         if row.provider == "openrouter":
             if cipher is None or not row.encrypted_api_key:
                 continue
@@ -142,7 +147,9 @@ class FallbackModelProvider:
         self._targets = targets
         self._max_attempts = max_attempts
 
-    async def generate_plan_json(self, *, system_prompt: str, user_payload: dict[str, Any]) -> dict[str, Any]:
+    async def generate_plan_json(
+        self, *, system_prompt: str, user_payload: dict[str, Any]
+    ) -> dict[str, Any]:
         result = await generate_with_fallback(
             primary=self._targets[0],
             fallbacks=self._targets[1:],
