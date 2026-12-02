@@ -62,5 +62,6 @@ export const DEFAULT_GITHUB_AUTH_STATE: GitHubAuthState = {
   status: "disabled",
   user: null,
   required: false,
-  note: "Public discovery works without signing in. Configure GitHub App credentials on the API server to enable per-user sign-in.",
+  note:
+    "Public discovery works without signing in. To enable per-user sign-in, configure a GitHub OAuth App on the API server: GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, GITHUB_OAUTH_REDIRECT_URI, FRONTEND_URL, and TOKEN_ENCRYPTION_KEY. The callback URL must be https://oss-contributor-ai-api-docker.onrender.com/api/v1/auth/github/callback.",
 };
