@@ -70,30 +70,30 @@ Build a safe, multi-user autonomous open-source contribution workspace. Every us
 - [x] Encrypt provider API keys with the existing `TokenCipher` / `TOKEN_ENCRYPTION_KEY` key ring in the new save endpoint.
 - [x] Never return stored ciphertext or plaintext secrets from provider status/list responses.
 - [x] Return only safe metadata: provider, configured, enabled, selected model, last-four key hint, last validation status/time.
-- [~] Add create/update, list, validate/test-connection, enable/disable, and delete operations (API endpoints added; automated API integration coverage pending).
+- [~] Add create/update, list, validate/test-connection, enable/disable, and delete operations (API endpoints and per-user secret-isolation integration test added; CI execution pending).
 - [x] Require authenticated, approved user; enforce CSRF on writes; scope every provider DB query by current user.
 - [~] Add migration and downgrade (migration added; execution test pending); add schema and encryption/decryption tests.
 - [ ] Ensure provider secret values are excluded from repr, errors, logs, and telemetry.
 
 #### M1.2 Model catalog and connection validation
 
-- [~] Fetch provider model catalog (authenticated OpenRouter `/models` and Ollama `/api/tags` API added; catalog selector UI added; automated catalog tests pending).
+- [~] Fetch provider model catalog (authenticated OpenRouter `/models` and Ollama `/api/tags` API added; catalog selector UI added; provider model validation added; automated catalog tests pending).
 - [~] Return provider-supplied free/paid metadata only when OpenRouter supplies pricing, with retrieval timestamp; frontend selector added; automated UI tests pending.
-- [ ] Validate selected model against the connected provider catalog or provider-specific validation endpoint.
+- [~] Validate selected model against the connected provider catalog or provider-specific validation endpoint (API implementation added; automated tests pending).
 - [ ] Add request timeouts, response-size limits, safe error normalization, and rate-limit handling.
-- [~] Prevent arbitrary internal/private network endpoint access (basic HTTPS/public-IP/DNS checks added; production-grade egress protection and DNS-rebinding mitigation pending).
+- [~] Prevent arbitrary internal/private network endpoint access (public-IP checks repeat before provider calls and router target loading; production egress firewall/proxy remains a release blocker because application DNS checks cannot close TOCTOU alone).
 - [ ] Add provider health status and last successful validation time.
 
 #### M1.3 Model routing and fallback
 
 - [x] Define typed provider/model targets and a bounded router interface in `app/model_router.py`.
-- [~] Load enabled primary/fallback model targets from the authenticated user’s provider rows (stable OpenRouter→Ollama order for now; user-defined priority controls pending).
+- [x] Load enabled primary/fallback model targets from the authenticated user’s provider rows in user-configured priority order.
 - [x] Retry only transient transport/429/5xx failures; do not fallback on auth/configuration or malformed-request errors.
-- [ ] Bound retries, total latency, tokens, and per-user spend/usage.
-- [ ] Record provider/model, latency, token usage, retry/fallback reason, and outcome without storing prompts or secrets by default.
+- [~] Bound retry count, total inference latency and output tokens; account for provider-reported token/cost usage against task budgets (Ollama cost remains unreported by the provider).
+- [x] Record provider/model, latency, token usage, retry/fallback and outcome metadata in task audit events without prompts or secrets.
 - [ ] Preserve existing deterministic-evidence behavior when no external model is configured.
-- [~] Integrate task planning through per-user encrypted provider credentials; signed-in tasks use deterministic mode when no user provider is configured. Coding-agent model integration remains pending.
-- [~] Add router unit tests for primary success, fallback success, exhausted retries and non-retryable errors; run tests and add per-user integration coverage pending.
+- [x] Integrate task planning and the Vercel Sandbox coding agent through the authenticated user's encrypted provider credentials; signed-in planning stays deterministic without a provider and coding is blocked until one is connected.
+- [~] Add router unit tests for primary success, fallback success, exhausted retries, non-retryable errors and total timeout; add per-user CRUD/isolation and DNS-rebinding tests. CI execution and remaining catalog/API tests pending.
 
 #### M1 acceptance criteria
 
@@ -108,7 +108,7 @@ Build a safe, multi-user autonomous open-source contribution workspace. Every us
 
 ### M2 — AI Agents dashboard and agent profiles
 
-- [~] Add dedicated **AI Agents** dashboard tab with per-user OpenRouter/Ollama connection form and safe provider status; model catalog selector and agent profile controls pending.
+- [~] Add dedicated **AI Agents** dashboard tab with per-user OpenRouter/Ollama connection form, safe provider status, model catalog selector and priority control; agent profile controls pending.
 - [ ] Add agent registry: Research, Issue Qualification, Repository Analysis/Security, Planning, Coding, Testing, Code Review.
 - [ ] Allow users to enable/disable agents and select provider/model per agent.
 - [ ] Configure role instructions, allowed tools, context budget, token/time/cost limits, and fallback policy.
@@ -162,9 +162,9 @@ Build a safe, multi-user autonomous open-source contribution workspace. Every us
 | OpenRouter adapter | Implemented, env-configured | `task_planner.py` |
 | Ollama adapter | Implemented, env-configured | `task_planner.py` |
 | Per-user AI provider storage/API | In progress | `ai_provider_store.py`, `routes/ai_providers.py`, migration `0009`; integration tests pending |
-| Model catalog and provider validation | In progress | Authenticated `/models` endpoint added for OpenRouter/Ollama; model selector UI added; automated catalog tests pending |
-| Per-user model router/fallback | In progress | `model_router.py`; task planner uses enabled per-user provider credentials; user-defined priority and test evidence pending |
-| AI Agents dashboard tab | In progress | Provider connection panel and workspace tab added; agent profile management pending |
+| Model catalog and provider validation | In progress | Authenticated model catalog, selected-model verification and priority selector added; automated catalog/API tests pending |
+| Per-user model router/fallback | In progress | `model_router.py`; user-defined priority, bounded latency/output tokens, usage audit metadata and task planner/coding-agent integration added; tests/CI and production egress review pending |
+| AI Agents dashboard tab | In progress | Provider connection panel, catalog selector and primary/fallback priority control added; agent profile management pending |
 | Multi-agent orchestration | Pending | M3 |
 | End-to-end autonomous workflow proof | Pending | M4 |
 | Production deployment verification | Deferred | Deployment capacity unavailable |
@@ -194,4 +194,4 @@ Build a safe, multi-user autonomous open-source contribution workspace. Every us
 | 2026-12-02 | Created living roadmap and acceptance checklist. Verified current source includes env-configured OpenRouter/Ollama adapters, GitHub OAuth/token encryption, sandbox coding-agent interface, task workflow components, preferences and operations UI. |\n| 2026-12-02 | Started M1 on `feat/per-user-ai-provider-management`: added per-user provider table, migration `0009`, authenticated provider CRUD/validation API, encrypted OpenRouter key storage, Ollama URL checks, and initial endpoint validation tests. Full test/CI verification and model-router implementation remain pending. |
 
 
-| 2026-12-02 | Added bounded primary/fallback routing primitives, per-user provider target loading and task-planner integration, provider model-catalog API, and AI Agents dashboard provider panel. Automated execution, model-catalog UI, migration/integration validation, and security review remain pending. |
+| 2026-12-02 | Added bounded routing, per-user priority, output-token caps, task usage budgets/audit telemetry, user-specific coding-agent routing, model catalog/selected-model validation, DNS revalidation and per-user provider CRUD/isolation tests. CI execution, catalog integration coverage, and production egress firewall review remain pending. |
