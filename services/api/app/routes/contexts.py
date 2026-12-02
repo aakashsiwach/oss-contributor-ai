@@ -9,9 +9,9 @@ from sqlalchemy.orm import Session
 from app import context_store
 from app.auth import OpportunityOwner, auth_common_responses, get_opportunity_owner
 from app.db import get_db_session
-from app.github_client import GitHubAPIError, GitHubClient
+from app.github_client import GitHubAPIError
 from app.repo_inspector import inspect_repository
-from app.routes.github import get_github_client
+from app.user_github_client import get_user_github_client
 from app.schemas import (
     ContextCreate,
     ErrorResponse,
@@ -76,12 +76,12 @@ def list_contexts(
 )
 async def create_context(
     payload: ContextCreate,
-    client: Annotated[GitHubClient, Depends(get_github_client)],
     session: DbSession,
     owner: Owner,
     request: Request,
     response: Response,
 ) -> RepoContextResponse:
+    client = get_user_github_client(request, session, owner.user_id)
     owner_name, repo = payload.repository_full_name.split("/", 1)
     try:
         inspected = await inspect_repository(
