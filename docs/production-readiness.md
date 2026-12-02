@@ -10,7 +10,7 @@
 | Backend Formatting | `ruff format --check .` | Passed (`73 files already formatted`) | Local Python `3.12` venv |
 | Backend Lint | `ruff check .` | Passed (`All checks passed!`) | Local Python `3.12` venv |
 | Backend Security Audit | `pip-audit --skip-editable` | Passed (`No known vulnerabilities found`) | Upgraded `cryptography>=50.0.0` (`51.0.0`) & `pytest>=9.0.3` (`9.2.0`) |
-| Backend Test Suite | `pytest -q` | Passed (`266 passed`, 0 failed, 1 warning) | SQLite temp DB + full Alembic `0001`–`0007` upgrade/downgrade + schema diff check; mocked external HTTP (`FakeGitHub`, `FakeOSV`, `MockTransport` runners) |
+| Backend Test Suite | `pytest -q` | Passed (`267 passed`, 0 failed, 1 warning) | SQLite temp DB + full Alembic `0001`–`0007` upgrade/downgrade + schema diff check; mocked external HTTP (`FakeGitHub`, `FakeOSV`, `MockTransport` runners) |
 | Backend Postgres CI | `TEST_DATABASE_URL=postgresql://... pytest` | Verified in GitHub Actions `.github/workflows/ci.yml` `api` job | Runs full Alembic migrations & tests against `postgres:16` |
 | Frontend Typecheck | `npx tsc --noEmit` | Passed (0 errors) | Strict TypeScript across dashboard, API client, and `/vercel-sandbox/*` adapter |
 | Frontend Unit & Adapter Tests | `npm test` | Passed (`34 passed`, 0 failed) | Node test runner covering discovery, intelligence, API client, React SSR components, and `@vercel/sandbox` adapter contract/policy (`503`/`401`, detached commands, cancel, path/egress blocks, auto-cleanup) |

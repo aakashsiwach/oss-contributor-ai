@@ -371,6 +371,7 @@ async def execute_task(
         agent = select_coding_agent(
             settings.sandbox,
             requested_agent=payload.agent if payload else None,
+            model_settings=settings.model,
             http_client=http_client,
         )
     except ValueError as exc:

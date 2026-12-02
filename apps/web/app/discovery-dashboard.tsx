@@ -14,6 +14,7 @@ import type {
   BackgroundJob,
   ContributionTask,
   MetricsSummary,
+  ReadinessSummary,
   SandboxQuotaSummary,
   TaskDetail,
   UserPreferences,
@@ -146,6 +147,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
 
   const [metrics, setMetrics] = useState<MetricsSummary | null>(null);
   const [sandboxQuota, setSandboxQuota] = useState<SandboxQuotaSummary | null>(null);
+  const [readiness, setReadiness] = useState<ReadinessSummary | null>(null);
   const [preferences, setPreferences] = useState<UserPreferences | null>(null);
   const [jobs, setJobs] = useState<BackgroundJob[]>([]);
   const [opsLoading, setOpsLoading] = useState<boolean>(false);
@@ -348,11 +350,12 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
     opsAbortRef.current = controller;
     setOpsLoading(true);
     try {
-      const [metricsRes, prefsRes, jobsRes, quotaRes] = await Promise.allSettled([
+      const [metricsRes, prefsRes, jobsRes, quotaRes, readyRes] = await Promise.allSettled([
         apiClient.getMetrics(controller.signal),
         apiClient.getPreferences(controller.signal),
         apiClient.listJobs({ page: 1, perPage: 20 }, controller.signal),
         apiClient.getSandboxQuota(controller.signal),
+        apiClient.getReadiness(controller.signal),
       ]);
       if (controller.signal.aborted) {
         return;
@@ -368,6 +371,9 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
       }
       if (quotaRes.status === "fulfilled") {
         setSandboxQuota(quotaRes.value);
+      }
+      if (readyRes.status === "fulfilled") {
+        setReadiness(readyRes.value);
       }
     } finally {
       if (opsAbortRef.current === controller) {
@@ -1962,6 +1968,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
       <OperationsPanel
         metrics={metrics}
         sandboxQuota={sandboxQuota}
+        readiness={readiness}
         preferences={preferences}
         jobs={jobs}
         loading={opsLoading}

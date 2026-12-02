@@ -18,6 +18,12 @@ test("full OSS Contributor AI end-to-end journey with live Next.js + FastAPI + m
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
 
+  // Confirm live Next.js App Router serves /vercel-sandbox/health natively (not rewritten by /api/*) and fails closed (503) without SANDBOX_RUNNER_TOKEN
+  const sbxHealth = await page.request.get("/vercel-sandbox/health");
+  assert.equal(sbxHealth.status(), 503);
+  const sbxJson = (await sbxHealth.json()) as { detail?: string };
+  assert.match(sbxJson.detail ?? "", /SANDBOX_RUNNER_TOKEN/i);
+
   await expect(page.getByRole("heading", { name: "Find your next contribution" })).toBeVisible();
 
   // Search open issues

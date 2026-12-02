@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import type {
   BackgroundJob,
   MetricsSummary,
+  ReadinessSummary,
   SandboxQuotaSummary,
   UserPreferences,
   UserPreferenceUpdatePayload,
@@ -12,6 +13,7 @@ import type {
 export type OperationsPanelProps = {
   metrics: MetricsSummary | null;
   sandboxQuota?: SandboxQuotaSummary | null;
+  readiness?: ReadinessSummary | null;
   preferences: UserPreferences | null;
   jobs: BackgroundJob[];
   loading: boolean;
@@ -27,6 +29,7 @@ export type OperationsPanelProps = {
 export default function OperationsPanel({
   metrics,
   sandboxQuota,
+  readiness,
   preferences,
   jobs,
   loading,
@@ -157,6 +160,24 @@ export default function OperationsPanel({
             </p>
           )}
           <p className="field-hint">{sandboxQuota.accounting_note}</p>
+        </div>
+      )}
+
+      {readiness && (
+        <div className="context-box" aria-label="Deployment readiness status">
+          <div className="saved-header" style={{ marginBottom: "0.4rem" }}>
+            <h4>
+              Runtime readiness · <strong>{readiness.status}</strong>
+            </h4>
+            <span className="pill">
+              {readiness.free_tier_mode ? "FREE_TIER_MODE active" : "Custom limits"}
+            </span>
+          </div>
+          <p className="detail-meta">
+            Database: <strong>{readiness.database.status}</strong> · Auth:{" "}
+            <strong>{readiness.auth.status}</strong> · Sandbox ({readiness.sandbox_provider}):{" "}
+            <strong>{readiness.sandbox.status}</strong>
+          </p>
         </div>
       )}
 

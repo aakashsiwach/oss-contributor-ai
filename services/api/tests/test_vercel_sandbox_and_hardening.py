@@ -435,3 +435,69 @@ def test_retention_preserves_approvals_and_reconciles_stale_workspaces(
         summary = _run_retention_cleanup(s, dummy_job)
         assert summary["deleted_tasks"] == 0  # Protected because approval exists!
         assert s.get(ContributionTask, row.id) is not None
+
+
+def test_vercel_sandbox_coding_agent_executes_with_configured_llm_provider(
+    api_client: TestClient,
+    fake_github: FakeGitHub,
+    fake_osv: FakeOSV,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.config import ModelSettings
+
+    task_id = _create_planned_task(api_client, fake_github, fake_osv)
+    seen_paths: list[str] = []
+
+    class FakeLLM:
+        name = "openrouter"
+
+        async def generate_plan_json(self, *, system_prompt: str, user_payload: dict) -> dict:
+            assert "repository" in user_payload
+            return {"diff_text": VALID_DIFF, "summary": "Applied minimal guard."}
+
+    def sbx_dispatch(request: httpx.Request) -> httpx.Response:
+        seen_paths.append(f"{request.method} {request.url.path}")
+        path = request.url.path
+        if request.method == "POST" and path == "/vercel-sandbox/sandboxes":
+            return httpx.Response(201, json={"sandboxName": "oss-agent-1", "status": "running"})
+        if request.method == "POST" and path == "/vercel-sandbox/sandboxes/oss-agent-1/commands":
+            return httpx.Response(202, json={"cmdId": "cmd-apply", "status": "running"})
+        if (
+            request.method == "GET"
+            and path == "/vercel-sandbox/sandboxes/oss-agent-1/commands/cmd-apply"
+        ):
+            return httpx.Response(
+                200,
+                json={"cmdId": "cmd-apply", "status": "completed", "exitCode": 0, "durationMs": 50},
+            )
+        if request.method == "POST" and path == "/vercel-sandbox/sandboxes/oss-agent-1/stop":
+            return httpx.Response(200, json={"cleanupVerified": True})
+        return httpx.Response(404)
+
+    import app.coding_agent as coding_agent_mod
+
+    monkeypatch.setattr(coding_agent_mod, "select_model_provider", lambda cfg: FakeLLM())
+    current = api_client.app.state.settings  # type: ignore[attr-defined]
+    prev_client = getattr(api_client.app.state, "sandbox_http_client", None)
+    try:
+        api_client.app.state.settings = replace(  # type: ignore[attr-defined]
+            current,
+            model=ModelSettings(openrouter_api_key="or-fake-key", model_name="test-model"),
+            sandbox=SandboxSettings(
+                runner_url="https://oss-contributor-ai.vercel.app",
+                runner_token="tok",
+                provider="vercel",
+                poll_interval_seconds=0.05,
+            ),
+        )
+        api_client.app.state.sandbox_http_client = httpx.AsyncClient(  # type: ignore[attr-defined]
+            transport=httpx.MockTransport(sbx_dispatch)
+        )
+        res = api_client.post(f"/api/v1/tasks/{task_id}/execute", json={})
+        assert res.status_code == 200
+        assert res.json()["state"] == "validating"
+        assert res.json()["run_id"].startswith("vercel-")
+        assert "POST /vercel-sandbox/sandboxes/oss-agent-1/stop" in seen_paths
+    finally:
+        api_client.app.state.settings = current  # type: ignore[attr-defined]
+        api_client.app.state.sandbox_http_client = prev_client  # type: ignore[attr-defined]

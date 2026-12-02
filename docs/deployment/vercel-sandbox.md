@@ -49,6 +49,7 @@ This guide configures the Option A control-plane adapter ([ADR-0008](../architec
 
 ## Smoke verification checklist (after owner provisions secrets)
 
-1. Run `curl -H "Authorization: Bearer $SANDBOX_RUNNER_TOKEN" https://oss-contributor-ai.vercel.app/vercel-sandbox/health` — confirm HTTP `200`, `credentials_configured: true`.
-2. Hit `GET https://oss-contributor-ai-api-docker.onrender.com/ready` — confirm `database.status == "ok"`, `sandbox.status == "ok"`, `sandbox_provider == "vercel"`.
-3. Trigger a bounded dry-run task validation on a benign public repo and confirm `GET /api/v1/sandbox/quota` increments cleanly and workspace `cleanup_status == "cleaned"`.
+1. Run `python scripts/verify_live_deployment.py --verify-sandbox` (with `SANDBOX_RUNNER_TOKEN` in environment) to automatically confirm frontend `200`, API `/health` & `/ready` (`database`, `auth`, `sandbox`), fail-closed `401` on `/api/v1/opportunities`, `/vercel-sandbox/health`, and a single ephemeral `"deny-all"` sandbox creation/stop lifecycle.
+2. Or manually verify:
+   - `curl -H "Authorization: Bearer $SANDBOX_RUNNER_TOKEN" https://oss-contributor-ai.vercel.app/vercel-sandbox/health` — confirm HTTP `200`, `credentials_configured: true`.
+   - `GET https://oss-contributor-ai-api-docker.onrender.com/ready` — confirm `database.status == "ok"`, `sandbox.status == "ok"`, `sandbox_provider == "vercel"`, `free_tier_mode == true`.

@@ -748,6 +748,21 @@ test("API client covers Stage 6 approval, Stage 7 draft PR/sync, Stage 8 prefs/j
           { status: 200 },
         );
       }
+      if (method === "GET" && url.endsWith("/ready")) {
+        return new Response(
+          JSON.stringify({
+            status: "ready",
+            service: "oss-contributor-api",
+            database: { status: "ok" },
+            sandbox: { status: "ok" },
+            auth: { status: "unconfigured" },
+            sandbox_provider: "vercel",
+            sandbox_configured: true,
+            free_tier_mode: true,
+          }),
+          { status: 200 },
+        );
+      }
       if (method === "DELETE" && url.endsWith("/api/v1/tasks/task-1")) {
         return new Response(null, { status: 204 });
       }
@@ -782,5 +797,8 @@ test("API client covers Stage 6 approval, Stage 7 draft PR/sync, Stage 8 prefs/j
   const quota = await client.getSandboxQuota();
   assert.equal(quota.provider, "vercel");
   assert.equal(quota.used_cpu_ms, 500);
+  const ready = await client.getReadiness();
+  assert.equal(ready.status, "ready");
+  assert.equal(ready.free_tier_mode, true);
   await client.deleteTask("task-1");
 });

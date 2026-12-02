@@ -244,6 +244,17 @@ export type SandboxQuotaSummary = {
   accounting_note: string;
 };
 
+export type ReadinessSummary = {
+  status: "ready" | "degraded" | "not_ready";
+  service: string;
+  database: { status: string; detail?: string | null };
+  sandbox: { status: string; detail?: string | null };
+  auth: { status: string; detail?: string | null };
+  sandbox_provider: string;
+  sandbox_configured: boolean;
+  free_tier_mode: boolean;
+};
+
 export type TaskListResponse = {
   total_count: number;
   page: number;

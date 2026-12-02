@@ -715,6 +715,16 @@ test("TaskWorkspace renders Stage 4 bounded plan, scope controls, and audit trai
         circuit_breaker_reason: null,
         accounting_note: "Vercel Hobby usage remains authoritative.",
       },
+      readiness: {
+        status: "ready",
+        service: "oss-contributor-api",
+        database: { status: "ok" },
+        sandbox: { status: "ok" },
+        auth: { status: "ok" },
+        sandbox_provider: "vercel",
+        sandbox_configured: true,
+        free_tier_mode: true,
+      },
       preferences: {
         id: "pref-1",
         preferred_languages: ["TypeScript"],
@@ -761,6 +771,7 @@ test("TaskWorkspace renders Stage 4 bounded plan, scope controls, and audit trai
   assert.match(opsHtml, /2\/4 completed/);
   assert.match(opsHtml, /Isolated sandbox \(vercel\)/);
   assert.match(opsHtml, /12,000 \/ 14,400,000 ms/);
+  assert.match(opsHtml, /FREE_TIER_MODE active/);
   assert.match(opsHtml, /scheduled_discovery/);
   assert.match(opsHtml, /Save preferences/);
 });

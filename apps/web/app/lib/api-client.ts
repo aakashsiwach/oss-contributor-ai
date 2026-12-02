@@ -34,6 +34,7 @@ import {
   type ContributionPullRequest,
   type CreateTaskPayload,
   type MetricsSummary,
+  type ReadinessSummary,
   type SandboxQuotaSummary,
   normalizeTaskDetail,
   normalizeTaskList,
@@ -200,6 +201,7 @@ export type ApiClient = {
   cancelJob: (jobId: string, signal?: AbortSignal) => Promise<BackgroundJob>;
   getMetrics: (signal?: AbortSignal) => Promise<MetricsSummary>;
   getSandboxQuota: (signal?: AbortSignal) => Promise<SandboxQuotaSummary>;
+  getReadiness: (signal?: AbortSignal) => Promise<ReadinessSummary>;
 };
 
 export function resolveApiBaseUrl(configuredBase?: string): string {
@@ -926,6 +928,16 @@ export function createApiClient(options?: ApiClientOptions): ApiClient {
         "Sandbox quota",
       );
       return data as SandboxQuotaSummary;
+    },
+
+    async getReadiness(signal) {
+      const data = await requestJson(
+        fetchImpl,
+        `${baseUrl}/ready`,
+        { method: "GET", signal },
+        "Service readiness",
+      );
+      return data as ReadinessSummary;
     },
   };
 }
