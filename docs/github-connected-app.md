@@ -64,3 +64,27 @@ After GitHub sign-in, the workspace displays the connected repositories panel. I
 4. Sign in and verify `GET /api/v1/github/connected/account` and `GET /api/v1/github/connected/repositories`.
 5. Test public and private repository visibility with an account that has the corresponding access.
 6. Verify write actions return GitHub's permission error when the app/user lacks write access.
+
+
+## Portal login and owner approval
+
+For a private portal, enable the following API environment settings:
+
+- `AUTH_REQUIRED=true` — require a signed-in session for all application API routes.
+- `REQUIRE_USER_APPROVAL=true` — new GitHub accounts remain pending until the portal owner approves them.
+- `GITHUB_ADMIN_LOGINS=your-github-login` — comma-separated GitHub usernames that bootstrap as portal administrators.
+
+The configured administrator signs in once. Their GitHub username is promoted to administrator and approved automatically. Every other account can complete GitHub OAuth, but sees an **Approval pending** screen and cannot call protected application APIs until an administrator approves it. Administrators see an Access requests panel with Approve and Reject actions. Rejected accounts remain blocked.
+
+Existing accounts are preserved as approved by migration `0008`; configure the owner login in `GITHUB_ADMIN_LOGINS` and sign in to grant the admin role. Do not leave the admin allowlist empty in a production portal.
+
+### Same-origin deployment
+
+For production, configure the Next.js rewrite target (`API_PROXY_TARGET`) to your API origin and use the same-origin `/api` routes from the browser so the HttpOnly session cookie is first-party. Set `FRONTEND_URL`, `GITHUB_OAUTH_REDIRECT_URI`, `CORS_ORIGINS`, and secure cookies to the deployed HTTPS origins.
+
+### Access control behavior
+
+- OAuth callback, auth config/session introspection, logout and health probes stay reachable so users can sign in or sign out.
+- Other `/api/v1/*` routes are denied unless the session belongs to an approved user.
+- Admin approval actions require an approved admin session and CSRF protection.
+- Approval is portal access only; it does not grant additional GitHub repository permissions.
