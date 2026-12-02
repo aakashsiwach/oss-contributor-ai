@@ -152,7 +152,7 @@ class OpenRouterModelProvider:
             "prompt_tokens": int(usage.get("prompt_tokens") or 0),
             "completion_tokens": int(usage.get("completion_tokens") or 0),
             "total_tokens": int(usage.get("total_tokens") or 0),
-            "cost_usd": _safe_usage_cost(usage.get("cost") or usage.get("total_cost")) ,
+            "cost_usd": _safe_usage_cost(usage.get("cost") or usage.get("total_cost")),
             "source": "openrouter",
         }
         return dict(json.loads(content))
