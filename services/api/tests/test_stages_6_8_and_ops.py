@@ -197,7 +197,7 @@ def test_stage_6_approval_gates_reject_bad_hash_and_record_decisions(
     assert len(revised.json()["approvals"]) == 2
 
 
-def test_stage_7_draft_pr_requires_approval_prevents_duplicates_and_syncs(
+def test_stage_7_draft_pr_requires_approval_and_never_uses_global_pat(
     api_client: TestClient,
     db_session: Session,
     fake_github: FakeGitHub,
