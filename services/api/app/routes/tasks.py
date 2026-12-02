@@ -15,6 +15,9 @@ from app.auth import (
     get_opportunity_owner,
     get_settings,
 )
+from app.config import ModelSettings
+from app.crypto import TokenCipher
+from app.model_router import FallbackModelProvider, load_user_model_targets
 from app.coding_agent import (
     CodingAgentTaskInput,
     SandboxUnavailableError,
@@ -260,6 +263,22 @@ async def plan_task(
     budget = ExecutionBudget.model_validate(task.budget)
 
     settings = get_settings(request)
+    # Signed-in work must use only credentials owned by that user. Do not fall back
+    # to platform-wide model secrets for a user's task.
+    user_router = None
+    planner_settings = settings.model
+    if owner.user_id is not None:
+        cipher = getattr(request.app.state, "token_cipher", None)
+        targets = load_user_model_targets(
+            session,
+            user_id=owner.user_id,
+            cipher=cipher if isinstance(cipher, TokenCipher) else None,
+            timeout_seconds=settings.model.llm_timeout_seconds,
+        )
+        if targets:
+            user_router = FallbackModelProvider(targets, max_attempts=1)
+        else:
+            planner_settings = ModelSettings(model_name="deterministic-evidence")
     try:
         plan = await generate_bounded_task_plan(
             title=task.title,
@@ -268,8 +287,9 @@ async def plan_task(
             qualification=qualification,
             allowed_paths=scope.allowed_paths,
             budget=budget,
-            model_settings=settings.model,
-            requested_provider=payload.provider if payload else None,
+            model_settings=planner_settings,
+            requested_provider=payload.provider if payload and owner.user_id is None else None,
+            provider_override=user_router,
         )
     except PlannerConfigError as exc:
         transition_task_state(
@@ -302,7 +322,7 @@ async def plan_task(
     task.execution_plan = plan.model_dump(mode="json")
     task.scope_controls = scope.model_dump(mode="json")
     task.agent_provider = plan.planner_provider
-    task.agent_model = settings.model.model_name
+    task.agent_model = user_router.name if user_router is not None else planner_settings.model_name
     record_audit_event(
         session,
         task=task,
