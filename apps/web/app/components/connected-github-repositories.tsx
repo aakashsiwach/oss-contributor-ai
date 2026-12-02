@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 
 type GitHubRepo = {
   id: number;
-  full_name: string;
+  full_
   description: string | null;
   html_url: string;
   private: boolean;
@@ -64,7 +64,7 @@ export default function ConnectedGitHubRepositories() {
     setFiles([]);
     try {
       const result = await api<Array<{name:string;path:string;type:string;html_url?:string}>>(
-        `/repositories/${encodeURIComponent(repo.full_name.split("/")[0])}/${encodeURIComponent(repo.name ?? repo.full_name.split("/")[1])}/contents`
+        `/repositories/${encodeURIComponent(repo.full_name.split("/")[0])}/${encodeURIComponent(repo.full_name.split("/")[1])}/contents`
       );
       setFiles(result);
     } catch (err) {
