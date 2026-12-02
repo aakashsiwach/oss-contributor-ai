@@ -156,7 +156,9 @@ export default function WorkspaceShell() {
       {authState.status === "pending_approval" || authState.status === "rejected" ? (
         <section className="access-gate"><h1>{authState.status === "pending_approval" ? "Approval pending" : "Access not approved"}</h1><p>{authState.note}</p><p>Your GitHub account is authenticated, but the portal remains locked until the owner approves access.</p></section>
       ) : null}
-      {authState.status !== "pending_approval" && authState.status !== "rejected" ? <section className="hero">
+      {authState.status === "disconnected" && authState.required ? <section className="access-gate"><h1>Private workspace</h1><p>Sign in with your GitHub account to request access.</p><a className="primary" href={loginUrl}>Continue with GitHub</a></section> : null}
+      {authState.status === "loading" ? <section className="access-gate"><p>Checking your secure session…</p></section> : null}
+      {authState.status !== "loading" && authState.status !== "pending_approval" && authState.status !== "rejected" && !(authState.status === "disconnected" && authState.required) ? <section className="hero">
         <p className="eyebrow">OPEN-SOURCE CONTRIBUTION WORKSPACE</p>
         <h1>
           Find meaningful work.
@@ -187,7 +189,7 @@ export default function WorkspaceShell() {
           </a>
         </div>
       </section>
-      {authState.status !== "pending_approval" && authState.status !== "rejected" ? <>
+      {authState.status !== "loading" && authState.status !== "pending_approval" && authState.status !== "rejected" && !(authState.status === "disconnected" && authState.required) ? <>
       {authState.status === "connected" ? <ConnectedGitHubRepositories /> : null}
       {authState.user?.isAdmin ? <AdminAccessRequests /> : null}
       <DiscoveryDashboard
