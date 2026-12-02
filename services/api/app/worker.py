@@ -3,8 +3,8 @@
 import asyncio
 import logging
 import socket
-from types import SimpleNamespace
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 
 from sqlalchemy import delete, select
@@ -17,7 +17,6 @@ from app.crypto import TokenCipher
 from app.db import create_db_engine, create_session_factory
 from app.github_client import GitHubAPIError, GitHubClient
 from app.job_queue import claim_next_job, mark_job_failed, mark_job_succeeded
-from app.user_github_client import get_user_github_client
 from app.models import (
     BackgroundJob,
     ContributionPullRequest,
@@ -27,6 +26,7 @@ from app.models import (
 )
 from app.search_filters import build_issue_query
 from app.task_lifecycle import TERMINAL_STATES
+from app.user_github_client import get_user_github_client
 
 logger = logging.getLogger(__name__)
 
