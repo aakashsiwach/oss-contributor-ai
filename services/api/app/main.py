@@ -130,6 +130,7 @@ def create_app() -> FastAPI:
                     {"detail": "Authentication database unavailable."}, status_code=503
                 )
             from app.auth import SESSION_COOKIE, resolve_session_user
+
             with session_factory() as db_session:
                 user = resolve_session_user(db_session, request.cookies.get(SESSION_COOKIE))
                 if user is None:
