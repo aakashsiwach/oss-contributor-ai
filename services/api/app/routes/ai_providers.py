@@ -218,3 +218,87 @@ def delete_provider(
     if row is not None:
         session.delete(row)
         session.commit()
+
+
+class ModelCatalogItem(BaseModel):
+    id: str
+    name: str
+    free: bool | None = None
+    context_length: int | None = None
+
+
+class ModelCatalogResponse(BaseModel):
+    provider: ProviderName
+    retrieved_at: datetime
+    items: list[ModelCatalogItem]
+
+
+@router.get("/{provider}/models", response_model=ModelCatalogResponse)
+async def list_provider_models(
+    provider: ProviderName,
+    request: Request,
+    session: DbSession,
+    user: CurrentUser,
+) -> ModelCatalogResponse:
+    """Fetch a bounded, provider-sourced model catalog for the current user."""
+    if user.access_status != "approved":
+        raise HTTPException(403, "Workspace access is not approved.")
+    row = session.scalar(
+        select(UserAIProvider).where(
+            UserAIProvider.user_id == user.id,
+            UserAIProvider.provider == provider,
+            UserAIProvider.enabled.is_(True),
+        )
+    )
+    if row is None:
+        raise HTTPException(404, "Enabled provider configuration was not found.")
+    timeout = httpx.Timeout(8.0, connect=3.0)
+    try:
+        async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
+            if provider == "openrouter":
+                cipher = getattr(request.app.state, "token_cipher", None)
+                if cipher is None or not row.encrypted_api_key:
+                    raise HTTPException(503, "Provider secret cannot be decrypted on this server.")
+                try:
+                    key = cipher.decrypt(row.encrypted_api_key)
+                except DecryptionError as exc:
+                    raise HTTPException(503, "Stored provider credential could not be decrypted.") from exc
+                response = await client.get(
+                    "https://openrouter.ai/api/v1/models",
+                    headers={"Authorization": f"Bearer {key}"},
+                )
+            else:
+                response = await client.get(f"{row.base_url}/api/tags")
+            response.raise_for_status()
+            if len(response.content) > 2_000_000:
+                raise HTTPException(502, "Provider model catalog exceeded the response size limit.")
+            payload = response.json()
+        items: list[ModelCatalogItem] = []
+        if provider == "openrouter":
+            for item in payload.get("data", [])[:500]:
+                pricing = item.get("pricing") or {}
+                prompt_price = pricing.get("prompt")
+                completion_price = pricing.get("completion")
+                free = (
+                    str(prompt_price) in {"0", "0.0", "0.000000"}
+                    and str(completion_price) in {"0", "0.0", "0.000000"}
+                    if prompt_price is not None and completion_price is not None
+                    else None
+                )
+                items.append(ModelCatalogItem(
+                    id=str(item.get("id", "")),
+                    name=str(item.get("name") or item.get("id", "")),
+                    free=free,
+                    context_length=item.get("context_length"),
+                ))
+        else:
+            for item in payload.get("models", [])[:500]:
+                model_id = str(item.get("name", ""))
+                if model_id:
+                    items.append(ModelCatalogItem(id=model_id, name=model_id, free=None))
+        items = [item for item in items if item.id]
+        return ModelCatalogResponse(provider=provider, retrieved_at=datetime.now(UTC), items=items)
+    except HTTPException:
+        raise
+    except (httpx.HTTPError, ValueError, TypeError, KeyError):
+        raise HTTPException(502, "Could not retrieve the provider model catalog.")
