@@ -19,9 +19,9 @@ from app.github_client import build_timeout
 from app.rate_limit import RateLimitMiddleware
 from app.routes.admin_access import router as admin_access_router
 from app.routes.auth import router as auth_router
+from app.routes.connected_github import router as connected_github_router
 from app.routes.contexts import router as contexts_router
 from app.routes.contributions import router as contributions_router
-from app.routes.connected_github import router as connected_github_router
 from app.routes.github import router as github_router
 from app.routes.jobs import router as jobs_router
 from app.routes.metrics import router as metrics_router
