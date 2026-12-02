@@ -11,7 +11,7 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy.engine import Connection
 
-from app import models  # noqa: F401  (registers tables on Base.metadata)
+from app import models  # noqa: F401  (registers tables on Base.metadata)\nfrom app import ai_provider_store  # noqa: F401 (registers per-user AI provider table)
 from app.db import Base, create_db_engine, normalize_database_url
 
 config = context.config
