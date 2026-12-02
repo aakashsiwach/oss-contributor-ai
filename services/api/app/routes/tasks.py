@@ -50,11 +50,11 @@ from app.task_lifecycle import (
     transition_task_state,
 )
 from app.task_planner import (
-from app.user_github_client import get_user_github_client
     PlannerConfigError,
     generate_bounded_task_plan,
     sanitize_repo_paths,
 )
+from app.user_github_client import get_user_github_client
 from app.validation_engine import validate_task_patch
 
 router = APIRouter(prefix="/api/v1/tasks", tags=["tasks"])
