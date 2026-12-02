@@ -268,11 +268,13 @@ async def plan_task(
     planner_settings = settings.model
     if owner.user_id is not None:
         cipher = getattr(request.app.state, "token_cipher", None)
+        max_output_tokens = min(8192, max(1, budget.max_tokens - budget.used_tokens))
         targets = load_user_model_targets(
             session,
             user_id=owner.user_id,
             cipher=cipher if isinstance(cipher, TokenCipher) else None,
             timeout_seconds=settings.model.llm_timeout_seconds,
+            max_output_tokens=max_output_tokens,
         )
         if targets:
             user_router = FallbackModelProvider(targets, max_attempts=1)
@@ -318,6 +320,44 @@ async def plan_task(
             detail="Model provider failed to generate a valid structured plan.",
         ) from exc
 
+    if user_router is not None:
+        usage = user_router.last_usage
+        used_tokens = int(usage.get("total_tokens") or 0)
+        used_cost = float(usage.get("cost_usd") or 0.0)
+        if budget.used_tokens + used_tokens > budget.max_tokens or budget.used_cost_usd + used_cost > budget.max_cost_usd:
+            transition_task_state(
+                session,
+                task,
+                "failed",
+                event_type="model_budget_exceeded",
+                actor=actor,
+                user_id=owner.user_id,
+                error_detail="Model usage exceeded the task's configured token or cost budget.",
+            )
+            session.commit()
+            raise HTTPException(429, "Model usage exceeded the task's configured token or cost budget.")
+        budget.used_tokens += used_tokens
+        budget.used_cost_usd += used_cost
+        task.budget = budget.model_dump(mode="json")
+        route_info = user_router.last_route
+        record_audit_event(
+            session,
+            task=task,
+            event_type="model_request_completed",
+            from_state=task.state,
+            to_state=task.state,
+            actor=actor,
+            user_id=owner.user_id,
+            details={
+                "provider": route_info.provider if route_info else user_router.name,
+                "model": route_info.model if route_info else None,
+                "latency_ms": route_info.latency_ms if route_info else None,
+                "attempts": route_info.attempts if route_info else None,
+                "fallback_used": route_info.fallback_used if route_info else None,
+                "total_tokens": used_tokens,
+                "cost_usd": used_cost,
+            },
+        )
     task.execution_plan = plan.model_dump(mode="json")
     task.scope_controls = scope.model_dump(mode="json")
     task.agent_provider = plan.planner_provider
@@ -392,6 +432,9 @@ async def execute_task(
         coding_settings = settings.model
         coding_provider = None
         if owner.user_id is not None:
+            remaining_tokens = max(0, int(task.budget.get("max_tokens", 60_000)) - int(task.budget.get("used_tokens", 0)))
+            if remaining_tokens <= 0:
+                raise HTTPException(429, "The task's configured model token budget is exhausted.")
             targets = load_user_model_targets(
                 session,
                 user_id=owner.user_id,
@@ -401,6 +444,7 @@ async def execute_task(
                     else None
                 ),
                 timeout_seconds=settings.model.llm_timeout_seconds,
+                max_output_tokens=min(8192, remaining_tokens),
             )
             if targets:
                 coding_provider = FallbackModelProvider(
@@ -451,8 +495,8 @@ async def execute_task(
         allowed_paths=scope.allowed_paths or plan.files_likely_to_change,
         protected_paths=plan.files_must_not_change,
         validation_commands=plan.validation_commands,
-        max_tokens=budget.max_tokens,
-        max_wall_seconds=budget.max_wall_seconds,
+        max_tokens=max(0, budget.max_tokens - budget.used_tokens),
+        max_wall_seconds=max(30, budget.max_wall_seconds - budget.used_seconds),
     )
 
     try:
