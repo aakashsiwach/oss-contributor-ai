@@ -317,9 +317,10 @@ async def generate_bounded_task_plan(
     budget: ExecutionBudget,
     model_settings: ModelSettings,
     requested_provider: str | None = None,
+    provider_override: ModelProvider | None = None,
 ) -> StructuredTaskPlan:
     """Build and validate a bounded task plan using the configured provider or evidence fallback."""
-    provider = select_model_provider(model_settings, requested_provider)
+    provider = provider_override or select_model_provider(model_settings, requested_provider)
     baseline = _build_deterministic_plan(
         title=title,
         description=description,
