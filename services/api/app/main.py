@@ -159,11 +159,25 @@ def create_app() -> FastAPI:
             if sandbox_cfg.configured
             else "SANDBOX_RUNNER_URL is not configured; execution/validation fail closed.",
         )
+        auth_cfg = app_settings.auth
+        missing_auth_settings = [
+            name
+            for name, configured in (
+                ("GITHUB_CLIENT_ID", auth_cfg.client_id),
+                ("GITHUB_CLIENT_SECRET", auth_cfg.client_secret),
+                ("GITHUB_OAUTH_REDIRECT_URI", auth_cfg.redirect_uri),
+                ("FRONTEND_URL", auth_cfg.frontend_url),
+                ("TOKEN_ENCRYPTION_KEY", auth_cfg.token_encryption_keys),
+            )
+            if not configured
+        ]
         auth_check = ReadinessCheck(
-            status="ok" if app_settings.auth.configured else "unconfigured",
+            status="ok" if not missing_auth_settings else "unconfigured",
             detail=None
-            if app_settings.auth.configured
-            else "GitHub OAuth credentials not set; sign-in disabled.",
+            if not missing_auth_settings
+            else "GitHub OAuth sign-in is disabled. Configure: "
+            + ", ".join(missing_auth_settings)
+            + ".",
         )
         overall_status = (
             "not_ready"
