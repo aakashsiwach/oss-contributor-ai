@@ -371,6 +371,44 @@ Persisted disposable sandbox workspace tracking (`sandbox_workspaces`, migration
 
 ---
 
+## 13. Per-user AI Provider Connections (`/api/v1/ai/providers`)
+
+All provider routes require an authenticated, approved user. Reads and writes are scoped to the current user ID. Writes require the same CSRF header as other cookie-authenticated mutations: `X-Requested-With: oss-contributor-ai`.
+
+Supported providers in this milestone are `openrouter` and `ollama`. Provider credentials are encrypted using the application's `TOKEN_ENCRYPTION_KEY` key ring. Raw API keys and ciphertext are never returned by these routes.
+
+- `GET /api/v1/ai/providers` — Lists only the current user's connections. The response includes `provider`, `configured`, `enabled`, `selected_model`, `priority`, `key_hint`, `last_validation_status`, `last_validated_at`, and (for Ollama) `base_url`.
+- `PUT /api/v1/ai/providers/{provider}` — Creates or replaces the current user's provider configuration. Body: `{ "provider": "openrouter" | "ollama", "api_key"?: string, "base_url"?: string, "selected_model": string, "priority"?: integer, "enabled"?: boolean }`. `priority` is bounded to `0..1000` (default `100`); lower values are tried first. Existing OpenRouter keys may be retained by omitting `api_key` from an update.
+- `POST /api/v1/ai/providers/{provider}/validate` — Tests connectivity and verifies that `selected_model` is present in the current provider catalog. Returns a safe status object; invalid credentials or models never disclose provider response bodies.
+- `GET /api/v1/ai/providers/{provider}/models` — Retrieves a provider-sourced catalog for the current user's enabled connection. The response includes a retrieval timestamp; OpenRouter free/paid metadata is advisory and only shown when the provider supplies pricing fields.
+- `DELETE /api/v1/ai/providers/{provider}` — Deletes only the current user's connection.
+
+### Network and execution constraints
+
+- OpenRouter uses the fixed `https://openrouter.ai/api/v1` endpoint.
+- Cloud-configured Ollama endpoints must use HTTPS, omit URL credentials/query/fragment, and resolve only to public IP addresses. The endpoint is revalidated before provider catalog/validation and model-router use; redirects are disabled.
+- DNS checks performed in application code do not completely eliminate DNS time-of-check/time-of-use races. Production use of user-supplied Ollama endpoints still requires an outbound egress firewall/proxy that blocks private, loopback, link-local, and cloud-metadata networks. Treat that infrastructure control as a release gate.
+- Signed-in task planning and coding use only the authenticated user's enabled provider rows. If no provider is configured, planning falls back to deterministic evidence and coding is rejected until the user connects a provider. Process-wide provider keys are not used for signed-in tasks.
+- Model routing uses ascending per-user priority, bounded retries (only transient network, HTTP 429 and HTTP 5xx failures), a total inference timeout, and an output-token cap. Usage metadata (provider/model, latency, attempts, fallback, token counts and provider-reported cost) is recorded without prompts or secrets. Cost is only measurable when the provider returns a cost field; Ollama usage reports tokens but not a currency cost.
+
+Example safe connection status:
+
+```json
+{
+  "provider": "openrouter",
+  "configured": true,
+  "enabled": true,
+  "selected_model": "openai/gpt-4o-mini",
+  "priority": 0,
+  "key_hint": "a1b2",
+  "last_validation_status": "valid",
+  "last_validated_at": "2026-12-02T12:00:00Z",
+  "base_url": null
+}
+```
+
+---
+
 ## Error Format
 
 Every error response is JSON with a `detail` field, including unexpected server errors. `detail` is a string, except for request validation errors, where it is FastAPI's array of `{type, loc, msg, input, ...}` objects. Error responses carry CORS headers, so browsers can read them.
