@@ -77,6 +77,12 @@ async def create_task_pull_request(
     if task is None:
         raise HTTPException(status_code=404, detail=NOT_FOUND_TASK)
 
+    if task.state != "approved":
+        raise HTTPException(
+            status_code=409,
+            detail=f"Explicit human approval is required before GitHub writes (state: '{task.state}').",
+        )
+
     try:
         client = _build_write_client(request, session=session, owner=owner)
     except github_pr_service.GitHubWriteAuthError as exc:
