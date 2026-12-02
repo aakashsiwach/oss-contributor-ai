@@ -313,3 +313,47 @@ def create_repository_issue(
                              body={"title": title.strip(), "body": body})
     return {"number": result.get("number"), "title": result.get("title"),
             "html_url": result.get("html_url"), "state": result.get("state")}
+
+
+@router.get("/search/code")
+def search_connected_code(
+    request: Request, user: CurrentUser, session: DbSession,
+    q: Annotated[str, Query(min_length=2, max_length=200)],
+    repository: Annotated[str | None, Query(max_length=150)] = None,
+    page: Annotated[int, Query(ge=1, le=100)] = 1,
+    per_page: Annotated[int, Query(ge=1, le=100)] = 30,
+) -> dict[str, Any]:
+    """Search code in repositories visible to this user; GitHub enforces private access."""
+    query = q.strip()
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in query):
+        raise HTTPException(status_code=422, detail="Search query contains invalid characters.")
+    if repository:
+        if not repository.count("/") == 1 or any(ch in repository for ch in "?#"):
+            raise HTTPException(status_code=422, detail="Repository must be owner/name.")
+        query = f"{query} repo:{repository}"
+    token = _access_token(request, user, session)
+    data = _github_request(request, token, "GET", "/search/code",
+                           params={"q": query, "page": page, "per_page": per_page})
+    return {"total_count": data.get("total_count", 0), "items": [
+        {"name": item.get("name"), "path": item.get("path"), "sha": item.get("sha"),
+         "html_url": item.get("html_url"), "repository": (item.get("repository") or {}).get("full_name")}
+        for item in data.get("items", []) if isinstance(item, dict)
+    ], "page": page, "per_page": per_page}
+
+
+@router.get("/search/issues")
+def search_connected_issues(
+    request: Request, user: CurrentUser, session: DbSession,
+    q: Annotated[str, Query(min_length=2, max_length=200)],
+    page: Annotated[int, Query(ge=1, le=100)] = 1,
+    per_page: Annotated[int, Query(ge=1, le=100)] = 30,
+) -> dict[str, Any]:
+    """Search issues and pull requests across repositories accessible to this user."""
+    query = q.strip()
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in query):
+        raise HTTPException(status_code=422, detail="Search query contains invalid characters.")
+    token = _access_token(request, user, session)
+    data = _github_request(request, token, "GET", "/search/issues",
+                           params={"q": query, "page": page, "per_page": per_page})
+    return {"total_count": data.get("total_count", 0), "items": data.get("items", []),
+            "page": page, "per_page": per_page}
