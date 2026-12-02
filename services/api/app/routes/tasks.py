@@ -387,10 +387,30 @@ async def execute_task(
         raise HTTPException(status_code=429, detail=str(exc)) from exc
     http_client = getattr(request.app.state, "sandbox_http_client", None)
     try:
+        # Signed-in coding runs use only this user's configured provider credentials.
+        # Do not leak a process-wide provider key into another user's coding task.
+        coding_settings = settings.model
+        coding_provider = None
+        if owner.user_id is not None:
+            from app.model_router import load_user_model_targets
+
+            targets = load_user_model_targets(
+                session,
+                user_id=owner.user_id,
+                cipher=getattr(request.app.state, "token_cipher", None),
+                timeout_seconds=settings.model.llm_timeout_seconds,
+            )
+            if targets:
+                coding_provider = FallbackModelProvider(
+                    targets, max_attempts=1, max_total_seconds=min(90.0, float(task.budget.get("max_wall_seconds", 600)))
+                )
+            else:
+                coding_settings = ModelSettings(model_name="deterministic-evidence")
         agent = select_coding_agent(
             settings.sandbox,
             requested_agent=payload.agent if payload else None,
-            model_settings=settings.model,
+            model_settings=coding_settings,
+            model_provider=coding_provider,
             http_client=http_client,
         )
     except ValueError as exc:
