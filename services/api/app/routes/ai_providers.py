@@ -1,6 +1,4 @@
 """Authenticated per-user AI provider connection management."""
-import ipaddress
-import socket
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 from urllib.parse import urlparse
@@ -16,6 +14,7 @@ from app.auth import enforce_csrf, get_settings, require_user
 from app.crypto import DecryptionError
 from app.db import get_db_session
 from app.models import User
+from app.provider_security import UnsafeProviderEndpoint, validate_ollama_base_url
 
 router = APIRouter(prefix="/api/v1/ai/providers", tags=["ai-providers"])
 DbSession = Annotated[Session, Depends(get_db_session)]
@@ -61,28 +60,10 @@ def _validate_base_url(provider: str, raw: str | None) -> str | None:
         if raw:
             raise HTTPException(422, "OpenRouter uses its fixed API endpoint; base_url is not configurable.")
         return None
-    if not raw:
-        raise HTTPException(422, "Ollama requires a reachable base_url.")
-    parsed = urlparse(raw)
-    if parsed.scheme != "https":
-        raise HTTPException(422, "Cloud-hosted Ollama connections must use HTTPS.")
-    if not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
-        raise HTTPException(422, "Ollama URL is invalid.")
-    # Reject literal private, loopback, link-local, multicast and reserved addresses.
     try:
-        address = ipaddress.ip_address(parsed.hostname)
-    except ValueError:
-        address = None
-    if address and not address.is_global:
-        raise HTTPException(422, "Ollama URL resolves to a prohibited IP address.")
-    if address is None:
-        try:
-            resolved = socket.getaddrinfo(parsed.hostname, parsed.port or 443, type=socket.SOCK_STREAM)
-            if not resolved or any(not ipaddress.ip_address(item[4][0]).is_global for item in resolved):
-                raise HTTPException(422, "Ollama hostname resolves to a prohibited IP address.")
-        except OSError as exc:
-            raise HTTPException(422, "Ollama hostname could not be safely resolved.") from exc
-    return raw.rstrip("/")
+        return validate_ollama_base_url(raw)
+    except UnsafeProviderEndpoint as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 def _safe_status(row: UserAIProvider) -> ProviderStatus:
