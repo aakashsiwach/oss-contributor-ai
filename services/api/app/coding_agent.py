@@ -221,6 +221,11 @@ class VercelSandboxCodingAgent:
             },
         )
         diff_text = str(llm_out.get("diff_text") or "")
+        usage = dict(getattr(self._model_provider, "last_usage", {}) or {})
+        used_tokens = int(usage.get("total_tokens") or 0)
+        used_cost = float(usage.get("cost_usd") or 0.0)
+        if used_tokens > task.max_tokens:
+            raise ScopeViolationError("Coding model exceeded the task token budget.")
         parse_and_validate_patch(
             diff_text,
             allowed_paths=task.allowed_paths,
@@ -264,15 +269,17 @@ class VercelSandboxCodingAgent:
             provider=self.name,
             diff_text=diff_text,
             events=events,
-            used_tokens=0,
+            used_tokens=used_tokens,
             used_seconds=int(usage.get("wall_seconds") or 1),
-            used_cost_usd=0.0,
+            used_cost_usd=used_cost,
         )
         return AgentRunStatus(
             run_id=run_id,
             provider=self.name,
             status="completed",
+            used_tokens=used_tokens,
             used_seconds=int(usage.get("wall_seconds") or 1),
+            used_cost_usd=used_cost,
         )
 
     async def get_status(self, run_id: str) -> AgentRunStatus:
