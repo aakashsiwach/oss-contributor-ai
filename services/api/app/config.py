@@ -89,7 +89,7 @@ class AuthSettings:
     cookie_secure: bool = True
     cookie_samesite: str = "lax"
     auth_required: bool = False
-    require_user_approval: bool = True
+    require_user_approval: bool = False
     admin_github_logins: tuple[str, ...] = ()
 
     @property
