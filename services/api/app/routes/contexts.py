@@ -16,7 +16,7 @@ from app.schemas import (
     ErrorResponse,
     RepoContextListResponse,
     RepoContextResponse,
- )
+)
 from app.user_github_client import get_user_github_client
 
 router = APIRouter(prefix="/api/v1/contexts", tags=["contexts"])
