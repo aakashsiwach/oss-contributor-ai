@@ -13,12 +13,12 @@ from app.db import get_db_session
 from app.github_client import GitHubAPIError, GitHubClient
 from app.routes.auth import get_token_cipher
 from app.schemas import (
-from app.user_github_client import get_user_github_client
     CreatePullRequestRequest,
     ErrorResponse,
     PullRequestListResponse,
     PullRequestResponse,
-)
+ )
+from app.user_github_client import get_user_github_client
 
 router = APIRouter(tags=["contributions"])
 
