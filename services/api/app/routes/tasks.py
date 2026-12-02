@@ -442,10 +442,17 @@ async def execute_task(
         coding_settings = settings.model
         coding_provider = None
         if owner.user_id is not None:
-            remaining_tokens = max(0, int(task.budget.get("max_tokens", 60_000)) - int(task.budget.get("used_tokens", 0)))
+            remaining_tokens = max(
+                0,
+                int(task.budget.get("max_tokens", 60_000))
+                - int(task.budget.get("used_tokens", 0)),
+            )
             if remaining_tokens <= 0:
                 raise HTTPException(429, "The task's configured model token budget is exhausted.")
-            remaining_wall_seconds = int(task.budget.get("max_wall_seconds", 600)) - int(task.budget.get("used_seconds", 0))
+            remaining_wall_seconds = (
+                int(task.budget.get("max_wall_seconds", 600))
+                - int(task.budget.get("used_seconds", 0))
+            )
             if remaining_wall_seconds <= 0:
                 raise HTTPException(429, "The task's configured wall-clock budget is exhausted.")
             targets = load_user_model_targets(
@@ -469,14 +476,11 @@ async def execute_task(
                     409,
                     "User-scoped model routing currently requires the Vercel Sandbox coding adapter.",
                 )
-            if targets:
-                coding_provider = FallbackModelProvider(
-                    targets,
-                    max_attempts=1,
-                    max_total_seconds=min(90.0, float(remaining_wall_seconds)),
-                )
-            else:
-                coding_settings = ModelSettings(model_name="deterministic-evidence")
+            coding_provider = FallbackModelProvider(
+                targets,
+                max_attempts=1,
+                max_total_seconds=min(90.0, float(remaining_wall_seconds)),
+            )
         agent = select_coding_agent(
             settings.sandbox,
             requested_agent=payload.agent if payload else None,
