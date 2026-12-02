@@ -6,6 +6,7 @@ from pydantic import AfterValidator
 
 from app.auth import SESSION_COOKIE, get_settings, resolve_session_user
 from app.github_client import GitHubAPIError, GitHubClient
+from app.models import GitHubCredential
 from app.qualifier import qualify_github_target
 from app.schemas import (
     ErrorResponse,
@@ -67,7 +68,10 @@ def get_github_client(request: Request) -> GitHubClient:
                 if user.is_admin != should_be_admin:
                     user.is_admin = should_be_admin
                     session.commit()
-                return get_user_github_client(request, session, user.id)
+                # A session without a saved GitHub credential may still use public
+                # discovery, but must never inherit a server-wide token.
+                if session.get(GitHubCredential, user.id) is not None:
+                    return get_user_github_client(request, session, user.id)
     return GitHubClient(
         http_client=getattr(request.app.state, "http_client", None),
         api_url=settings.github_api_url,
