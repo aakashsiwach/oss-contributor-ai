@@ -53,7 +53,8 @@ async def execute_claimed_job(
                 )
             )
             github_client = get_user_github_client(worker_request, session, job.user_id)
-        if job.job_type == "scheduled_discovery":            result = await _run_scheduled_discovery(session, job, github_client=github_client)
+        if job.job_type == "scheduled_discovery":
+            result = await _run_scheduled_discovery(session, job, github_client=github_client)
         elif job.job_type == "pr_status_sync":
             result = await _run_pr_status_sync(session, job, github_client=github_client)
         elif job.job_type == "retention_cleanup":
