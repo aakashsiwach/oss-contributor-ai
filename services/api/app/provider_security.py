@@ -18,7 +18,13 @@ def validate_ollama_base_url(raw: str | None) -> str:
     parsed = urlparse(raw)
     if parsed.scheme != "https":
         raise UnsafeProviderEndpoint("Cloud-hosted Ollama connections must use HTTPS.")
-    if not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
+    if (
+        not parsed.hostname
+        or parsed.username
+        or parsed.password
+        or parsed.query
+        or parsed.fragment
+    ):
         raise UnsafeProviderEndpoint("Ollama URL is invalid.")
     try:
         port = parsed.port or 443
