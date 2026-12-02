@@ -1,7 +1,6 @@
 """Authenticated per-user AI provider connection management."""
 from datetime import UTC, datetime
 from typing import Annotated, Literal
-from urllib.parse import urlparse
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
