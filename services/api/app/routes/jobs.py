@@ -9,8 +9,8 @@ from sqlalchemy.orm import Session
 from app import job_queue, worker
 from app.auth import OpportunityOwner, auth_common_responses, get_opportunity_owner, get_settings
 from app.db import get_db_session
-from app.routes.github import get_github_client
 from app.github_client import GitHubClient
+from app.routes.github import get_github_client
 from app.schemas import (
     BackgroundJobCreate,
     BackgroundJobListResponse,
