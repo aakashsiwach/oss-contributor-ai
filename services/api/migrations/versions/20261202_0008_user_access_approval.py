@@ -4,6 +4,7 @@ Revision ID: 0008
 Revises: 0007
 Create Date: 2026-12-02
 """
+
 from collections.abc import Sequence
 
 import sqlalchemy as sa
@@ -16,8 +17,19 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    op.add_column(\n        "users",\n        sa.Column("access_status", sa.String(length=20), server_default="pending", nullable=False),\n    )
-    op.add_column(\n        "users", sa.Column("is_admin", sa.Boolean(), server_default=sa.false(), nullable=False)\n    )
+    op.add_column(
+        "users",
+        sa.Column(
+            "access_status",
+            sa.String(length=20),
+            server_default="pending",
+            nullable=False,
+        ),
+    )
+    op.add_column(
+        "users",
+        sa.Column("is_admin", sa.Boolean(), server_default=sa.false(), nullable=False),
+    )
     op.execute("UPDATE users SET access_status = 'pending'")
 
 
