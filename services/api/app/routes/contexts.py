@@ -12,12 +12,12 @@ from app.db import get_db_session
 from app.github_client import GitHubAPIError
 from app.repo_inspector import inspect_repository
 from app.schemas import (
-from app.user_github_client import get_user_github_client
     ContextCreate,
     ErrorResponse,
     RepoContextListResponse,
     RepoContextResponse,
-)
+ )
+from app.user_github_client import get_user_github_client
 
 router = APIRouter(prefix="/api/v1/contexts", tags=["contexts"])
 
