@@ -29,6 +29,7 @@ class ProviderUpsert(BaseModel):
     api_key: str | None = Field(default=None, min_length=8, max_length=4096)
     base_url: str | None = Field(default=None, max_length=500)
     selected_model: str = Field(min_length=1, max_length=200)
+    priority: int = Field(default=100, ge=0, le=1000)
     enabled: bool = True
 
     @field_validator("selected_model")
@@ -44,6 +45,7 @@ class ProviderStatus(BaseModel):
     configured: bool
     enabled: bool
     selected_model: str
+    priority: int
     key_hint: str | None = None
     last_validation_status: str
     last_validated_at: datetime | None = None
@@ -89,6 +91,7 @@ def _safe_status(row: UserAIProvider) -> ProviderStatus:
         configured=bool(row.encrypted_api_key) if row.provider == "openrouter" else bool(row.base_url),
         enabled=row.enabled,
         selected_model=row.selected_model,
+        priority=row.priority,
         key_hint=row.key_hint,
         last_validation_status=row.last_validation_status,
         last_validated_at=row.last_validated_at,
@@ -101,7 +104,7 @@ def list_providers(session: DbSession, user: CurrentUser) -> ProviderList:
     if user.access_status != "approved":
         raise HTTPException(403, "Workspace access is not approved.")
     rows = session.scalars(
-        select(UserAIProvider).where(UserAIProvider.user_id == user.id).order_by(UserAIProvider.provider)
+        select(UserAIProvider).where(UserAIProvider.user_id == user.id).order_by(UserAIProvider.priority, UserAIProvider.provider)
     ).all()
     return ProviderList(items=[_safe_status(row) for row in rows])
 
@@ -142,6 +145,7 @@ def save_provider(
         row.key_hint = payload.api_key[-4:]
     row.base_url = base_url
     row.selected_model = payload.selected_model
+    row.priority = payload.priority
     row.enabled = payload.enabled
     row.last_validation_status = "not_tested"
     session.commit()
@@ -184,8 +188,32 @@ async def validate_provider(
                     headers={"Authorization": f"Bearer {key}"},
                 )
             else:
-                response = await client.get(f"{row.base_url}/api/tags")
+                # Re-resolve immediately before use. This catches DNS changes since save;
+                # production egress firewalling is still required to close DNS TOCTOU.
+                safe_url = _validate_base_url("ollama", row.base_url)
+                response = await client.get(f"{safe_url}/api/tags")
             response.raise_for_status()
+            provider_payload = response.json()
+            if provider == "openrouter":
+                available_models = {
+                    str(item.get("id", ""))
+                    for item in provider_payload.get("data", [])
+                    if isinstance(item, dict)
+                }
+            else:
+                available_models = {
+                    str(item.get("name", ""))
+                    for item in provider_payload.get("models", [])
+                    if isinstance(item, dict)
+                }
+            if row.selected_model not in available_models:
+                row.last_validation_status = "invalid_model"
+                row.last_validated_at = datetime.now(UTC)
+                session.commit()
+                raise HTTPException(
+                    422,
+                    "Selected model is not present in the connected provider's current model catalog.",
+                )
         row.last_validation_status = "valid"
     except HTTPException:
         raise
@@ -268,7 +296,8 @@ async def list_provider_models(
                     headers={"Authorization": f"Bearer {key}"},
                 )
             else:
-                response = await client.get(f"{row.base_url}/api/tags")
+                safe_url = _validate_base_url("ollama", row.base_url)
+                response = await client.get(f"{safe_url}/api/tags")
             response.raise_for_status()
             if len(response.content) > 2_000_000:
                 raise HTTPException(502, "Provider model catalog exceeded the response size limit.")
