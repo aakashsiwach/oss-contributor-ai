@@ -1,0 +1,69 @@
+from __future__ import annotations
+
+import uuid
+from types import SimpleNamespace
+
+import pytest
+from fastapi import HTTPException
+
+from app import user_github_client
+from app.models import User
+
+
+class FakeSession:
+    def __init__(self, users: dict[uuid.UUID, User]) -> None:
+        self.users = users
+
+    def get(self, model, user_id):
+        return self.users.get(user_id)
+
+
+def make_request() -> SimpleNamespace:
+    settings = SimpleNamespace(
+        github_api_url="https://api.github.com",
+        github_timeout_seconds=12.0,
+        auth=SimpleNamespace(configured=True),
+    )
+    return SimpleNamespace(
+        app=SimpleNamespace(
+            state=SimpleNamespace(
+                settings=settings,
+                http_client=None,
+            )
+        )
+    )
+
+
+def test_github_client_uses_each_callers_own_oauth_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    alice_id, admin_id = uuid.uuid4(), uuid.uuid4()
+    alice = User(id=alice_id, github_user_id=101, github_login="alice", is_admin=False)
+    admin = User(id=admin_id, github_user_id=202, github_login="aakashsiwach", is_admin=True)
+    session = FakeSession({alice_id: alice, admin_id: admin})
+    tokens = {alice_id: "alice-oauth-token", admin_id: "admin-oauth-token"}
+
+    monkeypatch.setattr(
+        user_github_client,
+        "_access_token",
+        lambda request, user, db: tokens[user.id],
+    )
+
+    alice_client = user_github_client.get_user_github_client(make_request(), session, alice_id)
+    admin_client = user_github_client.get_user_github_client(make_request(), session, admin_id)
+
+    assert alice_client._token == "alice-oauth-token"
+    assert admin_client._token == "admin-oauth-token"
+    assert alice_client._token != admin_client._token
+
+
+def test_missing_user_never_falls_back_to_a_server_token() -> None:
+    with pytest.raises(HTTPException) as exc:
+        user_github_client.get_user_github_client(make_request(), FakeSession({}), uuid.uuid4())
+
+    assert exc.value.status_code == 401
+
+
+def test_anonymous_owner_cannot_create_a_github_client() -> None:
+    with pytest.raises(HTTPException) as exc:
+        user_github_client.get_user_github_client(make_request(), FakeSession({}), None)
+
+    assert exc.value.status_code == 401
