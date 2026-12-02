@@ -3,10 +3,8 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import AfterValidator
-from sqlalchemy.orm import Session
 
-from app.auth import get_optional_user, get_settings
-from app.db import get_db_session
+from app.auth import SESSION_COOKIE, get_settings, resolve_session_user
 from app.github_client import GitHubAPIError, GitHubClient
 from app.models import User
 from app.qualifier import qualify_github_target
@@ -57,19 +55,20 @@ SearchQuery = Annotated[
 ]
 
 
-DbSession = Annotated[Session, Depends(get_db_session)]
-OptionalUser = Annotated[User | None, Depends(get_optional_user)]
-
-
-def get_github_client(
-    request: Request,
-    session: DbSession,
-    user: OptionalUser,
-) -> GitHubClient:
+def get_github_client(request: Request) -> GitHubClient:
     """Use the caller's OAuth token when signed in, otherwise anonymous public access."""
-    if user is not None:
-        return get_user_github_client(request, session, user.id)
     settings = get_settings(request)
+    session_token = request.cookies.get(SESSION_COOKIE)
+    session_factory = getattr(request.app.state, "session_factory", None)
+    if session_token and session_factory is not None:
+        with session_factory() as session:
+            user = resolve_session_user(session, session_token)
+            if user is not None:
+                should_be_admin = user.github_login.lower() in settings.auth.admin_github_logins
+                if user.is_admin != should_be_admin:
+                    user.is_admin = should_be_admin
+                    session.commit()
+                return get_user_github_client(request, session, user.id)
     return GitHubClient(
         http_client=getattr(request.app.state, "http_client", None),
         api_url=settings.github_api_url,
