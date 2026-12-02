@@ -29,6 +29,7 @@ def test_zero_subprocess_security_invariant() -> None:
         "task_lifecycle.py",
         "task_planner.py",
         "coding_agent.py",
+        "sandbox_http.py",
         "sandbox_manager.py",
         "validation_engine.py",
     ):

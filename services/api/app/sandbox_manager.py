@@ -9,12 +9,13 @@ from datetime import UTC, datetime
 from typing import Any
 
 import httpx
-from sqlalchemy import ColumnElement, func, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.coding_agent import SandboxUnavailableError
+from app.auth import owned_by
 from app.config import SandboxSettings
 from app.models import ContributionTask, SandboxWorkspace
+from app.sandbox_http import SandboxHttpClient, SandboxUnavailableError
 from app.task_planner import is_policy_safe_command
 
 DEFAULT_SANDBOX_LIMITS = {
@@ -30,12 +31,6 @@ DEFAULT_SANDBOX_LIMITS = {
 }
 
 
-def _workspace_owned_by(owner_id: uuid.UUID | None) -> ColumnElement[bool]:
-    if owner_id is None:
-        return SandboxWorkspace.user_id.is_(None)
-    return SandboxWorkspace.user_id == owner_id
-
-
 class SandboxRunnerClient:
     """HTTP control-plane client for isolated Stage 5 sandbox workers."""
 
@@ -49,30 +44,12 @@ class SandboxRunnerClient:
                 "Isolated sandbox runner is not configured (SANDBOX_RUNNER_URL). "
                 "Untrusted repository validation cannot run on the API host."
             )
-        self._base_url = settings.runner_url.rstrip("/")
-        self._token = settings.runner_token
-        self._timeout = settings.runner_timeout_seconds
-        self._http_client = http_client
-
-    def _headers(self) -> dict[str, str]:
-        headers = {"Content-Type": "application/json"}
-        if self._token:
-            headers["Authorization"] = f"Bearer {self._token}"
-        return headers
-
-    async def _request(self, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
-        url = f"{self._base_url}{path}"
-        if self._http_client is not None:
-            response = await self._http_client.request(
-                method, url, headers=self._headers(), **kwargs
-            )
-        else:
-            async with httpx.AsyncClient(timeout=self._timeout) as client:
-                response = await client.request(method, url, headers=self._headers(), **kwargs)
-        if response.status_code >= 500:
-            raise SandboxUnavailableError(f"Sandbox runner returned {response.status_code}.")
-        response.raise_for_status()
-        return dict(response.json())
+        self._client = SandboxHttpClient(
+            runner_url=settings.runner_url,
+            runner_token=settings.runner_token,
+            timeout_seconds=settings.runner_timeout_seconds,
+            http_client=http_client,
+        )
 
     async def create_workspace(
         self,
@@ -83,7 +60,7 @@ class SandboxRunnerClient:
         pinned_commit_sha: str,
         diff_text: str,
     ) -> dict[str, Any]:
-        return await self._request(
+        return await self._client.request(
             "POST",
             "/api/v1/sandbox/workspaces",
             json={
@@ -103,14 +80,14 @@ class SandboxRunnerClient:
         commands: list[str],
     ) -> dict[str, Any]:
         safe = [cmd for cmd in commands if is_policy_safe_command(cmd)]
-        return await self._request(
+        return await self._client.request(
             "POST",
             f"/api/v1/sandbox/workspaces/{workspace_id}/validate",
             json={"commands": safe},
         )
 
     async def destroy_workspace(self, workspace_id: uuid.UUID) -> dict[str, Any]:
-        return await self._request(
+        return await self._client.request(
             "POST",
             f"/api/v1/sandbox/workspaces/{workspace_id}/destroy",
             json={},
@@ -168,7 +145,7 @@ def list_workspaces(
     page: int = 1,
     per_page: int = 20,
 ) -> tuple[int, list[SandboxWorkspace]]:
-    filters = [_workspace_owned_by(owner_id)]
+    filters = [owned_by(SandboxWorkspace, owner_id)]
     if task_id is not None:
         filters.append(SandboxWorkspace.task_id == task_id)
     total = session.scalar(select(func.count()).select_from(SandboxWorkspace).where(*filters))
@@ -190,6 +167,6 @@ def get_workspace(
 ) -> SandboxWorkspace | None:
     stmt = select(SandboxWorkspace).where(
         SandboxWorkspace.id == workspace_id,
-        _workspace_owned_by(owner_id),
+        owned_by(SandboxWorkspace, owner_id),
     )
     return session.scalars(stmt).one_or_none()

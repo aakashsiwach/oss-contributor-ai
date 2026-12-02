@@ -2,9 +2,10 @@
 
 import uuid
 
-from sqlalchemy import ColumnElement, func, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.auth import owned_by
 from app.context_store import MissingOpportunityError, get_repo_context
 from app.models import ContributionTask, SavedOpportunity, TaskAuditEvent
 from app.schemas import ExecutionBudget, TaskCreate, TaskScopeControls, parse_opportunity_url
@@ -20,12 +21,6 @@ from app.task_planner import sanitize_repo_paths
 
 class MissingContextError(Exception):
     """Raised when a referenced repository context does not exist for this owner."""
-
-
-def _task_owned_by(owner_id: uuid.UUID | None) -> ColumnElement[bool]:
-    if owner_id is None:
-        return ContributionTask.user_id.is_(None)
-    return ContributionTask.user_id == owner_id
 
 
 def create_task(
@@ -53,9 +48,7 @@ def create_task(
         opp = session.scalars(
             select(SavedOpportunity).where(
                 SavedOpportunity.id == opportunity_id,
-                (SavedOpportunity.user_id.is_(None))
-                if owner_id is None
-                else (SavedOpportunity.user_id == owner_id),
+                owned_by(SavedOpportunity, owner_id),
             )
         ).one_or_none()
         if opp is None:
@@ -113,7 +106,7 @@ def list_tasks(
     page: int = 1,
     per_page: int = 20,
 ) -> tuple[int, list[ContributionTask]]:
-    filters = [_task_owned_by(owner_id)]
+    filters = [owned_by(ContributionTask, owner_id)]
     if state is not None:
         filters.append(ContributionTask.state == state)
     if repository_full_name is not None:
@@ -138,7 +131,7 @@ def get_task(
 ) -> ContributionTask | None:
     statement = select(ContributionTask).where(
         ContributionTask.id == task_id,
-        _task_owned_by(owner_id),
+        owned_by(ContributionTask, owner_id),
     )
     return session.scalars(statement).one_or_none()
 

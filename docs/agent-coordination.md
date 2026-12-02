@@ -173,6 +173,21 @@ Do not assume the historical baseline or user-reported smoke test is still curre
 
 Append new entries at the top of this section (newest first). Preserve earlier messages. Keep entries concise but actionable.
 
+### [2026-12-02 07:51 UTC] Principal Code Quality, Deduplication & Standards Audit — Branch `refactor/code-quality-dedup-audit` (Stacked on PR #17)
+- **Context:** Prior stacked PRs `#14` (`46746633577`), `#15` (`46748485458`), `#16` (`46749172104`), and `#17` (`46793437207`) all completed CI with `success`.
+- **Duplication & Hook/Lint Refactoring Completed:**
+  - `services/api/app/auth.py`: Added `owned_by()` and `auth_common_responses()` helpers, removing duplicated ownership checks in `opportunity_store.py`, `context_store.py`, `task_store.py`, and `sandbox_manager.py`, plus duplicated `COMMON_RESPONSES` definitions across `routes/{opportunities,contexts,tasks,sandbox}.py`.
+  - `services/api/app/sandbox_http.py`: Extracted shared `SandboxUnavailableError` and `SandboxHttpClient` HTTP JSON transport used by `coding_agent.py` (with `_to_status()`) and `sandbox_manager.py`; extended zero-subprocess AST guard in `tests/test_contexts_api.py` to cover `sandbox_http.py`.
+  - `services/api/app/validation_engine.py`: Replaced `PERF401` append loops with `extend(...)` comprehensions.
+  - `services/api/tests/conftest.py`: Restores `app.state.settings` and `app.state.http_client` on `api_client` fixture teardown.
+  - `apps/web/app/lib/api-client.ts`: Added `requireNonEmptyId` and `parseWith<T>` helpers deduplicating Stage 4/5 task client parsers.
+  - `apps/web/app/discovery-dashboard.tsx`: Replaced `// eslint-disable-next-line react-hooks/exhaustive-deps` suppression with `activeTaskIdRef` and extracted shared `runTaskMutation(...)` unifying 5 task mutation handlers.
+  - `README.md`: Replaced outdated "Early-stage scaffold" statement with current Stages 0–5 implemented scope and Stages 6–9 backlog.
+- **Verification (local after final code edits):**
+  - Backend (`services/api`): `ruff check . ../sandbox` clean; `ruff format --check . ../sandbox` clean (58 files); `pytest -q` **249 passed** (1 Starlette `httpx2` warning).
+  - Frontend (`apps/web`): `npm test` **28/28 passed**; `npx tsc --noEmit` exited 0; `npm run lint` clean (zero ESLint warnings/errors); `npm run build` (`next build`) succeeded.
+- **Remaining Debt:** Legacy Stage 1–3 methods in `apps/web/app/lib/api-client.ts` still inline `try/catch` parser wrappers (`parseWith<T>` migration optional); `services/api/app/search_filters.py` (1 `PERF401`) and `services/api/app/errors.py` (1 `SIM105`) left untouched; Stages 6–9 and production readiness blockers from the `07:42 UTC` audit remain open.
+
 ### [2026-12-02 07:42 UTC] QA / Security / Architecture Audit — FINAL VERIFICATION: NO-GO (Stages 0–5 Partially Verified; Stages 6–9 & Prod Blockers Open)
 - **Baseline audited:** `main` @ `ac9cd20` (CI `46743131048` FAILED `Format check` on `app/main.py`); Open PRs `#14` (`ce415aa`, CI `46746633577` `success`), `#15` (`4d91cd7`, CI `46748485458` `success`), `#16` (`6065baa`, CI `46749172104` `success`), plus `feat/stage-5-sandbox-and-validation` (Unit 4 / PR #17).
 - **Production probes (`oss-contributor-ai-api-docker.onrender.com`, `oss-contributor-ai.vercel.app`):** `/health` `200`, Web `200`, `/openapi.json` serves only pre-PR #10 Stage 1 routes (`[HIGH]` public unauthenticated writes on `/api/v1/opportunities` remain active until PR #14 + `B-2` + `AUTH_REQUIRED=true` deploy).

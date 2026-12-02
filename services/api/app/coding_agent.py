@@ -17,12 +17,9 @@ import httpx
 
 from app.config import SandboxSettings
 from app.repo_inspector import is_safe_repo_path
+from app.sandbox_http import SandboxHttpClient, SandboxUnavailableError
 from app.schemas import PatchMetadata
 from app.task_planner import DEFAULT_PROTECTED_PATHS
-
-
-class SandboxUnavailableError(Exception):
-    """Fail closed when no isolated sandbox runner is configured or reachable."""
 
 
 class ScopeViolationError(Exception):
@@ -102,32 +99,23 @@ class HttpSandboxCodingAgent:
         http_client: httpx.AsyncClient | None = None,
     ) -> None:
         self.name = name
-        self._runner_url = runner_url.rstrip("/")
-        self._runner_token = runner_token
-        self._timeout = timeout_seconds
-        self._http_client = http_client
+        self._client = SandboxHttpClient(
+            runner_url=runner_url,
+            runner_token=runner_token,
+            timeout_seconds=timeout_seconds,
+            http_client=http_client,
+        )
 
-    def _headers(self) -> dict[str, str]:
-        headers = {"Content-Type": "application/json"}
-        if self._runner_token:
-            headers["Authorization"] = f"Bearer {self._runner_token}"
-        return headers
-
-    async def _request(self, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
-        url = f"{self._runner_url}{path}"
-        if self._http_client is not None:
-            response = await self._http_client.request(
-                method, url, headers=self._headers(), **kwargs
-            )
-        else:
-            async with httpx.AsyncClient(timeout=self._timeout) as client:
-                response = await client.request(method, url, headers=self._headers(), **kwargs)
-        if response.status_code >= 500:
-            raise SandboxUnavailableError(
-                f"Isolated sandbox runner error ({response.status_code})."
-            )
-        response.raise_for_status()
-        return dict(response.json())
+    def _to_status(self, data: dict[str, Any]) -> AgentRunStatus:
+        return AgentRunStatus(
+            run_id=str(data["run_id"]),
+            provider=self.name,
+            status=str(data["status"]),
+            used_tokens=int(data.get("used_tokens", 0)),
+            used_seconds=int(data.get("used_seconds", 0)),
+            used_cost_usd=float(data.get("used_cost_usd", 0.0)),
+            error_detail=data.get("error_detail"),
+        )
 
     async def start_task(self, task: CodingAgentTaskInput) -> AgentRunStatus:
         payload = {
@@ -143,31 +131,17 @@ class HttpSandboxCodingAgent:
             "max_tokens": task.max_tokens,
             "max_wall_seconds": task.max_wall_seconds,
         }
-        data = await self._request("POST", "/api/v1/sandbox/agent-runs", json=payload)
-        return AgentRunStatus(
-            run_id=str(data["run_id"]),
-            provider=self.name,
-            status=str(data["status"]),
-            used_tokens=int(data.get("used_tokens", 0)),
-            used_seconds=int(data.get("used_seconds", 0)),
-            used_cost_usd=float(data.get("used_cost_usd", 0.0)),
-            error_detail=data.get("error_detail"),
+        return self._to_status(
+            await self._client.request("POST", "/api/v1/sandbox/agent-runs", json=payload)
         )
 
     async def get_status(self, run_id: str) -> AgentRunStatus:
-        data = await self._request("GET", f"/api/v1/sandbox/agent-runs/{run_id}")
-        return AgentRunStatus(
-            run_id=str(data["run_id"]),
-            provider=self.name,
-            status=str(data["status"]),
-            used_tokens=int(data.get("used_tokens", 0)),
-            used_seconds=int(data.get("used_seconds", 0)),
-            used_cost_usd=float(data.get("used_cost_usd", 0.0)),
-            error_detail=data.get("error_detail"),
+        return self._to_status(
+            await self._client.request("GET", f"/api/v1/sandbox/agent-runs/{run_id}")
         )
 
     async def stream_events(self, run_id: str) -> AsyncIterator[AgentEvent]:
-        data = await self._request("GET", f"/api/v1/sandbox/agent-runs/{run_id}/events")
+        data = await self._client.request("GET", f"/api/v1/sandbox/agent-runs/{run_id}/events")
         for item in data.get("events", []):
             yield AgentEvent(
                 kind=str(item.get("kind", "log")),
@@ -177,19 +151,12 @@ class HttpSandboxCodingAgent:
             )
 
     async def cancel(self, run_id: str) -> AgentRunStatus:
-        data = await self._request("POST", f"/api/v1/sandbox/agent-runs/{run_id}/cancel")
-        return AgentRunStatus(
-            run_id=str(data["run_id"]),
-            provider=self.name,
-            status=str(data["status"]),
-            used_tokens=int(data.get("used_tokens", 0)),
-            used_seconds=int(data.get("used_seconds", 0)),
-            used_cost_usd=float(data.get("used_cost_usd", 0.0)),
-            error_detail=data.get("error_detail"),
+        return self._to_status(
+            await self._client.request("POST", f"/api/v1/sandbox/agent-runs/{run_id}/cancel")
         )
 
     async def collect_result(self, run_id: str) -> AgentPatchResult:
-        data = await self._request("GET", f"/api/v1/sandbox/agent-runs/{run_id}/result")
+        data = await self._client.request("GET", f"/api/v1/sandbox/agent-runs/{run_id}/result")
         events = [
             AgentEvent(
                 kind=str(ev.get("kind", "log")),

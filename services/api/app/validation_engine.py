@@ -158,8 +158,9 @@ async def validate_task_patch(
             diff_text=diff_text,
         )
         run_out = await runner.run_validation_commands(workspace.id, commands=commands)
-        for item in run_out.get("checks", []):
-            checks.append(ValidationCheckResult.model_validate(item))
+        checks.extend(
+            ValidationCheckResult.model_validate(item) for item in run_out.get("checks", [])
+        )
         raw_usage = run_out.get("resource_usage") or {}
         usage = SandboxResourceUsage.model_validate(raw_usage)
         logs_excerpt = str(run_out.get("logs_excerpt", ""))
@@ -180,9 +181,11 @@ async def validate_task_patch(
             logs_excerpt=logs_excerpt,
         )
 
-    for chk in checks:
-        if chk.status in {"failed", "error"}:
-            blocking_issues.append(f"Check '{chk.command}' failed (exit code {chk.exit_code}).")
+    blocking_issues.extend(
+        f"Check '{chk.command}' failed (exit code {chk.exit_code})."
+        for chk in checks
+        if chk.status in {"failed", "error"}
+    )
     if not cleanup_verified:
         blocking_issues.append("Sandbox workspace cleanup could not be verified.")
 
