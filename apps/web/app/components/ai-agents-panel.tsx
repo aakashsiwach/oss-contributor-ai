@@ -9,6 +9,7 @@ type ProviderStatus = {
   configured: boolean;
   enabled: boolean;
   selected_model: string;
+  priority: number;
   key_hint?: string | null;
   last_validation_status: string;
   last_validated_at?: string | null;
@@ -23,6 +24,7 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
   const [apiKey, setApiKey] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [model, setModel] = useState("openai/gpt-4o-mini");
+  const [priority, setPriority] = useState(0);
   const [catalog, setCatalog] = useState<CatalogItem[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -61,6 +63,7 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
         api_key: provider === "openrouter" ? apiKey || undefined : undefined,
         base_url: provider === "ollama" ? baseUrl : undefined,
         selected_model: model,
+        priority,
         enabled: true,
       };
       const saved = await fetch(apiBaseUrl + "/api/v1/ai/providers/" + provider, {
@@ -108,6 +111,14 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
               {catalog.map(item => <option key={item.id} value={item.id}>{item.name}{item.free === true ? " · free" : item.free === false ? " · paid" : ""}</option>)}
             </select> : <input value={model} onChange={e => setModel(e.target.value)} placeholder="provider/model-id" />}
           </label>
+          <label className="control-group">Routing priority
+            <select value={priority} onChange={e => setPriority(Number(e.target.value))}>
+              <option value={0}>Primary (0)</option>
+              <option value={50}>Secondary (50)</option>
+              <option value={100}>Fallback (100)</option>
+              <option value={200}>Last resort (200)</option>
+            </select>
+          </label>
           <button className="search-button" type="button" disabled={busy || (provider === "openrouter" && !apiKey && !items.some(x => x.provider === provider && x.configured))} onClick={() => void saveAndValidate()}>{busy ? "Working…" : "Save & test connection"}</button>
         </div>
         <p className="hint">The catalog is fetched from your connected provider. Free/paid labels appear only when the provider supplies pricing metadata. Enabled providers are used in the server fallback order.</p>
@@ -115,7 +126,7 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
       </div>
       <div className="results-list">
         {items.map(item => <article className="result-card" key={item.provider}>
-          <div className="result-title"><div><strong>{item.provider}</strong><p>{item.selected_model} · {item.enabled ? "Enabled" : "Disabled"} · {item.last_validation_status}</p></div>
+          <div className="result-title"><div><strong>{item.provider}</strong><p>{item.selected_model} · {item.enabled ? "Enabled" : "Disabled"} · Priority {item.priority} · {item.last_validation_status}</p></div>
             <button className="remove-button" type="button" disabled={busy} onClick={() => void remove(item.provider)}>Disconnect</button></div>
           {item.key_hint ? <p>Key ending in ••••{item.key_hint}</p> : null}
           {item.base_url ? <p>{item.base_url}</p> : null}
