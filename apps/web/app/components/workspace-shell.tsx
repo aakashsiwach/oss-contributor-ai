@@ -20,8 +20,8 @@ const workspaceTabs = [
   { href: "#discover", label: "Discover" },
   { href: "#saved", label: "Saved" },
   { href: "#contexts", label: "Contexts" },
-  { href: "#tasks", label: "Tasks" },
-  { href: "#operations", label: "Operations" },
+  { href: "#tasks", label: "Tasks & PRs" },
+  { href: "#operations", label: "Operations & Settings" },
 ];
 
 export default function WorkspaceShell() {
