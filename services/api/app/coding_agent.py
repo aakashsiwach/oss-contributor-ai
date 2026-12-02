@@ -318,7 +318,7 @@ def select_coding_agent(
         settings.effective_provider == "vercel"
         and not has_external_openhands
         and model_settings is not None
-        and model_settings.active_provider != "deterministic-evidence"
+        and (model_provider is not None or model_settings.active_provider != "deterministic-evidence")
     ):
         return VercelSandboxCodingAgent(
             name=chosen,
