@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 
 type GitHubRepo = {
   id: number;
-  full_
+  full_name: string;
   description: string | null;
   html_url: string;
   private: boolean;
