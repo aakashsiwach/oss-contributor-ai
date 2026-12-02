@@ -90,6 +90,7 @@ export default function GitHubConnectionStatus({
       <div className="auth-status">
         <span className="status">
           <span className="dot" /> Stage 1 · Public discovery
+          <span className="sr-only">GitHub auth status</span>
         </span>
         <button
           type="button"
