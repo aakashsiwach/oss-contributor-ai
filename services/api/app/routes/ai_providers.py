@@ -186,7 +186,11 @@ async def validate_provider(
                 safe_url = _validate_base_url("ollama", row.base_url)
                 response = await client.get(f"{safe_url}/api/tags")
             response.raise_for_status()
+            if len(response.content) > 2_000_000:
+                raise HTTPException(502, "Provider validation response exceeded the size limit.")
             provider_payload = response.json()
+            if not isinstance(provider_payload, dict):
+                raise HTTPException(502, "Provider validation returned an invalid catalog.")
             if provider == "openrouter":
                 available_models = {
                     str(item.get("id", ""))
