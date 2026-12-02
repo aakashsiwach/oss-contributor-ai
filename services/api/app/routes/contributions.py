@@ -12,7 +12,7 @@ from app.auth import OpportunityOwner, auth_common_responses, get_opportunity_ow
 from app.db import get_db_session
 from app.github_client import GitHubAPIError, GitHubClient
 from app.routes.auth import get_token_cipher
-from app.routes.github import get_github_client
+from app.user_github_client import get_user_github_client
 from app.schemas import (
     CreatePullRequestRequest,
     ErrorResponse,
@@ -143,7 +143,7 @@ async def sync_pull_request(
     pr_id: uuid.UUID,
     session: DbSession,
     owner: Owner,
-    client: Annotated[GitHubClient, Depends(get_github_client)],
+    request: Request,
 ) -> PullRequestResponse:
     from sqlalchemy import select
 
@@ -161,6 +161,7 @@ async def sync_pull_request(
 
     task = task_store.get_task(session, pr_record.task_id, owner_id=owner.user_id)
     try:
+        client = get_user_github_client(request, session, owner.user_id)
         return await github_pr_service.sync_pull_request_status(
             session,
             pr_record=pr_record,
