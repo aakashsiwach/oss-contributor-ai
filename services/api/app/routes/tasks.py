@@ -337,11 +337,31 @@ async def plan_task(
         used_cost = float(usage.get("cost_usd") or 0.0)
         route_info = user_router.last_route
         latency_seconds = ((route_info.latency_ms + 999) // 1000) if route_info else 0
+        budget.used_tokens += used_tokens
+        budget.used_cost_usd += used_cost
+        budget.used_seconds += latency_seconds
+        task.budget = budget.model_dump(mode="json")
         if (
-            budget.used_tokens + used_tokens > budget.max_tokens
-            or budget.used_cost_usd + used_cost > budget.max_cost_usd
-            or budget.used_seconds + latency_seconds > budget.max_wall_seconds
+            budget.used_tokens > budget.max_tokens
+            or budget.used_cost_usd > budget.max_cost_usd
+            or budget.used_seconds > budget.max_wall_seconds
         ):
+            record_audit_event(
+                session,
+                task=task,
+                event_type="model_budget_exceeded",
+                from_state=task.state,
+                to_state=task.state,
+                actor=actor,
+                user_id=owner.user_id,
+                details={
+                    "provider": route_info.provider if route_info else user_router.name,
+                    "model": route_info.model if route_info else None,
+                    "latency_ms": route_info.latency_ms if route_info else None,
+                    "total_tokens": used_tokens,
+                    "cost_usd": used_cost,
+                },
+            )
             transition_task_state(
                 session,
                 task,
@@ -349,17 +369,13 @@ async def plan_task(
                 event_type="model_budget_exceeded",
                 actor=actor,
                 user_id=owner.user_id,
-                error_detail="Model usage exceeded the task's configured token or cost budget.",
+                error_detail="Model usage exceeded the task's configured token, time or cost budget.",
             )
             session.commit()
             raise HTTPException(
                 429,
-                "Model usage exceeded the task's configured token or cost budget.",
+                "Model usage exceeded the task's configured token, time or cost budget.",
             )
-        budget.used_tokens += used_tokens
-        budget.used_cost_usd += used_cost
-        budget.used_seconds += latency_seconds
-        task.budget = budget.model_dump(mode="json")
         record_audit_event(
             session,
             task=task,
@@ -556,14 +572,45 @@ async def execute_task(
         task.run_id = run_status.run_id
         session.commit()
         result = await agent.collect_result(run_status.run_id)
+        budget.used_tokens += result.used_tokens
+        budget.used_seconds += result.used_seconds
+        budget.used_cost_usd += result.used_cost_usd
+        task.budget = budget.model_dump(mode="json")
         if (
             result.used_tokens > agent_input.max_tokens
             or result.used_seconds > agent_input.max_wall_seconds
-            or budget.used_tokens + result.used_tokens > budget.max_tokens
-            or budget.used_cost_usd + result.used_cost_usd > budget.max_cost_usd
+            or budget.used_tokens > budget.max_tokens
+            or budget.used_seconds > budget.max_wall_seconds
+            or budget.used_cost_usd > budget.max_cost_usd
         ):
-            raise ScopeViolationError(
-                "Agent run exceeded configured token or wall-clock execution budget."
+            transition_task_state(
+                session,
+                task,
+                "failed",
+                event_type="model_budget_exceeded",
+                actor=actor,
+                user_id=owner.user_id,
+                error_detail="Agent run exceeded the task's configured token, time or cost budget.",
+            )
+            record_audit_event(
+                session,
+                task=task,
+                event_type="model_budget_exceeded",
+                from_state=task.state,
+                to_state=task.state,
+                actor=actor,
+                user_id=owner.user_id,
+                details={
+                    "provider": result.provider,
+                    "used_tokens": result.used_tokens,
+                    "used_seconds": result.used_seconds,
+                    "used_cost_usd": result.used_cost_usd,
+                },
+            )
+            session.commit()
+            raise HTTPException(
+                429,
+                "Agent run exceeded the task's configured token, time or cost budget.",
             )
         patch = parse_and_validate_patch(
             result.diff_text,
@@ -610,9 +657,6 @@ async def execute_task(
             detail="Isolated coding agent runner failed during execution.",
         ) from exc
 
-    budget.used_tokens += result.used_tokens
-    budget.used_seconds += result.used_seconds
-    budget.used_cost_usd += result.used_cost_usd
     task.budget = budget.model_dump(mode="json")
     task.patch_metadata = patch.model_dump(mode="json")
     for ev in result.events[:20]:
