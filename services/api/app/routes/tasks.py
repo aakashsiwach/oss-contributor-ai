@@ -481,6 +481,12 @@ async def execute_task(
                     409,
                     "User-scoped model routing currently requires the Vercel Sandbox coding adapter.",
                 )
+            requested_agent = payload.agent if payload else settings.sandbox.default_agent
+            if requested_agent == "openhands" and settings.sandbox.openhands_runtime_url:
+                raise HTTPException(
+                    409,
+                    "The configured external OpenHands runtime does not support user-scoped model routing.",
+                )
             coding_provider = FallbackModelProvider(
                 targets,
                 max_attempts=1,
