@@ -73,6 +73,8 @@ class User(Base):
     github_user_id: Mapped[int] = mapped_column(BigInteger, unique=True)
     github_login: Mapped[str] = mapped_column(String(100))
     avatar_url: Mapped[str | None] = mapped_column(String(500))
+    access_status: Mapped[str] = mapped_column(String(20), default="pending", server_default="pending")
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = _updated_at()
 
