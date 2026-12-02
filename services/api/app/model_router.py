@@ -135,7 +135,7 @@ def load_user_model_targets(
                 api_key=key,
                 model_name=row.selected_model,
                 timeout_seconds=timeout_seconds,
-                max_output_tokens=max_output_tokens
+                max_output_tokens=max_output_tokens,
             )
         elif row.provider == "ollama" and row.base_url:
             try:
@@ -187,7 +187,14 @@ class FallbackModelProvider:
             max_total_seconds=self._max_total_seconds,
         )
         self.name = f"{result.provider}:{result.model}"
-        target = next((item for item in self._targets if item.provider == result.provider and item.model == result.model), None)
+        target = next(
+            (
+                item
+                for item in self._targets
+                if item.provider == result.provider and item.model == result.model
+            ),
+            None,
+        )
         usage = getattr(target.adapter, "last_usage", {}) if target is not None else {}
         self.last_usage = dict(usage or {})
         self.last_route = result
