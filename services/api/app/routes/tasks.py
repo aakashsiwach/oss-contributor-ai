@@ -23,7 +23,7 @@ from app.coding_agent import (
     select_coding_agent,
 )
 from app.db import get_db_session
-from app.github_client import GitHubAPIError, GitHubClient
+from app.github_client import GitHubAPIError
 from app.qualifier import qualify_github_target
 from app.user_github_client import get_user_github_client
 from app.sandbox_quota import SandboxQuotaExceededError, enforce_sandbox_quota
