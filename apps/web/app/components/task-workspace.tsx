@@ -16,6 +16,7 @@ export type TaskWorkspaceProps = {
   creating: boolean;
   planningTaskId: string | null;
   executingTaskId?: string | null;
+  validatingTaskId?: string | null;
   retryingTaskId?: string | null;
   cancellingTaskId: string | null;
   error: string;
@@ -31,6 +32,7 @@ export type TaskWorkspaceProps = {
   }) => void;
   onGeneratePlan: (taskId: string) => void;
   onExecuteTask?: (taskId: string) => void;
+  onValidateTask?: (taskId: string) => void;
   onRetryTask?: (taskId: string) => void;
   onCancelTask: (taskId: string) => void;
   onRefreshTasks: () => void;
@@ -44,6 +46,7 @@ export default function TaskWorkspace({
   creating,
   planningTaskId,
   executingTaskId,
+  validatingTaskId,
   retryingTaskId,
   cancellingTaskId,
   error,
@@ -51,6 +54,7 @@ export default function TaskWorkspace({
   onCreateTask,
   onGeneratePlan,
   onExecuteTask,
+  onValidateTask,
   onRetryTask,
   onCancelTask,
   onRefreshTasks,
@@ -92,12 +96,16 @@ export default function TaskWorkspace({
   const isTerminal = activeTask ? TERMINAL_TASK_STATES.has(activeTask.state) : false;
   const isPlanning = activeTask ? planningTaskId === activeTask.id : false;
   const isExecuting = activeTask ? executingTaskId === activeTask.id : false;
+  const isValidating = activeTask ? validatingTaskId === activeTask.id : false;
   const isRetrying = activeTask ? retryingTaskId === activeTask.id : false;
   const isCancelling = activeTask ? cancellingTaskId === activeTask.id : false;
   const canExecute =
     Boolean(onExecuteTask) &&
     activeTask?.state === "awaiting_execution" &&
     plan?.recommended_action !== "reject";
+  const canValidate =
+    Boolean(onValidateTask) &&
+    activeTask?.state === "validating";
   const canRetry =
     Boolean(onRetryTask) &&
     Boolean(
@@ -263,6 +271,16 @@ export default function TaskWorkspace({
                   {isExecuting ? "Running agent…" : "Run coding agent"}
                 </button>
               )}
+              {canValidate && (
+                <button
+                  type="button"
+                  className="save-button"
+                  disabled={isValidating}
+                  onClick={() => onValidateTask?.(activeTask.id)}
+                >
+                  {isValidating ? "Validating in sandbox…" : "Run Stage 5 validation"}
+                </button>
+              )}
               {canRetry && (
                 <button
                   type="button"
@@ -298,6 +316,38 @@ export default function TaskWorkspace({
                 {activeTask.patch_metadata.changed_files.join(", ")}
               </p>
               <pre className="untrusted-pre">{activeTask.patch_metadata.diff_text}</pre>
+            </div>
+          )}
+
+          {activeTask.validation_results && (
+            <div className="context-box">
+              <h4>
+                Stage 5 validation report:{" "}
+                <strong>{activeTask.validation_results.overall_status}</strong>
+              </h4>
+              <p className="doc-meta">
+                Workspace cleanup verified:{" "}
+                <strong>{activeTask.validation_results.cleanup_verified ? "yes" : "no"}</strong> ·
+                CPU {activeTask.validation_results.resource_usage.cpu_ms}ms · Peak RAM{" "}
+                {activeTask.validation_results.resource_usage.peak_memory_mb}MB · Disk{" "}
+                {activeTask.validation_results.resource_usage.disk_mb}MB
+              </p>
+              {activeTask.validation_results.blocking_issues.length > 0 && (
+                <div className="state-banner error" role="alert">
+                  <p>{activeTask.validation_results.blocking_issues.join(" · ")}</p>
+                </div>
+              )}
+              {activeTask.validation_results.checks.length > 0 && (
+                <ul>
+                  {activeTask.validation_results.checks.map((chk) => (
+                    <li key={`${chk.command}-${chk.status}`}>
+                      <code>{chk.command}</code> — <strong>{chk.status}</strong> (exit{" "}
+                      {chk.exit_code ?? "n/a"}, pass {chk.passed_count} / fail{" "}
+                      {chk.failed_count} / skip {chk.skipped_count}, {chk.duration_ms}ms)
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           )}
 

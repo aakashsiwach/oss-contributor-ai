@@ -1,0 +1,209 @@
+"""Stage 5 automated validation, secret scanning, and patch quality engine."""
+
+import re
+from datetime import UTC, datetime
+from typing import Any
+
+import httpx
+from sqlalchemy.orm import Session
+
+from app.coding_agent import ScopeViolationError, parse_and_validate_patch
+from app.config import SandboxSettings
+from app.models import ContributionTask
+from app.sandbox_manager import (
+    SandboxRunnerClient,
+    create_workspace_record,
+    finalize_workspace_record,
+)
+from app.schemas import (
+    SandboxResourceUsage,
+    SecretFinding,
+    StructuredTaskPlan,
+    TaskScopeControls,
+    ValidationCheckResult,
+    ValidationReport,
+)
+
+_SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("github_token", re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b")),
+    ("github_fine_grained_pat", re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b")),
+    ("aws_access_key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
+    ("private_key_header", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA |)?PRIVATE KEY-----")),
+    ("google_api_key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
+)
+
+
+def scan_diff_for_secrets(diff_text: str) -> list[SecretFinding]:
+    """Scan added lines in a unified diff for accidental secret leakage."""
+    findings: list[SecretFinding] = []
+    current_file = "<unknown>"
+    line_num = 0
+    for raw_line in diff_text.splitlines():
+        if raw_line.startswith("+++ "):
+            current_file = raw_line[4:].strip().removeprefix("b/").removeprefix("a/")
+            continue
+        if not raw_line.startswith("+") or raw_line.startswith("+++ "):
+            continue
+        line_num += 1
+        added_content = raw_line[1:]
+        for pattern_name, pattern in _SECRET_PATTERNS:
+            if pattern.search(added_content):
+                findings.append(
+                    SecretFinding(
+                        pattern_name=pattern_name,
+                        file_path=current_file,
+                        line_number=max(line_num, 1),
+                        detail=f"Added line matches '{pattern_name}' secret pattern.",
+                    )
+                )
+    return findings
+
+
+def evaluate_patch_quality(
+    *,
+    diff_text: str,
+    allowed_paths: list[str],
+    protected_paths: list[str],
+) -> tuple[list[str], list[str], str]:
+    """Verify scope, detect deleted tests / missing test additions, return patch SHA-256."""
+    scope_findings: list[str] = []
+    warnings: list[str] = []
+    sha256 = ""
+
+    try:
+        meta = parse_and_validate_patch(
+            diff_text,
+            allowed_paths=allowed_paths,
+            protected_paths=protected_paths,
+        )
+        sha256 = meta.patch_sha256
+    except ScopeViolationError as exc:
+        scope_findings.append(str(exc))
+        return scope_findings, warnings, sha256
+
+    has_test_edit = any("test" in path.lower() for path in meta.changed_files)
+    if not has_test_edit:
+        warnings.append(
+            "No test files modified in patch; verify whether a regression test is required."
+        )
+
+    deleted_tests = 0
+    for line in diff_text.splitlines():
+        if line.startswith("--- ") and "test" in line.lower():
+            deleted_tests += 1
+        elif line.startswith(("-def test_", "-test(")):
+            warnings.append("Existing test case appears modified or deleted; inspect carefully.")
+            break
+    if deleted_tests and not has_test_edit:
+        scope_findings.append("Tests appear removed without replacement coverage.")
+
+    if meta.added_lines + meta.deleted_lines > 400:
+        warnings.append(
+            f"Large diff ({meta.added_lines} added / {meta.deleted_lines} deleted lines); inspect for formatting churn."
+        )
+
+    return scope_findings, warnings, sha256
+
+
+async def validate_task_patch(
+    *,
+    session: Session,
+    task: ContributionTask,
+    owner_id: Any,
+    sandbox_settings: SandboxSettings,
+    http_client: httpx.AsyncClient | None = None,
+) -> ValidationReport:
+    """Run static secret/scope checks plus isolated Stage 5 sandbox test validation."""
+    patch = task.patch_metadata or {}
+    diff_text = str(patch.get("diff_text", ""))
+    if not diff_text:
+        raise ValueError("Task has no generated patch to validate.")
+
+    scope = TaskScopeControls.model_validate(task.scope_controls)
+    plan = StructuredTaskPlan.model_validate(task.execution_plan) if task.execution_plan else None
+    allowed_paths = scope.allowed_paths or (plan.files_likely_to_change if plan else [])
+    protected_paths = plan.files_must_not_change if plan else []
+    commands = plan.validation_commands if plan else scope.required_validation_checks
+
+    secret_findings = scan_diff_for_secrets(diff_text)
+    scope_findings, quality_warnings, sha256 = evaluate_patch_quality(
+        diff_text=diff_text,
+        allowed_paths=allowed_paths,
+        protected_paths=protected_paths,
+    )
+    if not sha256:
+        sha256 = str(patch.get("patch_sha256", ""))
+
+    blocking_issues: list[str] = []
+    if secret_findings:
+        blocking_issues.append(
+            f"Secret scanner flagged {len(secret_findings)} potential credential match(es)."
+        )
+    if scope_findings:
+        blocking_issues.extend(scope_findings)
+
+    runner = SandboxRunnerClient(sandbox_settings, http_client=http_client)
+    workspace = create_workspace_record(session, task=task, owner_id=owner_id)
+    checks: list[ValidationCheckResult] = []
+    cleanup_verified = False
+    usage = SandboxResourceUsage()
+    logs_excerpt = ""
+
+    try:
+        await runner.create_workspace(
+            workspace_id=workspace.id,
+            task_id=task.id,
+            repository_full_name=task.repository_full_name,
+            pinned_commit_sha=task.pinned_commit_sha,
+            diff_text=diff_text,
+        )
+        run_out = await runner.run_validation_commands(workspace.id, commands=commands)
+        for item in run_out.get("checks", []):
+            checks.append(ValidationCheckResult.model_validate(item))
+        raw_usage = run_out.get("resource_usage") or {}
+        usage = SandboxResourceUsage.model_validate(raw_usage)
+        logs_excerpt = str(run_out.get("logs_excerpt", ""))
+    finally:
+        try:
+            destroy_out = await runner.destroy_workspace(workspace.id)
+            cleanup_verified = bool(destroy_out.get("cleanup_verified", True))
+        except (httpx.HTTPError, ValueError):
+            cleanup_verified = False
+        failed_checks = [c for c in checks if c.status in {"failed", "error"}]
+        finalize_workspace_record(
+            session,
+            workspace,
+            status="failed" if failed_checks else "completed",
+            cleanup_verified=cleanup_verified,
+            exit_code=failed_checks[0].exit_code if failed_checks else 0,
+            resource_usage=usage.model_dump(mode="json"),
+            logs_excerpt=logs_excerpt,
+        )
+
+    for chk in checks:
+        if chk.status in {"failed", "error"}:
+            blocking_issues.append(f"Check '{chk.command}' failed (exit code {chk.exit_code}).")
+    if not cleanup_verified:
+        blocking_issues.append("Sandbox workspace cleanup could not be verified.")
+
+    if blocking_issues:
+        overall = "failed"
+    elif not checks or any(chk.status == "skipped" for chk in checks):
+        # Never claim passed when no commands ran or checks were skipped.
+        overall = "incomplete"
+    else:
+        overall = "passed"
+
+    return ValidationReport(
+        overall_status=overall,
+        patch_sha256=sha256,
+        checks=checks,
+        secret_findings=secret_findings,
+        scope_findings=scope_findings,
+        quality_warnings=quality_warnings,
+        blocking_issues=blocking_issues,
+        workspace_id=workspace.id,
+        cleanup_verified=cleanup_verified,
+        resource_usage=usage,
+        validated_at=datetime.now(UTC),
+    )

@@ -535,6 +535,28 @@ test("API client creates, lists, plans, and cancels Stage 4 bounded tasks", asyn
           { status: 200 },
         );
       }
+      if (method === "POST" && url.endsWith("/api/v1/tasks/task-1/validate")) {
+        return new Response(
+          JSON.stringify({
+            ...sampleTask,
+            state: "awaiting_review",
+            validation_results: {
+              overall_status: "passed",
+              patch_sha256: "abc123",
+              checks: [],
+              secret_findings: [],
+              scope_findings: [],
+              quality_warnings: [],
+              blocking_issues: [],
+              workspace_id: "ws-1",
+              cleanup_verified: true,
+              resource_usage: { cpu_ms: 100, peak_memory_mb: 64, disk_mb: 2, wall_seconds: 1 },
+              validated_at: "2026-12-02T00:00:00Z",
+            },
+          }),
+          { status: 200 },
+        );
+      }
       if (method === "POST" && url.endsWith("/api/v1/tasks/task-1/retry")) {
         return new Response(
           JSON.stringify({ ...sampleTask, state: "planning", retry_count: 1 }),
@@ -557,6 +579,9 @@ test("API client creates, lists, plans, and cancels Stage 4 bounded tasks", asyn
   const executed = await client.executeTask("task-1", "mini-swe-agent");
   assert.equal(executed.state, "validating");
   assert.equal(executed.patch_metadata?.patch_sha256, "abc123");
+  const validated = await client.validateTask("task-1");
+  assert.equal(validated.state, "awaiting_review");
+  assert.equal(validated.validation_results?.overall_status, "passed");
   const retried = await client.retryTask("task-1");
   assert.equal(retried.retry_count, 1);
   const cancelled = await client.cancelTask("task-1");

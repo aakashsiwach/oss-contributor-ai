@@ -126,6 +126,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
   const [creatingTask, setCreatingTask] = useState<boolean>(false);
   const [planningTaskId, setPlanningTaskId] = useState<string | null>(null);
   const [executingTaskId, setExecutingTaskId] = useState<string | null>(null);
+  const [validatingTaskId, setValidatingTaskId] = useState<string | null>(null);
   const [retryingTaskId, setRetryingTaskId] = useState<string | null>(null);
   const [cancellingTaskId, setCancellingTaskId] = useState<string | null>(null);
   const [taskError, setTaskError] = useState<string>("");
@@ -942,6 +943,32 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
     }
   }
 
+  async function handleValidateTask(taskId: string) {
+    if (validatingTaskId === taskId) {
+      return;
+    }
+    setValidatingTaskId(taskId);
+    setTaskError("");
+    try {
+      const updated = await apiClient.validateTask(taskId);
+      setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+      setActiveTask(updated);
+      pushToast({
+        kind: updated.validation_results?.overall_status === "passed" ? "success" : "error",
+        message: `Sandbox validation finished (${updated.validation_results?.overall_status ?? updated.state}).`,
+      });
+    } catch (err) {
+      if (err instanceof ApiClientError && err.isUnauthorized) {
+        onUnauthorized?.();
+      }
+      const msg = err instanceof Error ? err.message : "Sandbox validation failed.";
+      setTaskError(msg);
+      pushToast({ kind: "error", message: msg });
+    } finally {
+      setValidatingTaskId(null);
+    }
+  }
+
   async function handleRetryTask(taskId: string) {
     if (retryingTaskId === taskId) {
       return;
@@ -1656,6 +1683,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
         creating={creatingTask}
         planningTaskId={planningTaskId}
         executingTaskId={executingTaskId}
+        validatingTaskId={validatingTaskId}
         retryingTaskId={retryingTaskId}
         cancellingTaskId={cancellingTaskId}
         error={taskError}
@@ -1663,6 +1691,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
         onCreateTask={(input) => void handleCreateTask(input)}
         onGeneratePlan={(id) => void handleGeneratePlan(id)}
         onExecuteTask={(id) => void handleExecuteTask(id)}
+        onValidateTask={(id) => void handleValidateTask(id)}
         onRetryTask={(id) => void handleRetryTask(id)}
         onCancelTask={(id) => void handleCancelTask(id)}
         onRefreshTasks={() => void loadTasks()}

@@ -308,3 +308,42 @@ class TaskAuditEvent(Base):
         server_default=text("'{}'"),
     )
     created_at: Mapped[datetime] = _created_at()
+
+
+class SandboxWorkspace(Base):
+    """Persisted Stage 5 disposable sandbox workspace lifecycle & resource record."""
+
+    __tablename__ = "sandbox_workspaces"
+    __table_args__ = (
+        Index(None, "task_id"),
+        Index(None, "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    task_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("contribution_tasks.id", ondelete="CASCADE")
+    )
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=True
+    )
+    repository_full_name: Mapped[str] = mapped_column(String(150))
+    pinned_commit_sha: Mapped[str] = mapped_column(String(64))
+    runtime_profile: Mapped[str] = mapped_column(String(64), default="runsc")
+    status: Mapped[str] = mapped_column(String(32), default="created")
+    cleanup_status: Mapped[str] = mapped_column(String(32), default="pending")
+    limits: Mapped[dict] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"),
+        default=dict,
+        server_default=text("'{}'"),
+    )
+    resource_usage: Mapped[dict] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"),
+        default=dict,
+        server_default=text("'{}'"),
+    )
+    exit_code: Mapped[int | None] = mapped_column(Integer)
+    logs_excerpt: Mapped[str | None] = mapped_column(Text)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    destroyed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _updated_at()

@@ -2,7 +2,11 @@
 
 > This document is the source of truth for what OSS Contributor AI is intended to become, how the pieces fit together, and the order in which we will build them.
 
-**Current status (2 December 2026):** `main` (`ac9cd20`) has Stage 1 discovery/persistence (`services/api/`), reliability hardening (PR #11), Stage 0 ADRs & threat model + Postgres CI (PR #12), Stage 1 qualification + Stage 2 zero-execution inspection + Stage 3 OSV advisories (PR #10), and the Next.js dashboard (`apps/web/`). Unit 1 (`feat/stage-1-auth-integration`) fixes `main`'s `ruff format` CI failure, integrates Claude's unmerged GitHub App OAuth + server-side sessions + per-user ownership (`C-AUTH-1`, resolving the `0002`/`0003` Alembic migration collision across `saved_opportunities` and `repo_contexts`), and wires `apps/web` (`next.config.ts` `/api/*` proxy rewrite, `credentials: "include"`, `X-Requested-With`, session/logout/401/403/`auth_error` handling). GitHub OAuth in live production remains blocked pending owner GitHub App credentials (`B-2`). Stage checkboxes below reflect verified, merged work on `main`.
+**Current status (2 December 2026 — Independent QA Verification: NO-GO for Stage 6–9 Production):**
+- `main` (`ac9cd20`) has Stage 1 discovery/persistence, reliability hardening (PR #11), Stage 0 ADRs/threat model + Postgres CI (PR #12), and Stage 1 qualification / Stage 2 zero-execution inspection / Stage 3 OSV lookup (PR #10), **but fails CI run `46743131048` on `ruff format --check` (`app/main.py:21`)**.
+- Production (`https://oss-contributor-ai-api-docker.onrender.com/openapi.json`) serves `/health`, `/api/v1/github/repositories`, `/api/v1/github/issues`, `/api/v1/opportunities` with unauthenticated writes active (`[HIGH] Threat T1`), and does not yet expose `/qualify`, `/contexts`, `/auth`, `/tasks`, or `/sandbox`.
+- Open unmerged PRs stack Stages 1–5 incrementally: PR #14 (`feat/stage-1-auth-integration`, CI `46746633577` `success`), PR #15 (`feat/stage-4-ai-task-planning`, CI `46748485458` `success`), PR #16 (`feat/stage-4-coding-agent-adapters`, CI `46749172104` `success`), and Stage 5 `feat/stage-5-sandbox-and-validation`.
+- Stages 6–9 (human patch-hash-bound approval, draft PR workflow, background worker scheduling/metrics, Playwright E2E, backup/restore drill, observability/runbooks) remain **unimplemented**. GitHub OAuth & live sandbox execution remain blocked on owner credentials/infrastructure (`B-2`, `D-1`–`D-3`). Stage checkboxes below reflect verified, merged work on `main` only.
 
 
 ## 1. What we are building

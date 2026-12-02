@@ -29,6 +29,8 @@ def test_zero_subprocess_security_invariant() -> None:
         "task_lifecycle.py",
         "task_planner.py",
         "coding_agent.py",
+        "sandbox_manager.py",
+        "validation_engine.py",
     ):
         source = (API_APP_DIR / module_name).read_text(encoding="utf-8")
         tree = ast.parse(source)
