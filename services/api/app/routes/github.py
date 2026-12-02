@@ -54,7 +54,8 @@ SearchQuery = Annotated[
 
 def get_github_client(request: Request) -> GitHubClient:
     http_client = getattr(request.app.state, "http_client", None)
-    return GitHubClient(http_client=http_client)
+    # Discovery endpoints are public-only. Never attach the server-wide GITHUB_TOKEN: it could expose private repositories to every platform user.
+    return GitHubClient(http_client=http_client, token="")
 
 
 def _validate_pagination_window(page: int, per_page: int) -> None:
