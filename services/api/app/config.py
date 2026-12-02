@@ -173,14 +173,8 @@ def load_auth_settings() -> AuthSettings:
         cookie_samesite=samesite,
         auth_required=_parse_bool(os.getenv("AUTH_REQUIRED"), False),
         require_user_approval=_parse_bool(os.getenv("REQUIRE_USER_APPROVAL"), True),
-        admin_github_logins=tuple(
-            sorted(
-                {
-                    "aakashsiwach",
-                    *(x.strip().lower() for x in os.getenv("GITHUB_ADMIN_LOGINS", "").split(",") if x.strip()),
-                }
-            )
-        ),
+        # This deployment has one platform administrator: the repository owner.
+        admin_github_logins=("aakashsiwach",),
     )
 
 
