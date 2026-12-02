@@ -22,7 +22,7 @@ from app.repo_inspector import is_safe_repo_path
 from app.sandbox_http import SandboxHttpClient, SandboxUnavailableError
 from app.sandbox_provider import VercelSandboxProvider
 from app.schemas import PatchMetadata
-from app.task_planner import DEFAULT_PROTECTED_PATHS, select_model_provider
+from app.task_planner import DEFAULT_PROTECTED_PATHS, ModelProvider, select_model_provider
 
 
 class ScopeViolationError(Exception):
@@ -189,11 +189,12 @@ class VercelSandboxCodingAgent:
         name: str,
         sandbox_settings: SandboxSettings,
         model_settings: ModelSettings,
+        model_provider: ModelProvider | None = None,
         http_client: httpx.AsyncClient | None = None,
     ) -> None:
         self.name = name
         self._provider = VercelSandboxProvider(sandbox_settings, http_client=http_client)
-        self._model_provider = select_model_provider(model_settings)
+        self._model_provider = model_provider or select_model_provider(model_settings)
         self._results: dict[str, AgentPatchResult] = {}
 
     async def start_task(self, task: CodingAgentTaskInput) -> AgentRunStatus:
@@ -299,6 +300,7 @@ def select_coding_agent(
     *,
     requested_agent: str | None = None,
     model_settings: ModelSettings | None = None,
+    model_provider: ModelProvider | None = None,
     http_client: httpx.AsyncClient | None = None,
 ) -> CodingAgent:
     """Select the configured isolated coding-agent adapter; fail closed if unconfigured."""
@@ -322,6 +324,7 @@ def select_coding_agent(
             name=chosen,
             sandbox_settings=settings,
             model_settings=model_settings,
+            model_provider=model_provider,
             http_client=http_client,
         )
     return HttpSandboxCodingAgent(
