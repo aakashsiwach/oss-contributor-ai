@@ -86,6 +86,11 @@ test("full OSS Contributor AI end-to-end journey with live Next.js + FastAPI + m
   assert.equal(prResponse.status(), 503);
   const prError = (await prResponse.json()) as { detail?: string };
   assert.match(prError.detail ?? "", /shared server token is not permitted/i);
+  // The browser logs the expected rejected API response as a failed resource load.
+  const expected503 = consoleErrors.findIndex((message) =>
+    message.includes("status of 503 (Service Unavailable)"),
+  );
+  if (expected503 >= 0) consoleErrors.splice(expected503, 1);
 
   // Verify OperationsPanel renders Sandbox quota card & keyboard focus works
   await page.getByRole("button", { name: "Refresh metrics & jobs" }).click();
