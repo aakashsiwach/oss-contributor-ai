@@ -4,12 +4,16 @@ import { FormEvent, useEffect, useState } from "react";
 import type {
   BackgroundJob,
   MetricsSummary,
+  ReadinessSummary,
+  SandboxQuotaSummary,
   UserPreferences,
   UserPreferenceUpdatePayload,
 } from "../lib/tasks";
 
 export type OperationsPanelProps = {
   metrics: MetricsSummary | null;
+  sandboxQuota?: SandboxQuotaSummary | null;
+  readiness?: ReadinessSummary | null;
   preferences: UserPreferences | null;
   jobs: BackgroundJob[];
   loading: boolean;
@@ -24,6 +28,8 @@ export type OperationsPanelProps = {
 
 export default function OperationsPanel({
   metrics,
+  sandboxQuota,
+  readiness,
   preferences,
   jobs,
   loading,
@@ -118,9 +124,60 @@ export default function OperationsPanel({
           <div className="metric-card">
             <span>Usage (Tokens / Cost)</span>
             <strong>
-              {metrics.total_tokens_used.toLocaleString()} tok · \${metrics.total_cost_usd.toFixed(2)}
+              {metrics.total_tokens_used.toLocaleString()} tok · ${metrics.total_cost_usd.toFixed(2)}
             </strong>
           </div>
+        </div>
+      )}
+
+      {sandboxQuota && (
+        <div className="context-box" aria-label="Sandbox provider and free-tier quota">
+          <div className="saved-header" style={{ marginBottom: "0.4rem" }}>
+            <h4>
+              Isolated sandbox ({sandboxQuota.provider}) · {sandboxQuota.period_month}
+            </h4>
+            <span className="pill">
+              {sandboxQuota.configured ? "Runner configured" : "Fail-closed (unconfigured)"}
+            </span>
+          </div>
+          <p className="detail-meta">
+            Active CPU used:{" "}
+            <strong>
+              {sandboxQuota.used_cpu_ms.toLocaleString()} /{" "}
+              {sandboxQuota.monthly_cpu_limit_ms.toLocaleString()} ms
+            </strong>{" "}
+            · Runs: {sandboxQuota.total_runs_this_month}/{sandboxQuota.monthly_run_limit} · Active VMs:{" "}
+            {sandboxQuota.active_sandboxes}/{sandboxQuota.max_concurrent_sandboxes}
+          </p>
+          {sandboxQuota.circuit_breaker_tripped && sandboxQuota.circuit_breaker_reason && (
+            <p className="error-text" role="alert">
+              Free-tier circuit breaker active: {sandboxQuota.circuit_breaker_reason}
+            </p>
+          )}
+          {!sandboxQuota.circuit_breaker_tripped && sandboxQuota.soft_warning && (
+            <p className="warning-text" role="status">
+              Approaching monthly free-tier Sandbox CPU/run threshold.
+            </p>
+          )}
+          <p className="field-hint">{sandboxQuota.accounting_note}</p>
+        </div>
+      )}
+
+      {readiness && (
+        <div className="context-box" aria-label="Deployment readiness status">
+          <div className="saved-header" style={{ marginBottom: "0.4rem" }}>
+            <h4>
+              Runtime readiness · <strong>{readiness.status}</strong>
+            </h4>
+            <span className="pill">
+              {readiness.free_tier_mode ? "FREE_TIER_MODE active" : "Custom limits"}
+            </span>
+          </div>
+          <p className="detail-meta">
+            Database: <strong>{readiness.database.status}</strong> · Auth:{" "}
+            <strong>{readiness.auth.status}</strong> · Sandbox ({readiness.sandbox_provider}):{" "}
+            <strong>{readiness.sandbox.status}</strong>
+          </p>
         </div>
       )}
 

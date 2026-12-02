@@ -15,7 +15,13 @@ from app.config import Settings, load_settings
 from app.db import create_db_engine, create_session_factory
 from app.github_client import GitHubAPIError, GitHubClient
 from app.job_queue import claim_next_job, mark_job_failed, mark_job_succeeded
-from app.models import BackgroundJob, ContributionPullRequest, ContributionTask, RepoContext
+from app.models import (
+    BackgroundJob,
+    ContributionPullRequest,
+    ContributionTask,
+    RepoContext,
+    TaskApproval,
+)
 from app.search_filters import build_issue_query
 from app.task_lifecycle import TERMINAL_STATES
 
@@ -110,21 +116,29 @@ async def _run_pr_status_sync(
 def _run_retention_cleanup(session: Session, job: BackgroundJob) -> dict[str, Any]:
     pref = preferences_store.get_or_create_preferences(session, owner_id=job.user_id)
     cutoff = datetime.now(UTC) - timedelta(days=pref.retention_days)
+    approved_task_ids = select(TaskApproval.task_id)
+    pr_task_ids = select(ContributionPullRequest.task_id)
     deleted_tasks = (
         session.execute(
             delete(ContributionTask).where(
                 owned_by(ContributionTask, job.user_id),
                 ContributionTask.state.in_(list(TERMINAL_STATES)),
                 ContributionTask.updated_at < cutoff,
+                ContributionTask.id.not_in(approved_task_ids),
+                ContributionTask.id.not_in(pr_task_ids),
             )
         ).rowcount
         or 0
+    )
+    referenced_context_ids = select(ContributionTask.context_id).where(
+        ContributionTask.context_id.is_not(None)
     )
     deleted_contexts = (
         session.execute(
             delete(RepoContext).where(
                 owned_by(RepoContext, job.user_id),
                 RepoContext.updated_at < cutoff,
+                RepoContext.id.not_in(referenced_context_ids),
             )
         ).rowcount
         or 0

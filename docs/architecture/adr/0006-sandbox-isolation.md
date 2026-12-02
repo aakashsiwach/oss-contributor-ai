@@ -19,7 +19,7 @@ Stages 4–5 run untrusted code: dependency installation, tests, linters and the
 - Logs, exit codes and diffs are captured as artifacts, size-capped and secret-scanned before storage.
 
 ## Hosting implication
-Render web services cannot run gVisor or nested containers. Stage 5 requires a dedicated runner host: a VM with gVisor (e.g. a small cloud VM), a managed microVM service (e.g. Fly Machines, or an E2B-style hosted sandbox), or Kubernetes with gVisor RuntimeClass. **Owner decision needed** on platform and budget before Stage 5 deployment. Development and tests can use local Docker with the same security options for interface testing only. That is not sufficient as an isolation claim.
+Render web services cannot run gVisor or nested containers. For free-tier deployments, **[ADR-0008](0008-vercel-sandbox-control-plane.md)** adopts **Vercel Sandbox** (`@vercel/sandbox@5.1.0` ephemeral microVMs) via an authenticated control-plane adapter under `apps/web/app/vercel-sandbox/`. Self-hosted VM deployments can alternatively run a gVisor (`runsc`) worker with `SANDBOX_PROVIDER=legacy` using `services/sandbox/container_policy.py`.
 
 ## Consequences
 Isolation claims must be backed by hostile-repository tests: fork bombs, disk fill, network egress, metadata access, attempted privilege escalation. These tests are a Stage 5 exit requirement.

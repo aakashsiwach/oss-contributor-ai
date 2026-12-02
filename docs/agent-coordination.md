@@ -154,7 +154,19 @@ The product is production-ready only when all are evidenced:
 
 ## 9. Current baseline and initial work queue
 
-**Known repository baseline from prior inspection:** `main` was observed at commit `a608497ac17e34f38807bc850d2e078f3d6fce3d` (verify current HEAD before relying on it). Existing product roadmap: `docs/roadmap.md`. Production URLs previously identified:
+### 2026-12-02 — Gemini Code — Vercel Sandbox & Production Readiness Integration (`STATUS`)
+- **Context:** PRs `#14`–`#20` were verified merged into `main` (`9347fcb`). Live Render production (`https://oss-contributor-ai-api-docker.onrender.com/openapi.json`) still reflects an older pre-PR #10/#14 baseline awaiting redeploy.
+- **Delivered on `feat/vercel-sandbox-prod-readiness`:**
+  - `ADR-0008`: Selected Option A (authenticated TypeScript Next.js Node control-plane adapter under `apps/web/app/vercel-sandbox/...` using `@vercel/sandbox@5.1.0`, outside `/api/:path*` rewrites, async detached command execution + cancel + stop/delete + `"deny-all"` / CIDR-blocked `networkPolicy`).
+  - Backend `SandboxProvider` / `VercelSandboxProvider` / `LegacySandboxProvider`, fail-closed `503` guard, migration `0007` (`sandbox_usage_ledger`), Hobby CPU/run/concurrency circuit breaker & `GET /api/v1/sandbox/quota`, `GET /ready` probe, and sliding-window `RateLimitMiddleware` (Threat `T6`).
+  - Frontend `OperationsPanel` sandbox quota display, mobile horizontal overflow CSS fix (`375px`), and full-stack Playwright Chromium E2E test (`apps/web/e2e/run-e2e.mjs`).
+  - Expanded `.github/workflows/ci.yml` (`pip-audit --skip-editable`, PostgreSQL 16 + SQLite pytest, `tsc --noEmit`, `npm ci`, `npm test`, `npm run lint`, `npm run build`, advisory `npm audit`, Chromium E2E) plus `docs/production-readiness.md`, `docs/deployment/*`, and `docs/runbooks/*`.
+- **Verified checks:**
+  - Backend: `ruff format --check .`, `ruff check .`, `pip-audit --skip-editable` (`No known vulnerabilities found`), `pytest -q` (`263 passed`, 0 failed, mocked upstreams + SQLite migrations `0001`–`0007`).
+  - Frontend: `tsc --noEmit`, `npm test` (`34 passed`), `npm run lint`, `npm run build`, Playwright E2E (`1 passed`).
+- **Remaining Owner Actions / Blockers:** Provision `SANDBOX_RUNNER_TOKEN`, Vercel OIDC/`VERCEL_*` credentials, `AUTH_REQUIRED=true` + GitHub App secrets, redeploy latest `main`, execute Neon branch restore drill, and acknowledge Vercel Hobby non-commercial license constraint.
+
+**Known repository baseline from prior inspection:** `main` was observed at commit `a608497ac17e34f38807bc850d2e078f3d6fce3d` (superseded by merged PRs `#14`–`#20` at `9347fcb`). Existing product roadmap: `docs/roadmap.md`. Production URLs previously identified:
 - Frontend: https://oss-contributor-ai.vercel.app
 - Docker API: https://oss-contributor-ai-api-docker.onrender.com
 

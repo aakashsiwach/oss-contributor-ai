@@ -11,3 +11,4 @@ Short records of significant decisions: context, decision, consequences. Status 
 | [0005](0005-postgres-job-queue.md) | PostgreSQL-backed job queue before Redis/Celery | Proposed |
 | [0006](0006-sandbox-isolation.md) | Disposable sandbox isolation model | Proposed |
 | [0007](0007-coding-agent-adapter.md) | Coding-agent adapter & single-agent selection | Accepted |
+| [0008](0008-vercel-sandbox-control-plane.md) | Vercel Sandbox control-plane adapter & free-tier isolation boundary | Proposed |

@@ -225,6 +225,36 @@ export type MetricsSummary = {
   total_cost_usd: number;
 };
 
+export type SandboxQuotaSummary = {
+  period_month: string;
+  provider: string;
+  configured: boolean;
+  used_cpu_ms: number;
+  monthly_cpu_limit_ms: number;
+  remaining_cpu_ms: number;
+  total_runs_this_month: number;
+  monthly_run_limit: number;
+  user_runs_this_month: number;
+  per_user_monthly_run_limit: number;
+  active_sandboxes: number;
+  max_concurrent_sandboxes: number;
+  soft_warning: boolean;
+  circuit_breaker_tripped: boolean;
+  circuit_breaker_reason: string | null;
+  accounting_note: string;
+};
+
+export type ReadinessSummary = {
+  status: "ready" | "degraded" | "not_ready";
+  service: string;
+  database: { status: string; detail?: string | null };
+  sandbox: { status: string; detail?: string | null };
+  auth: { status: string; detail?: string | null };
+  sandbox_provider: string;
+  sandbox_configured: boolean;
+  free_tier_mode: boolean;
+};
+
 export type TaskListResponse = {
   total_count: number;
   page: number;

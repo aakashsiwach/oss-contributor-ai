@@ -2,11 +2,9 @@
 
 > This document is the source of truth for what OSS Contributor AI is intended to become, how the pieces fit together, and the order in which we will build them.
 
-**Current status (2 December 2026 — Feature Branches Unmerged; Ready with Documented Infrastructure Blockers):**
-- `main` (`ac9cd20`) contains Stage 1–3 baseline code (PRs `#9`–`#12`) and needs PR `#14` merged first to fix its `ruff format --check` failure on `app/main.py:21`.
-- Production (`https://oss-contributor-ai-api-docker.onrender.com`) will continue serving the older pre-auth unauthenticated discovery API until stacked PRs `#14`–`#20` are merged and deployed with `AUTH_REQUIRED=true` + GitHub App secrets (`B-1`, `B-2`).
-- Across stacked feature branches (`#14`–`#20`), backend/frontend implementations and automated mocked/CI tests are complete for **Stages 0–8** (Stage 0 ADRs & threat model, Stage 1 PKCE auth + discovery, Stage 2 zero-execution inspection, Stage 3 OSV + normalized static findings, Stage 4 task lifecycle/planner/agent adapters, Stage 5 sandbox policy + validation + workspace tracking, Stage 6 patch-hash-bound review/approval, Stage 7 single-gateway draft PR + sync, Stage 8 preferences/quotas/ADR-0005 job queue/metrics, Stage 9 structured logging/retention).
-- Remaining production blockers require owner/infra action: provisioning a dedicated `runsc`/gVisor sandbox runner host (`SANDBOX_RUNNER_URL`), GitHub App installation/credentials, PostgreSQL background worker service (`python -m app.worker`), headless browser/Playwright E2E against live production, Neon backup/restore drill, Python `pip-audit`, and resolving transitive `postcss` advisories via Next 16 upgrade evaluation.
+**Current status (2 December 2026 — Integrated through `main` + Vercel Sandbox Readiness Branch):**
+- PRs `#14`–`#20` have been merged into `main`, and this integration branch adds **Vercel Sandbox** control-plane integration (`ADR-0008`, `@vercel/sandbox@5.1.0`), provider abstraction (`VercelSandboxProvider` / `LegacySandboxProvider`), Hobby usage quota ledger (migration `0007`), `/ready` readiness endpoint, sliding-window rate limiting (`Threat T6`), `pip-audit` security upgrades, Playwright Chromium E2E testing, and operational runbooks.
+- **Note on live deployments:** Production Render (`https://oss-contributor-ai-api-docker.onrender.com`) currently still serves the older baseline until `main` (plus this PR once reviewed/merged) is redeployed with `AUTH_REQUIRED=true`, GitHub App secrets, and `SANDBOX_RUNNER_TOKEN`. See **[docs/production-readiness.md](production-readiness.md)** and **[docs/deployment/free-tier-architecture.md](deployment/free-tier-architecture.md)**.
 
 
 ## 1. What we are building

@@ -16,6 +16,7 @@ from app.sandbox_manager import (
     create_workspace_record,
     finalize_workspace_record,
 )
+from app.sandbox_quota import enforce_sandbox_quota, record_sandbox_usage
 from app.schemas import (
     SandboxResourceUsage,
     SecretFinding,
@@ -32,6 +33,15 @@ _SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("private_key_header", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA |)?PRIVATE KEY-----")),
     ("google_api_key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
 )
+_BEARER_HEADER_RE = re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._-]{12,}")
+
+
+def redact_secrets(text: str) -> str:
+    """Mask accidental credentials or bearer headers before persistence or display."""
+    redacted = _BEARER_HEADER_RE.sub("Bearer [REDACTED]", text)
+    for pattern_name, pattern in _SECRET_PATTERNS:
+        redacted = pattern.sub(f"[REDACTED:{pattern_name}]", redacted)
+    return redacted
 
 
 def scan_diff_for_secrets(diff_text: str) -> list[SecretFinding]:
@@ -150,35 +160,54 @@ async def validate_task_patch(
     if scope_findings:
         blocking_issues.extend(scope_findings)
 
+    enforce_sandbox_quota(session, owner_id=owner_id, settings=sandbox_settings)
     runner = SandboxRunnerClient(sandbox_settings, http_client=http_client)
-    workspace = create_workspace_record(session, task=task, owner_id=owner_id)
+    runtime_profile = "vercel-sandbox" if runner.provider_name == "vercel" else "runsc"
+    workspace = create_workspace_record(
+        session, task=task, owner_id=owner_id, runtime_profile=runtime_profile
+    )
     checks: list[ValidationCheckResult] = []
     cleanup_verified = False
     usage = SandboxResourceUsage()
     logs_excerpt = ""
     execution_error = False
+    sandbox_ref: str | None = None
 
     try:
-        await runner.create_workspace(
+        created = await runner.create_workspace(
             workspace_id=workspace.id,
             task_id=task.id,
             repository_full_name=task.repository_full_name,
             pinned_commit_sha=task.pinned_commit_sha,
             diff_text=diff_text,
         )
-        run_out = await runner.run_validation_commands(workspace.id, commands=commands)
-        checks.extend(
-            ValidationCheckResult.model_validate(item) for item in run_out.get("checks", [])
+        sandbox_ref = str(created.get("sandbox_ref") or workspace.id)
+        workspace.limits = {
+            **workspace.limits,
+            "provider": runner.provider_name,
+            "sandbox_ref": sandbox_ref,
+        }
+        run_out = await runner.run_validation_commands(
+            workspace.id,
+            commands=commands,
+            sandbox_ref=sandbox_ref,
         )
+        for item in run_out.get("checks", []):
+            validated_check = ValidationCheckResult.model_validate(item)
+            checks.append(
+                validated_check.model_copy(
+                    update={"output_excerpt": redact_secrets(validated_check.output_excerpt)}
+                )
+            )
         raw_usage = run_out.get("resource_usage") or {}
         usage = SandboxResourceUsage.model_validate(raw_usage)
-        logs_excerpt = str(run_out.get("logs_excerpt", ""))
+        logs_excerpt = redact_secrets(str(run_out.get("logs_excerpt", "")))
     except Exception:
         execution_error = True
         raise
     finally:
         try:
-            destroy_out = await runner.destroy_workspace(workspace.id)
+            destroy_out = await runner.destroy_workspace(workspace.id, sandbox_ref=sandbox_ref)
             cleanup_verified = bool(destroy_out.get("cleanup_verified", True))
         except (SandboxUnavailableError, httpx.HTTPError, ValueError):
             cleanup_verified = False
@@ -195,6 +224,16 @@ async def validate_task_patch(
             exit_code=final_exit_code,
             resource_usage=usage.model_dump(mode="json"),
             logs_excerpt=logs_excerpt,
+        )
+        record_sandbox_usage(
+            session,
+            owner_id=owner_id,
+            workspace_id=workspace.id,
+            provider=runner.provider_name,
+            active_cpu_ms=usage.cpu_ms,
+            wall_duration_ms=usage.wall_seconds * 1000,
+            memory_mb=usage.peak_memory_mb,
+            telemetry_source="provider_reported" if usage.cpu_ms > 0 else "estimated",
         )
 
     blocking_issues.extend(

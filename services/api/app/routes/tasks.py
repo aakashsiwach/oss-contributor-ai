@@ -26,6 +26,7 @@ from app.db import get_db_session
 from app.github_client import GitHubAPIError, GitHubClient
 from app.qualifier import qualify_github_target
 from app.routes.github import get_github_client
+from app.sandbox_quota import SandboxQuotaExceededError, enforce_sandbox_quota
 from app.schemas import (
     ErrorResponse,
     ExecutionBudget,
@@ -361,11 +362,16 @@ async def execute_task(
         )
 
     settings = get_settings(request)
+    try:
+        enforce_sandbox_quota(session, owner_id=owner.user_id, settings=settings.sandbox)
+    except SandboxQuotaExceededError as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
     http_client = getattr(request.app.state, "sandbox_http_client", None)
     try:
         agent = select_coding_agent(
             settings.sandbox,
             requested_agent=payload.agent if payload else None,
+            model_settings=settings.model,
             http_client=http_client,
         )
     except ValueError as exc:
@@ -527,6 +533,8 @@ async def validate_task(
             sandbox_settings=settings.sandbox,
             http_client=http_client,
         )
+    except SandboxQuotaExceededError as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
     except SandboxUnavailableError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ValueError as exc:

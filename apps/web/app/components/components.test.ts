@@ -697,6 +697,34 @@ test("TaskWorkspace renders Stage 4 bounded plan, scope controls, and audit trai
         total_wall_seconds: 18,
         total_cost_usd: 0.12,
       },
+      sandboxQuota: {
+        period_month: "2026-12",
+        provider: "vercel",
+        configured: true,
+        used_cpu_ms: 12000,
+        monthly_cpu_limit_ms: 14400000,
+        remaining_cpu_ms: 14388000,
+        total_runs_this_month: 3,
+        monthly_run_limit: 150,
+        user_runs_this_month: 3,
+        per_user_monthly_run_limit: 30,
+        active_sandboxes: 0,
+        max_concurrent_sandboxes: 2,
+        soft_warning: false,
+        circuit_breaker_tripped: false,
+        circuit_breaker_reason: null,
+        accounting_note: "Vercel Hobby usage remains authoritative.",
+      },
+      readiness: {
+        status: "ready",
+        service: "oss-contributor-api",
+        database: { status: "ok" },
+        sandbox: { status: "ok" },
+        auth: { status: "ok" },
+        sandbox_provider: "vercel",
+        sandbox_configured: true,
+        free_tier_mode: true,
+      },
       preferences: {
         id: "pref-1",
         preferred_languages: ["TypeScript"],
@@ -741,6 +769,9 @@ test("TaskWorkspace renders Stage 4 bounded plan, scope controls, and audit trai
   );
   assert.match(opsHtml, /STAGES 8 &amp; 9 · PREFERENCES, QUEUE &amp; METRICS/);
   assert.match(opsHtml, /2\/4 completed/);
+  assert.match(opsHtml, /Isolated sandbox \(vercel\)/);
+  assert.match(opsHtml, /12,000 \/ 14,400,000 ms/);
+  assert.match(opsHtml, /FREE_TIER_MODE active/);
   assert.match(opsHtml, /scheduled_discovery/);
   assert.match(opsHtml, /Save preferences/);
 });

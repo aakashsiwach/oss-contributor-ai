@@ -18,7 +18,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.auth import owned_by
-from app.coding_agent import parse_and_validate_patch, verify_patch_digest
+from app.coding_agent import ScopeViolationError, parse_and_validate_patch, verify_patch_digest
 from app.config import Settings
 from app.crypto import DecryptionError, TokenCipher
 from app.github_client import GitHubClient
@@ -218,11 +218,12 @@ async def create_draft_pull_request(
         approval is None
         or approval.decision != "approved"
         or not approval.patch_sha256
+        or (approval.user_id is not None and owner_id is not None and approval.user_id != owner_id)
         or not hmac.compare_digest(approval.patch_sha256, expected_sha)
         or not verify_patch_digest(diff_text, approval.patch_sha256)
     ):
         raise ApprovalRequiredError(
-            "Latest approval record is missing or does not match the current patch SHA-256."
+            "Latest approval record is missing, belongs to another user, or does not match the current patch SHA-256."
         )
 
     plan = task.execution_plan or {}
@@ -237,6 +238,8 @@ async def create_draft_pull_request(
 
     owner_name, repo_name = task.repository_full_name.split("/", 1)
     repo_info = await client.get_repository(owner_name, repo_name)
+    if repo_info.get("archived") or repo_info.get("disabled"):
+        raise ScopeViolationError("Target repository is archived or disabled.")
     base_branch = payload.base_branch or str(repo_info.get("default_branch") or "main")
 
     raw_branch = payload.branch_name or f"oss-ai/task-{str(task.id)[:8]}"
