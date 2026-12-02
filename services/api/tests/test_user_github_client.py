@@ -73,7 +73,7 @@ def test_anonymous_owner_cannot_create_a_github_client() -> None:
 
 
 def test_public_discovery_client_never_uses_global_github_token() -> None:
-    client = get_github_client(make_request(), FakeSession({}), None)
+    client = get_github_client(make_request())
 
     assert client._token == ""
 
