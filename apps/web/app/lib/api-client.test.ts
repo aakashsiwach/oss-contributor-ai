@@ -588,3 +588,173 @@ test("API client creates, lists, plans, and cancels Stage 4 bounded tasks", asyn
   const cancelled = await client.cancelTask("task-1");
   assert.equal(cancelled.state, "cancelled");
 });
+
+test("API client covers Stage 6 approval, Stage 7 draft PR/sync, Stage 8 prefs/jobs, and Stage 9 metrics/delete", async () => {
+  const sampleTaskBase = {
+    id: "task-1",
+    opportunity_id: null,
+    context_id: "ctx-1",
+    repository_full_name: "example/demo",
+    issue_number: 42,
+    github_url: "https://github.com/example/demo/issues/42",
+    pinned_commit_sha: "abc123def456",
+    title: "Fix bug",
+    task_description: "",
+    state: "approved",
+    execution_plan: null,
+    scope_controls: {
+      single_issue_only: true,
+      pinned_commit_sha: "abc123def456",
+      allowed_paths: [],
+      prohibited_actions: [],
+      competing_pr_checked: true,
+      required_validation_checks: [],
+    },
+    agent_provider: null,
+    agent_model: null,
+    run_id: null,
+    budget: {
+      max_tokens: 40000,
+      max_wall_seconds: 600,
+      max_retries: 2,
+      max_cost_usd: 2.0,
+      used_tokens: 0,
+      used_seconds: 0,
+      used_cost_usd: 0,
+    },
+    retry_count: 0,
+    patch_metadata: null,
+    validation_results: null,
+    error_detail: null,
+    started_at: null,
+    ended_at: null,
+    created_at: "2026-12-02T00:00:00Z",
+    updated_at: "2026-12-02T00:00:00Z",
+    audit_events: [],
+    approvals: [],
+    pull_request: null,
+  };
+  const samplePr = {
+    id: "pr-1",
+    task_id: "task-1",
+    approval_id: "ap-1",
+    repository_full_name: "example/demo",
+    fork_full_name: "octocat/demo",
+    branch_name: "oss-ai/task-1",
+    pr_number: 99,
+    pr_url: "https://github.com/example/demo/pull/99",
+    title: "Fix bug",
+    body: "Body",
+    patch_sha256: "a".repeat(64),
+    draft: true,
+    pr_state: "open",
+    ci_status: "success",
+    maintainer_outcome: "pending",
+    last_synced_at: "2026-12-02T00:00:00Z",
+    created_at: "2026-12-02T00:00:00Z",
+    updated_at: "2026-12-02T00:00:00Z",
+  };
+  const samplePref = {
+    id: "pref-1",
+    preferred_languages: ["TypeScript"],
+    preferred_topics: ["cli"],
+    excluded_repositories: [],
+    daily_task_limit: 5,
+    default_max_tokens: 40000,
+    default_max_wall_seconds: 600,
+    schedule_enabled: false,
+    schedule_cron: "0 9 * * *",
+    retention_days: 90,
+    created_at: "2026-12-02T00:00:00Z",
+    updated_at: "2026-12-02T00:00:00Z",
+  };
+  const sampleJob = {
+    id: "job-1",
+    job_type: "scheduled_discovery",
+    idempotency_key: null,
+    status: "succeeded",
+    payload: {},
+    result: { matched_count: 1 },
+    error_detail: null,
+    attempts: 1,
+    max_attempts: 3,
+    cancel_requested: false,
+    run_after: "2026-12-02T00:00:00Z",
+    created_at: "2026-12-02T00:00:00Z",
+    updated_at: "2026-12-02T00:00:00Z",
+    completed_at: "2026-12-02T00:00:00Z",
+  };
+
+  const client = createApiClient({
+    baseUrl: "http://localhost:8000",
+    fetchImpl: async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      if (method === "POST" && url.endsWith("/approve")) {
+        return new Response(JSON.stringify(sampleTaskBase), { status: 200 });
+      }
+      if (method === "POST" && url.endsWith("/pull-request")) {
+        return new Response(JSON.stringify(samplePr), { status: 201 });
+      }
+      if (method === "POST" && url.endsWith("/sync")) {
+        return new Response(JSON.stringify({ ...samplePr, pr_state: "merged" }), { status: 200 });
+      }
+      if ((method === "GET" || method === "PUT") && url.endsWith("/api/v1/preferences")) {
+        return new Response(JSON.stringify(samplePref), { status: 200 });
+      }
+      if (method === "POST" && url.endsWith("/api/v1/jobs")) {
+        return new Response(JSON.stringify(sampleJob), { status: 201 });
+      }
+      if (method === "POST" && url.endsWith("/api/v1/jobs/run-next")) {
+        return new Response(JSON.stringify(sampleJob), { status: 200 });
+      }
+      if (method === "GET" && url.endsWith("/api/v1/metrics")) {
+        return new Response(
+          JSON.stringify({
+            total_tasks: 1,
+            completed_tasks: 1,
+            failed_tasks: 0,
+            validation_passed_tasks: 1,
+            total_pull_requests: 1,
+            merged_pull_requests: 1,
+            closed_pull_requests: 0,
+            total_tokens_used: 100,
+            total_wall_seconds: 2,
+            total_cost_usd: 0.01,
+          }),
+          { status: 200 },
+        );
+      }
+      if (method === "DELETE" && url.endsWith("/api/v1/tasks/task-1")) {
+        return new Response(null, { status: 204 });
+      }
+      return new Response(null, { status: 404 });
+    },
+  });
+
+  const approved = await client.approveTask("task-1", { patch_sha256: "a".repeat(64) });
+  assert.equal(approved.state, "approved");
+  const pr = await client.createPullRequest("task-1", { title: "Fix bug" });
+  assert.equal(pr.pr_number, 99);
+  const synced = await client.syncPullRequest("pr-1");
+  assert.equal(synced.pr_state, "merged");
+  const pref = await client.updatePreferences({
+    preferred_languages: ["TypeScript"],
+    preferred_topics: ["cli"],
+    excluded_repositories: [],
+    daily_task_limit: 5,
+    default_max_tokens: 40000,
+    default_max_wall_seconds: 600,
+    schedule_enabled: false,
+    schedule_cron: "0 9 * * *",
+    retention_days: 90,
+  });
+  assert.equal(pref.daily_task_limit, 5);
+  const job = await client.enqueueJob({ job_type: "scheduled_discovery" });
+  assert.equal(job.job_type, "scheduled_discovery");
+  const ran = await client.runNextJob();
+  assert.equal(ran?.status, "succeeded");
+  const metrics = await client.getMetrics();
+  assert.equal(metrics.merged_pull_requests, 1);
+  await client.deleteTask("task-1");
+});

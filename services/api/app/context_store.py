@@ -46,6 +46,9 @@ def create_repo_context(
         project_docs=[doc.model_dump(mode="json") for doc in inspected["project_docs"]],
         dependencies=[dep.model_dump(mode="json") for dep in inspected["dependencies"]],
         vulnerabilities=[vuln.model_dump(mode="json") for vuln in inspected["vulnerabilities"]],
+        analysis_findings=[
+            finding.model_dump(mode="json") for finding in inspected.get("analysis_findings", [])
+        ],
     )
     session.add(context)
     session.commit()

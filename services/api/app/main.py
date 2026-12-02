@@ -1,9 +1,11 @@
 import logging
+import time
+import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import httpx
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -14,8 +16,13 @@ from app.errors import MaxBodySizeMiddleware, UnhandledErrorMiddleware, database
 from app.github_client import build_timeout
 from app.routes.auth import router as auth_router
 from app.routes.contexts import router as contexts_router
+from app.routes.contributions import router as contributions_router
 from app.routes.github import router as github_router
+from app.routes.jobs import router as jobs_router
+from app.routes.metrics import router as metrics_router
 from app.routes.opportunities import router as opportunities_router
+from app.routes.preferences import router as preferences_router
+from app.routes.reviews import router as reviews_router
 from app.routes.sandbox import router as sandbox_router
 from app.routes.tasks import router as tasks_router
 from app.schemas import HealthResponse
@@ -80,10 +87,28 @@ def create_app() -> FastAPI:
         allow_origins=settings.cors_origins,
         # Session cookies need credentialed CORS; never combine credentials with "*".
         allow_credentials="*" not in settings.cors_origins,
-        allow_methods=["GET", "POST", "DELETE"],
+        allow_methods=["GET", "POST", "PUT", "DELETE"],
         allow_headers=["*"],
-        expose_headers=["Retry-After", "Location"],
+        expose_headers=["Retry-After", "Location", "X-Request-ID"],
     )
+
+    @application.middleware("http")
+    async def request_logging_middleware(request: Request, call_next):  # type: ignore[no-untyped-def]
+        request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
+        started = time.perf_counter()
+        response = await call_next(request)
+        duration_ms = round((time.perf_counter() - started) * 1000.0, 2)
+        response.headers["X-Request-ID"] = request_id
+        logger.info(
+            "http_request method=%s path=%s status=%s duration_ms=%s request_id=%s",
+            request.method,
+            request.url.path,
+            response.status_code,
+            duration_ms,
+            request_id,
+        )
+        return response
+
     application.add_exception_handler(SQLAlchemyError, database_error_handler)
 
     application.include_router(auth_router)
@@ -91,6 +116,11 @@ def create_app() -> FastAPI:
     application.include_router(opportunities_router)
     application.include_router(contexts_router)
     application.include_router(tasks_router)
+    application.include_router(reviews_router)
+    application.include_router(contributions_router)
+    application.include_router(preferences_router)
+    application.include_router(jobs_router)
+    application.include_router(metrics_router)
     application.include_router(sandbox_router)
 
     @application.get("/health", tags=["health"], response_model=HealthResponse)

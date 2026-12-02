@@ -1,7 +1,7 @@
 import re
 import uuid
 from datetime import UTC, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     AfterValidator,
@@ -380,6 +380,7 @@ class RepoContextResponse(BaseModel):
     project_docs: list[UntrustedDocument] = Field(default_factory=list)
     dependencies: list[DependencyItem] = Field(default_factory=list)
     vulnerabilities: list[DependencyVulnerability] = Field(default_factory=list)
+    analysis_findings: list["AnalysisFinding"] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
 
@@ -655,8 +656,193 @@ class TaskResponse(BaseModel):
         return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
 
 
+class AnalysisFinding(BaseModel):
+    rule_id: str
+    category: Literal["ci_security", "container_security", "supply_chain", "untrusted_content"]
+    severity: Literal["low", "medium", "high"]
+    confidence: Literal["low", "medium", "high"]
+    file_path: str
+    line_number: int = Field(default=1, ge=1)
+    evidence: str
+    remediation: str
+    confirmed: bool = False
+    caveat: str
+
+
+class TaskApprovalRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    patch_sha256: str = Field(min_length=64, max_length=64)
+    comment: str = Field(default="", max_length=2000)
+    waive_validation: bool = False
+    waiver_reason: str | None = Field(default=None, max_length=1000)
+
+
+class TaskDecisionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    comment: str = Field(min_length=1, max_length=2000)
+
+
+class TaskApprovalResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    task_id: uuid.UUID
+    decision: Literal["approved", "rejected", "revision_requested"]
+    patch_sha256: str | None = None
+    validation_waived: bool = False
+    waiver_reason: str | None = None
+    comment: str = ""
+    actor: str
+    created_at: datetime
+
+    @field_validator("created_at", mode="after")
+    @classmethod
+    def _assume_utc(cls, value: datetime) -> datetime:
+        return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
+class CreatePullRequestRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    title: str = Field(min_length=3, max_length=200)
+    body: str = Field(default="", max_length=8000)
+    branch_name: str | None = Field(default=None, min_length=3, max_length=120)
+    base_branch: str | None = Field(default=None, min_length=1, max_length=120)
+
+
+class PullRequestResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    task_id: uuid.UUID
+    approval_id: uuid.UUID
+    repository_full_name: str
+    fork_full_name: str
+    branch_name: str
+    pr_number: int
+    pr_url: str
+    title: str
+    body: str
+    patch_sha256: str
+    draft: bool
+    pr_state: Literal["open", "closed", "merged"]
+    ci_status: Literal["pending", "success", "failure", "unknown"]
+    maintainer_outcome: Literal["pending", "changes_requested", "approved", "merged", "closed"]
+    last_synced_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+
+    @field_validator("created_at", "updated_at", "last_synced_at", mode="after")
+    @classmethod
+    def _assume_utc_opt(cls, value: datetime | None) -> datetime | None:
+        if value is None:
+            return None
+        return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
+class PullRequestListResponse(BaseModel):
+    total_count: int = Field(default=0, ge=0)
+    page: int = Field(default=1, ge=1)
+    per_page: int = Field(default=20, ge=1, le=100)
+    items: list[PullRequestResponse]
+
+
+class UserPreferenceUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    preferred_languages: list[str] = Field(default_factory=list, max_length=15)
+    preferred_topics: list[str] = Field(default_factory=list, max_length=20)
+    excluded_repositories: list[str] = Field(default_factory=list, max_length=50)
+    daily_task_limit: int = Field(default=5, ge=1, le=100)
+    default_max_tokens: int = Field(default=40_000, ge=1_000, le=500_000)
+    default_max_wall_seconds: int = Field(default=600, ge=30, le=3600)
+    schedule_enabled: bool = False
+    schedule_cron: str = Field(default="0 9 * * *", min_length=5, max_length=64)
+    retention_days: int = Field(default=90, ge=7, le=365)
+
+
+class UserPreferenceResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    preferred_languages: list[str] = Field(default_factory=list)
+    preferred_topics: list[str] = Field(default_factory=list)
+    excluded_repositories: list[str] = Field(default_factory=list)
+    daily_task_limit: int
+    default_max_tokens: int
+    default_max_wall_seconds: int
+    schedule_enabled: bool
+    schedule_cron: str
+    retention_days: int
+    created_at: datetime
+    updated_at: datetime
+
+    @field_validator("created_at", "updated_at", mode="after")
+    @classmethod
+    def _assume_utc_dates(cls, value: datetime) -> datetime:
+        return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
+class BackgroundJobCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    job_type: Literal["scheduled_discovery", "pr_status_sync", "retention_cleanup"]
+    idempotency_key: str | None = Field(default=None, min_length=3, max_length=160)
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+
+class BackgroundJobResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    job_type: str
+    idempotency_key: str | None = None
+    status: Literal["queued", "running", "succeeded", "failed", "cancelled", "dead_letter"]
+    payload: dict = Field(default_factory=dict)
+    result: dict | None = None
+    error_detail: str | None = None
+    attempts: int
+    max_attempts: int
+    cancel_requested: bool
+    run_after: datetime
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None
+
+    @field_validator("run_after", "created_at", "updated_at", "completed_at", mode="after")
+    @classmethod
+    def _assume_utc_job(cls, value: datetime | None) -> datetime | None:
+        if value is None:
+            return None
+        return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
+class BackgroundJobListResponse(BaseModel):
+    total_count: int = Field(default=0, ge=0)
+    page: int = Field(default=1, ge=1)
+    per_page: int = Field(default=20, ge=1, le=100)
+    items: list[BackgroundJobResponse]
+
+
+class MetricsSummaryResponse(BaseModel):
+    total_tasks: int
+    completed_tasks: int
+    failed_tasks: int
+    validation_passed_tasks: int
+    total_pull_requests: int
+    merged_pull_requests: int
+    closed_pull_requests: int
+    total_tokens_used: int
+    total_wall_seconds: int
+    total_cost_usd: float
+
+
 class TaskDetailResponse(TaskResponse):
     audit_events: list[TaskAuditEventResponse] = Field(default_factory=list)
+    approvals: list[TaskApprovalResponse] = Field(default_factory=list)
+    pull_request: PullRequestResponse | None = None
 
 
 class TaskListResponse(BaseModel):

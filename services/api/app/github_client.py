@@ -233,23 +233,34 @@ class GitHubClient:
             headers["Authorization"] = f"Bearer {self._token}"
         return headers
 
-    async def _get_json(self, path: str, params: dict[str, Any]) -> dict[str, Any]:
+    async def _request_json(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: dict[str, Any] | None = None,
+        json_body: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         url = f"{self._api_url}{path}"
         headers = self._build_headers()
 
         try:
             if self._http_client is not None:
-                response = await self._http_client.get(
+                response = await self._http_client.request(
+                    method,
                     url,
                     params=params,
+                    json=json_body,
                     headers=headers,
                     timeout=build_timeout(self._timeout_seconds),
                 )
             else:
                 async with _build_client() as client:
-                    response = await client.get(
+                    response = await client.request(
+                        method,
                         url,
                         params=params,
+                        json=json_body,
                         headers=headers,
                         timeout=build_timeout(self._timeout_seconds),
                     )
@@ -262,6 +273,8 @@ class GitHubClient:
 
         if response.is_error:
             self._raise_for_error_response(response, path)
+        if response.status_code == 204 or not response.content:
+            return {}
 
         try:
             payload = response.json()
@@ -274,6 +287,9 @@ class GitHubClient:
             raise GitHubUpstreamError("GitHub API returned an unexpected response format.")
 
         return payload
+
+    async def _get_json(self, path: str, params: dict[str, Any]) -> dict[str, Any]:
+        return await self._request_json("GET", path, params=params)
 
     def _raise_for_error_response(self, response: httpx.Response, path: str) -> None:
         status = response.status_code
@@ -430,6 +446,113 @@ class GitHubClient:
             decoded = decoded[:max_bytes]
         text = decoded.decode("utf-8", errors="replace")
         return text, size
+
+    async def get_file_blob(
+        self,
+        owner: str,
+        repo: str,
+        path: str,
+        *,
+        ref: str,
+    ) -> tuple[str, str] | None:
+        """Fetch raw UTF-8 text and blob SHA for a file at ``ref``."""
+        encoded_path = "/".join(quote(segment, safe="") for segment in path.split("/") if segment)
+        try:
+            payload = await self._get_json(
+                f"/repos/{owner}/{repo}/contents/{encoded_path}", {"ref": ref}
+            )
+        except GitHubNotFoundError:
+            return None
+        if payload.get("type") != "file" or payload.get("encoding") != "base64":
+            return None
+        raw = payload.get("content")
+        sha = payload.get("sha")
+        if not isinstance(raw, str) or not isinstance(sha, str):
+            return None
+        text = base64.b64decode(raw, validate=False).decode("utf-8", errors="replace")
+        return text, sha
+
+    async def create_fork(self, owner: str, repo: str) -> dict[str, Any]:
+        return await self._request_json("POST", f"/repos/{owner}/{repo}/forks", json_body={})
+
+    async def create_branch_ref(
+        self, owner: str, repo: str, *, branch_name: str, base_sha: str
+    ) -> dict[str, Any]:
+        return await self._request_json(
+            "POST",
+            f"/repos/{owner}/{repo}/git/refs",
+            json_body={"ref": f"refs/heads/{branch_name}", "sha": base_sha},
+        )
+
+    async def put_file_contents(
+        self,
+        owner: str,
+        repo: str,
+        path: str,
+        *,
+        branch: str,
+        message: str,
+        content_text: str,
+        sha: str | None = None,
+    ) -> dict[str, Any]:
+        encoded_path = "/".join(quote(segment, safe="") for segment in path.split("/") if segment)
+        body: dict[str, Any] = {
+            "message": message,
+            "content": base64.b64encode(content_text.encode("utf-8")).decode("ascii"),
+            "branch": branch,
+        }
+        if sha:
+            body["sha"] = sha
+        return await self._request_json(
+            "PUT", f"/repos/{owner}/{repo}/contents/{encoded_path}", json_body=body
+        )
+
+    async def delete_file_contents(
+        self,
+        owner: str,
+        repo: str,
+        path: str,
+        *,
+        branch: str,
+        message: str,
+        sha: str,
+    ) -> dict[str, Any]:
+        encoded_path = "/".join(quote(segment, safe="") for segment in path.split("/") if segment)
+        return await self._request_json(
+            "DELETE",
+            f"/repos/{owner}/{repo}/contents/{encoded_path}",
+            json_body={"message": message, "sha": sha, "branch": branch},
+        )
+
+    async def create_pull_request(
+        self,
+        owner: str,
+        repo: str,
+        *,
+        title: str,
+        head: str,
+        base: str,
+        body: str,
+        draft: bool = True,
+    ) -> dict[str, Any]:
+        return await self._request_json(
+            "POST",
+            f"/repos/{owner}/{repo}/pulls",
+            json_body={
+                "title": title,
+                "head": head,
+                "base": base,
+                "body": body,
+                "draft": draft,
+            },
+        )
+
+    async def get_pull_request(self, owner: str, repo: str, number: int) -> dict[str, Any]:
+        return await self._get_json(f"/repos/{owner}/{repo}/pulls/{number}", {})
+
+    async def get_combined_commit_status(self, owner: str, repo: str, ref: str) -> dict[str, Any]:
+        encoded_ref = quote(ref, safe="")
+        return await self._get_json(f"/repos/{owner}/{repo}/commits/{encoded_ref}/status", {})
 
 
 async def search_repositories(

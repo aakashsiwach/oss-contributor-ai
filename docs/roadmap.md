@@ -2,11 +2,11 @@
 
 > This document is the source of truth for what OSS Contributor AI is intended to become, how the pieces fit together, and the order in which we will build them.
 
-**Current status (2 December 2026 — Independent QA Verification: NO-GO for Stage 6–9 Production):**
-- `main` (`ac9cd20`) has Stage 1 discovery/persistence, reliability hardening (PR #11), Stage 0 ADRs/threat model + Postgres CI (PR #12), and Stage 1 qualification / Stage 2 zero-execution inspection / Stage 3 OSV lookup (PR #10), **but fails CI run `46743131048` on `ruff format --check` (`app/main.py:21`)**.
-- Production (`https://oss-contributor-ai-api-docker.onrender.com/openapi.json`) serves `/health`, `/api/v1/github/repositories`, `/api/v1/github/issues`, `/api/v1/opportunities` with unauthenticated writes active (`[HIGH] Threat T1`), and does not yet expose `/qualify`, `/contexts`, `/auth`, `/tasks`, or `/sandbox`.
-- Open unmerged PRs stack Stages 1–5 incrementally: PR #14 (`feat/stage-1-auth-integration`, CI `46746633577` `success`), PR #15 (`feat/stage-4-ai-task-planning`, CI `46748485458` `success`), PR #16 (`feat/stage-4-coding-agent-adapters`, CI `46749172104` `success`), and Stage 5 `feat/stage-5-sandbox-and-validation`.
-- Stages 6–9 (human patch-hash-bound approval, draft PR workflow, background worker scheduling/metrics, Playwright E2E, backup/restore drill, observability/runbooks) remain **unimplemented**. GitHub OAuth & live sandbox execution remain blocked on owner credentials/infrastructure (`B-2`, `D-1`–`D-3`). Stage checkboxes below reflect verified, merged work on `main` only.
+**Current status (2 December 2026 — Feature Branches Unmerged; Ready with Documented Infrastructure Blockers):**
+- `main` (`ac9cd20`) contains Stage 1–3 baseline code (PRs `#9`–`#12`) and needs PR `#14` merged first to fix its `ruff format --check` failure on `app/main.py:21`.
+- Production (`https://oss-contributor-ai-api-docker.onrender.com`) will continue serving the older pre-auth unauthenticated discovery API until stacked PRs `#14`–`#20` are merged and deployed with `AUTH_REQUIRED=true` + GitHub App secrets (`B-1`, `B-2`).
+- Across stacked feature branches (`#14`–`#20`), backend/frontend implementations and automated mocked/CI tests are complete for **Stages 0–8** (Stage 0 ADRs & threat model, Stage 1 PKCE auth + discovery, Stage 2 zero-execution inspection, Stage 3 OSV + normalized static findings, Stage 4 task lifecycle/planner/agent adapters, Stage 5 sandbox policy + validation + workspace tracking, Stage 6 patch-hash-bound review/approval, Stage 7 single-gateway draft PR + sync, Stage 8 preferences/quotas/ADR-0005 job queue/metrics, Stage 9 structured logging/retention).
+- Remaining production blockers require owner/infra action: provisioning a dedicated `runsc`/gVisor sandbox runner host (`SANDBOX_RUNNER_URL`), GitHub App installation/credentials, PostgreSQL background worker service (`python -m app.worker`), headless browser/Playwright E2E against live production, Neon backup/restore drill, Python `pip-audit`, and resolving transitive `postcss` advisories via Next 16 upgrade evaluation.
 
 
 ## 1. What we are building

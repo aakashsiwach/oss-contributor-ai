@@ -6,6 +6,7 @@ import GitHubConnectionStatus from "./github-connection-status";
 import OpportunityCard from "./opportunity-card";
 import SavedOpportunitiesPanel from "./saved-opportunities-panel";
 import ContextWorkspace from "./context-workspace";
+import OperationsPanel from "./operations-panel";
 import TaskWorkspace from "./task-workspace";
 import ToastRegion from "./toast-region";
 import DiscoveryDashboard from "../discovery-dashboard";
@@ -531,6 +532,7 @@ test("TaskWorkspace renders Stage 4 bounded plan, scope controls, and audit trai
       onRetryTask: () => {},
       onCancelTask: () => {},
       onRefreshTasks: () => {},
+    onDeleteTask: () => {},
     }),
   );
 
@@ -540,7 +542,7 @@ test("TaskWorkspace renders Stage 4 bounded plan, scope controls, and audit trai
   assert.match(html, /Assumptions \(unverified\)/);
   assert.match(html, /Audit trail \(1\)/);
   assert.match(html, /Run coding agent/);
-  assert.match(html, /Generated patch summary/);
+  assert.match(html, /Generated patch diff review/);
   assert.match(html, /f1e2d3c4b5a69788/);
   assert.match(html, /Stage 5 validation report/);
   assert.match(html, /Workspace cleanup verified/);
@@ -563,6 +565,7 @@ test("TaskWorkspace renders Stage 4 bounded plan, scope controls, and audit trai
       onRetryTask: () => {},
       onCancelTask: () => {},
       onRefreshTasks: () => {},
+    onDeleteTask: () => {},
     }),
   );
   assert.match(failedHtml, /Retry task/);
@@ -585,6 +588,7 @@ test("TaskWorkspace renders Stage 4 bounded plan, scope controls, and audit trai
       onValidateTask: () => {},
       onCancelTask: () => {},
       onRefreshTasks: () => {},
+    onDeleteTask: () => {},
     }),
   );
   assert.match(validatingHtml, /Run Stage 5 validation/);
@@ -606,9 +610,137 @@ test("TaskWorkspace renders Stage 4 bounded plan, scope controls, and audit trai
       onRetryTask: () => {},
       onCancelTask: () => {},
       onRefreshTasks: () => {},
+    onDeleteTask: () => {},
     }),
   );
   assert.doesNotMatch(cancelledHtml, /Cancel task/);
   assert.doesNotMatch(cancelledHtml, /Regenerate plan/);
   assert.doesNotMatch(cancelledHtml, /Retry task/);
+  assert.match(cancelledHtml, /Delete task/);
+
+  const reviewHtml = renderToStaticMarkup(
+    React.createElement(TaskWorkspace, {
+      activeContext: null,
+      tasks: [{ ...sampleTask, state: "awaiting_review" }],
+      activeTask: { ...sampleTask, state: "awaiting_review" },
+      loadingList: false,
+      creating: false,
+      planningTaskId: null,
+      cancellingTaskId: null,
+      error: "",
+      onSelectTask: () => {},
+      onCreateTask: () => {},
+      onGeneratePlan: () => {},
+      onApproveTask: () => {},
+      onRejectTask: () => {},
+      onReviseTask: () => {},
+      onCancelTask: () => {},
+      onRefreshTasks: () => {},
+    onDeleteTask: () => {},
+    }),
+  );
+  assert.match(reviewHtml, /Stage 6 · Human review &amp; explicit approval gate/);
+  assert.match(reviewHtml, /Approve exact patch/);
+  assert.match(reviewHtml, /Request revision/);
+  assert.match(reviewHtml, /Reject patch/);
+
+  const approvedPrHtml = renderToStaticMarkup(
+    React.createElement(TaskWorkspace, {
+      activeContext: null,
+      tasks: [{ ...sampleTask, state: "approved" }],
+      activeTask: {
+        ...sampleTask,
+        state: "approved",
+        approvals: [
+          {
+            id: "ap-1",
+            task_id: "task-1",
+            decision: "approved",
+            patch_sha256: "f1e2d3c4b5a69788",
+            validation_waived: false,
+            waiver_reason: null,
+            comment: "LGTM",
+            actor: "user:1",
+            created_at: "2026-12-02T00:00:00Z",
+          },
+        ],
+      },
+      loadingList: false,
+      creating: false,
+      planningTaskId: null,
+      cancellingTaskId: null,
+      error: "",
+      onSelectTask: () => {},
+      onCreateTask: () => {},
+      onGeneratePlan: () => {},
+      onCreatePullRequest: () => {},
+      onCancelTask: () => {},
+      onRefreshTasks: () => {},
+    onDeleteTask: () => {},
+    }),
+  );
+  assert.match(approvedPrHtml, /Stage 7 · Confirm GitHub fork, branch &amp; draft pull request/);
+  assert.match(approvedPrHtml, /Open draft pull request/);
+  assert.match(approvedPrHtml, /Human approval history \(1\)/);
+
+  const opsHtml = renderToStaticMarkup(
+    React.createElement(OperationsPanel, {
+      metrics: {
+        total_tasks: 4,
+        completed_tasks: 2,
+        failed_tasks: 1,
+        validation_passed_tasks: 3,
+        total_pull_requests: 2,
+        merged_pull_requests: 1,
+        closed_pull_requests: 0,
+        total_tokens_used: 4200,
+        total_wall_seconds: 18,
+        total_cost_usd: 0.12,
+      },
+      preferences: {
+        id: "pref-1",
+        preferred_languages: ["TypeScript"],
+        preferred_topics: ["cli"],
+        excluded_repositories: ["org/ignored"],
+        daily_task_limit: 5,
+        default_max_tokens: 40000,
+        default_max_wall_seconds: 600,
+        schedule_enabled: true,
+        schedule_cron: "0 9 * * *",
+        retention_days: 90,
+        created_at: "2026-12-02T00:00:00Z",
+        updated_at: "2026-12-02T00:00:00Z",
+      },
+      jobs: [
+        {
+          id: "job-1",
+          job_type: "scheduled_discovery",
+          idempotency_key: null,
+          status: "queued",
+          payload: {},
+          result: null,
+          error_detail: null,
+          attempts: 0,
+          max_attempts: 3,
+          cancel_requested: false,
+          run_after: "2026-12-02T00:00:00Z",
+          created_at: "2026-12-02T00:00:00Z",
+          updated_at: "2026-12-02T00:00:00Z",
+          completed_at: null,
+        },
+      ],
+      loading: false,
+      savingPrefs: false,
+      runningJob: false,
+      onRefresh: () => {},
+      onSavePreferences: () => {},
+      onEnqueueJob: () => {},
+      onRunNextJob: () => {},
+      onCancelJob: () => {},
+    }),
+  );
+  assert.match(opsHtml, /STAGES 8 &amp; 9 · PREFERENCES, QUEUE &amp; METRICS/);
+  assert.match(opsHtml, /2\/4 completed/);
+  assert.match(opsHtml, /scheduled_discovery/);
+  assert.match(opsHtml, /Save preferences/);
 });

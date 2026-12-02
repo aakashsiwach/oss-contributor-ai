@@ -32,6 +32,11 @@ def test_zero_subprocess_security_invariant() -> None:
         "sandbox_http.py",
         "sandbox_manager.py",
         "validation_engine.py",
+        "review_service.py",
+        "github_pr_service.py",
+        "preferences_store.py",
+        "job_queue.py",
+        "worker.py",
     ):
         source = (API_APP_DIR / module_name).read_text(encoding="utf-8")
         tree = ast.parse(source)

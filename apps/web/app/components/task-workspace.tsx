@@ -1,6 +1,7 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
+import { isSafeHttpUrl } from "../lib/discovery";
 import type { RepoContextBundle } from "../lib/intelligence";
 import {
   type ContributionTask,
@@ -17,6 +18,10 @@ export type TaskWorkspaceProps = {
   planningTaskId: string | null;
   executingTaskId?: string | null;
   validatingTaskId?: string | null;
+  reviewingTaskId?: string | null;
+  creatingPrTaskId?: string | null;
+  syncingPrId?: string | null;
+  deletingTaskId?: string | null;
   retryingTaskId?: string | null;
   cancellingTaskId: string | null;
   error: string;
@@ -33,6 +38,23 @@ export type TaskWorkspaceProps = {
   onGeneratePlan: (taskId: string) => void;
   onExecuteTask?: (taskId: string) => void;
   onValidateTask?: (taskId: string) => void;
+  onApproveTask?: (
+    taskId: string,
+    input: {
+      patchSha256: string;
+      comment: string;
+      waiveValidation: boolean;
+      waiverReason: string;
+    },
+  ) => void;
+  onRejectTask?: (taskId: string, comment: string) => void;
+  onReviseTask?: (taskId: string, comment: string) => void;
+  onCreatePullRequest?: (
+    taskId: string,
+    input: { title: string; body: string; branchName: string },
+  ) => void;
+  onSyncPullRequest?: (prId: string, taskId: string) => void;
+  onDeleteTask?: (taskId: string) => void;
   onRetryTask?: (taskId: string) => void;
   onCancelTask: (taskId: string) => void;
   onRefreshTasks: () => void;
@@ -47,6 +69,10 @@ export default function TaskWorkspace({
   planningTaskId,
   executingTaskId,
   validatingTaskId,
+  reviewingTaskId,
+  creatingPrTaskId,
+  syncingPrId,
+  deletingTaskId,
   retryingTaskId,
   cancellingTaskId,
   error,
@@ -55,6 +81,12 @@ export default function TaskWorkspace({
   onGeneratePlan,
   onExecuteTask,
   onValidateTask,
+  onApproveTask,
+  onRejectTask,
+  onReviseTask,
+  onCreatePullRequest,
+  onSyncPullRequest,
+  onDeleteTask,
   onRetryTask,
   onCancelTask,
   onRefreshTasks,
@@ -64,6 +96,25 @@ export default function TaskWorkspace({
   const [allowedPathsInput, setAllowedPathsInput] = useState("");
   const [maxTokens, setMaxTokens] = useState(40000);
   const [maxWallSeconds, setMaxWallSeconds] = useState(600);
+  const [reviewComment, setReviewComment] = useState("");
+  const [waiveValidation, setWaiveValidation] = useState(false);
+  const [waiverReason, setWaiverReason] = useState("");
+  const [prTitle, setPrTitle] = useState("");
+  const [prBranch, setPrBranch] = useState("");
+  const [prBody, setPrBody] = useState("");
+  const [prConfirmed, setPrConfirmed] = useState(false);
+
+  useEffect(() => {
+    setWaiveValidation(false);
+    setWaiverReason("");
+    setReviewComment("");
+    setPrConfirmed(false);
+    if (activeTask) {
+      setPrTitle(activeTask.title.slice(0, 180));
+      setPrBranch(`oss-ai/task-${activeTask.id.slice(0, 8)}`);
+      setPrBody("");
+    }
+  }, [activeTask]);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -97,8 +148,17 @@ export default function TaskWorkspace({
   const isPlanning = activeTask ? planningTaskId === activeTask.id : false;
   const isExecuting = activeTask ? executingTaskId === activeTask.id : false;
   const isValidating = activeTask ? validatingTaskId === activeTask.id : false;
+  const isReviewing = activeTask ? reviewingTaskId === activeTask.id : false;
+  const isCreatingPr = activeTask ? creatingPrTaskId === activeTask.id : false;
+  const isDeleting = activeTask ? deletingTaskId === activeTask.id : false;
   const isRetrying = activeTask ? retryingTaskId === activeTask.id : false;
   const isCancelling = activeTask ? cancellingTaskId === activeTask.id : false;
+  const hasBlockingSecurityFindings = Boolean(
+    activeTask?.validation_results &&
+      (activeTask.validation_results.secret_findings.length > 0 ||
+        activeTask.validation_results.scope_findings.length > 0),
+  );
+  const validationPassed = activeTask?.validation_results?.overall_status === "passed";
   const canExecute =
     Boolean(onExecuteTask) &&
     activeTask?.state === "awaiting_execution" &&
@@ -301,13 +361,23 @@ export default function TaskWorkspace({
                   {isCancelling ? "Cancelling…" : "Cancel task"}
                 </button>
               )}
+              {isTerminal && onDeleteTask && (
+                <button
+                  type="button"
+                  className="remove-button"
+                  disabled={isDeleting}
+                  onClick={() => onDeleteTask(activeTask.id)}
+                >
+                  {isDeleting ? "Deleting…" : "Delete task"}
+                </button>
+              )}
             </div>
           </div>
 
           {activeTask.patch_metadata && (
             <div className="context-box">
               <h4>
-                Generated patch summary ({activeTask.patch_metadata.changed_files.length} file
+                Generated patch diff review ({activeTask.patch_metadata.changed_files.length} file
                 {activeTask.patch_metadata.changed_files.length === 1 ? "" : "s"}, +
                 {activeTask.patch_metadata.added_lines} / -{activeTask.patch_metadata.deleted_lines})
               </h4>
@@ -315,7 +385,229 @@ export default function TaskWorkspace({
                 SHA-256: <code>{activeTask.patch_metadata.patch_sha256}</code> · Changed:{" "}
                 {activeTask.patch_metadata.changed_files.join(", ")}
               </p>
-              <pre className="untrusted-pre">{activeTask.patch_metadata.diff_text}</pre>
+              <div className="diff-viewer" role="region" aria-label="Patch diff">
+                {activeTask.patch_metadata.diff_text.split("\n").map((line, lineIdx) => {
+                  const lineClass = line.startsWith("+") && !line.startsWith("+++")
+                    ? "diff-line diff-add"
+                    : line.startsWith("-") && !line.startsWith("---")
+                      ? "diff-line diff-del"
+                      : line.startsWith("@@") || line.startsWith("---") || line.startsWith("+++")
+                        ? "diff-line diff-meta"
+                        : "diff-line";
+                  return (
+                    <div key={`${lineIdx}-${line.slice(0, 20)}`} className={lineClass}>
+                      <span className="diff-num">{lineIdx + 1}</span>
+                      <span>{line}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {activeTask.state === "awaiting_review" && activeTask.patch_metadata && onApproveTask && (
+            <div className="context-box" role="region" aria-label="Stage 6 human approval">
+              <h4>Stage 6 · Human review & explicit approval gate</h4>
+              <p className="doc-meta">
+                Approval binds strictly to patch SHA-256{" "}
+                <code>{activeTask.patch_metadata.patch_sha256.slice(0, 16)}…</code>. No GitHub
+                write action can execute until an explicit decision is recorded.
+              </p>
+              {!validationPassed && !hasBlockingSecurityFindings && (
+                <div style={{ marginBottom: "0.5rem" }}>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={waiveValidation}
+                      onChange={(e) => setWaiveValidation(e.target.checked)}
+                    />{" "}
+                    Waive incomplete/failed validation with justification
+                  </label>
+                  {waiveValidation && (
+                    <input
+                      type="text"
+                      value={waiverReason}
+                      onChange={(e) => setWaiverReason(e.target.value)}
+                      placeholder="Mandatory justification for waiving validation"
+                      style={{ marginTop: "0.35rem", width: "100%" }}
+                    />
+                  )}
+                </div>
+              )}
+              <div className="task-field">
+                <label htmlFor="review-comment-input">Reviewer notes</label>
+                <textarea
+                  id="review-comment-input"
+                  rows={2}
+                  value={reviewComment}
+                  onChange={(e) => setReviewComment(e.target.value)}
+                  placeholder="Document verified test evidence, limitations, or requested revisions."
+                />
+              </div>
+              <div className="card-actions" style={{ marginTop: "0.5rem" }}>
+                <button
+                  type="button"
+                  className="save-button"
+                  disabled={
+                    isReviewing ||
+                    hasBlockingSecurityFindings ||
+                    (!validationPassed && (!waiveValidation || !waiverReason.trim()))
+                  }
+                  onClick={() =>
+                    onApproveTask(activeTask.id, {
+                      patchSha256: activeTask.patch_metadata!.patch_sha256,
+                      comment: reviewComment.trim(),
+                      waiveValidation,
+                      waiverReason: waiverReason.trim(),
+                    })
+                  }
+                >
+                  {isReviewing ? "Recording…" : "Approve exact patch"}
+                </button>
+                {onReviseTask && (
+                  <button
+                    type="button"
+                    className="apply-filter-button"
+                    disabled={isReviewing || !reviewComment.trim()}
+                    onClick={() => onReviseTask(activeTask.id, reviewComment.trim())}
+                  >
+                    Request revision
+                  </button>
+                )}
+                {onRejectTask && (
+                  <button
+                    type="button"
+                    className="remove-button"
+                    disabled={isReviewing || !reviewComment.trim()}
+                    onClick={() => onRejectTask(activeTask.id, reviewComment.trim())}
+                  >
+                    Reject patch
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {activeTask.state === "approved" && !activeTask.pull_request && onCreatePullRequest && (
+            <div className="context-box" role="region" aria-label="Stage 7 draft PR confirmation">
+              <h4>Stage 7 · Confirm GitHub fork, branch & draft pull request</h4>
+              <p className="doc-meta">
+                This write action forks <strong>{activeTask.repository_full_name}</strong>, commits
+                the approved patch to branch <code>{prBranch}</code>, and opens a{" "}
+                <strong>draft</strong> pull request (auto-merge is disabled).
+              </p>
+              <div className="task-form-grid">
+                <div className="task-field">
+                  <label htmlFor="pr-title-input">Draft PR title</label>
+                  <input
+                    id="pr-title-input"
+                    type="text"
+                    value={prTitle}
+                    onChange={(e) => setPrTitle(e.target.value)}
+                  />
+                </div>
+                <div className="task-field">
+                  <label htmlFor="pr-branch-input">Branch name</label>
+                  <input
+                    id="pr-branch-input"
+                    type="text"
+                    value={prBranch}
+                    onChange={(e) => setPrBranch(e.target.value)}
+                  />
+                </div>
+              </div>
+              <div className="task-field">
+                <label htmlFor="pr-body-input">PR description override (optional)</label>
+                <textarea
+                  id="pr-body-input"
+                  rows={2}
+                  value={prBody}
+                  onChange={(e) => setPrBody(e.target.value)}
+                  placeholder="Leave blank to generate summary + issue link + verification evidence."
+                />
+              </div>
+              <div className="card-actions" style={{ marginTop: "0.5rem" }}>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={prConfirmed}
+                    onChange={(e) => setPrConfirmed(e.target.checked)}
+                  />{" "}
+                  Confirm opening draft PR on GitHub for approved patch
+                </label>
+                <button
+                  type="button"
+                  className="save-button"
+                  disabled={isCreatingPr || !prConfirmed || prTitle.trim().length < 3}
+                  onClick={() =>
+                    onCreatePullRequest(activeTask.id, {
+                      title: prTitle.trim(),
+                      body: prBody.trim(),
+                      branchName: prBranch.trim(),
+                    })
+                  }
+                >
+                  {isCreatingPr ? "Creating draft PR…" : "Open draft pull request"}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {activeTask.pull_request && (
+            <div className="context-box" role="region" aria-label="Submitted draft pull request">
+              <h4>
+                Stage 7 · Pull Request #{activeTask.pull_request.pr_number}{" "}
+                {activeTask.pull_request.draft ? "(Draft)" : ""}
+              </h4>
+              <p className="doc-meta">
+                State: <strong>{activeTask.pull_request.pr_state}</strong> · CI:{" "}
+                <strong>{activeTask.pull_request.ci_status}</strong> · Maintainer:{" "}
+                <strong>{activeTask.pull_request.maintainer_outcome}</strong> · Branch{" "}
+                <code>
+                  {activeTask.pull_request.fork_full_name}:{activeTask.pull_request.branch_name}
+                </code>
+              </p>
+              <div className="card-actions">
+                {isSafeHttpUrl(activeTask.pull_request.pr_url) && (
+                  <a
+                    href={activeTask.pull_request.pr_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="apply-filter-button"
+                  >
+                    View PR on GitHub
+                  </a>
+                )}
+                {onSyncPullRequest && (
+                  <button
+                    type="button"
+                    className="save-button"
+                    disabled={syncingPrId === activeTask.pull_request.id}
+                    onClick={() =>
+                      onSyncPullRequest(activeTask.pull_request!.id, activeTask.id)
+                    }
+                  >
+                    {syncingPrId === activeTask.pull_request.id
+                      ? "Syncing…"
+                      : "Sync PR & CI status"}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {(activeTask.approvals?.length ?? 0) > 0 && (
+            <div className="context-box">
+              <h4>Human approval history ({activeTask.approvals?.length})</h4>
+              <ul>
+                {activeTask.approvals?.map((ap) => (
+                  <li key={ap.id}>
+                    <strong>{ap.decision}</strong> by {ap.actor}
+                    {ap.patch_sha256 ? ` · SHA ${ap.patch_sha256.slice(0, 12)}` : ""}
+                    {ap.comment ? ` — ${ap.comment}` : ""}
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
 

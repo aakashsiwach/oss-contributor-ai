@@ -2,6 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ContextWorkspace from "./components/context-workspace";
+import OperationsPanel from "./components/operations-panel";
 import OpportunityCard from "./components/opportunity-card";
 import SavedOpportunitiesPanel from "./components/saved-opportunities-panel";
 import TaskWorkspace from "./components/task-workspace";
@@ -9,7 +10,14 @@ import ToastRegion, { type ToastItem } from "./components/toast-region";
 import { type ApiClient, ApiClientError, createApiClient } from "./lib/api-client";
 import type { GitHubAuthState } from "./lib/auth";
 import type { QualificationReport, RepoContextBundle } from "./lib/intelligence";
-import type { ContributionTask, TaskDetail } from "./lib/tasks";
+import type {
+  BackgroundJob,
+  ContributionTask,
+  MetricsSummary,
+  TaskDetail,
+  UserPreferences,
+  UserPreferenceUpdatePayload,
+} from "./lib/tasks";
 import {
   buildStructuredSearchSpec,
   collectRequestedLabels,
@@ -127,14 +135,26 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
   const [planningTaskId, setPlanningTaskId] = useState<string | null>(null);
   const [executingTaskId, setExecutingTaskId] = useState<string | null>(null);
   const [validatingTaskId, setValidatingTaskId] = useState<string | null>(null);
+  const [reviewingTaskId, setReviewingTaskId] = useState<string | null>(null);
+  const [creatingPrTaskId, setCreatingPrTaskId] = useState<string | null>(null);
+  const [syncingPrId, setSyncingPrId] = useState<string | null>(null);
+  const [deletingTaskId, setDeletingTaskId] = useState<string | null>(null);
   const [retryingTaskId, setRetryingTaskId] = useState<string | null>(null);
   const [cancellingTaskId, setCancellingTaskId] = useState<string | null>(null);
   const [taskError, setTaskError] = useState<string>("");
+
+  const [metrics, setMetrics] = useState<MetricsSummary | null>(null);
+  const [preferences, setPreferences] = useState<UserPreferences | null>(null);
+  const [jobs, setJobs] = useState<BackgroundJob[]>([]);
+  const [opsLoading, setOpsLoading] = useState<boolean>(false);
+  const [savingPrefs, setSavingPrefs] = useState<boolean>(false);
+  const [runningJob, setRunningJob] = useState<boolean>(false);
 
   const searchAbortRef = useRef<AbortController | null>(null);
   const savedAbortRef = useRef<AbortController | null>(null);
   const contextsAbortRef = useRef<AbortController | null>(null);
   const tasksAbortRef = useRef<AbortController | null>(null);
+  const opsAbortRef = useRef<AbortController | null>(null);
   const activeTaskIdRef = useRef<string | null>(null);
   const inspectAbortRef = useRef<AbortController | null>(null);
 
@@ -320,23 +340,55 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
     }
   }, [apiClient, onUnauthorized]);
 
+  const loadOperations = useCallback(async () => {
+    opsAbortRef.current?.abort();
+    const controller = new AbortController();
+    opsAbortRef.current = controller;
+    setOpsLoading(true);
+    try {
+      const [metricsRes, prefsRes, jobsRes] = await Promise.allSettled([
+        apiClient.getMetrics(controller.signal),
+        apiClient.getPreferences(controller.signal),
+        apiClient.listJobs({ page: 1, perPage: 20 }, controller.signal),
+      ]);
+      if (controller.signal.aborted) {
+        return;
+      }
+      if (metricsRes.status === "fulfilled") {
+        setMetrics(metricsRes.value);
+      }
+      if (prefsRes.status === "fulfilled") {
+        setPreferences(prefsRes.value);
+      }
+      if (jobsRes.status === "fulfilled") {
+        setJobs(jobsRes.value.items);
+      }
+    } finally {
+      if (opsAbortRef.current === controller) {
+        setOpsLoading(false);
+      }
+    }
+  }, [apiClient]);
+
   useEffect(() => {
     void loadSavedOpportunities();
     void loadContexts();
     void loadTasks();
+    void loadOperations();
     const timers = toastTimersRef.current;
     return () => {
       searchAbortRef.current?.abort();
       savedAbortRef.current?.abort();
       contextsAbortRef.current?.abort();
       tasksAbortRef.current?.abort();
+      opsAbortRef.current?.abort();
       inspectAbortRef.current?.abort();
       for (const timer of timers.values()) {
         clearTimeout(timer);
       }
       timers.clear();
     };
-  }, [loadSavedOpportunities, loadContexts, loadTasks, authEpoch]);
+  }, [loadSavedOpportunities, loadContexts, loadTasks, loadOperations, authEpoch]);
 
   useEffect(() => {
     if (retryCountdownSeconds <= 0) {
@@ -1001,6 +1053,212 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
         message: `Cancelled task "${updated.title}".`,
       }),
     );
+  }
+
+  function handleApproveTask(
+    taskId: string,
+    input: {
+      patchSha256: string;
+      comment: string;
+      waiveValidation: boolean;
+      waiverReason: string;
+    },
+  ) {
+    return runTaskMutation(
+      taskId,
+      reviewingTaskId,
+      setReviewingTaskId,
+      () =>
+        apiClient.approveTask(taskId, {
+          patch_sha256: input.patchSha256,
+          comment: input.comment,
+          waive_validation: input.waiveValidation,
+          waiver_reason: input.waiverReason || null,
+        }),
+      "Failed to record patch approval.",
+      () => ({
+        kind: "success",
+        message: "Approved exact patch hash. Ready for explicit draft PR confirmation.",
+      }),
+    );
+  }
+
+  function handleRejectTask(taskId: string, comment: string) {
+    return runTaskMutation(
+      taskId,
+      reviewingTaskId,
+      setReviewingTaskId,
+      () => apiClient.rejectTask(taskId, comment),
+      "Failed to reject patch.",
+      () => ({
+        kind: "error",
+        message: "Patch rejected.",
+      }),
+    );
+  }
+
+  function handleReviseTask(taskId: string, comment: string) {
+    return runTaskMutation(
+      taskId,
+      reviewingTaskId,
+      setReviewingTaskId,
+      () => apiClient.reviseTask(taskId, comment),
+      "Failed to request revision.",
+      () => ({
+        kind: "success",
+        message: "Revision requested; task returned to revision_requested.",
+      }),
+    );
+  }
+
+  async function handleCreatePullRequest(
+    taskId: string,
+    input: { title: string; body: string; branchName: string },
+  ) {
+    if (creatingPrTaskId === taskId) {
+      return;
+    }
+    setCreatingPrTaskId(taskId);
+    setTaskError("");
+    try {
+      const pr = await apiClient.createPullRequest(taskId, {
+        title: input.title,
+        body: input.body,
+        branch_name: input.branchName,
+      });
+      const detail = await apiClient.getTask(taskId);
+      setTasks((prev) => prev.map((t) => (t.id === detail.id ? detail : t)));
+      setActiveTask(detail);
+      void loadOperations();
+      pushToast({
+        kind: "success",
+        message: `Opened draft PR #${pr.pr_number} on GitHub.`,
+      });
+    } catch (err) {
+      if (err instanceof ApiClientError && err.isUnauthorized) {
+        onUnauthorized?.();
+      }
+      const msg = err instanceof Error ? err.message : "Failed to open draft PR.";
+      setTaskError(msg);
+      pushToast({ kind: "error", message: msg });
+    } finally {
+      setCreatingPrTaskId(null);
+    }
+  }
+
+  async function handleSyncPullRequest(prId: string, taskId: string) {
+    if (syncingPrId === prId) {
+      return;
+    }
+    setSyncingPrId(prId);
+    try {
+      const synced = await apiClient.syncPullRequest(prId);
+      const detail = await apiClient.getTask(taskId);
+      setTasks((prev) => prev.map((t) => (t.id === detail.id ? detail : t)));
+      setActiveTask(detail);
+      void loadOperations();
+      pushToast({
+        kind: "success",
+        message: `PR #${synced.pr_number} synced (${synced.pr_state}, CI: ${synced.ci_status}).`,
+      });
+    } catch (err) {
+      pushToast({
+        kind: "error",
+        message: err instanceof Error ? err.message : "Failed to sync PR status.",
+      });
+    } finally {
+      setSyncingPrId(null);
+    }
+  }
+
+  async function handleDeleteTask(taskId: string) {
+    if (deletingTaskId === taskId) {
+      return;
+    }
+    setDeletingTaskId(taskId);
+    try {
+      await apiClient.deleteTask(taskId);
+      setTasks((prev) => {
+        const remaining = prev.filter((t) => t.id !== taskId);
+        if (activeTask?.id === taskId) {
+          setActiveTask(null);
+        }
+        return remaining;
+      });
+      void loadOperations();
+      pushToast({ kind: "success", message: "Deleted contribution task." });
+    } catch (err) {
+      pushToast({
+        kind: "error",
+        message: err instanceof Error ? err.message : "Failed to delete task.",
+      });
+    } finally {
+      setDeletingTaskId(null);
+    }
+  }
+
+  async function handleSavePreferences(payload: UserPreferenceUpdatePayload) {
+    setSavingPrefs(true);
+    try {
+      const updated = await apiClient.updatePreferences(payload);
+      setPreferences(updated);
+      pushToast({ kind: "success", message: "Saved preferences and daily quotas." });
+    } catch (err) {
+      pushToast({
+        kind: "error",
+        message: err instanceof Error ? err.message : "Failed to save preferences.",
+      });
+    } finally {
+      setSavingPrefs(false);
+    }
+  }
+
+  async function handleEnqueueJob(jobType: BackgroundJob["job_type"]) {
+    try {
+      const created = await apiClient.enqueueJob({ job_type: jobType });
+      setJobs((prev) => [created, ...prev.filter((j) => j.id !== created.id)]);
+      pushToast({ kind: "success", message: `Queued ${jobType} job.` });
+    } catch (err) {
+      pushToast({
+        kind: "error",
+        message: err instanceof Error ? err.message : "Failed to enqueue job.",
+      });
+    }
+  }
+
+  async function handleRunNextJob() {
+    if (runningJob) {
+      return;
+    }
+    setRunningJob(true);
+    try {
+      const ran = await apiClient.runNextJob();
+      void loadOperations();
+      pushToast({
+        kind: "success",
+        message: ran ? `Processed job ${ran.job_type} (${ran.status}).` : "No queued jobs to run.",
+      });
+    } catch (err) {
+      pushToast({
+        kind: "error",
+        message: err instanceof Error ? err.message : "Failed to process background job.",
+      });
+    } finally {
+      setRunningJob(false);
+    }
+  }
+
+  async function handleCancelJob(jobId: string) {
+    try {
+      const cancelled = await apiClient.cancelJob(jobId);
+      setJobs((prev) => prev.map((j) => (j.id === cancelled.id ? cancelled : j)));
+      pushToast({ kind: "success", message: "Cancelled queued job." });
+    } catch (err) {
+      pushToast({
+        kind: "error",
+        message: err instanceof Error ? err.message : "Failed to cancel job.",
+      });
+    }
   }
 
   const activeItems = mode === "issues" ? issues : repositories;
@@ -1672,6 +1930,10 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
         planningTaskId={planningTaskId}
         executingTaskId={executingTaskId}
         validatingTaskId={validatingTaskId}
+        reviewingTaskId={reviewingTaskId}
+        creatingPrTaskId={creatingPrTaskId}
+        syncingPrId={syncingPrId}
+        deletingTaskId={deletingTaskId}
         retryingTaskId={retryingTaskId}
         cancellingTaskId={cancellingTaskId}
         error={taskError}
@@ -1680,9 +1942,29 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
         onGeneratePlan={(id) => void handleGeneratePlan(id)}
         onExecuteTask={(id) => void handleExecuteTask(id)}
         onValidateTask={(id) => void handleValidateTask(id)}
+        onApproveTask={(id, input) => void handleApproveTask(id, input)}
+        onRejectTask={(id, comment) => void handleRejectTask(id, comment)}
+        onReviseTask={(id, comment) => void handleReviseTask(id, comment)}
+        onCreatePullRequest={(id, input) => void handleCreatePullRequest(id, input)}
+        onSyncPullRequest={(prId, taskId) => void handleSyncPullRequest(prId, taskId)}
+        onDeleteTask={(id) => void handleDeleteTask(id)}
         onRetryTask={(id) => void handleRetryTask(id)}
         onCancelTask={(id) => void handleCancelTask(id)}
         onRefreshTasks={() => void loadTasks()}
+      />
+
+      <OperationsPanel
+        metrics={metrics}
+        preferences={preferences}
+        jobs={jobs}
+        loading={opsLoading}
+        savingPrefs={savingPrefs}
+        runningJob={runningJob}
+        onRefresh={() => void loadOperations()}
+        onSavePreferences={(payload) => void handleSavePreferences(payload)}
+        onEnqueueJob={(jobType) => void handleEnqueueJob(jobType)}
+        onRunNextJob={() => void handleRunNextJob()}
+        onCancelJob={(jobId) => void handleCancelJob(jobId)}
       />
     </section>
   );

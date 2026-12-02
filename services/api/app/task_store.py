@@ -1,10 +1,12 @@
 """Data access and lifecycle persistence for Stage 4 contribution tasks."""
 
 import uuid
+from datetime import UTC, datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app import preferences_store
 from app.auth import owned_by
 from app.context_store import MissingOpportunityError, get_repo_context
 from app.models import ContributionTask, SavedOpportunity, TaskAuditEvent
@@ -21,6 +23,24 @@ from app.task_planner import sanitize_repo_paths
 
 class MissingContextError(Exception):
     """Raised when a referenced repository context does not exist for this owner."""
+
+
+class DuplicateTaskError(Exception):
+    """Raised when an active task already targets the same repository and issue."""
+
+    def __init__(self, existing: ContributionTask) -> None:
+        super().__init__(
+            f"An active task already exists for {existing.repository_full_name}#{existing.issue_number}."
+        )
+        self.existing = existing
+
+
+class DailyQuotaExceededError(Exception):
+    """Raised when the user's configured daily task limit is reached."""
+
+
+class TaskActiveDeleteError(Exception):
+    """Raised when attempting to delete a currently active running task."""
 
 
 def create_task(
@@ -43,6 +63,38 @@ def create_task(
         raise ValueError("Task github_url repository must match inspected context repository.")
     issue_number = parsed.issue_number
 
+    pref = preferences_store.get_or_create_preferences(session, owner_id=owner_id)
+    if context.repository_full_name.lower() in {r.lower() for r in pref.excluded_repositories}:
+        raise ValueError(
+            f"Repository '{context.repository_full_name}' is listed in your excluded repositories."
+        )
+
+    if issue_number is not None:
+        existing_active = session.scalars(
+            select(ContributionTask).where(
+                owned_by(ContributionTask, owner_id),
+                ContributionTask.repository_full_name == context.repository_full_name,
+                ContributionTask.issue_number == issue_number,
+                ContributionTask.state.notin_(list(TERMINAL_STATES)),
+            )
+        ).first()
+        if existing_active is not None:
+            raise DuplicateTaskError(existing_active)
+
+    day_start = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    today_count = session.scalar(
+        select(func.count())
+        .select_from(ContributionTask)
+        .where(
+            owned_by(ContributionTask, owner_id),
+            ContributionTask.created_at >= day_start,
+        )
+    )
+    if int(today_count or 0) >= pref.daily_task_limit:
+        raise DailyQuotaExceededError(
+            f"Daily task limit reached ({pref.daily_task_limit} task(s)/day). Adjust preferences or try tomorrow."
+        )
+
     opportunity_id = payload.opportunity_id or context.opportunity_id
     if opportunity_id is not None:
         opp = session.scalars(
@@ -55,7 +107,10 @@ def create_task(
             raise MissingOpportunityError(f"Saved opportunity {opportunity_id} was not found.")
 
     allowed_paths = sanitize_repo_paths(payload.allowed_paths)
-    budget = payload.budget or ExecutionBudget()
+    budget = payload.budget or ExecutionBudget(
+        max_tokens=pref.default_max_tokens,
+        max_wall_seconds=pref.default_max_wall_seconds,
+    )
     scope = TaskScopeControls(
         single_issue_only=True,
         pinned_commit_sha=context.commit_sha,
@@ -170,3 +225,21 @@ def cancel_task(
     session.commit()
     session.refresh(task)
     return task
+
+
+def delete_task(
+    session: Session,
+    task_id: uuid.UUID,
+    *,
+    owner_id: uuid.UUID | None = None,
+) -> bool:
+    task = get_task(session, task_id, owner_id=owner_id)
+    if task is None:
+        return False
+    if task.state in {"executing", "validating", "planning"}:
+        raise TaskActiveDeleteError(
+            f"Cannot delete task while in active state '{task.state}'; cancel it first."
+        )
+    session.delete(task)
+    session.commit()
+    return True

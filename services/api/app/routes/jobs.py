@@ -1,0 +1,112 @@
+"""Routes for Stage 8 PostgreSQL-backed background jobs, scheduling, and cancellation."""
+
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from sqlalchemy.orm import Session
+
+from app import job_queue, worker
+from app.auth import OpportunityOwner, auth_common_responses, get_opportunity_owner, get_settings
+from app.db import get_db_session
+from app.github_client import GitHubClient
+from app.routes.github import get_github_client
+from app.schemas import (
+    BackgroundJobCreate,
+    BackgroundJobListResponse,
+    BackgroundJobResponse,
+    ErrorResponse,
+)
+
+router = APIRouter(prefix="/api/v1/jobs", tags=["jobs"])
+
+NOT_FOUND_DETAIL = "Background job not found."
+DbSession = Annotated[Session, Depends(get_db_session)]
+Owner = Annotated[OpportunityOwner, Depends(get_opportunity_owner)]
+COMMON_RESPONSES = auth_common_responses(ErrorResponse)
+
+
+@router.get("", response_model=BackgroundJobListResponse, responses=COMMON_RESPONSES)
+def list_jobs(
+    session: DbSession,
+    owner: Owner,
+    page: Annotated[int, Query(ge=1, le=1000)] = 1,
+    per_page: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> BackgroundJobListResponse:
+    total, items = job_queue.list_jobs(
+        session, owner_id=owner.user_id, page=page, per_page=per_page
+    )
+    return BackgroundJobListResponse(
+        total_count=total,
+        page=page,
+        per_page=per_page,
+        items=[BackgroundJobResponse.model_validate(item) for item in items],
+    )
+
+
+@router.post(
+    "",
+    status_code=status.HTTP_201_CREATED,
+    response_model=BackgroundJobResponse,
+    responses=COMMON_RESPONSES,
+)
+def enqueue_job(
+    payload: BackgroundJobCreate,
+    session: DbSession,
+    owner: Owner,
+    response: Response,
+) -> BackgroundJobResponse:
+    job, created = job_queue.enqueue_job(
+        session,
+        owner_id=owner.user_id,
+        job_type=payload.job_type,
+        payload=payload.payload,
+        idempotency_key=payload.idempotency_key,
+    )
+    if not created:
+        response.status_code = status.HTTP_200_OK
+    return BackgroundJobResponse.model_validate(job)
+
+
+@router.post(
+    "/run-next",
+    response_model=BackgroundJobResponse | None,
+    responses=COMMON_RESPONSES,
+)
+async def run_next_job(
+    session: DbSession,
+    owner: Owner,
+    request: Request,
+    client: Annotated[GitHubClient, Depends(get_github_client)],
+) -> BackgroundJobResponse | None:
+    """Process one queued job immediately (handy for single-instance runs without separate worker)."""
+    settings = get_settings(request)
+    ran = await worker.run_worker_once(
+        session=session,
+        settings=settings,
+        github_client=client,
+        owner_id=owner.user_id,
+        filter_owner=True,
+    )
+    if ran is None:
+        return None
+    return BackgroundJobResponse.model_validate(ran)
+
+
+@router.post(
+    "/{job_id}/cancel",
+    response_model=BackgroundJobResponse,
+    responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}, **COMMON_RESPONSES},
+)
+def cancel_job(
+    job_id: uuid.UUID,
+    session: DbSession,
+    owner: Owner,
+) -> BackgroundJobResponse:
+    try:
+        job = job_queue.cancel_job(session, job_id=job_id, owner_id=owner.user_id)
+    except job_queue.JobStateError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if job is None:
+        raise HTTPException(status_code=404, detail=NOT_FOUND_DETAIL)
+    return BackgroundJobResponse.model_validate(job)

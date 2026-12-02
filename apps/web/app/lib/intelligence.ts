@@ -83,6 +83,19 @@ export type DependencyVulnerability = {
   caveat: string;
 };
 
+export type AnalysisFinding = {
+  rule_id: string;
+  category: string;
+  severity: "low" | "medium" | "high";
+  confidence: "low" | "medium" | "high";
+  file_path: string;
+  line_number: number;
+  evidence: string;
+  remediation: string;
+  confirmed: boolean;
+  caveat: string;
+};
+
 export type RepoContextBundle = {
   id: string;
   opportunity_id: string | null;
@@ -98,6 +111,7 @@ export type RepoContextBundle = {
   project_docs: UntrustedDocument[];
   dependencies: DependencyItem[];
   vulnerabilities: DependencyVulnerability[];
+  analysis_findings?: AnalysisFinding[];
   created_at: string;
   updated_at: string;
 };
@@ -307,6 +321,31 @@ export function normalizeRepoContext(raw: unknown): RepoContextBundle {
     project_docs: projectDocs,
     dependencies,
     vulnerabilities,
+    analysis_findings: Array.isArray(record.analysis_findings)
+      ? record.analysis_findings
+          .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === "object"))
+          .map((entry) => ({
+            rule_id: typeof entry.rule_id === "string" ? entry.rule_id : "rule",
+            category: typeof entry.category === "string" ? entry.category : "supply_chain",
+            severity:
+              entry.severity === "low" || entry.severity === "medium" || entry.severity === "high"
+                ? entry.severity
+                : "medium",
+            confidence:
+              entry.confidence === "low" || entry.confidence === "medium" || entry.confidence === "high"
+                ? entry.confidence
+                : "medium",
+            file_path: typeof entry.file_path === "string" ? entry.file_path : "",
+            line_number: typeof entry.line_number === "number" ? entry.line_number : 1,
+            evidence: typeof entry.evidence === "string" ? entry.evidence : "",
+            remediation: typeof entry.remediation === "string" ? entry.remediation : "",
+            confirmed: Boolean(entry.confirmed),
+            caveat:
+              typeof entry.caveat === "string"
+                ? entry.caveat
+                : "Static lead; unconfirmed until verified in sandbox.",
+          }))
+      : [],
     created_at: typeof record.created_at === "string" ? record.created_at : "",
     updated_at: typeof record.updated_at === "string" ? record.updated_at : "",
   };

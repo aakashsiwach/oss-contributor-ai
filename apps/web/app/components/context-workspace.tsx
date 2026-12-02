@@ -410,6 +410,33 @@ export default function ContextWorkspace({
                   ))}
                 </div>
               )}
+
+              {(activeContext.analysis_findings?.length ?? 0) > 0 && (
+                <div className="results-list" style={{ marginTop: "0.75rem" }}>
+                  <h4>Stage 3 static & policy leads ({activeContext.analysis_findings?.length})</h4>
+                  {activeContext.analysis_findings?.map((finding) => (
+                    <article
+                      className="result-card vuln-card"
+                      key={`${finding.rule_id}-${finding.file_path}-${finding.line_number}`}
+                    >
+                      <div className="result-title">
+                        <div className="result-heading">
+                          <span className="type-badge type-warn">
+                            {finding.severity} · {finding.confidence} conf
+                          </span>
+                          <span>
+                            <code>{finding.rule_id}</code> — {finding.file_path}:{finding.line_number}
+                          </span>
+                        </div>
+                        <span className="badge">{finding.confirmed ? "confirmed" : "unconfirmed lead"}</span>
+                      </div>
+                      <p><code>{finding.evidence}</code></p>
+                      <p>{finding.remediation}</p>
+                      <p className="vuln-caveat">{finding.caveat}</p>
+                    </article>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>

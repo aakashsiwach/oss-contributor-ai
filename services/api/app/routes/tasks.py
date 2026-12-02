@@ -5,9 +5,10 @@ from typing import Annotated
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
-from app import context_store, task_store
+from app import context_store, github_pr_service, review_service, task_store
 from app.auth import (
     OpportunityOwner,
     auth_common_responses,
@@ -28,8 +29,10 @@ from app.routes.github import get_github_client
 from app.schemas import (
     ErrorResponse,
     ExecutionBudget,
+    PullRequestResponse,
     RepoContextResponse,
     StructuredTaskPlan,
+    TaskApprovalResponse,
     TaskAuditEventResponse,
     TaskCreate,
     TaskDetailResponse,
@@ -68,10 +71,14 @@ def _location(request: Request, task_id: uuid.UUID) -> str:
 
 def _to_detail(session: Session, task) -> TaskDetailResponse:  # type: ignore[no-untyped-def]
     events = task_store.list_task_audit_events(session, task.id)
+    approvals = review_service.list_task_approvals(session, task.id)
+    pr_row = github_pr_service.get_pull_request_for_task(session, task.id, owner_id=task.user_id)
     base = TaskResponse.model_validate(task)
     return TaskDetailResponse(
         **base.model_dump(),
         audit_events=[TaskAuditEventResponse.model_validate(ev) for ev in events],
+        approvals=[TaskApprovalResponse.model_validate(ap) for ap in approvals],
+        pull_request=PullRequestResponse.model_validate(pr_row) if pr_row is not None else None,
     )
 
 
@@ -106,7 +113,9 @@ def list_tasks(
     response_model=TaskDetailResponse,
     responses={
         404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
         422: {"model": ErrorResponse},
+        429: {"model": ErrorResponse},
         **COMMON_RESPONSES,
     },
 )
@@ -116,16 +125,39 @@ def create_task(
     owner: Owner,
     request: Request,
     response: Response,
-) -> TaskDetailResponse:
+) -> TaskDetailResponse | JSONResponse:
     try:
         task = task_store.create_task(session, payload, owner_id=owner.user_id)
     except (task_store.MissingContextError, context_store.MissingOpportunityError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except task_store.DuplicateTaskError as exc:
+        return JSONResponse(
+            status_code=409,
+            content={"detail": str(exc), "existing_id": str(exc.existing.id)},
+        )
+    except task_store.DailyQuotaExceededError as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     response.headers["Location"] = _location(request, task.id)
     return _to_detail(session, task)
+
+
+@router.delete(
+    "/{task_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}, **COMMON_RESPONSES},
+)
+def delete_task(task_id: uuid.UUID, session: DbSession, owner: Owner) -> Response:
+    try:
+        deleted = task_store.delete_task(session, task_id, owner_id=owner.user_id)
+    except task_store.TaskActiveDeleteError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if not deleted:
+        raise HTTPException(status_code=404, detail=NOT_FOUND_DETAIL)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get(
