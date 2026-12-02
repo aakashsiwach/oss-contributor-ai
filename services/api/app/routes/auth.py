@@ -166,6 +166,12 @@ def github_callback(
     # Prevent session fixation: any session presented with the callback is discarded.
     auth_core.revoke_session(session, request.cookies.get(auth_core.SESSION_COOKIE))
     user = upsert_user(session, identity)
+    is_bootstrap_admin = identity.login.lower() in settings.auth.admin_github_logins
+    if is_bootstrap_admin:
+        user.is_admin = True
+        user.access_status = "approved"
+    elif user.access_status == "pending" and not settings.auth.require_user_approval:
+        user.access_status = "approved"
     store_credentials(session, user, tokens, cipher)
     session_token = auth_core.create_session(session, user, settings.auth.session_ttl_seconds)
     session.commit()
@@ -184,7 +190,7 @@ def github_callback(
 )
 def me(user: Annotated[User, Depends(auth_core.require_user)], response: Response) -> UserResponse:
     response.headers["Cache-Control"] = "no-store"
-    return UserResponse(id=user.id, github_login=user.github_login, avatar_url=user.avatar_url)
+    return UserResponse(id=user.id, github_login=user.github_login, avatar_url=user.avatar_url, access_status=user.access_status, is_admin=user.is_admin)
 
 
 @router.post(
