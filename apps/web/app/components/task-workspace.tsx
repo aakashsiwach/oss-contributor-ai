@@ -175,7 +175,7 @@ export default function TaskWorkspace({
     );
 
   return (
-    <section className="task-workspace" aria-labelledby="task-workspace-heading">
+    <section id="tasks" className="task-workspace" aria-labelledby="task-workspace-heading">
       <div className="saved-header">
         <div>
           <p className="eyebrow">STAGE 4 · BOUNDED TASK PLANNING</p>
