@@ -3,6 +3,7 @@
 All GitHub calls are made server-side with the encrypted per-user credential. Tokens
 are never returned to the browser or passed to repository execution environments.
 """
+
 from __future__ import annotations
 
 import logging
@@ -218,9 +219,18 @@ def list_connected_repositories(
 ) -> dict[str, Any]:
     token = _access_token(request, user, session)
     repositories = _github_request(
-        request, token, "GET", "/user/repos",
-        params={"page": page, "per_page": per_page, "visibility": visibility,
-                "affiliation": affiliation, "sort": sort, "direction": "desc"},
+        request,
+        token,
+        "GET",
+        "/user/repos",
+        params={
+            "page": page,
+            "per_page": per_page,
+            "visibility": visibility,
+            "affiliation": affiliation,
+            "sort": sort,
+            "direction": "desc",
+        },
     )
     return {
         "items": [
@@ -296,25 +306,50 @@ def get_repository_contents(
         params=params,
     )
     if isinstance(data, dict):
-        return {"type": data.get("type"), "name": data.get("name"), "path": data.get("path"),
-                "sha": data.get("sha"), "size": data.get("size"), "html_url": data.get("html_url"),
-                "download_url": data.get("download_url"), "content": data.get("content"),
-                "encoding": data.get("encoding")}
-    return [{"type": item.get("type"), "name": item.get("name"), "path": item.get("path"),
-             "sha": item.get("sha"), "size": item.get("size"), "html_url": item.get("html_url")}
-            for item in data if isinstance(item, dict)]
+        return {
+            "type": data.get("type"),
+            "name": data.get("name"),
+            "path": data.get("path"),
+            "sha": data.get("sha"),
+            "size": data.get("size"),
+            "html_url": data.get("html_url"),
+            "download_url": data.get("download_url"),
+            "content": data.get("content"),
+            "encoding": data.get("encoding"),
+        }
+    return [
+        {
+            "type": item.get("type"),
+            "name": item.get("name"),
+            "path": item.get("path"),
+            "sha": item.get("sha"),
+            "size": item.get("size"),
+            "html_url": item.get("html_url"),
+        }
+        for item in data
+        if isinstance(item, dict)
+    ]
 
 
 @router.get("/repositories/{owner}/{repo}/issues")
 def list_repository_issues(
-    owner: str, repo: str, request: Request, user: CurrentUser, session: DbSession,
+    owner: str,
+    repo: str,
+    request: Request,
+    user: CurrentUser,
+    session: DbSession,
     state: Annotated[str, Query(pattern="^(open|closed|all)$")] = "open",
     page: Annotated[int, Query(ge=1, le=1000)] = 1,
     per_page: Annotated[int, Query(ge=1, le=100)] = 30,
 ) -> Any:
     token = _access_token(request, user, session)
-    data = _github_request(request, token, "GET", _repo_path(owner, repo) + "/issues",
-                           params={"state": state, "page": page, "per_page": per_page})
+    data = _github_request(
+        request,
+        token,
+        "GET",
+        _repo_path(owner, repo) + "/issues",
+        params={"state": state, "page": page, "per_page": per_page},
+    )
     return {"items": data, "page": page, "per_page": per_page}
 
 
@@ -326,8 +361,13 @@ def list_repository_pull_requests(
     per_page: Annotated[int, Query(ge=1, le=100)] = 30,
 ) -> Any:
     token = _access_token(request, user, session)
-    data = _github_request(request, token, "GET", _repo_path(owner, repo) + "/pulls",
-                           params={"state": state, "page": page, "per_page": per_page})
+    data = _github_request(
+        request,
+        token,
+        "GET",
+        _repo_path(owner, repo) + "/pulls",
+        params={"state": state, "page": page, "per_page": per_page},
+    )
     return {"items": data, "page": page, "per_page": per_page}
 
 
@@ -338,8 +378,13 @@ def list_repository_branches(
     per_page: Annotated[int, Query(ge=1, le=100)] = 30,
 ) -> Any:
     token = _access_token(request, user, session)
-    data = _github_request(request, token, "GET", _repo_path(owner, repo) + "/branches",
-                           params={"page": page, "per_page": per_page})
+    data = _github_request(
+        request,
+        token,
+        "GET",
+        _repo_path(owner, repo) + "/branches",
+        params={"page": page, "per_page": per_page},
+    )
     return {"items": data, "page": page, "per_page": per_page}
 
 
@@ -354,14 +399,20 @@ def list_repository_commits(
     params: dict[str, Any] = {"page": page, "per_page": per_page}
     if sha:
         params["sha"] = sha
-    data = _github_request(request, token, "GET", _repo_path(owner, repo) + "/commits", params=params)
+    data = _github_request(
+        request, token, "GET", _repo_path(owner, repo) + "/commits", params=params
+    )
     return {"items": data, "page": page, "per_page": per_page}
 
 
 @router.post("/repositories/{owner}/{repo}/issues", status_code=201)
 def create_repository_issue(
-    owner: str, repo: str, payload: dict[str, Any], request: Request,
-    user: CurrentUser, session: DbSession,
+    owner: str,
+    repo: str,
+    payload: dict[str, Any],
+    request: Request,
+    user: CurrentUser,
+    session: DbSession,
 ) -> Any:
     auth_core.enforce_csrf(request, auth_core.get_settings(request))
     title = payload.get("title")
@@ -371,15 +422,26 @@ def create_repository_issue(
     if not isinstance(body, str) or len(body) > 65536:
         raise HTTPException(status_code=422, detail="Issue body must be at most 65,536 characters.")
     token = _access_token(request, user, session)
-    result = _github_request(request, token, "POST", _repo_path(owner, repo) + "/issues",
-                             body={"title": title.strip(), "body": body})
-    return {"number": result.get("number"), "title": result.get("title"),
-            "html_url": result.get("html_url"), "state": result.get("state")}
+    result = _github_request(
+        request,
+        token,
+        "POST",
+        _repo_path(owner, repo) + "/issues",
+        body={"title": title.strip(), "body": body},
+    )
+    return {
+        "number": result.get("number"),
+        "title": result.get("title"),
+        "html_url": result.get("html_url"),
+        "state": result.get("state"),
+    }
 
 
 @router.get("/search/code")
 def search_connected_code(
-    request: Request, user: CurrentUser, session: DbSession,
+    request: Request,
+    user: CurrentUser,
+    session: DbSession,
     q: Annotated[str, Query(min_length=2, max_length=200)],
     repository: Annotated[str | None, Query(max_length=150)] = None,
     page: Annotated[int, Query(ge=1, le=100)] = 1,
@@ -394,13 +456,29 @@ def search_connected_code(
             raise HTTPException(status_code=422, detail="Repository must be owner/name.")
         query = f"{query} repo:{repository}"
     token = _access_token(request, user, session)
-    data = _github_request(request, token, "GET", "/search/code",
-                           params={"q": query, "page": page, "per_page": per_page})
-    return {"total_count": data.get("total_count", 0), "items": [
-        {"name": item.get("name"), "path": item.get("path"), "sha": item.get("sha"),
-         "html_url": item.get("html_url"), "repository": (item.get("repository") or {}).get("full_name")}
-        for item in data.get("items", []) if isinstance(item, dict)
-    ], "page": page, "per_page": per_page}
+    data = _github_request(
+        request,
+        token,
+        "GET",
+        "/search/code",
+        params={"q": query, "page": page, "per_page": per_page},
+    )
+    return {
+        "total_count": data.get("total_count", 0),
+        "items": [
+            {
+                "name": item.get("name"),
+                "path": item.get("path"),
+                "sha": item.get("sha"),
+                "html_url": item.get("html_url"),
+                "repository": (item.get("repository") or {}).get("full_name"),
+            }
+            for item in data.get("items", [])
+            if isinstance(item, dict)
+        ],
+        "page": page,
+        "per_page": per_page,
+    }
 
 
 @router.get("/search/issues")
@@ -415,7 +493,16 @@ def search_connected_issues(
     if any(ord(ch) < 32 or ord(ch) == 127 for ch in query):
         raise HTTPException(status_code=422, detail="Search query contains invalid characters.")
     token = _access_token(request, user, session)
-    data = _github_request(request, token, "GET", "/search/issues",
-                           params={"q": query, "page": page, "per_page": per_page})
-    return {"total_count": data.get("total_count", 0), "items": data.get("items", []),
-            "page": page, "per_page": per_page}
+    data = _github_request(
+        request,
+        token,
+        "GET",
+        "/search/issues",
+        params={"q": query, "page": page, "per_page": per_page},
+    )
+    return {
+        "total_count": data.get("total_count", 0),
+        "items": data.get("items", []),
+        "page": page,
+        "per_page": per_page,
+    }
