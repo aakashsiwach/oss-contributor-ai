@@ -3,7 +3,7 @@
 > Living project checklist. Update the status, evidence, and date in this document whenever work is started, completed, deferred, or blocked. A feature is **Implemented** only when code, tests, and documentation are present. A merged PR alone is not proof that a production integration is configured or working.
 
 **Last reviewed:** 2026-12-02  
-**Current milestone:** M1 — Per-user AI Provider Management & Model Router foundation  
+**Current milestone:** M1 — Per-user AI Provider Management & Model Router foundation (in progress)  
 **Production deployment:** Deferred until deployment quota is available; do not use deployment as a prerequisite for branch/PR implementation and local/CI validation.
 
 ## Status legend
@@ -63,16 +63,16 @@ Build a safe, multi-user autonomous open-source contribution workspace. Every us
 
 #### M1.1 Provider configuration and secret storage
 
-- [ ] Add persistent provider-credential records owned by `user_id`.
-- [ ] Support OpenRouter API key configuration.
-- [ ] Support Ollama endpoint configuration (with SSRF-safe host validation / explicit allowlist strategy).
+- [~] Add persistent provider-credential records owned by `user_id` (SQLAlchemy model and Alembic migration added; migration/test validation pending).
+- [~] Support OpenRouter API key configuration (encrypted per-user API endpoint added; integration tests pending).
+- [~] Support Ollama endpoint configuration (HTTPS and public-IP checks added; robust egress/DNS-rebinding controls still require security review).
 - [ ] Support an OpenAI-compatible provider only after its endpoint validation and security policy are defined.
-- [ ] Encrypt provider API keys with the existing `TokenCipher` / `TOKEN_ENCRYPTION_KEY` key ring.
-- [ ] Never return stored ciphertext or plaintext secrets from APIs.
-- [ ] Return only safe metadata: provider, configured, enabled, selected model, masked key hint, last validation status/time.
-- [ ] Add create/update, list, validate/test-connection, enable/disable, and delete operations.
-- [ ] Require authenticated, approved user; enforce CSRF on writes; scope every DB query by current user.
-- [ ] Add migration, downgrade, schema validation, and encryption/decryption tests.
+- [x] Encrypt provider API keys with the existing `TokenCipher` / `TOKEN_ENCRYPTION_KEY` key ring in the new save endpoint.
+- [x] Never return stored ciphertext or plaintext secrets from provider status/list responses.
+- [x] Return only safe metadata: provider, configured, enabled, selected model, last-four key hint, last validation status/time.
+- [~] Add create/update, list, validate/test-connection, enable/disable, and delete operations (API endpoints added; automated API integration coverage pending).
+- [x] Require authenticated, approved user; enforce CSRF on writes; scope every provider DB query by current user.
+- [~] Add migration and downgrade (migration added; execution test pending); add schema and encryption/decryption tests.
 - [ ] Ensure provider secret values are excluded from repr, errors, logs, and telemetry.
 
 #### M1.2 Model catalog and connection validation
@@ -81,7 +81,7 @@ Build a safe, multi-user autonomous open-source contribution workspace. Every us
 - [ ] Show provider-supplied free/paid metadata only when source supplies it, with retrieval timestamp.
 - [ ] Validate selected model against the connected provider catalog or provider-specific validation endpoint.
 - [ ] Add request timeouts, response-size limits, safe error normalization, and rate-limit handling.
-- [ ] Prevent arbitrary internal/private network endpoint access (SSRF protections for custom/Ollama URLs).
+- [~] Prevent arbitrary internal/private network endpoint access (basic HTTPS/public-IP/DNS checks added; production-grade egress protection and DNS-rebinding mitigation pending).
 - [ ] Add provider health status and last successful validation time.
 
 #### M1.3 Model routing and fallback
@@ -161,8 +161,8 @@ Build a safe, multi-user autonomous open-source contribution workspace. Every us
 | Encrypted GitHub credential storage | Implemented in source | `GitHubCredential`, `crypto.py` |
 | OpenRouter adapter | Implemented, env-configured | `task_planner.py` |
 | Ollama adapter | Implemented, env-configured | `task_planner.py` |
-| Per-user AI provider storage/API | Pending | M1.1 |
-| Model catalog and provider validation | Pending | M1.2 |
+| Per-user AI provider storage/API | In progress | `ai_provider_store.py`, `routes/ai_providers.py`, migration `0009`; integration tests pending |
+| Model catalog and provider validation | In progress | OpenRouter models endpoint / Ollama tags validation added; catalog UI and model selection validation pending |
 | Per-user model router/fallback | Pending | M1.3 |
 | AI Agents dashboard tab | Pending | M2 |
 | Multi-agent orchestration | Pending | M3 |
@@ -191,4 +191,4 @@ Build a safe, multi-user autonomous open-source contribution workspace. Every us
 
 | Date | Change |
 |---|---|
-| 2026-12-02 | Created living roadmap and acceptance checklist. Verified current source includes env-configured OpenRouter/Ollama adapters, GitHub OAuth/token encryption, sandbox coding-agent interface, task workflow components, preferences and operations UI. M1 per-user provider management remains pending. |
+| 2026-12-02 | Created living roadmap and acceptance checklist. Verified current source includes env-configured OpenRouter/Ollama adapters, GitHub OAuth/token encryption, sandbox coding-agent interface, task workflow components, preferences and operations UI. |\n| 2026-12-02 | Started M1 on `feat/per-user-ai-provider-management`: added per-user provider table, migration `0009`, authenticated provider CRUD/validation API, encrypted OpenRouter key storage, Ollama URL checks, and initial endpoint validation tests. Full test/CI verification and model-router implementation remain pending. |
