@@ -302,7 +302,7 @@ async def plan_task(
         )
         session.commit()
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except (httpx.HTTPError, ValueError, TypeError) as exc:
+    except (httpx.HTTPError, ValueError, TypeError, TimeoutError) as exc:
         transition_task_state(
             session,
             task,
@@ -397,12 +397,18 @@ async def execute_task(
             targets = load_user_model_targets(
                 session,
                 user_id=owner.user_id,
-                cipher=getattr(request.app.state, "token_cipher", None),
+                cipher=(
+                    getattr(request.app.state, "token_cipher", None)
+                    if isinstance(getattr(request.app.state, "token_cipher", None), TokenCipher)
+                    else None
+                ),
                 timeout_seconds=settings.model.llm_timeout_seconds,
             )
             if targets:
                 coding_provider = FallbackModelProvider(
-                    targets, max_attempts=1, max_total_seconds=min(90.0, float(task.budget.get("max_wall_seconds", 600)))
+                    targets,
+                    max_attempts=1,
+                    max_total_seconds=min(90.0, float(task.budget.get("max_wall_seconds", 600)))
                 )
             else:
                 coding_settings = ModelSettings(model_name="deterministic-evidence")
@@ -489,7 +495,7 @@ async def execute_task(
         )
         session.commit()
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except (httpx.HTTPError, ValueError) as exc:
+    except (httpx.HTTPError, ValueError, TimeoutError) as exc:
         transition_task_state(
             session,
             task,
