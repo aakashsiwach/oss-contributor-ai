@@ -277,7 +277,11 @@ async def plan_task(
             max_output_tokens=max_output_tokens,
         )
         if targets:
-            user_router = FallbackModelProvider(targets, max_attempts=1)
+            user_router = FallbackModelProvider(
+                targets,
+                max_attempts=1,
+                max_total_seconds=min(90.0, float(max(1, budget.max_wall_seconds - budget.used_seconds))),
+            )
         else:
             planner_settings = ModelSettings(model_name="deterministic-evidence")
     try:
@@ -324,7 +328,13 @@ async def plan_task(
         usage = user_router.last_usage
         used_tokens = int(usage.get("total_tokens") or 0)
         used_cost = float(usage.get("cost_usd") or 0.0)
-        if budget.used_tokens + used_tokens > budget.max_tokens or budget.used_cost_usd + used_cost > budget.max_cost_usd:
+        route_info = user_router.last_route
+        latency_seconds = ((route_info.latency_ms + 999) // 1000) if route_info else 0
+        if (
+            budget.used_tokens + used_tokens > budget.max_tokens
+            or budget.used_cost_usd + used_cost > budget.max_cost_usd
+            or budget.used_seconds + latency_seconds > budget.max_wall_seconds
+        ):
             transition_task_state(
                 session,
                 task,
@@ -338,8 +348,8 @@ async def plan_task(
             raise HTTPException(429, "Model usage exceeded the task's configured token or cost budget.")
         budget.used_tokens += used_tokens
         budget.used_cost_usd += used_cost
+        budget.used_seconds += latency_seconds
         task.budget = budget.model_dump(mode="json")
-        route_info = user_router.last_route
         record_audit_event(
             session,
             task=task,
@@ -435,6 +445,9 @@ async def execute_task(
             remaining_tokens = max(0, int(task.budget.get("max_tokens", 60_000)) - int(task.budget.get("used_tokens", 0)))
             if remaining_tokens <= 0:
                 raise HTTPException(429, "The task's configured model token budget is exhausted.")
+            remaining_wall_seconds = int(task.budget.get("max_wall_seconds", 600)) - int(task.budget.get("used_seconds", 0))
+            if remaining_wall_seconds <= 0:
+                raise HTTPException(429, "The task's configured wall-clock budget is exhausted.")
             targets = load_user_model_targets(
                 session,
                 user_id=owner.user_id,
@@ -460,7 +473,7 @@ async def execute_task(
                 coding_provider = FallbackModelProvider(
                     targets,
                     max_attempts=1,
-                    max_total_seconds=min(90.0, float(task.budget.get("max_wall_seconds", 600))),
+                    max_total_seconds=min(90.0, float(remaining_wall_seconds)),
                 )
             else:
                 coding_settings = ModelSettings(model_name="deterministic-evidence")
@@ -506,7 +519,7 @@ async def execute_task(
         protected_paths=plan.files_must_not_change,
         validation_commands=plan.validation_commands,
         max_tokens=max(0, budget.max_tokens - budget.used_tokens),
-        max_wall_seconds=max(30, budget.max_wall_seconds - budget.used_seconds),
+        max_wall_seconds=max(1, budget.max_wall_seconds - budget.used_seconds),
     )
 
     try:
@@ -582,7 +595,11 @@ async def execute_task(
             to_state=task.state,
             actor=f"agent:{agent.name}",
             user_id=owner.user_id,
-            details={"message": ev.message[:500], "timestamp": ev.timestamp},
+            details={
+                "message": ev.message[:500],
+                "timestamp": ev.timestamp,
+                "metadata": ev.metadata,
+            },
         )
 
     transition_task_state(
