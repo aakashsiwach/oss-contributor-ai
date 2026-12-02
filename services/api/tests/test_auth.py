@@ -153,7 +153,7 @@ def sign_in(
         follow_redirects=False,
     )
     assert response.status_code == 302
-    assert response.headers["location"] == FRONTEND
+    assert response.headers["location"] == f"{FRONTEND}/dashboard"
     return response
 
 
