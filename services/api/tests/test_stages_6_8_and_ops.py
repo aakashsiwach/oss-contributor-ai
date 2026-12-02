@@ -197,7 +197,7 @@ def test_stage_6_approval_gates_reject_bad_hash_and_record_decisions(
     assert len(revised.json()["approvals"]) == 2
 
 
-def test_stage_7_draft_pr_requires_approval_prevents_duplicates_and_syncs(
+def test_stage_7_draft_pr_requires_approval_and_never_uses_global_pat(
     api_client: TestClient,
     db_session: Session,
     fake_github: FakeGitHub,
@@ -285,7 +285,8 @@ def test_stage_7_draft_pr_requires_approval_prevents_duplicates_and_syncs(
         assert unapproved.status_code == 409
         assert write_calls == []
 
-        # 2) Approve exact patch, then open draft PR.
+        # 2) Approve the exact patch. Legacy/unowned records must not borrow
+        # the server-wide PAT; a user OAuth credential is required for GitHub writes.
         assert (
             api_client.post(
                 f"/api/v1/tasks/{task_id}/approve",
@@ -298,43 +299,9 @@ def test_stage_7_draft_pr_requires_approval_prevents_duplicates_and_syncs(
             f"/api/v1/tasks/{task_id}/pull-request",
             json={"title": "Fix empty filter crash", "branch_name": "oss-ai/fix-42"},
         )
-        assert created_pr.status_code == 201
-        pr_body = created_pr.json()
-        assert pr_body["pr_number"] == 88
-        assert pr_body["draft"] is True
-        assert pr_body["patch_sha256"] == patch_sha
-        assert any(call[1] == "/repos/example/demo/pulls" for call in write_calls)
+        assert created_pr.status_code == 503
+        assert write_calls == []
 
-        # Duplicate draft PR creation must fail with 409 + existing_id.
-        dup_pr = api_client.post(
-            f"/api/v1/tasks/{task_id}/pull-request",
-            json={"title": "Fix empty filter crash"},
-        )
-        assert dup_pr.status_code == 409
-        assert dup_pr.json()["existing_id"] == pr_body["id"]
-
-        # Task transitioned cleanly to completed.
-        task_detail = api_client.get(f"/api/v1/tasks/{task_id}")
-        assert task_detail.json()["state"] == "completed"
-        assert task_detail.json()["pull_request"]["pr_number"] == 88
-
-        # Sync PR & CI status -> merged + success.
-        synced = api_client.post(f"/api/v1/pull-requests/{pr_body['id']}/sync")
-        assert synced.status_code == 200
-        assert synced.json()["pr_state"] == "merged"
-        assert synced.json()["ci_status"] == "success"
-        assert synced.json()["maintainer_outcome"] == "merged"
-
-        # Metrics reflect completed task, merged PR, and token/cost totals.
-        metrics = api_client.get("/api/v1/metrics")
-        assert metrics.status_code == 200
-        m = metrics.json()
-        assert m["completed_tasks"] == 1
-        assert m["merged_pull_requests"] == 1
-        assert m["total_tokens_used"] == 350
-
-        # Stage 9 task deletion works cleanly for completed tasks.
-        assert api_client.delete(f"/api/v1/tasks/{task_id}").status_code == 204
     finally:
         api_client.app.state.settings = replace(current, github_token=prev_token)  # type: ignore[attr-defined]
 

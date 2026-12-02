@@ -218,7 +218,8 @@ class GitHubClient:
         settings = load_settings()
         self._http_client = http_client
         self._api_url = (api_url or settings.github_api_url).rstrip("/")
-        self._token = token if token is not None else settings.github_token
+        # Never inherit a server-wide PAT. Callers must pass a per-user OAuth token explicitly.
+        self._token = token
         self._timeout_seconds = (
             timeout_seconds if timeout_seconds is not None else settings.github_timeout_seconds
         )

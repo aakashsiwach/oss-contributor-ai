@@ -89,23 +89,21 @@ def resolve_user_write_token(
     settings: Settings,
     cipher: TokenCipher | None,
 ) -> str:
-    if owner_id is not None:
-        cred = session.get(GitHubCredential, owner_id)
-        if cred is None or cipher is None:
-            raise GitHubWriteAuthError(
-                "Sign in with GitHub again to authorize fork, branch, and draft PR writes."
-            )
-        try:
-            return cipher.decrypt(cred.access_token_encrypted)
-        except DecryptionError as exc:
-            raise GitHubWriteAuthError(
-                "Stored GitHub credential could not be decrypted; please reconnect GitHub."
-            ) from exc
-    if settings.github_token:
-        return settings.github_token
-    raise GitHubWriteAuthError(
-        "No GitHub write token available. Sign in with GitHub or configure GITHUB_TOKEN."
-    )
+    if owner_id is None:
+        raise GitHubWriteAuthError(
+            "Sign in with GitHub to authorize repository writes. A shared server token is not permitted."
+        )
+    cred = session.get(GitHubCredential, owner_id)
+    if cred is None or cipher is None:
+        raise GitHubWriteAuthError(
+            "Sign in with GitHub again to authorize fork, branch, and draft PR writes."
+        )
+    try:
+        return cipher.decrypt(cred.access_token_encrypted)
+    except DecryptionError as exc:
+        raise GitHubWriteAuthError(
+            "Stored GitHub credential could not be decrypted; please reconnect GitHub."
+        ) from exc
 
 
 def _split_diff_by_file(diff_text: str) -> list[tuple[str | None, str | None, list[str]]]:

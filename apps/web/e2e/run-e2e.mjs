@@ -72,7 +72,6 @@ async function main() {
     ...process.env,
     DATABASE_URL: databaseUrl,
     GITHUB_API_URL: mock.url,
-    GITHUB_TOKEN: "ghp_e2e_mock_token_1234567890",
     TOKEN_ENCRYPTION_KEY: crypto.randomBytes(32).toString("base64url"),
     AUTH_REQUIRED: "false",
     SANDBOX_RUNNER_URL: `${mock.url}/vercel-sandbox`,

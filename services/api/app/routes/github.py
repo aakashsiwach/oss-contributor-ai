@@ -4,7 +4,9 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import AfterValidator
 
+from app.auth import SESSION_COOKIE, get_settings, resolve_session_user
 from app.github_client import GitHubAPIError, GitHubClient
+from app.models import GitHubCredential
 from app.qualifier import qualify_github_target
 from app.schemas import (
     ErrorResponse,
@@ -24,6 +26,7 @@ from app.search_filters import (
     build_repository_query,
     validate_labels,
 )
+from app.user_github_client import get_user_github_client
 
 router = APIRouter(prefix="/api/v1/github", tags=["github"])
 
@@ -53,8 +56,28 @@ SearchQuery = Annotated[
 
 
 def get_github_client(request: Request) -> GitHubClient:
-    http_client = getattr(request.app.state, "http_client", None)
-    return GitHubClient(http_client=http_client)
+    """Use the caller's OAuth token when signed in, otherwise anonymous public access."""
+    settings = get_settings(request)
+    session_token = getattr(request, "cookies", {}).get(SESSION_COOKIE)
+    session_factory = getattr(request.app.state, "session_factory", None)
+    if session_token and session_factory is not None:
+        with session_factory() as session:
+            user = resolve_session_user(session, session_token)
+            if user is not None:
+                should_be_admin = user.github_login.lower() in settings.auth.admin_github_logins
+                if user.is_admin != should_be_admin:
+                    user.is_admin = should_be_admin
+                    session.commit()
+                # A session without a saved GitHub credential may still use public
+                # discovery, but must never inherit a server-wide token.
+                if settings.auth.configured and session.get(GitHubCredential, user.id) is not None:
+                    return get_user_github_client(request, session, user.id)
+    return GitHubClient(
+        http_client=getattr(request.app.state, "http_client", None),
+        api_url=settings.github_api_url,
+        token="",
+        timeout_seconds=settings.github_timeout_seconds,
+    )
 
 
 def _validate_pagination_window(page: int, per_page: int) -> None:
