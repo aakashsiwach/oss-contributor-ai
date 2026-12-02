@@ -61,7 +61,10 @@ def test_ollama_dns_rebinding_is_rechecked_before_each_provider_call(
     monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: next(answers))
 
     # Save-time validation passes, but the second resolution before use must fail.
-    assert _validate_base_url("ollama", "https://ollama.example.com") == "https://ollama.example.com"
+    assert (
+        _validate_base_url("ollama", "https://ollama.example.com")
+        == "https://ollama.example.com"
+    )
     with pytest.raises(HTTPException) as exc:
         _validate_base_url("ollama", "https://ollama.example.com")
     assert exc.value.status_code == 422
