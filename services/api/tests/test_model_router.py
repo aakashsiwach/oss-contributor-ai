@@ -20,7 +20,6 @@ class StubProvider:
         return self.result
 
 
-@pytest.mark.asyncio
 def test_primary_success_does_not_call_fallback():
     primary = StubProvider("primary")
     fallback = StubProvider("fallback")
@@ -35,7 +34,6 @@ def test_primary_success_does_not_call_fallback():
     assert fallback.calls == 0
 
 
-@pytest.mark.asyncio
 def test_transient_primary_failure_uses_fallback():
     primary = StubProvider("primary", error=httpx.ConnectError("offline"))
     fallback = StubProvider("fallback")
@@ -49,7 +47,6 @@ def test_transient_primary_failure_uses_fallback():
     assert result.fallback_used is True
 
 
-@pytest.mark.asyncio
 def test_auth_failure_does_not_fallback():
     request = httpx.Request("POST", "https://provider.test")
     response = httpx.Response(401, request=request)
@@ -65,7 +62,6 @@ def test_auth_failure_does_not_fallback():
     assert fallback.calls == 0
 
 
-@pytest.mark.asyncio
 def test_exhausted_retryable_targets_raise_safe_error():
     primary = StubProvider("primary", error=httpx.ConnectError("offline"))
     fallback = StubProvider("fallback", error=httpx.ConnectError("offline"))
