@@ -77,8 +77,8 @@ Build a safe, multi-user autonomous open-source contribution workspace. Every us
 
 #### M1.2 Model catalog and connection validation
 
-- [ ] Fetch model catalog from provider where supported; do not assume all models are free.
-- [ ] Show provider-supplied free/paid metadata only when source supplies it, with retrieval timestamp.
+- [~] Fetch provider model catalog (authenticated OpenRouter `/models` and Ollama `/api/tags` API added; catalog UI and tests pending).
+- [~] Return provider-supplied free/paid metadata only when OpenRouter supplies pricing, with retrieval timestamp; frontend display pending.
 - [ ] Validate selected model against the connected provider catalog or provider-specific validation endpoint.
 - [ ] Add request timeouts, response-size limits, safe error normalization, and rate-limit handling.
 - [~] Prevent arbitrary internal/private network endpoint access (basic HTTPS/public-IP/DNS checks added; production-grade egress protection and DNS-rebinding mitigation pending).
@@ -86,14 +86,14 @@ Build a safe, multi-user autonomous open-source contribution workspace. Every us
 
 #### M1.3 Model routing and fallback
 
-- [ ] Define a typed provider/model configuration and router interface.
-- [ ] Support primary model and ordered fallback models per user.
-- [ ] Retry only transient failures (429, 5xx, timeout, connection errors); do not silently fallback on auth/configuration or malformed-request errors.
+- [x] Define typed provider/model targets and a bounded router interface in `app/model_router.py`.
+- [~] Load enabled primary/fallback model targets from the authenticated user’s provider rows (stable OpenRouter→Ollama order for now; user-defined priority controls pending).
+- [x] Retry only transient transport/429/5xx failures; do not fallback on auth/configuration or malformed-request errors.
 - [ ] Bound retries, total latency, tokens, and per-user spend/usage.
 - [ ] Record provider/model, latency, token usage, retry/fallback reason, and outcome without storing prompts or secrets by default.
 - [ ] Preserve existing deterministic-evidence behavior when no external model is configured.
-- [ ] Integrate planner and coding agent through the router; remove accidental dependence on global model secrets for user work.
-- [ ] Add unit and integration tests for primary success, fallback success, exhausted fallback, non-retryable errors, and user isolation.
+- [~] Integrate task planning through per-user encrypted provider credentials; signed-in tasks use deterministic mode when no user provider is configured. Coding-agent model integration remains pending.
+- [~] Add router unit tests for primary success, fallback success, exhausted retries and non-retryable errors; run tests and add per-user integration coverage pending.
 
 #### M1 acceptance criteria
 
@@ -108,7 +108,7 @@ Build a safe, multi-user autonomous open-source contribution workspace. Every us
 
 ### M2 — AI Agents dashboard and agent profiles
 
-- [ ] Add a dedicated **AI Agents** dashboard tab.
+- [~] Add dedicated **AI Agents** dashboard tab with per-user OpenRouter/Ollama connection form and safe provider status; model catalog selector and agent profile controls pending.
 - [ ] Add agent registry: Research, Issue Qualification, Repository Analysis/Security, Planning, Coding, Testing, Code Review.
 - [ ] Allow users to enable/disable agents and select provider/model per agent.
 - [ ] Configure role instructions, allowed tools, context budget, token/time/cost limits, and fallback policy.
@@ -162,9 +162,9 @@ Build a safe, multi-user autonomous open-source contribution workspace. Every us
 | OpenRouter adapter | Implemented, env-configured | `task_planner.py` |
 | Ollama adapter | Implemented, env-configured | `task_planner.py` |
 | Per-user AI provider storage/API | In progress | `ai_provider_store.py`, `routes/ai_providers.py`, migration `0009`; integration tests pending |
-| Model catalog and provider validation | In progress | OpenRouter models endpoint / Ollama tags validation added; catalog UI and model selection validation pending |
-| Per-user model router/fallback | Pending | M1.3 |
-| AI Agents dashboard tab | Pending | M2 |
+| Model catalog and provider validation | In progress | Authenticated `/models` endpoint added for OpenRouter/Ollama; model selector UI and tests pending |
+| Per-user model router/fallback | In progress | `model_router.py`; task planner uses enabled per-user provider credentials; user-defined priority and test evidence pending |
+| AI Agents dashboard tab | In progress | Provider connection panel and workspace tab added; agent profile management pending |
 | Multi-agent orchestration | Pending | M3 |
 | End-to-end autonomous workflow proof | Pending | M4 |
 | Production deployment verification | Deferred | Deployment capacity unavailable |
@@ -192,3 +192,6 @@ Build a safe, multi-user autonomous open-source contribution workspace. Every us
 | Date | Change |
 |---|---|
 | 2026-12-02 | Created living roadmap and acceptance checklist. Verified current source includes env-configured OpenRouter/Ollama adapters, GitHub OAuth/token encryption, sandbox coding-agent interface, task workflow components, preferences and operations UI. |\n| 2026-12-02 | Started M1 on `feat/per-user-ai-provider-management`: added per-user provider table, migration `0009`, authenticated provider CRUD/validation API, encrypted OpenRouter key storage, Ollama URL checks, and initial endpoint validation tests. Full test/CI verification and model-router implementation remain pending. |
+
+
+| 2026-12-02 | Added bounded primary/fallback routing primitives, per-user provider target loading and task-planner integration, provider model-catalog API, and AI Agents dashboard provider panel. Automated execution, model-catalog UI, migration/integration validation, and security review remain pending. |
