@@ -698,3 +698,17 @@ def test_frontend_redirect_with_root_frontend_url_never_emits_protocol_relative_
     )
     assert tres.status_code == 302
     assert tres.headers["location"] == "http://localhost:3000/?auth_error=access_denied"
+
+
+def test_new_account_waits_for_owner_approval(
+    build_client: Callable[..., TestClient], github: FakeGitHubOAuth
+) -> None:
+    client = build_client(required=True, require_user_approval=True)
+    sign_in(client, github, user_id=902, login="awaiting-owner")
+    me = client.get("/api/v1/auth/me")
+    assert me.status_code == 200
+    assert me.json()["access_status"] == "pending"
+    assert me.json()["is_admin"] is False
+    blocked = client.get("/api/v1/github/connected/account")
+    assert blocked.status_code == 403
+    assert "approval" in blocked.json()["detail"].lower()
