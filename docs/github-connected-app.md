@@ -36,6 +36,8 @@ All routes below require a valid application session created by `/api/v1/auth/gi
 | GET | `/repositories/{owner}/{repo}/pulls` | Pull requests |
 | GET | `/repositories/{owner}/{repo}/branches` | Branches |
 | GET | `/repositories/{owner}/{repo}/commits` | Commit history |
+| GET | `/search/code?q=...&repository=owner/name` | Search code in accessible repositories |
+| GET | `/search/issues?q=...` | Search issues and PRs in accessible repositories |
 | POST | `/repositories/{owner}/{repo}/issues` | Create an issue (CSRF protected; GitHub permission required) |
 
 Existing task approval and contribution routes remain the guarded path for creating contribution branches and draft pull requests. Do not add direct push/merge actions to agent tools without an explicit approval record.
