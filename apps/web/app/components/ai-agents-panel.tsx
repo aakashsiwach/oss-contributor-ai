@@ -39,14 +39,19 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
 
   useEffect(() => { void load().catch((error: Error) => setMessage(error.message)); }, [load]);
 
-  useEffect(() => {
-    const current = items.find(item => item.provider === provider);
+  function selectProvider(nextProvider: Provider) {
+    setProvider(nextProvider);
+    const current = items.find(item => item.provider === nextProvider);
     if (current) {
       setModel(current.selected_model);
       setPriority(current.priority);
       setBaseUrl(current.base_url || "");
+    } else {
+      setModel(nextProvider === "openrouter" ? "openai/gpt-4o-mini" : "llama3.1");
+      setPriority(nextProvider === "openrouter" ? 0 : 100);
+      setBaseUrl("");
     }
-  }, [items, provider]);
+  }
 
   useEffect(() => {
     const configured = items.some(item => item.provider === provider && item.configured && item.enabled);
@@ -134,8 +139,8 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
       </div>
       <div className="search-panel">
         <div className="tabs" role="tablist" aria-label="AI provider">
-          <button type="button" className={provider === "openrouter" ? "tab active" : "tab"} onClick={() => setProvider("openrouter")}>OpenRouter</button>
-          <button type="button" className={provider === "ollama" ? "tab active" : "tab"} onClick={() => setProvider("ollama")}>Ollama</button>
+          <button type="button" className={provider === "openrouter" ? "tab active" : "tab"} onClick={() => selectProvider("openrouter")}>OpenRouter</button>
+          <button type="button" className={provider === "ollama" ? "tab active" : "tab"} onClick={() => selectProvider("ollama")}>Ollama</button>
         </div>
         <div className="search-controls">
           {provider === "openrouter" ? <label className="control-group">API key <input type="password" autoComplete="new-password" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder="sk-or-…" /></label> :
