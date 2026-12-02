@@ -29,6 +29,41 @@ export async function startMockExternalsServer() {
 
     res.setHeader("content-type", "application/json");
 
+    // Minimal GitHub OAuth flow for the browser E2E suite.
+    if (req.method === "GET" && path === "/login/oauth/authorize") {
+      const redirectUri = urlObj.searchParams.get("redirect_uri");
+      const state = urlObj.searchParams.get("state");
+      if (!redirectUri || !state) {
+        res.statusCode = 400;
+        res.end(JSON.stringify({ error: "missing_oauth_parameters" }));
+        return;
+      }
+      res.statusCode = 302;
+      res.setHeader("location", `${redirectUri}?code=e2e-oauth-code&state=${encodeURIComponent(state)}`);
+      res.end();
+      return;
+    }
+    if (req.method === "POST" && path === "/login/oauth/access_token") {
+      res.end(JSON.stringify({
+        access_token: "e2e-user-oauth-token",
+        token_type: "bearer",
+        scope: "repo read:user",
+        expires_in: 28800,
+        refresh_token: "e2e-refresh-token",
+        refresh_token_expires_in: 15811200,
+      }));
+      return;
+    }
+    if (req.method === "GET" && path === "/user") {
+      res.end(JSON.stringify({
+        id: 9001,
+        login: "e2e-user",
+        avatar_url: "https://avatars.githubusercontent.com/u/9001",
+        name: "E2E User",
+      }));
+      return;
+    }
+
     if (path.startsWith("/vercel-sandbox/")) {
       recorded.sandboxRequests.push(`${req.method} ${path}`);
       if (req.method === "GET" && path === "/vercel-sandbox/health") {
