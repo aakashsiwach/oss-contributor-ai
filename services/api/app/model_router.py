@@ -62,36 +62,40 @@ async def generate_with_fallback(
     system_prompt: str,
     user_payload: dict[str, Any],
     max_attempts: int = 1,
+    max_total_seconds: float = 90.0,
 ) -> RouteResult:
     """Try primary then ordered fallbacks; never fallback on auth or bad-request errors."""
     if max_attempts < 1 or max_attempts > 3:
         raise ValueError("max_attempts must be between 1 and 3")
+    if max_total_seconds <= 0 or max_total_seconds > 300:
+        raise ValueError("max_total_seconds must be between 0 and 300")
     targets = [primary, *fallbacks[:2]]
     failures: list[BaseException] = []
     attempts = 0
-    for target in targets:
-        for _ in range(max_attempts):
-            attempts += 1
-            try:
-                output = await target.adapter.generate_plan_json(
-                    system_prompt=system_prompt,
-                    user_payload=user_payload,
-                )
-                if not isinstance(output, dict):
-                    raise TypeError("Provider returned a non-object response.")
-                return RouteResult(
-                    output=output,
-                    provider=target.provider,
-                    model=target.model,
-                    fallback_used=target is not primary,
-                    attempts=attempts,
-                )
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:
-                failures.append(exc)
-                if not is_retryable_provider_error(exc):
+    async with asyncio.timeout(max_total_seconds):
+        for target in targets:
+            for _ in range(max_attempts):
+                attempts += 1
+                try:
+                    output = await target.adapter.generate_plan_json(
+                        system_prompt=system_prompt,
+                        user_payload=user_payload,
+                    )
+                    if not isinstance(output, dict):
+                        raise TypeError("Provider returned a non-object response.")
+                    return RouteResult(
+                        output=output,
+                        provider=target.provider,
+                        model=target.model,
+                        fallback_used=target is not primary,
+                        attempts=attempts,
+                    )
+                except asyncio.CancelledError:
                     raise
+                except Exception as exc:
+                    failures.append(exc)
+                    if not is_retryable_provider_error(exc):
+                        raise
     raise ModelRouteExhausted(
         "All configured model targets are temporarily unavailable."
     ) from (failures[-1] if failures else None)
@@ -113,9 +117,7 @@ def load_user_model_targets(
     ).all()
     targets: list[ModelTarget] = []
     # Stable provider ordering until an explicit per-user priority column is introduced.
-    for row in sorted(
-        rows, key=lambda item: (0 if item.provider == "openrouter" else 1, item.provider)
-    ):
+    for row in sorted(rows, key=lambda item: (item.priority, item.provider)):
         if row.provider == "openrouter":
             if cipher is None or not row.encrypted_api_key:
                 continue
@@ -141,11 +143,18 @@ class FallbackModelProvider:
 
     name = "user-configured-router"
 
-    def __init__(self, targets: list[ModelTarget], *, max_attempts: int = 1) -> None:
+    def __init__(
+        self,
+        targets: list[ModelTarget],
+        *,
+        max_attempts: int = 1,
+        max_total_seconds: float = 90.0,
+    ) -> None:
         if not targets:
             raise ValueError("No enabled user AI provider is configured.")
         self._targets = targets
         self._max_attempts = max_attempts
+        self._max_total_seconds = max_total_seconds
 
     async def generate_plan_json(
         self, *, system_prompt: str, user_payload: dict[str, Any]
@@ -156,6 +165,7 @@ class FallbackModelProvider:
             system_prompt=system_prompt,
             user_payload=user_payload,
             max_attempts=self._max_attempts,
+            max_total_seconds=self._max_total_seconds,
         )
         self.name = f"{result.provider}:{result.model}"
         return result.output
