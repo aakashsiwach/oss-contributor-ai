@@ -224,7 +224,7 @@ export default function WorkspaceShell() {
             onDismissAuthError={() => setAuthErrorMessage(null)}
             onUnauthorized={handleUnauthorized}
           />
-          <AIAgentsPanel />
+          <AIAgentsPanel apiBaseUrl={apiClient.baseUrl} />
         </>
       ) : null}
     </>
