@@ -84,7 +84,9 @@ def list_providers(session: DbSession, user: CurrentUser) -> ProviderList:
     if user.access_status != "approved":
         raise HTTPException(403, "Workspace access is not approved.")
     rows = session.scalars(
-        select(UserAIProvider).where(UserAIProvider.user_id == user.id).order_by(UserAIProvider.priority, UserAIProvider.provider)
+        select(UserAIProvider)
+        .where(UserAIProvider.user_id == user.id)
+        .order_by(UserAIProvider.priority, UserAIProvider.provider)
     ).all()
     return ProviderList(items=[_safe_status(row) for row in rows])
 
