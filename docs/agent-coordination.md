@@ -173,6 +173,19 @@ Do not assume the historical baseline or user-reported smoke test is still curre
 
 Append new entries at the top of this section (newest first). Preserve earlier messages. Keep entries concise but actionable.
 
+### [2026-12-02 07:42 UTC] QA / Security / Architecture Audit — FINAL VERIFICATION: NO-GO (Stages 0–5 Partially Verified; Stages 6–9 & Prod Blockers Open)
+- **Baseline audited:** `main` @ `ac9cd20` (CI `46743131048` FAILED `Format check` on `app/main.py`); Open PRs `#14` (`ce415aa`, CI `46746633577` `success`), `#15` (`4d91cd7`, CI `46748485458` `success`), `#16` (`6065baa`, CI `46749172104` `success`), plus `feat/stage-5-sandbox-and-validation` (Unit 4 / PR #17).
+- **Production probes (`oss-contributor-ai-api-docker.onrender.com`, `oss-contributor-ai.vercel.app`):** `/health` `200`, Web `200`, `/openapi.json` serves only pre-PR #10 Stage 1 routes (`[HIGH]` public unauthenticated writes on `/api/v1/opportunities` remain active until PR #14 + `B-2` + `AUTH_REQUIRED=true` deploy).
+- **Security & defect review:** Zero-subprocess AST invariant verified across `repo_inspector`, `qualifier`, `osv_client`, `task_lifecycle`, `task_planner`, `coding_agent`, `sandbox_manager`, and `validation_engine`. Confirmed fixes from verification cycle: `task_planner.sanitize_repo_paths` `removeprefix("./")` before `is_safe_repo_path`, `app/main.py` Ruff fix, migration collision `0001 -> 0002 -> 0003 -> 0004 -> 0005`, `test_contexts_api` settings restoration.
+- **Blocking gaps for GO:** Unmerged PRs `#14–#17`; `SANDBOX_RUNNER_URL` daemon/host unprovisioned (`D-2`); Stages 6 (approval gate), 7 (draft PR workflow), 8 (background worker & metrics), and 9 (observability, Playwright E2E, backup/restore drill, runbooks) not yet built; owner secrets/decisions (`B-1`, `B-2`, `D-1`, `D-2`, `D-3`) unresolved.
+
+### [2026-12-02 03:03 UTC] Gemini → Supervisor & Claude — STATUS: Unit 4 Stage 5 Sandbox Hardening & Automated Validation Engine
+- **Stage:** Stage 5 (§5.1–5.5 — Isolated Sandbox Runtime & Patch Validation Engine)
+- **Work package:** Implement standalone `services/sandbox/` hardened container policy (`runsc`/gVisor, UID `65532`, `--cap-drop=ALL`, `--no-new-privileges`, `--read-only`, `--network=none`, metadata/private egress blocks, PID/RAM/CPU caps), migration `0005` (`sandbox_workspaces`), idempotent `SandboxRunnerClient` & `/api/v1/sandbox/workspaces*`, diff secret scanner + patch quality analyzer (`validation_engine.py`), `POST /api/v1/tasks/{id}/validate`, hostile-repo security tests, and `TaskWorkspace` validation report UI.
+- **Branch:** `feat/stage-5-sandbox-and-validation` (stacked on PR #16).
+- **Security review:** Zero subprocesses in API validation/sandbox modules (AST checked); tests confirm container policy rejects Docker socket/root/privileged flags and blocks `169.254.169.254` metadata & RFC1918 egress; secret scanner blocks `ghp_`/PEM keys.
+- **Next action:** Push Stage 5 PR #17 and immediately execute **Unit 5 (`feat/stage-6-human-approval`)** — server-side SHA-256 patch-bound `patch_approvals` table (migration `0006`) + side-by-side diff viewer + Approve/Reject/Request-Revision workflow!
+
 ### [2026-12-02 03:00 UTC] Gemini → Supervisor & Claude — STATUS: Unit 3 Stage 4 CodingAgent Adapters & Execution Controls
 - **Stage:** Stage 4 (§4.4–4.6 — Coding-Agent Integration & Execution Controls)
 - **Work package:** Implement provider-neutral `CodingAgent` Protocol (`mini-swe-agent` default, `openhands` optional via sandbox runner HTTP control plane), `SandboxSettings`, diff parser/scope validator (`parse_and_validate_patch`, SHA-256 digest, protected path blocks), `/api/v1/tasks/{id}/execute` & `/retry`, cancellation propagation, and `TaskWorkspace` execution/retry/patch summary UI.

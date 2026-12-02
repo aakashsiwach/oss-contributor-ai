@@ -46,6 +46,7 @@ from app.task_planner import (
     generate_bounded_task_plan,
     sanitize_repo_paths,
 )
+from app.validation_engine import validate_task_patch
 
 router = APIRouter(prefix="/api/v1/tasks", tags=["tasks"])
 
@@ -456,6 +457,82 @@ async def execute_task(
             "added_lines": patch.added_lines,
             "deleted_lines": patch.deleted_lines,
         },
+    )
+    session.commit()
+    session.refresh(task)
+    return _to_detail(session, task)
+
+
+@router.post(
+    "/{task_id}/validate",
+    response_model=TaskDetailResponse,
+    responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}, **COMMON_RESPONSES},
+)
+async def validate_task(
+    task_id: uuid.UUID,
+    session: DbSession,
+    owner: Owner,
+    request: Request,
+) -> TaskDetailResponse:
+    task = task_store.get_task(session, task_id, owner_id=owner.user_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail=NOT_FOUND_DETAIL)
+    if task.state != "validating":
+        raise HTTPException(
+            status_code=409,
+            detail=f"Task must be in 'validating' state to run validation (current: '{task.state}').",
+        )
+
+    settings = get_settings(request)
+    http_client = getattr(request.app.state, "http_client", None)
+    actor = actor_label(owner.user_id)
+    try:
+        report = await validate_task_patch(
+            session=session,
+            task=task,
+            owner_id=owner.user_id,
+            sandbox_settings=settings.sandbox,
+            http_client=http_client,
+        )
+    except SandboxUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except httpx.HTTPError as exc:
+        transition_task_state(
+            session,
+            task,
+            "failed",
+            event_type="validation_failed",
+            actor=actor,
+            user_id=owner.user_id,
+            error_detail="Isolated validation runner failed.",
+        )
+        session.commit()
+        raise HTTPException(status_code=502, detail="Isolated sandbox validation failed.") from exc
+
+    task.validation_results = report.model_dump(mode="json")
+    next_state = (
+        "revision_requested"
+        if (report.secret_findings or report.scope_findings)
+        else "awaiting_review"
+    )
+    transition_task_state(
+        session,
+        task,
+        next_state,
+        event_type="validation_completed",
+        actor=actor,
+        user_id=owner.user_id,
+        details={
+            "overall_status": report.overall_status,
+            "workspace_id": str(report.workspace_id) if report.workspace_id else None,
+            "cleanup_verified": report.cleanup_verified,
+            "blocking_count": len(report.blocking_issues),
+        },
+        error_detail="; ".join(report.blocking_issues)
+        if next_state == "revision_requested"
+        else None,
     )
     session.commit()
     session.refresh(task)

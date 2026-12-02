@@ -1,0 +1,176 @@
+"""Tests for Stage 5 sandbox hardening, egress filtering, secret scanner, and validation engine."""
+
+import sys
+from dataclasses import replace
+from pathlib import Path
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from app.config import SandboxSettings
+from app.validation_engine import evaluate_patch_quality, scan_diff_for_secrets
+from tests.conftest import FakeGitHub, FakeOSV
+from tests.test_coding_agent import VALID_DIFF, _create_planned_task
+
+SANDBOX_DIR = Path(__file__).resolve().parents[2] / "sandbox"
+sys.path.insert(0, str(SANDBOX_DIR))
+import container_policy
+
+
+def test_sandbox_container_policy_enforces_hardening_and_blocks_metadata_egress() -> None:
+    args = container_policy.build_hardened_docker_args(
+        container_name="sbx-123",
+        image="ghcr.io/oss-ai/sandbox:py312",
+        workspace_host_dir="/tmp/workspaces/sbx-123",
+        command=["pytest", "-q"],
+    )
+    assert "--cap-drop=ALL" in args
+    assert "--security-opt=no-new-privileges:true" in args
+    assert "--read-only" in args
+    assert "--network=none" in args
+    assert "--user=65532:65532" in args
+    assert "--pids-limit=64" in args
+
+    with pytest.raises(container_policy.SandboxPolicyViolationError):
+        container_policy.build_hardened_docker_args(
+            container_name="sbx-bad",
+            image="bad/image:latest",
+            workspace_host_dir="/var/run/docker.sock",
+            command=["sh"],
+        )
+
+    with pytest.raises(container_policy.SandboxPolicyViolationError):
+        container_policy.verify_docker_args_safe(["docker", "run", "--privileged", "alpine"])
+
+    # Block cloud metadata IP, private RFC1918, loopback, and default-deny
+    assert (
+        container_policy.is_egress_destination_allowed(
+            "http://169.254.169.254/latest/meta-data", allow_package_registries=True
+        )
+        is False
+    )
+    assert (
+        container_policy.is_egress_destination_allowed(
+            "http://127.0.0.1:8000", allow_package_registries=True
+        )
+        is False
+    )
+    assert (
+        container_policy.is_egress_destination_allowed(
+            "https://pypi.org/simple/", allow_package_registries=False
+        )
+        is False
+    )
+    assert (
+        container_policy.is_egress_destination_allowed(
+            "https://pypi.org/simple/", allow_package_registries=True
+        )
+        is True
+    )
+
+
+def test_secret_scanner_and_patch_quality_flag_credentials_and_deleted_tests() -> None:
+    fake_tok = "ghp_" + ("A" * 36)
+    dirty_diff = f"--- a/src/config.py\n+++ b/src/config.py\n+TOKEN = '{fake_tok}'\n"
+    secrets = scan_diff_for_secrets(dirty_diff)
+    assert len(secrets) == 1
+    assert secrets[0].pattern_name == "github_token"
+    assert secrets[0].file_path == "src/config.py"
+
+    scope_issues, warnings, _ = evaluate_patch_quality(
+        diff_text=VALID_DIFF,
+        allowed_paths=["src/index.ts"],
+        protected_paths=[".env"],
+    )
+    assert scope_issues == []
+    assert any("No test files modified" in w for w in warnings)
+
+
+def test_full_stage_5_validation_and_workspace_cleanup(
+    api_client: TestClient,
+    fake_github: FakeGitHub,
+    fake_osv: FakeOSV,
+) -> None:
+    task_id = _create_planned_task(api_client, fake_github, fake_osv)
+
+    def runner_dispatch(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if request.method == "POST" and path == "/api/v1/sandbox/agent-runs":
+            return httpx.Response(200, json={"run_id": "run-5", "status": "completed"})
+        if request.method == "GET" and path == "/api/v1/sandbox/agent-runs/run-5/result":
+            return httpx.Response(
+                200,
+                json={
+                    "run_id": "run-5",
+                    "diff_text": VALID_DIFF,
+                    "used_tokens": 500,
+                    "used_seconds": 6,
+                    "used_cost_usd": 0.01,
+                    "events": [],
+                },
+            )
+        if request.method == "POST" and path == "/api/v1/sandbox/workspaces":
+            return httpx.Response(201, json={"status": "ready"})
+        if request.method == "POST" and path.endswith("/validate"):
+            return httpx.Response(
+                200,
+                json={
+                    "checks": [
+                        {
+                            "command": "npm test",
+                            "category": "test",
+                            "status": "passed",
+                            "exit_code": 0,
+                            "duration_ms": 1200,
+                            "passed_count": 12,
+                            "failed_count": 0,
+                            "skipped_count": 0,
+                            "tool_version": "vitest 2.0",
+                            "output_excerpt": "12 passed",
+                        }
+                    ],
+                    "resource_usage": {
+                        "cpu_ms": 950,
+                        "peak_memory_mb": 180,
+                        "disk_mb": 12,
+                        "wall_seconds": 3,
+                    },
+                    "logs_excerpt": "PASS src/index.test.ts",
+                },
+            )
+        if request.method == "POST" and path.endswith("/destroy"):
+            return httpx.Response(200, json={"cleanup_verified": True})
+        return httpx.Response(404)
+
+    current = api_client.app.state.settings  # type: ignore[attr-defined]
+    prev_client = getattr(api_client.app.state, "http_client", None)
+    try:
+        api_client.app.state.settings = replace(  # type: ignore[attr-defined]
+            current,
+            sandbox=SandboxSettings(runner_url="https://sandbox.internal"),
+        )
+        api_client.app.state.http_client = httpx.AsyncClient(  # type: ignore[attr-defined]
+            transport=httpx.MockTransport(runner_dispatch)
+        )
+
+        exec_res = api_client.post(f"/api/v1/tasks/{task_id}/execute", json={})
+        assert exec_res.status_code == 200
+        assert exec_res.json()["state"] == "validating"
+
+        val_res = api_client.post(f"/api/v1/tasks/{task_id}/validate")
+        assert val_res.status_code == 200
+        body = val_res.json()
+        assert body["state"] == "awaiting_review"
+        report = body["validation_results"]
+        assert report["overall_status"] == "passed"
+        assert report["cleanup_verified"] is True
+        assert report["checks"][0]["passed_count"] == 12
+
+        ws_list = api_client.get("/api/v1/sandbox/workspaces", params={"task_id": task_id})
+        assert ws_list.status_code == 200
+        assert ws_list.json()["total_count"] == 1
+        assert ws_list.json()["items"][0]["cleanup_status"] == "cleaned"
+    finally:
+        api_client.app.state.settings = current  # type: ignore[attr-defined]
+        api_client.app.state.http_client = prev_client  # type: ignore[attr-defined]

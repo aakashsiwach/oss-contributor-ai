@@ -469,6 +469,32 @@ test("TaskWorkspace renders Stage 4 bounded plan, scope controls, and audit trai
       added_lines: 1,
       deleted_lines: 0,
     },
+    validation_results: {
+      overall_status: "passed",
+      patch_sha256: "f1e2d3c4b5a69788",
+      checks: [
+        {
+          command: "pytest -q",
+          category: "test",
+          status: "passed",
+          exit_code: 0,
+          duration_ms: 420,
+          passed_count: 14,
+          failed_count: 0,
+          skipped_count: 0,
+          tool_version: "pytest 8.4",
+          output_excerpt: "14 passed",
+        },
+      ],
+      secret_findings: [],
+      scope_findings: [],
+      quality_warnings: [],
+      blocking_issues: [],
+      workspace_id: "ws-1",
+      cleanup_verified: true,
+      resource_usage: { cpu_ms: 210, peak_memory_mb: 120, disk_mb: 8, wall_seconds: 1 },
+      validated_at: "2026-12-02T00:00:00Z",
+    },
     error_detail: null,
     started_at: null,
     ended_at: null,
@@ -516,4 +542,6 @@ test("TaskWorkspace renders Stage 4 bounded plan, scope controls, and audit trai
   assert.match(html, /Run coding agent/);
   assert.match(html, /Generated patch summary/);
   assert.match(html, /f1e2d3c4b5a69788/);
+  assert.match(html, /Stage 5 validation report/);
+  assert.match(html, /Workspace cleanup verified/);
 });

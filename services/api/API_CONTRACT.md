@@ -336,6 +336,16 @@ Stage 4 bounded contribution task persistence (`contribution_tasks`, `task_audit
 
 ---
 
+## 9. Stage 5 Sandbox Lifecycle & Patch Validation (`/api/v1/sandbox/workspaces`, `/validate`)
+
+Persisted disposable sandbox workspace tracking (`sandbox_workspaces`, migration `0005`). Security policy implemented in `services/sandbox/container_policy.py` (`--cap-drop=ALL`, `--security-opt=no-new-privileges:true`, `--read-only`, `--network=none`, non-root UID `65532`, PID/memory/CPU limits).
+
+- `POST /api/v1/tasks/{task_id}/validate` — Runs static diff secret scanner, patch quality/scope checks, and isolated sandbox command execution (`SANDBOX_RUNNER_URL`, failing closed `503` if unset). Destroys workspace cleanly (`cleanup_verified`) and transitions to `"awaiting_review"` or `"revision_requested"`.
+- `GET /api/v1/sandbox/workspaces` / `GET /api/v1/sandbox/workspaces/{workspace_id}` — Scoped workspace lifecycle, logs, and resource usage records.
+- `POST /api/v1/sandbox/workspaces/{workspace_id}/destroy` — Idempotent workspace destruction & cleanup verification.
+
+---
+
 ## Error Format
 
 Every error response is JSON with a `detail` field, including unexpected server errors. `detail` is a string, except for request validation errors, where it is FastAPI's array of `{type, loc, msg, input, ...}` objects. Error responses carry CORS headers, so browsers can read them.

@@ -150,6 +150,7 @@ export type ApiClient = {
     agent?: string,
     signal?: AbortSignal,
   ) => Promise<TaskDetail>;
+  validateTask: (taskId: string, signal?: AbortSignal) => Promise<TaskDetail>;
   retryTask: (taskId: string, signal?: AbortSignal) => Promise<TaskDetail>;
   cancelTask: (taskId: string, signal?: AbortSignal) => Promise<TaskDetail>;
 };
@@ -702,6 +703,23 @@ export function createApiClient(options?: ApiClientOptions): ApiClient {
       } catch (err) {
         throw new ApiClientError(
           err instanceof Error ? err.message : "Unexpected task execution response format.",
+        );
+      }
+    },
+
+    async validateTask(taskId, signal) {
+      const url = `${baseUrl}/api/v1/tasks/${encodeURIComponent(taskId.trim())}/validate`;
+      const data = await requestJson(
+        fetchImpl,
+        url,
+        { method: "POST", signal },
+        "Validate task patch",
+      );
+      try {
+        return normalizeTaskDetail(data);
+      } catch (err) {
+        throw new ApiClientError(
+          err instanceof Error ? err.message : "Unexpected validation response format.",
         );
       }
     },

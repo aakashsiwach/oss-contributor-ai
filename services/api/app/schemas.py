@@ -531,6 +531,76 @@ class PatchMetadata(BaseModel):
     deleted_lines: int = Field(default=0, ge=0)
 
 
+class ValidationCheckResult(BaseModel):
+    command: str
+    category: str = "test"
+    status: Literal["passed", "failed", "skipped", "error"]
+    exit_code: int | None = None
+    started_at: datetime | None = None
+    ended_at: datetime | None = None
+    duration_ms: int = Field(default=0, ge=0)
+    passed_count: int = Field(default=0, ge=0)
+    failed_count: int = Field(default=0, ge=0)
+    skipped_count: int = Field(default=0, ge=0)
+    tool_version: str | None = None
+    output_excerpt: str = ""
+
+
+class SecretFinding(BaseModel):
+    pattern_name: str
+    file_path: str
+    line_number: int = Field(ge=1)
+    detail: str
+
+
+class SandboxResourceUsage(BaseModel):
+    cpu_ms: int = Field(default=0, ge=0)
+    peak_memory_mb: int = Field(default=0, ge=0)
+    disk_mb: int = Field(default=0, ge=0)
+    wall_seconds: int = Field(default=0, ge=0)
+
+
+class ValidationReport(BaseModel):
+    overall_status: Literal["passed", "failed", "incomplete"]
+    patch_sha256: str
+    checks: list[ValidationCheckResult] = Field(default_factory=list)
+    secret_findings: list[SecretFinding] = Field(default_factory=list)
+    scope_findings: list[str] = Field(default_factory=list)
+    quality_warnings: list[str] = Field(default_factory=list)
+    blocking_issues: list[str] = Field(default_factory=list)
+    workspace_id: uuid.UUID | None = None
+    cleanup_verified: bool = False
+    resource_usage: SandboxResourceUsage = Field(default_factory=SandboxResourceUsage)
+    validated_at: datetime
+
+
+class SandboxWorkspaceResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    task_id: uuid.UUID
+    repository_full_name: str
+    pinned_commit_sha: str
+    runtime_profile: str
+    status: str
+    cleanup_status: str
+    limits: dict = Field(default_factory=dict)
+    resource_usage: dict = Field(default_factory=dict)
+    exit_code: int | None = None
+    logs_excerpt: str | None = None
+    started_at: datetime | None = None
+    destroyed_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class SandboxWorkspaceListResponse(BaseModel):
+    total_count: int = Field(default=0, ge=0)
+    page: int = Field(default=1, ge=1)
+    per_page: int = Field(default=20, ge=1, le=100)
+    items: list[SandboxWorkspaceResponse]
+
+
 class TaskAuditEventResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -570,7 +640,7 @@ class TaskResponse(BaseModel):
     budget: ExecutionBudget
     retry_count: int
     patch_metadata: PatchMetadata | None = None
-    validation_results: dict | None = None
+    validation_results: ValidationReport | None = None
     error_detail: str | None = None
     started_at: datetime | None = None
     ended_at: datetime | None = None

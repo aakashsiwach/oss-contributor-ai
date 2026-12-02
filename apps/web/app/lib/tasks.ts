@@ -67,6 +67,33 @@ export type PatchMetadata = {
   deleted_lines: number;
 };
 
+export type ValidationCheckResult = {
+  command: string;
+  category: string;
+  status: "passed" | "failed" | "skipped" | "error";
+  exit_code: number | null;
+  duration_ms: number;
+  passed_count: number;
+  failed_count: number;
+  skipped_count: number;
+  tool_version: string | null;
+  output_excerpt: string;
+};
+
+export type ValidationReport = {
+  overall_status: "passed" | "failed" | "incomplete";
+  patch_sha256: string;
+  checks: ValidationCheckResult[];
+  secret_findings: { pattern_name: string; file_path: string; line_number: number; detail: string }[];
+  scope_findings: string[];
+  quality_warnings: string[];
+  blocking_issues: string[];
+  workspace_id: string | null;
+  cleanup_verified: boolean;
+  resource_usage: { cpu_ms: number; peak_memory_mb: number; disk_mb: number; wall_seconds: number };
+  validated_at: string;
+};
+
 export type TaskAuditEvent = {
   id: string;
   task_id: string;
@@ -97,6 +124,7 @@ export type ContributionTask = {
   budget: ExecutionBudget;
   retry_count: number;
   patch_metadata: PatchMetadata | null;
+  validation_results: ValidationReport | null;
   error_detail: string | null;
   started_at: string | null;
   ended_at: string | null;
@@ -251,6 +279,12 @@ export function normalizeTask(raw: unknown): ContributionTask {
               (item.patch_metadata as Record<string, unknown>).deleted_lines ?? 0,
             ),
           }
+        : null,
+    validation_results:
+      item.validation_results &&
+      typeof item.validation_results === "object" &&
+      typeof (item.validation_results as Record<string, unknown>).overall_status === "string"
+        ? (item.validation_results as ValidationReport)
         : null,
     error_detail: asNonEmptyString(item.error_detail),
     started_at: asNonEmptyString(item.started_at),
