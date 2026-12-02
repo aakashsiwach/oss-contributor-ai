@@ -78,7 +78,7 @@ async def generate_with_fallback(
                     user_payload=user_payload,
                 )
                 if not isinstance(output, dict):
-                    raise ValueError("Provider returned a non-object response.")
+                    raise TypeError("Provider returned a non-object response.")
                 return RouteResult(
                     output=output,
                     provider=target.provider,
