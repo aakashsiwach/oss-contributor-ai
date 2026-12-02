@@ -109,10 +109,11 @@ def create_app() -> FastAPI:
         # Protect every application API when AUTH_REQUIRED is enabled. OAuth bootstrap,
         # session introspection and health probes remain reachable for sign-in UX.
         path = request.url.path
+        active_settings: Settings = getattr(request.app.state, "settings", settings)
         public_paths = {"/health", "/ready", "/api/v1/auth/config", "/api/v1/auth/me",
                         "/api/v1/auth/github/login", "/api/v1/auth/github/callback",
                         "/api/v1/auth/logout"}
-        if (settings.auth.auth_required and path.startswith("/api/v1/")
+        if (active_settings.auth.auth_required and path.startswith("/api/v1/")
                 and path not in public_paths):
             session_factory = getattr(request.app.state, "session_factory", None)
             if session_factory is None:
