@@ -289,7 +289,7 @@ class VercelSandboxCodingAgent:
             provider=self.name,
             status="completed",
             used_tokens=used_tokens,
-            used_seconds=int(usage.get("wall_seconds") or 1),
+            used_seconds=int(usage.get("wall_seconds") or 1) + model_latency_seconds,
             used_cost_usd=used_cost,
         )
 
