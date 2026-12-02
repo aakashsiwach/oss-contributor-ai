@@ -8,6 +8,8 @@ from fastapi import HTTPException
 
 from app import user_github_client
 from app.models import User
+from app.github_client import GitHubClient
+from app.github_pr_service import GitHubWriteAuthError, resolve_user_write_token
 from app.routes.github import get_github_client
 
 
@@ -75,3 +77,29 @@ def test_public_discovery_client_never_uses_global_github_token() -> None:
     client = get_github_client(make_request())
 
     assert client._token == ""
+
+
+
+def test_write_token_resolution_never_falls_back_to_global_pat() -> None:
+    settings = SimpleNamespace(github_token="server-wide-personal-access-token")
+
+    with pytest.raises(GitHubWriteAuthError):
+        resolve_user_write_token(
+            FakeSession({}),
+            owner_id=None,
+            settings=settings,
+            cipher=None,
+        )
+
+
+def test_generic_github_client_does_not_inherit_global_pat(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "app.github_client.load_settings",
+        lambda: SimpleNamespace(
+            github_api_url="https://api.github.com",
+            github_token="server-wide-personal-access-token",
+            github_timeout_seconds=10.0,
+        ),
+    )
+
+    assert GitHubClient()._token is None
