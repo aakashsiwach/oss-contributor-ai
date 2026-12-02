@@ -392,8 +392,6 @@ async def execute_task(
         coding_settings = settings.model
         coding_provider = None
         if owner.user_id is not None:
-            from app.model_router import load_user_model_targets
-
             targets = load_user_model_targets(
                 session,
                 user_id=owner.user_id,
@@ -408,7 +406,7 @@ async def execute_task(
                 coding_provider = FallbackModelProvider(
                     targets,
                     max_attempts=1,
-                    max_total_seconds=min(90.0, float(task.budget.get("max_wall_seconds", 600)))
+                    max_total_seconds=min(90.0, float(task.budget.get("max_wall_seconds", 600))),
                 )
             else:
                 coding_settings = ModelSettings(model_name="deterministic-evidence")
