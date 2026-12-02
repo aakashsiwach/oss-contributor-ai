@@ -10,7 +10,7 @@ OpenAPI / Swagger UI: `http://localhost:8000/docs`
 ## CORS & Headers
 
 - Allowed origins are configured via `CORS_ORIGINS` (default: `http://localhost:3000,http://127.0.0.1:3000`).
-- Allowed HTTP methods: `GET`, `POST`, `DELETE`. Credentials (cookies) are allowed for the listed origins; credentials are never enabled when `CORS_ORIGINS` contains `*`.
+- Allowed HTTP methods: `GET`, `POST`, `PUT`, `DELETE`. Credentials (cookies) are allowed for the listed origins; credentials are never enabled when `CORS_ORIGINS` contains `*`.
 - Exposed headers: `Retry-After` (sent on `429 Too Many Requests` when GitHub provides rate-limit timing) and `Location` (sent on `201`/`409` from `POST /api/v1/opportunities`).
 - `GITHUB_TOKEN` (optional server-side env var) increases GitHub Search API rate limits from 10 to 30 requests/minute without exposing credentials to the client.
 
