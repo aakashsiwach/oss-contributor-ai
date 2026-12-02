@@ -2,14 +2,13 @@ from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy.orm import Session
 from pydantic import AfterValidator
+from sqlalchemy.orm import Session
 
 from app.auth import get_optional_user, get_settings
 from app.db import get_db_session
 from app.github_client import GitHubAPIError, GitHubClient
 from app.models import User
-from app.user_github_client import get_user_github_client
 from app.qualifier import qualify_github_target
 from app.schemas import (
     ErrorResponse,
@@ -29,6 +28,7 @@ from app.search_filters import (
     build_repository_query,
     validate_labels,
 )
+from app.user_github_client import get_user_github_client
 
 router = APIRouter(prefix="/api/v1/github", tags=["github"])
 
