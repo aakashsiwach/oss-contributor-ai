@@ -101,51 +101,7 @@ export default function WorkspaceShell() {
 
     const controller = new AbortController();
     void refreshSession(controller.signal);
-    return () => controller.abort();
-  }, [refreshSession]);
-
-  const handleLogout = useCallback(async () => {
-    if (isLoggingOut) {
-      return;
-    }
-    setIsLoggingOut(true);
-    try {
-      await apiClient.logout();
-      setAuthState((prev) => ({
-        status: "disconnected",
-        user: null,
-        required: prev.required,
-        note: "Signed out.",
-      }));
-      setAuthEpoch((prev) => prev + 1);
-    } catch (err) {
-      setAuthErrorMessage(
-        err instanceof Error ? err.message : "Could not sign out cleanly. Please try again.",
-      );
-    } finally {
-      setIsLoggingOut(false);
-    }
-  }, [apiClient, isLoggingOut]);
-
-  const handleUnauthorized = useCallback(() => {
-    setAuthState((prev) => ({
-      status: prev.status === "disabled" ? "disabled" : "disconnected",
-      user: null,
-      required: true,
-      note: "Your session expired or sign-in is required.",
-    }));
-  }, []);
-
-  const authIntegration: GitHubAuthIntegration = {
-    state: authState,
-    loginUrl,
-    isBusy: isLoggingOut,
-    onDisconnect: () => {
-      void handleLogout();
-    },
-  };
-
-  return (
+    return (
     <>
       <header className="topbar">
         <Link className="brand" href="/">
@@ -153,55 +109,76 @@ export default function WorkspaceShell() {
         </Link>
         <GitHubConnectionStatus integration={authIntegration} />
       </header>
+
       {authState.status === "pending_approval" || authState.status === "rejected" ? (
-        <section className="access-gate"><h1>{authState.status === "pending_approval" ? "Approval pending" : "Access not approved"}</h1><p>{authState.note}</p><p>Your GitHub account is authenticated, but the portal remains locked until the owner approves access.</p></section>
+        <section className="access-gate">
+          <h1>{authState.status === "pending_approval" ? "Approval pending" : "Access not approved"}</h1>
+          <p>{authState.note}</p>
+          <p>Your GitHub account is authenticated, but the portal remains locked until the owner approves access.</p>
+        </section>
       ) : null}
-      {authState.status === "disconnected" && authState.required ? <section className="access-gate"><h1>Private workspace</h1><p>Sign in with your GitHub account to request access.</p><a className="primary" href={loginUrl}>Continue with GitHub</a></section> : null}
-      {authState.status === "loading" ? <section className="access-gate"><p>Checking your secure session…</p></section> : null}
-      {authState.status !== "loading" && authState.status !== "pending_approval" && authState.status !== "rejected" && !(authState.status === "disconnected" && authState.required) ? <section className="hero">
-        <p className="eyebrow">OPEN-SOURCE CONTRIBUTION WORKSPACE</p>
-        <h1>
-          Find meaningful work.
-          <br />
-          <span>Make it better.</span>
-        </h1>
-        <p className="intro">
-          Discover public GitHub projects and contribution opportunities. Review
-          the context first; meaningful, maintainer-friendly contributions come
-          before automation.
-        </p>
-        <div className="actions">
-          <a
-            className="primary"
-            href="https://github.com/aakashsiwach/oss-contributor-ai"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            View project on GitHub
-          </a>
-          <a
-            className="secondary"
-            href="https://github.com/aakashsiwach/oss-contributor-ai/blob/main/docs/roadmap.md"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            View implementation roadmap
-          </a>
-        </div>
-      </section>
-      {authState.status !== "loading" && authState.status !== "pending_approval" && authState.status !== "rejected" && !(authState.status === "disconnected" && authState.required) ? <>
-      {authState.status === "connected" ? <ConnectedGitHubRepositories /> : null}
-      {authState.user?.isAdmin ? <AdminAccessRequests /> : null}
-      <DiscoveryDashboard
-        apiClientOverride={apiClient}
-        authState={authState}
-        loginUrl={loginUrl}
-        authEpoch={authEpoch}
-        authErrorMessage={authErrorMessage}
-        onDismissAuthError={() => setAuthErrorMessage(null)}
-        onUnauthorized={handleUnauthorized}
-      />
-      </> : null}
+
+      {authState.status === "disconnected" && authState.required ? (
+        <section className="access-gate">
+          <h1>Private workspace</h1>
+          <p>Sign in with your GitHub account to request access.</p>
+          <a className="primary" href={loginUrl}>Continue with GitHub</a>
+        </section>
+      ) : null}
+
+      {authState.status === "loading" ? (
+        <section className="access-gate"><p>Checking your secure session…</p></section>
+      ) : null}
+
+      {authState.status !== "loading" &&
+      authState.status !== "pending_approval" &&
+      authState.status !== "rejected" &&
+      !(authState.status === "disconnected" && authState.required) ? (
+        <>
+          <section className="hero">
+            <p className="eyebrow">OPEN-SOURCE CONTRIBUTION WORKSPACE</p>
+            <h1>
+              Find meaningful work.
+              <br />
+              <span>Make it better.</span>
+            </h1>
+            <p className="intro">
+              Discover public GitHub projects and contribution opportunities. Review
+              the context first; meaningful, maintainer-friendly contributions come
+              before automation.
+            </p>
+            <div className="actions">
+              <a
+                className="primary"
+                href="https://github.com/aakashsiwach/oss-contributor-ai"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                View project on GitHub
+              </a>
+              <a
+                className="secondary"
+                href="https://github.com/aakashsiwach/oss-contributor-ai/blob/main/docs/roadmap.md"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                View implementation roadmap
+              </a>
+            </div>
+          </section>
+          {authState.status === "connected" ? <ConnectedGitHubRepositories /> : null}
+          {authState.user?.isAdmin ? <AdminAccessRequests /> : null}
+          <DiscoveryDashboard
+            apiClientOverride={apiClient}
+            authState={authState}
+            loginUrl={loginUrl}
+            authEpoch={authEpoch}
+            authErrorMessage={authErrorMessage}
+            onDismissAuthError={() => setAuthErrorMessage(null)}
+            onUnauthorized={handleUnauthorized}
+          />
+        </>
+      ) : null}
     </>
   );
 }
