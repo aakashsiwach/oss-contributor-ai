@@ -150,8 +150,6 @@ async def validate_provider(
             UserAIProvider.user_id == user.id, UserAIProvider.provider == provider
         )
     )
-    if user.access_status != "approved":
-        raise HTTPException(403, "Workspace access is not approved.")
     if row is None or not row.enabled:
         raise HTTPException(404, "Enabled provider configuration was not found.")
     try:
