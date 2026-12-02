@@ -6,6 +6,7 @@ in prompts sent to model providers.
 """
 
 import json
+import math
 import re
 from typing import Any, Protocol
 
@@ -90,6 +91,14 @@ def sanitize_repo_paths(paths: list[str], *, allowed_paths: list[str] | None = N
     return normalized[:25]
 
 
+def _safe_usage_cost(value: Any) -> float:
+    try:
+        cost = float(value or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+    return max(0.0, cost) if math.isfinite(cost) else 0.0
+
+
 class OpenRouterModelProvider:
     """OpenAI-compatible JSON completion adapter for OpenRouter."""
 
@@ -143,7 +152,7 @@ class OpenRouterModelProvider:
             "prompt_tokens": int(usage.get("prompt_tokens") or 0),
             "completion_tokens": int(usage.get("completion_tokens") or 0),
             "total_tokens": int(usage.get("total_tokens") or 0),
-            "cost_usd": float(usage.get("cost") or usage.get("total_cost") or 0.0),
+            "cost_usd": _safe_usage_cost(usage.get("cost") or usage.get("total_cost")) ,
             "source": "openrouter",
         }
         return dict(json.loads(content))
