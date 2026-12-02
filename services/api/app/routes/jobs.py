@@ -14,7 +14,7 @@ from app.schemas import (
     BackgroundJobListResponse,
     BackgroundJobResponse,
     ErrorResponse,
- )
+)
 from app.user_github_client import get_user_github_client
 
 router = APIRouter(prefix="/api/v1/jobs", tags=["jobs"])
