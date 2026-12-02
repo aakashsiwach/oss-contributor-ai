@@ -17,7 +17,7 @@ from app.schemas import (
     ErrorResponse,
     PullRequestListResponse,
     PullRequestResponse,
- )
+)
 from app.user_github_client import get_user_github_client
 
 router = APIRouter(tags=["contributions"])
