@@ -285,7 +285,9 @@ async def plan_task(
             user_router = FallbackModelProvider(
                 targets,
                 max_attempts=1,
-                max_total_seconds=min(90.0, float(max(1, budget.max_wall_seconds - budget.used_seconds))),
+                max_total_seconds=min(
+                    90.0, float(max(1, budget.max_wall_seconds - budget.used_seconds))
+                ),
             )
         else:
             planner_settings = ModelSettings(model_name="deterministic-evidence")
@@ -350,7 +352,10 @@ async def plan_task(
                 error_detail="Model usage exceeded the task's configured token or cost budget.",
             )
             session.commit()
-            raise HTTPException(429, "Model usage exceeded the task's configured token or cost budget.")
+            raise HTTPException(
+                429,
+                "Model usage exceeded the task's configured token or cost budget.",
+            )
         budget.used_tokens += used_tokens
         budget.used_cost_usd += used_cost
         budget.used_seconds += latency_seconds
@@ -474,18 +479,27 @@ async def execute_task(
             if not targets:
                 raise HTTPException(
                     409,
-                    "Connect an approved AI provider before starting a coding run. Shared model credentials are not used for signed-in tasks.",
+                    (
+                        "Connect an approved AI provider before starting a coding run. "
+                        "Shared model credentials are not used for signed-in tasks."
+                    ),
                 )
             if settings.sandbox.effective_provider != "vercel":
                 raise HTTPException(
                     409,
-                    "User-scoped model routing currently requires the Vercel Sandbox coding adapter.",
+                    (
+                        "User-scoped model routing currently requires the Vercel Sandbox "
+                        "coding adapter."
+                    ),
                 )
             requested_agent = payload.agent if payload else settings.sandbox.default_agent
             if requested_agent == "openhands" and settings.sandbox.openhands_runtime_url:
                 raise HTTPException(
                     409,
-                    "The configured external OpenHands runtime does not support user-scoped model routing.",
+                    (
+                        "The configured external OpenHands runtime does not support "
+                        "user-scoped model routing."
+                    ),
                 )
             coding_provider = FallbackModelProvider(
                 targets,
