@@ -62,5 +62,5 @@ export const DEFAULT_GITHUB_AUTH_STATE: GitHubAuthState = {
   status: "disabled",
   user: null,
   required: false,
-  note: "Public discovery works without signing in. Configure GitHub App credentials on the API server to enable per-user sign-in.",
+  note: "Public discovery is available now. The project owner must register the GitHub App once and configure its server-side credentials. After that, users can connect with one GitHub authorization click; no personal access token is needed.",
 };
