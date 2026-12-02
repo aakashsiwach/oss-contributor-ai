@@ -88,9 +88,13 @@ def _access_token(request: Request, user: User, session: Session) -> str:
                     raise ValueError("GitHub token refresh was rejected.")
                 now = datetime.now(UTC)
                 credential.access_token_encrypted = cipher.encrypt(str(payload["access_token"]))
-                credential.access_token_expires_at = now + timedelta(seconds=int(payload.get("expires_in", 28800)))
+                credential.access_token_expires_at = now + timedelta(
+                    seconds=int(payload.get("expires_in", 28800))
+                )
                 if payload.get("refresh_token"):
-                    credential.refresh_token_encrypted = cipher.encrypt(str(payload["refresh_token"]))
+                    credential.refresh_token_encrypted = cipher.encrypt(
+                        str(payload["refresh_token"])
+                    )
                     credential.refresh_token_expires_at = now + timedelta(
                         seconds=int(payload.get("refresh_token_expires_in", 15811200))
                     )
@@ -103,7 +107,9 @@ def _access_token(request: Request, user: User, session: Session) -> str:
                 logger.warning(
                     "GitHub token refresh failed for user_id=%s (%s)", user.id, type(exc).__name__
                 )
-                raise HTTPException(status_code=401, detail="GitHub token expired. Reconnect GitHub.") from exc
+                raise HTTPException(
+                    status_code=401, detail="GitHub token expired. Reconnect GitHub."
+                ) from exc
     return access_token
 
 
@@ -125,7 +131,9 @@ def _github_request(
         "User-Agent": USER_AGENT,
     }
     try:
-        with httpx.Client(timeout=settings.github_timeout_seconds, follow_redirects=False) as client:
+        with httpx.Client(
+            timeout=settings.github_timeout_seconds, follow_redirects=False
+        ) as client:
             response = client.request(method, url, params=params, json=body, headers=headers)
     except httpx.TimeoutException as exc:
         raise HTTPException(status_code=504, detail="GitHub API request timed out.") from exc
@@ -139,17 +147,28 @@ def _github_request(
     except ValueError:
         payload = {}
     if response.status_code == 401:
-        raise HTTPException(status_code=401, detail="GitHub rejected the connection. Reconnect GitHub.")
+        raise HTTPException(
+            status_code=401, detail="GitHub rejected the connection. Reconnect GitHub."
+        )
     if response.status_code == 403:
         retry = response.headers.get("Retry-After")
         if retry:
-            raise HTTPException(status_code=429, detail="GitHub rate limit reached.", headers={"Retry-After": retry})
-        raise HTTPException(status_code=403, detail="GitHub denied this action. Check repository access and App permissions.")
+            raise HTTPException(
+                status_code=429, detail="GitHub rate limit reached.", headers={"Retry-After": retry}
+            )
+        raise HTTPException(
+            status_code=403,
+            detail="GitHub denied this action. Check repository access and App permissions.",
+        )
     if response.status_code == 404:
-        raise HTTPException(status_code=404, detail="GitHub repository or resource not found, or not accessible.")
+        raise HTTPException(
+            status_code=404, detail="GitHub repository or resource not found, or not accessible."
+        )
     if response.status_code == 422:
         message = payload.get("message") if isinstance(payload, dict) else None
-        raise HTTPException(status_code=422, detail=str(message or "GitHub rejected the request.")[:200])
+        raise HTTPException(
+            status_code=422, detail=str(message or "GitHub rejected the request.")[:200]
+        )
     if response.status_code >= 500:
         raise HTTPException(status_code=502, detail="GitHub is temporarily unavailable.")
     if response.is_error:
@@ -194,7 +213,9 @@ def list_connected_repositories(
     page: Annotated[int, Query(ge=1, le=1000)] = 1,
     per_page: Annotated[int, Query(ge=1, le=100)] = 30,
     visibility: Annotated[str, Query(pattern="^(all|public|private)$")] = "all",
-    affiliation: Annotated[str, Query(pattern="^(owner|collaborator|organization_member|all)$")] = "all",
+    affiliation: Annotated[
+        str, Query(pattern="^(owner|collaborator|organization_member|all)$")
+    ] = "all",
     sort: Annotated[str, Query(pattern="^(created|updated|pushed|full_name)$")] = "updated",
 ) -> dict[str, Any]:
     token = _access_token(request, user, session)
@@ -221,7 +242,8 @@ def list_connected_repositories(
                 "permissions": item.get("permissions") or {},
                 "topics": item.get("topics") or [],
             }
-            for item in repositories if isinstance(item, dict)
+            for item in repositories
+            if isinstance(item, dict)
         ],
         "page": page,
         "per_page": per_page,
@@ -235,28 +257,46 @@ def _repo_path(owner: str, repo: str) -> str:
 
 
 @router.get("/repositories/{owner}/{repo}")
-def get_repository(owner: str, repo: str, request: Request, user: CurrentUser, session: DbSession) -> dict[str, Any]:
+def get_repository(
+    owner: str, repo: str, request: Request, user: CurrentUser, session: DbSession
+) -> dict[str, Any]:
     token = _access_token(request, user, session)
     data = _github_request(request, token, "GET", _repo_path(owner, repo))
     return {
-        "id": data.get("id"), "full_name": data.get("full_name"),
-        "description": data.get("description"), "html_url": data.get("html_url"),
-        "private": data.get("private"), "default_branch": data.get("default_branch"),
-        "language": data.get("language"), "permissions": data.get("permissions") or {},
-        "topics": data.get("topics") or [], "license": (data.get("license") or {}).get("spdx_id"),
-        "archived": data.get("archived"), "fork": data.get("fork"),
+        "id": data.get("id"),
+        "full_name": data.get("full_name"),
+        "description": data.get("description"),
+        "html_url": data.get("html_url"),
+        "private": data.get("private"),
+        "default_branch": data.get("default_branch"),
+        "language": data.get("language"),
+        "permissions": data.get("permissions") or {},
+        "topics": data.get("topics") or [],
+        "license": (data.get("license") or {}).get("spdx_id"),
+        "archived": data.get("archived"),
+        "fork": data.get("fork"),
     }
 
 
 @router.get("/repositories/{owner}/{repo}/contents")
 def get_repository_contents(
-    owner: str, repo: str, request: Request, user: CurrentUser, session: DbSession,
+    owner: str,
+    repo: str,
+    request: Request,
+    user: CurrentUser,
+    session: DbSession,
     path: Annotated[str, Query(max_length=500)] = "",
     ref: Annotated[str | None, Query(max_length=200)] = None,
 ) -> Any:
     token = _access_token(request, user, session)
     params = {"ref": ref} if ref else None
-    data = _github_request(request, token, "GET", _repo_path(owner, repo) + "/contents/" + quote(path.strip("/"), safe="/"), params=params)
+    data = _github_request(
+        request,
+        token,
+        "GET",
+        _repo_path(owner, repo) + "/contents/" + quote(path.strip("/"), safe="/"),
+        params=params,
+    )
     if isinstance(data, dict):
         return {"type": data.get("type"), "name": data.get("name"), "path": data.get("path"),
                 "sha": data.get("sha"), "size": data.get("size"), "html_url": data.get("html_url"),
