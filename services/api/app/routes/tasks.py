@@ -304,7 +304,7 @@ async def plan_task(
         )
         session.commit()
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except (httpx.HTTPError, ValueError, TypeError, TimeoutError) as exc:
+    except (httpx.HTTPError, ModelRouteExhausted, ValueError, TypeError, TimeoutError) as exc:
         transition_task_state(
             session,
             task,
@@ -446,6 +446,16 @@ async def execute_task(
                 timeout_seconds=settings.model.llm_timeout_seconds,
                 max_output_tokens=min(8192, remaining_tokens),
             )
+            if not targets:
+                raise HTTPException(
+                    409,
+                    "Connect an approved AI provider before starting a coding run. Shared model credentials are not used for signed-in tasks.",
+                )
+            if settings.sandbox.effective_provider != "vercel":
+                raise HTTPException(
+                    409,
+                    "User-scoped model routing currently requires the Vercel Sandbox coding adapter.",
+                )
             if targets:
                 coding_provider = FallbackModelProvider(
                     targets,
@@ -504,7 +514,12 @@ async def execute_task(
         task.run_id = run_status.run_id
         session.commit()
         result = await agent.collect_result(run_status.run_id)
-        if result.used_tokens > budget.max_tokens or result.used_seconds > budget.max_wall_seconds:
+        if (
+            result.used_tokens > agent_input.max_tokens
+            or result.used_seconds > agent_input.max_wall_seconds
+            or budget.used_tokens + result.used_tokens > budget.max_tokens
+            or budget.used_cost_usd + result.used_cost_usd > budget.max_cost_usd
+        ):
             raise ScopeViolationError(
                 "Agent run exceeded configured token or wall-clock execution budget."
             )
@@ -537,7 +552,7 @@ async def execute_task(
         )
         session.commit()
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except (httpx.HTTPError, ValueError, TimeoutError) as exc:
+    except (httpx.HTTPError, ModelRouteExhausted, ValueError, TimeoutError) as exc:
         transition_task_state(
             session,
             task,
