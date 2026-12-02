@@ -1,6 +1,7 @@
 import hmac
 import json
 import logging
+from sqlalchemy import select
 from collections.abc import Iterator
 from typing import Annotated
 from urllib.parse import urlencode
@@ -165,12 +166,13 @@ def github_callback(
 
     # Prevent session fixation: any session presented with the callback is discarded.
     auth_core.revoke_session(session, request.cookies.get(auth_core.SESSION_COOKIE))
+    existing_user = session.scalars(select(User).where(User.github_user_id == identity.github_user_id)).one_or_none()
     user = upsert_user(session, identity)
+    if existing_user is None:
+        user.access_status = "pending" if settings.auth.require_user_approval else "approved"
     is_bootstrap_admin = identity.login.lower() in settings.auth.admin_github_logins
     if is_bootstrap_admin:
         user.is_admin = True
-        user.access_status = "approved"
-    elif user.access_status == "pending" and not settings.auth.require_user_approval:
         user.access_status = "approved"
     store_credentials(session, user, tokens, cipher)
     session_token = auth_core.create_session(session, user, settings.auth.session_ttl_seconds)
