@@ -302,7 +302,7 @@ async def plan_task(
         )
         session.commit()
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except (httpx.HTTPError, ValueError) as exc:
+    except (httpx.HTTPError, ValueError, TypeError) as exc:
         transition_task_state(
             session,
             task,
