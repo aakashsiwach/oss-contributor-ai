@@ -20,6 +20,7 @@ from app.rate_limit import RateLimitMiddleware
 from app.routes.auth import router as auth_router
 from app.routes.contexts import router as contexts_router
 from app.routes.contributions import router as contributions_router
+from app.routes.connected_github import router as connected_github_router
 from app.routes.github import router as github_router
 from app.routes.jobs import router as jobs_router
 from app.routes.metrics import router as metrics_router
@@ -123,6 +124,7 @@ def create_app() -> FastAPI:
 
     application.include_router(auth_router)
     application.include_router(github_router)
+    application.include_router(connected_github_router)
     application.include_router(opportunities_router)
     application.include_router(contexts_router)
     application.include_router(tasks_router)
