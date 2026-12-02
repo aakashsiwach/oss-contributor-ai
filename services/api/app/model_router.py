@@ -6,6 +6,7 @@ module deliberately accepts resolved provider adapters and never reads global ke
 from __future__ import annotations
 
 import asyncio
+import time
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -41,6 +42,7 @@ class RouteResult:
     model: str
     fallback_used: bool
     attempts: int
+    latency_ms: int
 
 
 class ModelRouteExhausted(RuntimeError):
@@ -73,6 +75,7 @@ async def generate_with_fallback(
     targets = [primary, *fallbacks[:2]]
     failures: list[BaseException] = []
     attempts = 0
+    started_at = time.monotonic()
     async with asyncio.timeout(max_total_seconds):
         for target in targets:
             for _ in range(max_attempts):
@@ -90,6 +93,7 @@ async def generate_with_fallback(
                         model=target.model,
                         fallback_used=target is not primary,
                         attempts=attempts,
+                        latency_ms=int((time.monotonic() - started_at) * 1000),
                     )
                 except asyncio.CancelledError:
                     raise
@@ -108,6 +112,7 @@ def load_user_model_targets(
     user_id: Any,
     cipher: TokenCipher | None,
     timeout_seconds: float = 30.0,
+    max_output_tokens: int | None = None,
 ) -> list[ModelTarget]:
     """Resolve enabled provider adapters using only the signed-in user's rows."""
     rows = session.scalars(
@@ -127,7 +132,10 @@ def load_user_model_targets(
             except DecryptionError:
                 continue
             adapter = OpenRouterModelProvider(
-                api_key=key, model_name=row.selected_model, timeout_seconds=timeout_seconds
+                api_key=key,
+                model_name=row.selected_model,
+                timeout_seconds=timeout_seconds,
+                max_output_tokens=max_output_tokens
             )
         elif row.provider == "ollama" and row.base_url:
             try:
@@ -136,7 +144,10 @@ def load_user_model_targets(
                 # Skip any endpoint that no longer passes the egress policy.
                 continue
             adapter = OllamaModelProvider(
-                base_url=safe_base_url, model_name=row.selected_model, timeout_seconds=timeout_seconds
+                base_url=safe_base_url,
+                model_name=row.selected_model,
+                timeout_seconds=timeout_seconds,
+                max_output_tokens=max_output_tokens
             )
         else:
             continue
@@ -161,6 +172,8 @@ class FallbackModelProvider:
         self._targets = targets
         self._max_attempts = max_attempts
         self._max_total_seconds = max_total_seconds
+        self.last_usage: dict[str, int | float | str] = {}
+        self.last_route: RouteResult | None = None
 
     async def generate_plan_json(
         self, *, system_prompt: str, user_payload: dict[str, Any]
@@ -174,4 +187,8 @@ class FallbackModelProvider:
             max_total_seconds=self._max_total_seconds,
         )
         self.name = f"{result.provider}:{result.model}"
+        target = next((item for item in self._targets if item.provider == result.provider and item.model == result.model), None)
+        usage = getattr(target.adapter, "last_usage", {}) if target is not None else {}
+        self.last_usage = dict(usage or {})
+        self.last_route = result
         return result.output
