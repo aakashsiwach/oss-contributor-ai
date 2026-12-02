@@ -1,4 +1,5 @@
 """Owner-controlled portal access approvals."""
+
 from typing import Annotated
 from uuid import UUID
 
@@ -49,8 +50,11 @@ def list_access_requests(_: AdminUser, session: DbSession) -> dict:
 
 @router.post("/requests/{user_id}")
 def decide_access(
-    user_id: UUID, payload: AccessDecision, request: Request,
-    _admin: AdminUser, session: DbSession,
+    user_id: UUID,
+    payload: AccessDecision,
+    request: Request,
+    _admin: AdminUser,
+    session: DbSession,
 ) -> dict:
     auth_core.enforce_csrf(request, auth_core.get_settings(request))
     user = session.get(User, user_id)
@@ -60,4 +64,8 @@ def decide_access(
         raise HTTPException(status_code=409, detail="Administrator access cannot be changed here.")
     user.access_status = "approved" if payload.action == "approve" else "rejected"
     session.commit()
-    return {"id": str(user.id), "github_login": user.github_login, "access_status": user.access_status}
+    return {
+        "id": str(user.id),
+        "github_login": user.github_login,
+        "access_status": user.access_status,
+    }
