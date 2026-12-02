@@ -11,8 +11,8 @@ from app.auth import OpportunityOwner, auth_common_responses, get_opportunity_ow
 from app.db import get_db_session
 from app.github_client import GitHubAPIError
 from app.repo_inspector import inspect_repository
-from app.user_github_client import get_user_github_client
 from app.schemas import (
+from app.user_github_client import get_user_github_client
     ContextCreate,
     ErrorResponse,
     RepoContextListResponse,
