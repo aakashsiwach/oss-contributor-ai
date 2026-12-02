@@ -197,9 +197,7 @@ async def worker_loop(poll_interval: float = 5.0) -> None:  # pragma: no cover
     try:
         while True:
             with session_factory() as session:
-                ran = await run_worker_once(
-                    session=session, settings=settings, github_client=None
-                )
+                ran = await run_worker_once(session=session, settings=settings, github_client=None)
             if ran is None:
                 await asyncio.sleep(poll_interval)
     finally:
