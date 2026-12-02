@@ -257,11 +257,21 @@ class VercelSandboxCodingAgent:
             )
 
         usage = dict(check_out.get("resource_usage") or {})
+        route = getattr(self._model_provider, "last_route", None)
         events = [
             AgentEvent(
                 kind="patch_verified",
                 message=str(llm_out.get("summary") or "Verified patch apply in Vercel Sandbox."),
                 timestamp=datetime.now(UTC).isoformat(),
+                metadata={
+                    "provider": route.provider if route else self.name,
+                    "model": route.model if route else None,
+                    "latency_ms": route.latency_ms if route else None,
+                    "attempts": route.attempts if route else None,
+                    "fallback_used": route.fallback_used if route else None,
+                    "total_tokens": used_tokens,
+                    "cost_usd": used_cost,
+                },
             )
         ]
         self._results[run_id] = AgentPatchResult(
