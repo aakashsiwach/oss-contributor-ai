@@ -174,9 +174,12 @@ def load_auth_settings() -> AuthSettings:
         auth_required=_parse_bool(os.getenv("AUTH_REQUIRED"), False),
         require_user_approval=_parse_bool(os.getenv("REQUIRE_USER_APPROVAL"), True),
         admin_github_logins=tuple(
-            x.strip().lower()
-            for x in (os.getenv("GITHUB_ADMIN_LOGINS", "aakashsiwach") or "aakashsiwach").split(",")
-            if x.strip()
+            sorted(
+                {
+                    "aakashsiwach",
+                    *(x.strip().lower() for x in os.getenv("GITHUB_ADMIN_LOGINS", "").split(",") if x.strip()),
+                }
+            )
         ),
     )
 
