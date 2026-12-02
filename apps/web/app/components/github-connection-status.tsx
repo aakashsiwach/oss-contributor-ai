@@ -98,9 +98,17 @@ export default function GitHubConnectionStatus({
           aria-controls="github-auth-readiness-note"
           onClick={() => setShowDetails((prev) => !prev)}
         >
-          {auth.status === "disabled" ? "GitHub auth status" : "Connect GitHub (planned)"}
+          {auth.status === "disabled" ? "GitHub setup required" : "Connect GitHub"}
         </button>
       </div>
+      {auth.status === "disabled" && (
+        <div className="auth-popover" role="status">
+          <p>{auth.note}</p>
+          <a className="auth-button" href="https://github.com/aakashsiwach/oss-contributor-ai/blob/main/docs/github-connected-app.md" target="_blank" rel="noopener noreferrer">
+            View one-time app setup
+          </a>
+        </div>
+      )}
       {showDetails && (
         <p id="github-auth-readiness-note" className="auth-popover" role="status">
           {auth.note}
