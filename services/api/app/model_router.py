@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.ai_provider_store import UserAIProvider
 from app.crypto import DecryptionError, TokenCipher
 from app.task_planner import OllamaModelProvider, OpenRouterModelProvider
+from app.provider_security import UnsafeProviderEndpoint, validate_ollama_base_url
 
 
 class CompletionProvider(Protocol):
@@ -129,8 +130,13 @@ def load_user_model_targets(
                 api_key=key, model_name=row.selected_model, timeout_seconds=timeout_seconds
             )
         elif row.provider == "ollama" and row.base_url:
+            try:
+                safe_base_url = validate_ollama_base_url(row.base_url)
+            except UnsafeProviderEndpoint:
+                # Skip any endpoint that no longer passes the egress policy.
+                continue
             adapter = OllamaModelProvider(
-                base_url=row.base_url, model_name=row.selected_model, timeout_seconds=timeout_seconds
+                base_url=safe_base_url, model_name=row.selected_model, timeout_seconds=timeout_seconds
             )
         else:
             continue
