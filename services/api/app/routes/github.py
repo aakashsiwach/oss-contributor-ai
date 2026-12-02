@@ -6,7 +6,6 @@ from pydantic import AfterValidator
 
 from app.auth import SESSION_COOKIE, get_settings, resolve_session_user
 from app.github_client import GitHubAPIError, GitHubClient
-from app.models import User
 from app.qualifier import qualify_github_target
 from app.schemas import (
     ErrorResponse,
