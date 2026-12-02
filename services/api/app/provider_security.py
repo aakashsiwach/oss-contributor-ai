@@ -48,7 +48,9 @@ def validate_ollama_base_url(raw: str | None) -> str:
             try:
                 resolved_address = ipaddress.ip_address(item[4][0])
             except ValueError as exc:
-                raise UnsafeProviderEndpoint("Ollama hostname returned an invalid address.") from exc
+                raise UnsafeProviderEndpoint(
+                    "Ollama hostname returned an invalid address."
+                ) from exc
             if not resolved_address.is_global:
                 raise UnsafeProviderEndpoint(
                     "Ollama hostname resolves to a prohibited IP address."
