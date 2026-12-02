@@ -258,7 +258,8 @@ def test_login_redirects_to_github_with_state_and_pkce(client: TestClient) -> No
     assert "SameSite=lax" in cookie
     assert "Max-Age=600" in cookie
 
-    pending = json.loads(TokenCipher((KEY,)).decrypt(client.cookies[auth_core.OAUTH_COOKIE]))
+    raw_cookie = client.cookies[auth_core.OAUTH_COOKIE].strip('"')
+    pending = json.loads(TokenCipher((KEY,)).decrypt(raw_cookie))
     assert pending["s"] == query["state"]
     expected_challenge = (
         base64.urlsafe_b64encode(hashlib.sha256(pending["v"].encode()).digest())
@@ -382,7 +383,7 @@ def test_callback_with_expired_login_cookie_is_rejected(
 ) -> None:
     _, query = start_login(client)
     later = time.time() + auth_core.OAUTH_STATE_TTL_SECONDS + 5
-    monkeypatch.setattr("cryptography.fernet.time.time", lambda: later)
+    monkeypatch.setattr("app.crypto.time.time", lambda: later)
 
     response = client.get(
         "/api/v1/auth/github/callback",

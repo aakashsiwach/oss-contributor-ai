@@ -23,6 +23,21 @@ class HealthResponse(BaseModel):
     service: str
 
 
+class ReadinessCheck(BaseModel):
+    status: Literal["ok", "unconfigured", "error"]
+    detail: str | None = None
+
+
+class ReadinessResponse(BaseModel):
+    status: Literal["ready", "degraded", "not_ready"]
+    service: str
+    database: ReadinessCheck
+    sandbox: ReadinessCheck
+    auth: ReadinessCheck
+    sandbox_provider: str
+    sandbox_configured: bool
+
+
 class ErrorResponse(BaseModel):
     detail: str
 
@@ -600,6 +615,25 @@ class SandboxWorkspaceListResponse(BaseModel):
     page: int = Field(default=1, ge=1)
     per_page: int = Field(default=20, ge=1, le=100)
     items: list[SandboxWorkspaceResponse]
+
+
+class SandboxQuotaResponse(BaseModel):
+    period_month: str
+    provider: str
+    configured: bool
+    used_cpu_ms: int = Field(default=0, ge=0)
+    monthly_cpu_limit_ms: int = Field(ge=1)
+    remaining_cpu_ms: int = Field(default=0, ge=0)
+    total_runs_this_month: int = Field(default=0, ge=0)
+    monthly_run_limit: int = Field(ge=1)
+    user_runs_this_month: int = Field(default=0, ge=0)
+    per_user_monthly_run_limit: int = Field(ge=1)
+    active_sandboxes: int = Field(default=0, ge=0)
+    max_concurrent_sandboxes: int = Field(ge=1)
+    soft_warning: bool = False
+    circuit_breaker_tripped: bool = False
+    circuit_breaker_reason: str | None = None
+    accounting_note: str
 
 
 class TaskAuditEventResponse(BaseModel):

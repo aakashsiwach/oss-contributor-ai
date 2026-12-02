@@ -16,6 +16,7 @@ from app.sandbox_manager import (
     create_workspace_record,
     finalize_workspace_record,
 )
+from app.sandbox_quota import enforce_sandbox_quota, record_sandbox_usage
 from app.schemas import (
     SandboxResourceUsage,
     SecretFinding,
@@ -150,23 +151,38 @@ async def validate_task_patch(
     if scope_findings:
         blocking_issues.extend(scope_findings)
 
+    enforce_sandbox_quota(session, owner_id=owner_id, settings=sandbox_settings)
     runner = SandboxRunnerClient(sandbox_settings, http_client=http_client)
-    workspace = create_workspace_record(session, task=task, owner_id=owner_id)
+    runtime_profile = "vercel-sandbox" if runner.provider_name == "vercel" else "runsc"
+    workspace = create_workspace_record(
+        session, task=task, owner_id=owner_id, runtime_profile=runtime_profile
+    )
     checks: list[ValidationCheckResult] = []
     cleanup_verified = False
     usage = SandboxResourceUsage()
     logs_excerpt = ""
     execution_error = False
+    sandbox_ref: str | None = None
 
     try:
-        await runner.create_workspace(
+        created = await runner.create_workspace(
             workspace_id=workspace.id,
             task_id=task.id,
             repository_full_name=task.repository_full_name,
             pinned_commit_sha=task.pinned_commit_sha,
             diff_text=diff_text,
         )
-        run_out = await runner.run_validation_commands(workspace.id, commands=commands)
+        sandbox_ref = str(created.get("sandbox_ref") or workspace.id)
+        workspace.limits = {
+            **workspace.limits,
+            "provider": runner.provider_name,
+            "sandbox_ref": sandbox_ref,
+        }
+        run_out = await runner.run_validation_commands(
+            workspace.id,
+            commands=commands,
+            sandbox_ref=sandbox_ref,
+        )
         checks.extend(
             ValidationCheckResult.model_validate(item) for item in run_out.get("checks", [])
         )
@@ -178,7 +194,7 @@ async def validate_task_patch(
         raise
     finally:
         try:
-            destroy_out = await runner.destroy_workspace(workspace.id)
+            destroy_out = await runner.destroy_workspace(workspace.id, sandbox_ref=sandbox_ref)
             cleanup_verified = bool(destroy_out.get("cleanup_verified", True))
         except (SandboxUnavailableError, httpx.HTTPError, ValueError):
             cleanup_verified = False
@@ -195,6 +211,16 @@ async def validate_task_patch(
             exit_code=final_exit_code,
             resource_usage=usage.model_dump(mode="json"),
             logs_excerpt=logs_excerpt,
+        )
+        record_sandbox_usage(
+            session,
+            owner_id=owner_id,
+            workspace_id=workspace.id,
+            provider=runner.provider_name,
+            active_cpu_ms=usage.cpu_ms,
+            wall_duration_ms=usage.wall_seconds * 1000,
+            memory_mb=usage.peak_memory_mb,
+            telemetry_source="provider_reported" if usage.cpu_ms > 0 else "estimated",
         )
 
     blocking_issues.extend(

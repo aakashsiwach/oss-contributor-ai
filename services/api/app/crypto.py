@@ -4,6 +4,8 @@
 encrypts; all of them decrypt, so a key can be rotated by prepending a new one.
 """
 
+import time
+
 from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 
 
@@ -31,7 +33,15 @@ class TokenCipher:
 
     def decrypt(self, ciphertext: str, *, ttl_seconds: int | None = None) -> str:
         try:
-            data = self._fernet.decrypt(ciphertext.encode("ascii"), ttl=ttl_seconds)
+            token_bytes = ciphertext.encode("ascii")
+            if ttl_seconds is not None:
+                data = self._fernet.decrypt_at_time(
+                    token_bytes,
+                    ttl=ttl_seconds,
+                    current_time=int(time.time()),
+                )
+            else:
+                data = self._fernet.decrypt(token_bytes)
         except (InvalidToken, UnicodeEncodeError, ValueError) as exc:
             raise DecryptionError("Ciphertext is invalid or expired.") from exc
         return data.decode("utf-8")

@@ -6,7 +6,7 @@ OSS Contributor AI is a planned, human-supervised platform that helps developers
 
 The goal is not to generate large numbers of low-quality PRs. The goal is to make **small, useful, reviewable contributions** that respect each project's maintainers, contribution guidelines, tests, and security policies.
 
-**Project status:** Active development (Stages 0–8 software modules implemented and verified on stacked feature PRs `#14`–`#20` ahead of `main`; production deployment awaits owner infrastructure provisioning for GitHub App secrets, dedicated Stage 5 gVisor sandbox runner host, and background worker). See **[docs/roadmap.md](docs/roadmap.md)** for full stage status and production-readiness gates.
+**Project status:** Integrated on `main` through Stages 0–9 software delivery (PRs `#14`–`#20` merged on `main`, expanded with `@vercel/sandbox` control-plane integration per [ADR-0008](docs/architecture/adr/0008-vercel-sandbox-control-plane.md), Hobby usage quota guardrails, `/ready` readiness probe, API rate limiting, and Playwright E2E coverage on the active readiness branch). Production deployment awaits owner environment secret provisioning (`AUTH_REQUIRED=true`, GitHub App credentials, `SANDBOX_RUNNER_TOKEN`, and Neon backup drill). See **[docs/roadmap.md](docs/roadmap.md)** and **[docs/production-readiness.md](docs/production-readiness.md)** for full verification evidence and exit gates.
 
 ## Complete product plan
 
@@ -185,12 +185,15 @@ The first usable release should stay deliberately small:
 ```text
 oss-contributor-ai/
 ├── apps/
-│   └── web/                    # Next.js 15 / React 19 dashboard
+│   └── web/                    # Next.js 15 / React 19 dashboard + /vercel-sandbox control plane + Playwright E2E
 ├── services/
-│   ├── api/                    # FastAPI application, Alembic migrations (0001–0006), worker
-│   └── sandbox/                # Hardened gVisor/Docker container policy & image definition
+│   ├── api/                    # FastAPI application, Alembic migrations (0001–0007), worker
+│   └── sandbox/                # Optional VM gVisor container policy (see ADR-0008 for Vercel Sandbox default)
 ├── docs/
-│   ├── architecture/           # ADRs (0001–0007) and STRIDE threat model
+│   ├── architecture/           # ADRs (0001–0008) and STRIDE threat model
+│   ├── deployment/             # Free-tier architecture and Vercel Sandbox deployment guides
+│   ├── runbooks/               # Incident response, database recovery, and sandbox failure runbooks
+│   ├── production-readiness.md # Full verification ledger and deployment prerequisites
 │   ├── roadmap.md              # Product plan, milestones, and release criteria
 │   └── agent-coordination.md   # Engineering coordination & audit log
 ├── .env.example
@@ -201,9 +204,9 @@ oss-contributor-ai/
 
 ## Roadmap summary
 
-See **[docs/roadmap.md](docs/roadmap.md)** for per-criterion checkboxes and verified status across **Stages 0–9**:
-- **Implemented & tested on feature branches (mocked external upstream / CI Postgres + SQLite):** Discovery, PKCE GitHub App auth (`C-AUTH-1`), zero-execution repo inspection & OSV/static findings, AI task planner & coding agent adapters, sandbox hardening policy & validation engine, patch-hash-bound human review & draft PR gateway, PostgreSQL job queue (`ADR-0005`), preferences/quotas, and metrics.
-- **Pending external infrastructure / owner actions before production GO:** Merging stacked PRs `#14`–`#20` into `main`, deploying with `AUTH_REQUIRED=true` + GitHub App secrets, provisioning a dedicated `runsc`/gVisor sandbox runner (`SANDBOX_RUNNER_URL`), running dedicated worker (`python -m app.worker`), resolving Next 15 `postcss` transitive audit advisories, and completing Neon backup/restore drills.
+See **[docs/roadmap.md](docs/roadmap.md)** and **[docs/production-readiness.md](docs/production-readiness.md)** for per-criterion checkboxes and verified status across **Stages 0–9**:
+- **Implemented & tested (mocked external upstream / CI Postgres + SQLite / local Playwright E2E):** Discovery, PKCE GitHub App auth (`C-AUTH-1`), zero-execution repo inspection & OSV/static findings, AI task planner & coding agent adapters, `@vercel/sandbox` control-plane adapter (`ADR-0008`) & Hobby quota ledger (`0007`), validation engine, patch-hash-bound human review & draft PR gateway, PostgreSQL job queue (`ADR-0005`), `/ready` readiness checks, sliding-window rate limiting (`Threat T6`), preferences, and metrics.
+- **Pending external owner provisioning / manual release steps:** Merging this PR into `main`, deploying latest `main` to Render & Vercel with `AUTH_REQUIRED=true`, GitHub App secrets, `SANDBOX_RUNNER_TOKEN`, and Neon branch backup/restore drill.
 
 ## Success metrics
 

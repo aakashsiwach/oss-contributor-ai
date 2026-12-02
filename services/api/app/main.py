@@ -7,6 +7,8 @@ from contextlib import asynccontextmanager
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.config import Settings, load_settings
@@ -14,6 +16,7 @@ from app.crypto import TokenCipher
 from app.db import create_db_engine, create_session_factory
 from app.errors import MaxBodySizeMiddleware, UnhandledErrorMiddleware, database_error_handler
 from app.github_client import build_timeout
+from app.rate_limit import RateLimitMiddleware
 from app.routes.auth import router as auth_router
 from app.routes.contexts import router as contexts_router
 from app.routes.contributions import router as contributions_router
@@ -25,7 +28,7 @@ from app.routes.preferences import router as preferences_router
 from app.routes.reviews import router as reviews_router
 from app.routes.sandbox import router as sandbox_router
 from app.routes.tasks import router as tasks_router
-from app.schemas import HealthResponse
+from app.schemas import HealthResponse, ReadinessCheck, ReadinessResponse
 
 logger = logging.getLogger(__name__)
 
@@ -80,6 +83,7 @@ def create_app() -> FastAPI:
     )
 
     application.add_middleware(UnhandledErrorMiddleware)
+    application.add_middleware(RateLimitMiddleware, settings=settings.rate_limit)
     application.add_middleware(MaxBodySizeMiddleware)
     application.state.settings = settings
     application.add_middleware(
@@ -89,7 +93,13 @@ def create_app() -> FastAPI:
         allow_credentials="*" not in settings.cors_origins,
         allow_methods=["GET", "POST", "PUT", "DELETE"],
         allow_headers=["*"],
-        expose_headers=["Retry-After", "Location", "X-Request-ID"],
+        expose_headers=[
+            "Retry-After",
+            "Location",
+            "X-Request-ID",
+            "X-RateLimit-Limit",
+            "X-RateLimit-Remaining",
+        ],
     )
 
     @application.middleware("http")
@@ -126,6 +136,53 @@ def create_app() -> FastAPI:
     @application.get("/health", tags=["health"], response_model=HealthResponse)
     async def health() -> HealthResponse:
         return HealthResponse(status="ok", service="oss-contributor-api")
+
+    @application.get("/ready", tags=["health"], response_model=ReadinessResponse)
+    async def ready(request: Request) -> JSONResponse:
+        app_settings: Settings = request.app.state.settings
+        session_factory = getattr(request.app.state, "session_factory", None)
+        db_check = ReadinessCheck(status="unconfigured", detail="DATABASE_URL is not set.")
+        db_failed = False
+        if session_factory is not None:
+            try:
+                with session_factory() as db_session:
+                    db_session.execute(text("SELECT 1"))
+                db_check = ReadinessCheck(status="ok")
+            except SQLAlchemyError as exc:
+                db_check = ReadinessCheck(status="error", detail=type(exc).__name__)
+                db_failed = True
+
+        sandbox_cfg = app_settings.sandbox
+        sandbox_check = ReadinessCheck(
+            status="ok" if sandbox_cfg.configured else "unconfigured",
+            detail=None
+            if sandbox_cfg.configured
+            else "SANDBOX_RUNNER_URL is not configured; execution/validation fail closed.",
+        )
+        auth_check = ReadinessCheck(
+            status="ok" if app_settings.auth.configured else "unconfigured",
+            detail=None
+            if app_settings.auth.configured
+            else "GitHub OAuth credentials not set; sign-in disabled.",
+        )
+        overall_status = (
+            "not_ready"
+            if db_failed
+            else ("ready" if sandbox_cfg.configured and db_check.status == "ok" else "degraded")
+        )
+        payload = ReadinessResponse(
+            status=overall_status,
+            service="oss-contributor-api",
+            database=db_check,
+            sandbox=sandbox_check,
+            auth=auth_check,
+            sandbox_provider=sandbox_cfg.effective_provider,
+            sandbox_configured=sandbox_cfg.configured,
+        )
+        return JSONResponse(
+            status_code=503 if db_failed else 200,
+            content=payload.model_dump(mode="json"),
+        )
 
     return application
 

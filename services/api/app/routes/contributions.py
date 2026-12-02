@@ -36,7 +36,9 @@ def _build_write_client(
     owner: OpportunityOwner,
 ) -> GitHubClient:
     settings = get_settings(request)
-    cipher = get_token_cipher(request)
+    cipher = getattr(request.app.state, "token_cipher", None)
+    if cipher is None and settings.auth.token_encryption_keys:
+        cipher = get_token_cipher(request)
     token = github_pr_service.resolve_user_write_token(
         session,
         owner_id=owner.user_id,

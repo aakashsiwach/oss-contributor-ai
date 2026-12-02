@@ -38,10 +38,40 @@ class SandboxSettings:
     default_agent: str = "mini-swe-agent"
     openhands_runtime_url: str | None = None
     runner_timeout_seconds: float = 30.0
+    provider: str = "auto"  # "auto" | "vercel" | "legacy"
+    vercel_image: str = "vercel/sandbox/universal"
+    monthly_cpu_limit_ms: int = 14_400_000  # 4h conservative Hobby breaker (< 5h Vercel cap)
+    monthly_run_limit: int = 150
+    per_user_monthly_run_limit: int = 30
+    max_concurrent_sandboxes: int = 2
+    max_session_timeout_seconds: int = 1800
+    poll_interval_seconds: float = 1.5
+    max_poll_seconds: float = 60.0
 
     @property
     def configured(self) -> bool:
         return bool(self.runner_url)
+
+    @property
+    def effective_provider(self) -> str:
+        raw = self.provider.strip().lower()
+        if raw in {"vercel", "legacy"}:
+            return raw
+        if self.runner_url:
+            lowered = self.runner_url.lower()
+            if "/vercel-sandbox" in lowered or "vercel.app" in lowered:
+                return "vercel"
+        return "legacy"
+
+
+@dataclass(frozen=True)
+class RateLimitSettings:
+    """Sliding-window API rate limits per Threat T6."""
+
+    enabled: bool = True
+    read_per_minute: int = 180
+    write_per_minute: int = 60
+    heavy_per_minute: int = 20
 
 
 @dataclass(frozen=True)
@@ -83,6 +113,7 @@ class Settings:
     auth: AuthSettings = field(default_factory=AuthSettings)
     model: ModelSettings = field(default_factory=ModelSettings)
     sandbox: SandboxSettings = field(default_factory=SandboxSettings)
+    rate_limit: RateLimitSettings = field(default_factory=RateLimitSettings)
 
 
 def _parse_timeout(raw_value: str | None, default: float) -> float:
@@ -162,6 +193,16 @@ def load_model_settings() -> ModelSettings:
     )
 
 
+def _parse_int(raw_value: str | None, default: int, *, minimum: int, maximum: int) -> int:
+    if not raw_value:
+        return default
+    try:
+        parsed = int(raw_value)
+    except ValueError:
+        return default
+    return min(max(parsed, minimum), maximum)
+
+
 def load_sandbox_settings() -> SandboxSettings:
     runner_url = _optional("SANDBOX_RUNNER_URL")
     runner_token = _optional("SANDBOX_RUNNER_TOKEN")
@@ -169,6 +210,10 @@ def load_sandbox_settings() -> SandboxSettings:
     if default_agent not in {"mini-swe-agent", "openhands"}:
         default_agent = "mini-swe-agent"
     openhands_url = _optional("OPENHANDS_RUNTIME_URL")
+    provider = (_optional("SANDBOX_PROVIDER") or "auto").lower()
+    if provider not in {"auto", "vercel", "legacy"}:
+        provider = "auto"
+    vercel_image = _optional("VERCEL_SANDBOX_IMAGE") or "vercel/sandbox/universal"
     return SandboxSettings(
         runner_url=runner_url.rstrip("/") if runner_url else None,
         runner_token=runner_token,
@@ -177,6 +222,43 @@ def load_sandbox_settings() -> SandboxSettings:
         runner_timeout_seconds=_parse_timeout(
             os.getenv("SANDBOX_RUNNER_TIMEOUT_SECONDS"),
             30.0,
+        ),
+        provider=provider,
+        vercel_image=vercel_image,
+        monthly_cpu_limit_ms=_parse_int(
+            os.getenv("SANDBOX_MONTHLY_CPU_LIMIT_MS"),
+            14_400_000,
+            minimum=60_000,
+            maximum=18_000_000,
+        ),
+        monthly_run_limit=_parse_int(
+            os.getenv("SANDBOX_MONTHLY_RUN_LIMIT"), 150, minimum=1, maximum=5000
+        ),
+        per_user_monthly_run_limit=_parse_int(
+            os.getenv("SANDBOX_USER_MONTHLY_RUN_LIMIT"), 30, minimum=1, maximum=1000
+        ),
+        max_concurrent_sandboxes=_parse_int(
+            os.getenv("SANDBOX_MAX_CONCURRENT"), 2, minimum=1, maximum=10
+        ),
+        max_session_timeout_seconds=_parse_int(
+            os.getenv("SANDBOX_SESSION_TIMEOUT_SECONDS"), 1800, minimum=60, maximum=2700
+        ),
+        poll_interval_seconds=_parse_timeout(os.getenv("SANDBOX_POLL_INTERVAL_SECONDS"), 1.5),
+        max_poll_seconds=_parse_timeout(os.getenv("SANDBOX_MAX_POLL_SECONDS"), 60.0),
+    )
+
+
+def load_rate_limit_settings() -> RateLimitSettings:
+    return RateLimitSettings(
+        enabled=_parse_bool(os.getenv("RATE_LIMIT_ENABLED"), True),
+        read_per_minute=_parse_int(
+            os.getenv("RATE_LIMIT_READ_PER_MIN"), 180, minimum=10, maximum=10000
+        ),
+        write_per_minute=_parse_int(
+            os.getenv("RATE_LIMIT_WRITE_PER_MIN"), 60, minimum=5, maximum=5000
+        ),
+        heavy_per_minute=_parse_int(
+            os.getenv("RATE_LIMIT_HEAVY_PER_MIN"), 20, minimum=2, maximum=1000
         ),
     )
 
@@ -209,4 +291,5 @@ def load_settings() -> Settings:
         auth=load_auth_settings(),
         model=load_model_settings(),
         sandbox=load_sandbox_settings(),
+        rate_limit=load_rate_limit_settings(),
     )

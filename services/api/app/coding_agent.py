@@ -100,7 +100,7 @@ class HttpSandboxCodingAgent:
     ) -> None:
         self.name = name
         self._client = SandboxHttpClient(
-            runner_url=runner_url,
+            runner_url=runner_url.rstrip("/").removesuffix("/vercel-sandbox"),
             runner_token=runner_token,
             timeout_seconds=timeout_seconds,
             http_client=http_client,

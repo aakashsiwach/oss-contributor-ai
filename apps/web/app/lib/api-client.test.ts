@@ -725,6 +725,29 @@ test("API client covers Stage 6 approval, Stage 7 draft PR/sync, Stage 8 prefs/j
           { status: 200 },
         );
       }
+      if (method === "GET" && url.endsWith("/api/v1/sandbox/quota")) {
+        return new Response(
+          JSON.stringify({
+            period_month: "2026-12",
+            provider: "vercel",
+            configured: true,
+            used_cpu_ms: 500,
+            monthly_cpu_limit_ms: 14400000,
+            remaining_cpu_ms: 14399500,
+            total_runs_this_month: 1,
+            monthly_run_limit: 150,
+            user_runs_this_month: 1,
+            per_user_monthly_run_limit: 30,
+            active_sandboxes: 0,
+            max_concurrent_sandboxes: 2,
+            soft_warning: false,
+            circuit_breaker_tripped: false,
+            circuit_breaker_reason: null,
+            accounting_note: "Advisory ledger.",
+          }),
+          { status: 200 },
+        );
+      }
       if (method === "DELETE" && url.endsWith("/api/v1/tasks/task-1")) {
         return new Response(null, { status: 204 });
       }
@@ -756,5 +779,8 @@ test("API client covers Stage 6 approval, Stage 7 draft PR/sync, Stage 8 prefs/j
   assert.equal(ran?.status, "succeeded");
   const metrics = await client.getMetrics();
   assert.equal(metrics.merged_pull_requests, 1);
+  const quota = await client.getSandboxQuota();
+  assert.equal(quota.provider, "vercel");
+  assert.equal(quota.used_cpu_ms, 500);
   await client.deleteTask("task-1");
 });

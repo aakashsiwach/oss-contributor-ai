@@ -27,6 +27,8 @@ out/
 dist/
 build/
 .npm/
+test-results/
+playwright-report/
 
 # Editors and operating systems
 .vscode/

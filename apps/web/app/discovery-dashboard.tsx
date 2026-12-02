@@ -14,6 +14,7 @@ import type {
   BackgroundJob,
   ContributionTask,
   MetricsSummary,
+  SandboxQuotaSummary,
   TaskDetail,
   UserPreferences,
   UserPreferenceUpdatePayload,
@@ -144,6 +145,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
   const [taskError, setTaskError] = useState<string>("");
 
   const [metrics, setMetrics] = useState<MetricsSummary | null>(null);
+  const [sandboxQuota, setSandboxQuota] = useState<SandboxQuotaSummary | null>(null);
   const [preferences, setPreferences] = useState<UserPreferences | null>(null);
   const [jobs, setJobs] = useState<BackgroundJob[]>([]);
   const [opsLoading, setOpsLoading] = useState<boolean>(false);
@@ -346,10 +348,11 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
     opsAbortRef.current = controller;
     setOpsLoading(true);
     try {
-      const [metricsRes, prefsRes, jobsRes] = await Promise.allSettled([
+      const [metricsRes, prefsRes, jobsRes, quotaRes] = await Promise.allSettled([
         apiClient.getMetrics(controller.signal),
         apiClient.getPreferences(controller.signal),
         apiClient.listJobs({ page: 1, perPage: 20 }, controller.signal),
+        apiClient.getSandboxQuota(controller.signal),
       ]);
       if (controller.signal.aborted) {
         return;
@@ -362,6 +365,9 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
       }
       if (jobsRes.status === "fulfilled") {
         setJobs(jobsRes.value.items);
+      }
+      if (quotaRes.status === "fulfilled") {
+        setSandboxQuota(quotaRes.value);
       }
     } finally {
       if (opsAbortRef.current === controller) {
@@ -1955,6 +1961,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
 
       <OperationsPanel
         metrics={metrics}
+        sandboxQuota={sandboxQuota}
         preferences={preferences}
         jobs={jobs}
         loading={opsLoading}

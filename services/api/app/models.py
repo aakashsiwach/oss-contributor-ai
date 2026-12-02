@@ -506,3 +506,30 @@ class BackgroundJob(Base):
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = _updated_at()
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class SandboxUsageLedger(Base):
+    """Tracks per-run and monthly sandbox consumption for free-tier Hobby guardrails."""
+
+    __tablename__ = "sandbox_usage_ledger"
+    __table_args__ = (
+        Index(None, "period_month"),
+        Index(None, "user_id", "period_month"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    workspace_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("sandbox_workspaces.id", ondelete="SET NULL"), nullable=True
+    )
+    period_month: Mapped[str] = mapped_column(String(7))
+    provider: Mapped[str] = mapped_column(String(32), default="vercel", server_default="vercel")
+    active_cpu_ms: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    wall_duration_ms: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    memory_mb: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    telemetry_source: Mapped[str] = mapped_column(
+        String(32), default="estimated", server_default="estimated"
+    )
+    created_at: Mapped[datetime] = _created_at()

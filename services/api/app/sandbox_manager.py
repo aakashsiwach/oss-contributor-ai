@@ -15,8 +15,7 @@ from sqlalchemy.orm import Session
 from app.auth import owned_by
 from app.config import SandboxSettings
 from app.models import ContributionTask, SandboxWorkspace
-from app.sandbox_http import SandboxHttpClient, SandboxUnavailableError
-from app.task_planner import is_policy_safe_command
+from app.sandbox_provider import LegacySandboxProvider, select_sandbox_provider
 
 DEFAULT_SANDBOX_LIMITS = {
     "runtime": "runsc",
@@ -32,24 +31,15 @@ DEFAULT_SANDBOX_LIMITS = {
 
 
 class SandboxRunnerClient:
-    """HTTP control-plane client for isolated Stage 5 sandbox workers."""
+    """HTTP control-plane facade for isolated Stage 5 sandbox workers."""
 
     def __init__(
         self,
         settings: SandboxSettings,
         http_client: httpx.AsyncClient | None = None,
     ) -> None:
-        if not settings.runner_url:
-            raise SandboxUnavailableError(
-                "Isolated sandbox runner is not configured (SANDBOX_RUNNER_URL). "
-                "Untrusted repository validation cannot run on the API host."
-            )
-        self._client = SandboxHttpClient(
-            runner_url=settings.runner_url,
-            runner_token=settings.runner_token,
-            timeout_seconds=settings.runner_timeout_seconds,
-            http_client=http_client,
-        )
+        self._provider = select_sandbox_provider(settings, http_client=http_client)
+        self.provider_name = self._provider.name
 
     async def create_workspace(
         self,
@@ -60,37 +50,43 @@ class SandboxRunnerClient:
         pinned_commit_sha: str,
         diff_text: str,
     ) -> dict[str, Any]:
-        return await self._client.request(
-            "POST",
-            "/api/v1/sandbox/workspaces",
-            json={
-                "workspace_id": str(workspace_id),
-                "task_id": str(task_id),
-                "repository_full_name": repository_full_name,
-                "pinned_commit_sha": pinned_commit_sha,
-                "diff_text": diff_text,
-                "limits": DEFAULT_SANDBOX_LIMITS,
-            },
+        res = await self._provider.create_sandbox(
+            workspace_id=workspace_id,
+            task_id=task_id,
+            repository_full_name=repository_full_name,
+            pinned_commit_sha=pinned_commit_sha,
+            diff_text=diff_text,
         )
+        return {
+            "provider": res.provider,
+            "sandbox_ref": res.sandbox_ref,
+            "status": res.status,
+            "telemetry": res.telemetry,
+        }
 
     async def run_validation_commands(
         self,
         workspace_id: uuid.UUID,
         *,
         commands: list[str],
+        sandbox_ref: str | None = None,
     ) -> dict[str, Any]:
-        safe = [cmd for cmd in commands if is_policy_safe_command(cmd)]
-        return await self._client.request(
-            "POST",
-            f"/api/v1/sandbox/workspaces/{workspace_id}/validate",
-            json={"commands": safe},
+        return await self._provider.execute_validation(
+            workspace_id=workspace_id,
+            sandbox_ref=sandbox_ref or str(workspace_id),
+            commands=commands,
         )
 
-    async def destroy_workspace(self, workspace_id: uuid.UUID) -> dict[str, Any]:
-        return await self._client.request(
-            "POST",
-            f"/api/v1/sandbox/workspaces/{workspace_id}/destroy",
-            json={},
+    async def destroy_workspace(
+        self,
+        workspace_id: uuid.UUID,
+        *,
+        sandbox_ref: str | None = None,
+    ) -> dict[str, Any]:
+        if isinstance(self._provider, LegacySandboxProvider):
+            return await self._provider.destroy_sandbox(workspace_id, str(workspace_id))
+        return await self._provider.destroy_sandbox(
+            workspace_id, sandbox_ref or f"oss-{workspace_id.hex[:20]}"
         )
 
 
@@ -99,13 +95,14 @@ def create_workspace_record(
     *,
     task: ContributionTask,
     owner_id: uuid.UUID | None,
+    runtime_profile: str | None = None,
 ) -> SandboxWorkspace:
     workspace = SandboxWorkspace(
         task_id=task.id,
         user_id=owner_id,
         repository_full_name=task.repository_full_name,
         pinned_commit_sha=task.pinned_commit_sha,
-        runtime_profile=DEFAULT_SANDBOX_LIMITS["runtime"],
+        runtime_profile=runtime_profile or str(DEFAULT_SANDBOX_LIMITS["runtime"]),
         status="running",
         cleanup_status="pending",
         limits=dict(DEFAULT_SANDBOX_LIMITS),
