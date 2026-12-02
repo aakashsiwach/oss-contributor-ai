@@ -1,7 +1,6 @@
 import hmac
 import json
 import logging
-from sqlalchemy import select
 from collections.abc import Iterator
 from typing import Annotated
 from urllib.parse import urlencode
@@ -9,6 +8,7 @@ from urllib.parse import urlencode
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import auth as auth_core
