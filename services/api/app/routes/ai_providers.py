@@ -98,6 +98,8 @@ def _safe_status(row: UserAIProvider) -> ProviderStatus:
 
 @router.get("", response_model=ProviderList)
 def list_providers(session: DbSession, user: CurrentUser) -> ProviderList:
+    if user.access_status != "approved":
+        raise HTTPException(403, "Workspace access is not approved.")
     rows = session.scalars(
         select(UserAIProvider).where(UserAIProvider.user_id == user.id).order_by(UserAIProvider.provider)
     ).all()
