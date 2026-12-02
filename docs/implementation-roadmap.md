@@ -77,8 +77,8 @@ Build a safe, multi-user autonomous open-source contribution workspace. Every us
 
 #### M1.2 Model catalog and connection validation
 
-- [~] Fetch provider model catalog (authenticated OpenRouter `/models` and Ollama `/api/tags` API added; catalog UI and tests pending).
-- [~] Return provider-supplied free/paid metadata only when OpenRouter supplies pricing, with retrieval timestamp; frontend display pending.
+- [~] Fetch provider model catalog (authenticated OpenRouter `/models` and Ollama `/api/tags` API added; catalog selector UI added; automated catalog tests pending).
+- [~] Return provider-supplied free/paid metadata only when OpenRouter supplies pricing, with retrieval timestamp; frontend selector added; automated UI tests pending.
 - [ ] Validate selected model against the connected provider catalog or provider-specific validation endpoint.
 - [ ] Add request timeouts, response-size limits, safe error normalization, and rate-limit handling.
 - [~] Prevent arbitrary internal/private network endpoint access (basic HTTPS/public-IP/DNS checks added; production-grade egress protection and DNS-rebinding mitigation pending).
@@ -162,7 +162,7 @@ Build a safe, multi-user autonomous open-source contribution workspace. Every us
 | OpenRouter adapter | Implemented, env-configured | `task_planner.py` |
 | Ollama adapter | Implemented, env-configured | `task_planner.py` |
 | Per-user AI provider storage/API | In progress | `ai_provider_store.py`, `routes/ai_providers.py`, migration `0009`; integration tests pending |
-| Model catalog and provider validation | In progress | Authenticated `/models` endpoint added for OpenRouter/Ollama; model selector UI and tests pending |
+| Model catalog and provider validation | In progress | Authenticated `/models` endpoint added for OpenRouter/Ollama; model selector UI added; automated catalog tests pending |
 | Per-user model router/fallback | In progress | `model_router.py`; task planner uses enabled per-user provider credentials; user-defined priority and test evidence pending |
 | AI Agents dashboard tab | In progress | Provider connection panel and workspace tab added; agent profile management pending |
 | Multi-agent orchestration | Pending | M3 |
