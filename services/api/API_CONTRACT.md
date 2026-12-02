@@ -322,6 +322,18 @@ GitHub redirects here; the frontend never calls it directly. It always answers `
 
 ---
 
+## 8. AI Task Planning & Lifecycle (`/api/v1/tasks`)
+
+Stage 4 bounded contribution task persistence (`contribution_tasks`, `task_audit_events`, migration `0004`), server-enforced 16-state transition machine, and provider-neutral structured task planner (`deterministic-evidence`, `openrouter`, `ollama`). Scoped per user when `AUTH_REQUIRED=true` (`401`/`403`/`404`).
+
+- `POST /api/v1/tasks` — Body: `{ "context_id": uuid, "opportunity_id"?: uuid, "github_url"?: str, "title": str, "task_description"?: str, "allowed_paths"?: str[], "budget"?: ExecutionBudget }` → `201 Created` (`TaskDetailResponse`, state `"created"`, pinned `commit_sha`, `audit_events`).
+- `GET /api/v1/tasks` — Query: `state?`, `repository_full_name?`, `page` (`1..1000`), `per_page` (`1..100`) → `200 OK` (`TaskListResponse`).
+- `GET /api/v1/tasks/{task_id}` → `200 OK` (`TaskDetailResponse`) or `404`.
+- `POST /api/v1/tasks/{task_id}/plan` — Re-qualifies target issue via GitHub REST, validates command/path policies, distinguishes `confirmed_facts` vs `assumptions`, and transitions to `"awaiting_execution"` or `"rejected"` (`409` on invalid transition).
+- `POST /api/v1/tasks/{task_id}/cancel` → Transitions active/planned task to `"cancelled"` (`409` if already terminal).
+
+---
+
 ## Error Format
 
 Every error response is JSON with a `detail` field, including unexpected server errors. `detail` is a string, except for request validation errors, where it is FastAPI's array of `{type, loc, msg, input, ...}` objects. Error responses carry CORS headers, so browsers can read them.

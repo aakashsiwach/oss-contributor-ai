@@ -408,3 +408,175 @@ class UserResponse(BaseModel):
     id: uuid.UUID
     github_login: str
     avatar_url: str | None = None
+
+
+# --- Stage 4: AI Task Lifecycle & Bounded Planning ----------------------------------
+
+TaskState = Literal[
+    "created",
+    "qualifying",
+    "context_building",
+    "analyzing",
+    "planning",
+    "awaiting_execution",
+    "executing",
+    "validating",
+    "awaiting_review",
+    "approved",
+    "rejected",
+    "revision_requested",
+    "completed",
+    "failed",
+    "cancelled",
+    "expired",
+]
+RecommendedPlanAction = Literal["proceed", "request_more_context", "reject"]
+EstimatedComplexity = Literal["trivial", "small", "medium", "large"]
+
+
+class ExecutionBudget(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    max_tokens: int = Field(default=60_000, ge=1_000, le=500_000)
+    max_wall_seconds: int = Field(default=600, ge=30, le=3600)
+    max_retries: int = Field(default=2, ge=0, le=5)
+    max_cost_usd: float = Field(default=2.0, ge=0.0, le=50.0)
+    used_tokens: int = Field(default=0, ge=0)
+    used_seconds: int = Field(default=0, ge=0)
+    used_cost_usd: float = Field(default=0.0, ge=0.0)
+
+
+class TaskScopeControls(BaseModel):
+    single_issue_only: bool = True
+    pinned_commit_sha: str
+    allowed_paths: list[str] = Field(default_factory=list)
+    prohibited_actions: list[str] = Field(
+        default_factory=lambda: [
+            "host_shell_execution",
+            "host_docker_socket",
+            "github_write_without_approval",
+            "secret_access",
+            "auto_merge",
+        ]
+    )
+    competing_pr_checked: bool = False
+    required_validation_checks: list[str] = Field(default_factory=list)
+
+
+class StructuredTaskPlan(BaseModel):
+    problem_statement: str = Field(min_length=1, max_length=2000)
+    confirmed_facts: list[str] = Field(default_factory=list)
+    assumptions: list[str] = Field(default_factory=list)
+    insufficient_context: bool = False
+    recommended_action: RecommendedPlanAction = "proceed"
+    expected_behavior: str = Field(min_length=1, max_length=1500)
+    acceptance_criteria: list[str] = Field(default_factory=list)
+    proposed_approach: list[str] = Field(default_factory=list)
+    files_likely_to_change: list[str] = Field(default_factory=list)
+    files_must_not_change: list[str] = Field(default_factory=list)
+    tests_to_add_or_modify: list[str] = Field(default_factory=list)
+    validation_commands: list[str] = Field(default_factory=list)
+    risks: list[str] = Field(default_factory=list)
+    estimated_complexity: EstimatedComplexity = "small"
+    required_permissions: list[str] = Field(default_factory=list)
+    budget: ExecutionBudget
+    planner_provider: str = "deterministic-evidence"
+
+
+class TaskCreate(BaseModel):
+    """Create a bounded contribution task from a pinned RepoContext."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    context_id: uuid.UUID
+    opportunity_id: uuid.UUID | None = None
+    github_url: str | None = Field(default=None, max_length=500)
+    title: str = Field(min_length=1, max_length=500)
+    task_description: str = Field(default="", max_length=8000)
+    allowed_paths: list[str] = Field(default_factory=list, max_length=25)
+    budget: ExecutionBudget | None = None
+
+    @field_validator("title", mode="after")
+    @classmethod
+    def _clean_title(cls, value: str) -> str:
+        cleaned = _single_line(value)
+        if not cleaned:
+            raise ValueError("title must contain visible characters.")
+        return cleaned
+
+    @field_validator("task_description", mode="after")
+    @classmethod
+    def _clean_description(cls, value: str) -> str:
+        return _multi_line(value) or ""
+
+
+class TaskPlanRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    provider: str | None = Field(default=None, max_length=64)
+    allowed_paths: list[str] | None = Field(default=None, max_length=25)
+
+
+class TaskAuditEventResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    task_id: uuid.UUID
+    event_type: str
+    from_state: str | None = None
+    to_state: str | None = None
+    actor: str
+    details: dict = Field(default_factory=dict)
+    created_at: datetime
+
+    @field_validator("created_at", mode="after")
+    @classmethod
+    def _assume_utc(cls, value: datetime) -> datetime:
+        return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
+class TaskResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    opportunity_id: uuid.UUID | None = None
+    context_id: uuid.UUID | None = None
+    repository_full_name: str
+    issue_number: int | None = None
+    github_url: str
+    pinned_commit_sha: str
+    title: str
+    task_description: str
+    state: TaskState
+    execution_plan: StructuredTaskPlan | None = None
+    scope_controls: TaskScopeControls
+    agent_provider: str | None = None
+    agent_model: str | None = None
+    run_id: str | None = None
+    budget: ExecutionBudget
+    retry_count: int
+    patch_metadata: dict | None = None
+    validation_results: dict | None = None
+    error_detail: str | None = None
+    started_at: datetime | None = None
+    ended_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+
+    @field_validator("created_at", "updated_at", "started_at", "ended_at", mode="after")
+    @classmethod
+    def _assume_utc_opt(cls, value: datetime | None) -> datetime | None:
+        if value is None:
+            return None
+        return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
+class TaskDetailResponse(TaskResponse):
+    audit_events: list[TaskAuditEventResponse] = Field(default_factory=list)
+
+
+class TaskListResponse(BaseModel):
+    total_count: int = Field(default=0, ge=0)
+    page: int = Field(default=1, ge=1)
+    per_page: int = Field(default=20, ge=1, le=100)
+    items: list[TaskResponse]

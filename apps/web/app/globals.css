@@ -174,6 +174,19 @@ footer { padding: 42px 0; font-size: 13px; }
 .type-warn { background: #381c28; color: #ffaaa8; border: 1px solid #6b3047; }
 .vuln-caveat { color: #ffe08a !important; font-size: 12px; }
 
+.task-workspace { margin-top: 28px; padding: 20px; border: 1px solid var(--border); border-radius: 14px; background: var(--panel); }
+.task-create-form { margin-top: 14px; display: flex; flex-direction: column; gap: 12px; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: #0e1628; }
+.task-form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.task-field { display: flex; flex-direction: column; gap: 6px; }
+.task-field label { font-size: 12px; color: var(--muted); font-weight: 600; }
+.task-field input, .task-field textarea, .task-budget-row input { padding: 9px 11px; border: 1px solid var(--control-border); border-radius: 8px; background: #0b1020; color: var(--text); font: inherit; font-size: 13px; }
+.task-budget-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.task-budget-row label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.task-detail-card { margin-top: 16px; display: flex; flex-direction: column; gap: 14px; }
+.task-detail-card h5 { margin: 10px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.context-hint { margin: 0; font-size: 13px; color: var(--muted); }
+.state-banner.warning { border: 1px solid #594423; background: #1c160b; color: #ffdfb3; padding: 10px 14px; border-radius: 10px; }
+
 .empty-panel { margin-top: 16px; padding: 20px; border: 1px dashed var(--control-border); border-radius: 12px; background: #0e1628; }
 .empty-title { margin: 0 0 6px; font-weight: 700; color: var(--text); }
 .empty-panel code { background: #19243d; padding: 2px 6px; border-radius: 4px; color: var(--accent); }
@@ -209,7 +222,7 @@ footer { padding: 42px 0; font-size: 13px; }
   .toast { flex-direction: column; align-items: flex-start; }
   .auth-status-wrapper { align-items: flex-start; }
   .auth-popover { text-align: left; }
-  .stack-grid { grid-template-columns: 1fr; }
+  .stack-grid, .task-form-grid { grid-template-columns: 1fr; }
   .context-inspect-form { flex-direction: column; align-items: stretch; }
   .pagination { justify-content: center; }
 }

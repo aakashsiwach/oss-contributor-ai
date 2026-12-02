@@ -459,3 +459,79 @@ test("API client handles C-AUTH-1 config, session, CSRF header, credentials, 401
   assert.match(formatAuthError("invalid_state") ?? "", /expired/i);
   assert.equal(formatAuthError(null), null);
 });
+
+test("API client creates, lists, plans, and cancels Stage 4 bounded tasks", async () => {
+  const sampleTask = {
+    id: "task-1",
+    opportunity_id: null,
+    context_id: "ctx-1",
+    repository_full_name: "example/repo",
+    issue_number: 12,
+    github_url: "https://github.com/example/repo/issues/12",
+    pinned_commit_sha: "abc123def456",
+    title: "Fix blank query bug",
+    task_description: "",
+    state: "awaiting_execution",
+    execution_plan: null,
+    scope_controls: {
+      single_issue_only: true,
+      pinned_commit_sha: "abc123def456",
+      allowed_paths: ["src/index.ts"],
+      prohibited_actions: ["github_write_without_approval"],
+      competing_pr_checked: false,
+      required_validation_checks: [],
+    },
+    agent_provider: null,
+    agent_model: null,
+    run_id: null,
+    budget: {
+      max_tokens: 40000,
+      max_wall_seconds: 600,
+      max_retries: 2,
+      max_cost_usd: 2.0,
+      used_tokens: 0,
+      used_seconds: 0,
+      used_cost_usd: 0.0,
+    },
+    retry_count: 0,
+    error_detail: null,
+    started_at: null,
+    ended_at: null,
+    created_at: "2026-12-02T00:00:00Z",
+    updated_at: "2026-12-02T00:00:00Z",
+    audit_events: [],
+  };
+
+  const client = createApiClient({
+    baseUrl: "http://localhost:8000",
+    fetchImpl: async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      if (method === "POST" && url.endsWith("/api/v1/tasks")) {
+        return new Response(JSON.stringify({ ...sampleTask, state: "created" }), { status: 201 });
+      }
+      if (method === "GET" && url.includes("/api/v1/tasks?")) {
+        return new Response(
+          JSON.stringify({ total_count: 1, page: 1, per_page: 20, items: [sampleTask] }),
+          { status: 200 },
+        );
+      }
+      if (method === "POST" && url.endsWith("/api/v1/tasks/task-1/plan")) {
+        return new Response(JSON.stringify(sampleTask), { status: 200 });
+      }
+      if (method === "POST" && url.endsWith("/api/v1/tasks/task-1/cancel")) {
+        return new Response(JSON.stringify({ ...sampleTask, state: "cancelled" }), { status: 200 });
+      }
+      return new Response(null, { status: 404 });
+    },
+  });
+
+  const created = await client.createTask({ context_id: "ctx-1", title: "Fix blank query bug" });
+  assert.equal(created.state, "created");
+  const listed = await client.listTasks();
+  assert.equal(listed.items.length, 1);
+  const planned = await client.planTask("task-1", {});
+  assert.equal(planned.state, "awaiting_execution");
+  const cancelled = await client.cancelTask("task-1");
+  assert.equal(cancelled.state, "cancelled");
+});

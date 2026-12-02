@@ -4,10 +4,12 @@ import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "re
 import ContextWorkspace from "./components/context-workspace";
 import OpportunityCard from "./components/opportunity-card";
 import SavedOpportunitiesPanel from "./components/saved-opportunities-panel";
+import TaskWorkspace from "./components/task-workspace";
 import ToastRegion, { type ToastItem } from "./components/toast-region";
 import { type ApiClient, ApiClientError, createApiClient } from "./lib/api-client";
 import type { GitHubAuthState } from "./lib/auth";
 import type { QualificationReport, RepoContextBundle } from "./lib/intelligence";
+import type { ContributionTask, TaskDetail } from "./lib/tasks";
 import {
   buildStructuredSearchSpec,
   collectRequestedLabels,
@@ -118,9 +120,18 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
   const [deletingContextId, setDeletingContextId] = useState<string | null>(null);
   const [contextError, setContextError] = useState<string>("");
 
+  const [tasks, setTasks] = useState<ContributionTask[]>([]);
+  const [activeTask, setActiveTask] = useState<TaskDetail | null>(null);
+  const [tasksLoading, setTasksLoading] = useState<boolean>(false);
+  const [creatingTask, setCreatingTask] = useState<boolean>(false);
+  const [planningTaskId, setPlanningTaskId] = useState<string | null>(null);
+  const [cancellingTaskId, setCancellingTaskId] = useState<string | null>(null);
+  const [taskError, setTaskError] = useState<string>("");
+
   const searchAbortRef = useRef<AbortController | null>(null);
   const savedAbortRef = useRef<AbortController | null>(null);
   const contextsAbortRef = useRef<AbortController | null>(null);
+  const tasksAbortRef = useRef<AbortController | null>(null);
   const inspectAbortRef = useRef<AbortController | null>(null);
   const pendingKeysRef = useRef<Set<string>>(new Set());
   const toastTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
@@ -255,20 +266,69 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
     }
   }, [apiClient, onUnauthorized]);
 
+  const loadTasks = useCallback(async () => {
+    tasksAbortRef.current?.abort();
+    const controller = new AbortController();
+    tasksAbortRef.current = controller;
+    setTasksLoading(true);
+    setTaskError("");
+    try {
+      const response = await apiClient.listTasks({ page: 1, perPage: 20 }, controller.signal);
+      if (controller.signal.aborted) {
+        return;
+      }
+      setTasks(response.items);
+      if (response.items.length > 0) {
+        const targetId = activeTask && response.items.some((t) => t.id === activeTask.id)
+          ? activeTask.id
+          : response.items[0].id;
+        const detail = await apiClient.getTask(targetId, controller.signal);
+        if (!controller.signal.aborted) {
+          setActiveTask(detail);
+        }
+      } else {
+        setActiveTask(null);
+      }
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") {
+        return;
+      }
+      if (err instanceof ApiClientError && err.isUnauthorized) {
+        onUnauthorized?.();
+        setTasks([]);
+        setActiveTask(null);
+        setTaskError("Sign in with GitHub to view and plan Stage 4 contribution tasks.");
+        return;
+      }
+      if (err instanceof ApiClientError && err.isNotFound) {
+        return;
+      }
+      setTaskError(err instanceof Error ? err.message : "Unable to load contribution tasks.");
+    } finally {
+      if (tasksAbortRef.current === controller) {
+        setTasksLoading(false);
+      }
+    }
+  }, [apiClient, activeTask, onUnauthorized]);
+
   useEffect(() => {
     void loadSavedOpportunities();
     void loadContexts();
+    void loadTasks();
     const timers = toastTimersRef.current;
     return () => {
       searchAbortRef.current?.abort();
       savedAbortRef.current?.abort();
       contextsAbortRef.current?.abort();
+      tasksAbortRef.current?.abort();
       inspectAbortRef.current?.abort();
       for (const timer of timers.values()) {
         clearTimeout(timer);
       }
       timers.clear();
     };
+    // loadTasks intentionally triggered via loadSavedOpportunities/loadContexts/authEpoch lifecycle
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadSavedOpportunities, loadContexts, authEpoch]);
 
   useEffect(() => {
@@ -771,6 +831,109 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
       });
     } finally {
       setDeletingContextId(null);
+    }
+  }
+
+  async function handleSelectTask(taskId: string) {
+    setTaskError("");
+    try {
+      const detail = await apiClient.getTask(taskId);
+      setActiveTask(detail);
+    } catch (err) {
+      if (err instanceof ApiClientError && err.isUnauthorized) {
+        onUnauthorized?.();
+      }
+      setTaskError(err instanceof Error ? err.message : "Failed to load task details.");
+    }
+  }
+
+  async function handleCreateTask(input: {
+    contextId: string;
+    opportunityId: string | null;
+    title: string;
+    taskDescription: string;
+    allowedPaths: string[];
+    maxTokens: number;
+    maxWallSeconds: number;
+  }) {
+    if (creatingTask) {
+      return;
+    }
+    setCreatingTask(true);
+    setTaskError("");
+    try {
+      const created = await apiClient.createTask({
+        context_id: input.contextId,
+        opportunity_id: input.opportunityId,
+        title: input.title,
+        task_description: input.taskDescription,
+        allowed_paths: input.allowedPaths,
+        budget: {
+          max_tokens: input.maxTokens,
+          max_wall_seconds: input.maxWallSeconds,
+        },
+      });
+      setTasks((prev) => [created, ...prev.filter((t) => t.id !== created.id)]);
+      setActiveTask(created);
+      pushToast({ kind: "success", message: `Created bounded task "${created.title}".` });
+    } catch (err) {
+      if (err instanceof ApiClientError && err.isUnauthorized) {
+        onUnauthorized?.();
+      }
+      const msg = err instanceof Error ? err.message : "Failed to create task.";
+      setTaskError(msg);
+      pushToast({ kind: "error", message: msg });
+    } finally {
+      setCreatingTask(false);
+    }
+  }
+
+  async function handleGeneratePlan(taskId: string) {
+    if (planningTaskId === taskId) {
+      return;
+    }
+    setPlanningTaskId(taskId);
+    setTaskError("");
+    try {
+      const updated = await apiClient.planTask(taskId, {});
+      setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+      setActiveTask(updated);
+      pushToast({
+        kind: updated.state === "rejected" ? "error" : "success",
+        message: `Task plan generated (state: ${updated.state}).`,
+      });
+    } catch (err) {
+      if (err instanceof ApiClientError && err.isUnauthorized) {
+        onUnauthorized?.();
+      }
+      const msg = err instanceof Error ? err.message : "Failed to generate AI plan.";
+      setTaskError(msg);
+      pushToast({ kind: "error", message: msg });
+    } finally {
+      setPlanningTaskId(null);
+    }
+  }
+
+  async function handleCancelTask(taskId: string) {
+    if (cancellingTaskId === taskId) {
+      return;
+    }
+    setCancellingTaskId(taskId);
+    setTaskError("");
+    try {
+      const updated = await apiClient.cancelTask(taskId);
+      setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+      setActiveTask(updated);
+      pushToast({ kind: "success", message: `Cancelled task "${updated.title}".` });
+    } catch (err) {
+      if (err instanceof ApiClientError && err.isUnauthorized) {
+        onUnauthorized?.();
+      }
+      const msg = err instanceof Error ? err.message : "Failed to cancel task.";
+      setTaskError(msg);
+      pushToast({ kind: "error", message: msg });
+    } finally {
+      setCancellingTaskId(null);
     }
   }
 
@@ -1432,6 +1595,22 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
         }}
         onDeleteContext={(id) => void handleDeleteContext(id)}
         onRefreshContexts={() => void loadContexts()}
+      />
+
+      <TaskWorkspace
+        activeContext={activeContext}
+        tasks={tasks}
+        activeTask={activeTask}
+        loadingList={tasksLoading}
+        creating={creatingTask}
+        planningTaskId={planningTaskId}
+        cancellingTaskId={cancellingTaskId}
+        error={taskError}
+        onSelectTask={(id) => void handleSelectTask(id)}
+        onCreateTask={(input) => void handleCreateTask(input)}
+        onGeneratePlan={(id) => void handleGeneratePlan(id)}
+        onCancelTask={(id) => void handleCancelTask(id)}
+        onRefreshTasks={() => void loadTasks()}
       />
     </section>
   );

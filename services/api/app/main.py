@@ -16,6 +16,7 @@ from app.routes.auth import router as auth_router
 from app.routes.contexts import router as contexts_router
 from app.routes.github import router as github_router
 from app.routes.opportunities import router as opportunities_router
+from app.routes.tasks import router as tasks_router
 from app.schemas import HealthResponse
 
 logger = logging.getLogger(__name__)
@@ -88,6 +89,7 @@ def create_app() -> FastAPI:
     application.include_router(github_router)
     application.include_router(opportunities_router)
     application.include_router(contexts_router)
+    application.include_router(tasks_router)
 
     @application.get("/health", tags=["health"], response_model=HealthResponse)
     async def health() -> HealthResponse:
