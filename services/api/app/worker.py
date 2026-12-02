@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import socket
+from types import SimpleNamespace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -12,9 +13,11 @@ from sqlalchemy.orm import Session
 from app import github_pr_service, preferences_store
 from app.auth import owned_by
 from app.config import Settings, load_settings
+from app.crypto import TokenCipher
 from app.db import create_db_engine, create_session_factory
 from app.github_client import GitHubAPIError, GitHubClient
 from app.job_queue import claim_next_job, mark_job_failed, mark_job_succeeded
+from app.user_github_client import get_user_github_client
 from app.models import (
     BackgroundJob,
     ContributionPullRequest,
@@ -33,12 +36,24 @@ async def execute_claimed_job(
     job: BackgroundJob,
     *,
     settings: Settings,
-    github_client: GitHubClient,
+    github_client: GitHubClient | None,
 ) -> BackgroundJob:
     """Execute one claimed job and record structured result or backoff failure."""
     try:
-        if job.job_type == "scheduled_discovery":
-            result = await _run_scheduled_discovery(session, job, github_client=github_client)
+        if job.job_type in {"scheduled_discovery", "pr_status_sync"} and github_client is None:
+            if job.user_id is None:
+                raise ValueError("GitHub background jobs must belong to a signed-in user.")
+            worker_request = SimpleNamespace(
+                app=SimpleNamespace(
+                    state=SimpleNamespace(
+                        settings=settings,
+                        token_cipher=TokenCipher(settings.auth.token_encryption_keys),
+                        http_client=None,
+                    )
+                )
+            )
+            github_client = get_user_github_client(worker_request, session, job.user_id)
+        if job.job_type == "scheduled_discovery":            result = await _run_scheduled_discovery(session, job, github_client=github_client)
         elif job.job_type == "pr_status_sync":
             result = await _run_pr_status_sync(session, job, github_client=github_client)
         elif job.job_type == "retention_cleanup":
@@ -155,7 +170,7 @@ async def run_worker_once(
     *,
     session: Session,
     settings: Settings,
-    github_client: GitHubClient,
+    github_client: GitHubClient | None = None,
     worker_id: str | None = None,
     owner_id: Any = None,
     filter_owner: bool = False,
@@ -178,12 +193,11 @@ async def worker_loop(poll_interval: float = 5.0) -> None:  # pragma: no cover
         raise RuntimeError("DATABASE_URL must be configured to run the Stage 8 background worker.")
     engine = create_db_engine(settings.database_url)
     session_factory = create_session_factory(engine)
-    client = GitHubClient()
     try:
         while True:
             with session_factory() as session:
                 ran = await run_worker_once(
-                    session=session, settings=settings, github_client=client
+                    session=session, settings=settings, github_client=None
                 )
             if ran is None:
                 await asyncio.sleep(poll_interval)
