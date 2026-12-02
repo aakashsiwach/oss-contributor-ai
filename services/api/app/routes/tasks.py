@@ -26,6 +26,11 @@ from app.config import ModelSettings
 from app.crypto import TokenCipher
 from app.db import get_db_session
 from app.github_client import GitHubAPIError, GitHubClient
+from app.model_router import (
+    FallbackModelProvider,
+    ModelRouteExhausted,
+    load_user_model_targets,
+)
 from app.qualifier import qualify_github_target
 from app.routes.github import get_github_client
 from app.sandbox_quota import SandboxQuotaExceededError, enforce_sandbox_quota
