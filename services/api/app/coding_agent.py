@@ -182,7 +182,7 @@ class HttpSandboxCodingAgent:
 
 
 class VercelSandboxCodingAgent:
-    """Executes Stage 4 patch generation via configured LLM + Vercel Sandbox microVM verification."""
+    """Executes patch generation with an LLM and verifies it in Vercel Sandbox."""
 
     def __init__(
         self,
@@ -336,7 +336,10 @@ def select_coding_agent(
         settings.effective_provider == "vercel"
         and not has_external_openhands
         and model_settings is not None
-        and (model_provider is not None or model_settings.active_provider != "deterministic-evidence")
+        and (
+            model_provider is not None
+            or model_settings.active_provider != "deterministic-evidence"
+        )
     ):
         return VercelSandboxCodingAgent(
             name=chosen,
