@@ -2,9 +2,14 @@ from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from sqlalchemy.orm import Session
 from pydantic import AfterValidator
 
+from app.auth import get_optional_user, get_settings
+from app.db import get_db_session
 from app.github_client import GitHubAPIError, GitHubClient
+from app.models import User
+from app.user_github_client import get_user_github_client
 from app.qualifier import qualify_github_target
 from app.schemas import (
     ErrorResponse,
@@ -52,10 +57,25 @@ SearchQuery = Annotated[
 ]
 
 
-def get_github_client(request: Request) -> GitHubClient:
-    http_client = getattr(request.app.state, "http_client", None)
-    # Discovery endpoints are public-only. Never attach the server-wide GITHUB_TOKEN: it could expose private repositories to every platform user.
-    return GitHubClient(http_client=http_client, token="")
+DbSession = Annotated[Session, Depends(get_db_session)]
+OptionalUser = Annotated[User | None, Depends(get_optional_user)]
+
+
+def get_github_client(
+    request: Request,
+    session: DbSession,
+    user: OptionalUser,
+) -> GitHubClient:
+    """Use the caller's OAuth token when signed in, otherwise anonymous public access."""
+    if user is not None:
+        return get_user_github_client(request, session, user.id)
+    settings = get_settings(request)
+    return GitHubClient(
+        http_client=getattr(request.app.state, "http_client", None),
+        api_url=settings.github_api_url,
+        token="",
+        timeout_seconds=settings.github_timeout_seconds,
+    )
 
 
 def _validate_pagination_window(page: int, per_page: int) -> None:
