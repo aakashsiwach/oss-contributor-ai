@@ -34,17 +34,23 @@ def list_access_requests(_: AdminUser, session: DbSession) -> dict:
     users = session.scalars(
         select(User).where(User.access_status == "pending").order_by(User.created_at.asc())
     ).all()
-    return {"items": [
-        {"id": str(user.id), "github_login": user.github_login,
-         "avatar_url": user.avatar_url, "created_at": user.created_at.isoformat()}
-        for user in users
-    ]}
+    return {
+        "items": [
+            {
+                "id": str(user.id),
+                "github_login": user.github_login,
+                "avatar_url": user.avatar_url,
+                "created_at": user.created_at.isoformat(),
+            }
+            for user in users
+        ]
+    }
 
 
 @router.post("/requests/{user_id}")
 def decide_access(
     user_id: UUID, payload: AccessDecision, request: Request,
-    admin: AdminUser, session: DbSession,
+    _admin: AdminUser, session: DbSession,
 ) -> dict:
     auth_core.enforce_csrf(request, auth_core.get_settings(request))
     user = session.get(User, user_id)
