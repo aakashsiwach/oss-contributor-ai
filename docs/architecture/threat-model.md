@@ -33,10 +33,10 @@ Browser ──(1)── Frontend (Vercel) ──(2)── API (Render) ──(3)
 
 | # | Boundary | Threat | Mitigation | Status |
 |---|---|---|---|---|
-| T1 | 2 | **Unauthenticated access to user data and writes**: anyone can list, add or delete saved opportunities | GitHub sign-in, per-user ownership, `401`/`404` for foreign records | **OPEN, HIGH.** Auth not built (blocker B-1/B-2 in coordination log) |
-| T2 | 2 | CSRF against cookie-authenticated writes | `SameSite` cookie, Origin allowlist, required custom header on `POST`/`DELETE` | Planned (C-AUTH-1) |
-| T3 | 2 | OAuth login CSRF, code injection, open redirect | `state` + PKCE S256; fixed allowlisted post-login redirect | Planned |
-| T4 | 3 | Token theft from the database | Tokens encrypted with AEAD and a key from the environment; key never stored in the database; key id kept for rotation | Planned |
+| T1 | 2 | **Unauthenticated access to user data and writes**: anyone can list, add or delete saved opportunities | GitHub sign-in, per-user ownership, `401`/`404` for foreign records | **Implemented and tested** (`tests/test_auth.py`); **still OPEN in production** until deployed with `AUTH_REQUIRED=true` (blockers B-1/B-2) |
+| T2 | 2 | CSRF against cookie-authenticated writes | `SameSite` cookie, Origin allowlist, required custom header on `POST`/`DELETE` | **Implemented and tested** |
+| T3 | 2 | OAuth login CSRF, code injection, open redirect | `state` + PKCE S256; fixed allowlisted post-login redirect | **Implemented and tested** (state in an encrypted 10-minute cookie) |
+| T4 | 3 | Token theft from the database | Tokens encrypted with AEAD and a key from the environment; key never stored in the database; multi-key rotation | **Implemented and tested** (Fernet/MultiFernet) |
 | T5 | all | Secrets in logs or error responses | DB errors logged by type only; generic error bodies; tests assert no leakage | **Implemented** (`app/errors.py`, `tests/test_reliability.py`) |
 | T6 | 2 | Request flooding / oversized payloads (DoS, cost) | 64 KiB body cap; strict validation; pagination caps; per-user and per-IP rate limits | Body cap and validation **implemented**; rate limits planned |
 | T7 | 4 | GitHub search qualifier injection via filters | Strict patterns; filters appended as validated qualifiers | **Implemented** (`app/search_filters.py`) |

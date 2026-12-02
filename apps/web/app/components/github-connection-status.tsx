@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { DEFAULT_GITHUB_AUTH_STATE, type GitHubAuthIntegration } from "../lib/auth";
+import { isSafeHttpUrl } from "../lib/discovery";
 
 export type GitHubConnectionStatusProps = {
   integration?: GitHubAuthIntegration;
@@ -12,22 +13,74 @@ export default function GitHubConnectionStatus({
 }: GitHubConnectionStatusProps) {
   const [showDetails, setShowDetails] = useState(false);
   const auth = integration?.state ?? DEFAULT_GITHUB_AUTH_STATE;
+  const loginUrl = integration?.loginUrl;
+  const isBusy = Boolean(integration?.isBusy);
 
   if (auth.status === "connected" && auth.user) {
+    const avatarUrl =
+      auth.user.avatarUrl && isSafeHttpUrl(auth.user.avatarUrl) ? auth.user.avatarUrl : null;
     return (
       <div className="auth-status">
-        <span className="status">
-          <span className="dot" /> Connected as @{auth.user.login}
+        <span className="status auth-user">
+          {avatarUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={avatarUrl}
+              alt=""
+              width={18}
+              height={18}
+              className="auth-avatar"
+            />
+          ) : (
+            <span className="dot" />
+          )}
+          @{auth.user.login}
         </span>
         {integration?.onDisconnect && (
           <button
             type="button"
             className="auth-button"
+            disabled={isBusy}
             onClick={integration.onDisconnect}
           >
-            Disconnect
+            {isBusy ? "Signing out…" : "Sign out"}
           </button>
         )}
+      </div>
+    );
+  }
+
+  if (auth.status === "loading") {
+    return (
+      <div className="auth-status">
+        <span className="status">
+          <span className="dot" /> Checking session…
+        </span>
+      </div>
+    );
+  }
+
+  if (auth.status === "disconnected") {
+    return (
+      <div className="auth-status">
+        <span className="status">
+          <span className="dot" />{" "}
+          {auth.required ? "Sign-in required" : "Stage 1 · Public discovery"}
+        </span>
+        {loginUrl ? (
+          <a className="auth-button" href={loginUrl}>
+            Sign in with GitHub
+          </a>
+        ) : integration?.onConnect ? (
+          <button
+            type="button"
+            className="auth-button"
+            disabled={isBusy}
+            onClick={integration.onConnect}
+          >
+            Sign in with GitHub
+          </button>
+        ) : null}
       </div>
     );
   }
@@ -38,25 +91,15 @@ export default function GitHubConnectionStatus({
         <span className="status">
           <span className="dot" /> Stage 1 · Public discovery
         </span>
-        {auth.status === "disconnected" && integration?.onConnect ? (
-          <button
-            type="button"
-            className="auth-button"
-            onClick={integration.onConnect}
-          >
-            Connect GitHub
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="auth-button"
-            aria-expanded={showDetails}
-            aria-controls="github-auth-readiness-note"
-            onClick={() => setShowDetails((prev) => !prev)}
-          >
-            Connect GitHub (planned)
-          </button>
-        )}
+        <button
+          type="button"
+          className="auth-button"
+          aria-expanded={showDetails}
+          aria-controls="github-auth-readiness-note"
+          onClick={() => setShowDetails((prev) => !prev)}
+        >
+          {auth.status === "disabled" ? "GitHub auth status" : "Connect GitHub (planned)"}
+        </button>
       </div>
       {showDetails && (
         <p id="github-auth-readiness-note" className="auth-popover" role="status">

@@ -5,7 +5,8 @@ import ContextWorkspace from "./components/context-workspace";
 import OpportunityCard from "./components/opportunity-card";
 import SavedOpportunitiesPanel from "./components/saved-opportunities-panel";
 import ToastRegion, { type ToastItem } from "./components/toast-region";
-import { ApiClientError, createApiClient } from "./lib/api-client";
+import { type ApiClient, ApiClientError, createApiClient } from "./lib/api-client";
+import type { GitHubAuthState } from "./lib/auth";
 import type { QualificationReport, RepoContextBundle } from "./lib/intelligence";
 import {
   buildStructuredSearchSpec,
@@ -45,8 +46,31 @@ import {
 
 const SUCCESS_TOAST_TIMEOUT_MS = 5000;
 
-export default function DiscoveryDashboard() {
-  const apiClient = useMemo(() => createApiClient(), []);
+export type DiscoveryDashboardProps = {
+  apiClientOverride?: ApiClient;
+  authState?: GitHubAuthState;
+  loginUrl?: string;
+  authEpoch?: number;
+  authErrorMessage?: string | null;
+  onDismissAuthError?: () => void;
+  onUnauthorized?: () => void;
+};
+
+export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
+  const {
+    apiClientOverride,
+    authState,
+    loginUrl,
+    authEpoch = 0,
+    authErrorMessage,
+    onDismissAuthError,
+    onUnauthorized,
+  } = props;
+  const apiClient = useMemo(
+    () => apiClientOverride ?? createApiClient(),
+    [apiClientOverride],
+  );
+  const effectiveLoginUrl = loginUrl ?? apiClient.getGitHubLoginUrl();
 
   const [mode, setMode] = useState<SearchMode>("issues");
   const [query, setQuery] = useState<string>(DEFAULT_QUERY_BY_MODE.issues);
@@ -170,6 +194,14 @@ export default function DiscoveryDashboard() {
         if (err instanceof Error && err.name === "AbortError") {
           return;
         }
+        if (err instanceof ApiClientError && err.isUnauthorized) {
+          onUnauthorized?.();
+          setSavedItems([]);
+          setSavedTotal(0);
+          setSavedHydrated(true);
+          setSavedError("Sign in with GitHub to view and manage your saved opportunities.");
+          return;
+        }
         setSavedError(
           err instanceof Error ? err.message : "Unable to load saved opportunities.",
         );
@@ -180,7 +212,7 @@ export default function DiscoveryDashboard() {
         }
       }
     },
-    [apiClient],
+    [apiClient, onUnauthorized],
   );
 
   const loadContexts = useCallback(async () => {
@@ -205,6 +237,13 @@ export default function DiscoveryDashboard() {
       if (err instanceof Error && err.name === "AbortError") {
         return;
       }
+      if (err instanceof ApiClientError && err.isUnauthorized) {
+        onUnauthorized?.();
+        setContexts([]);
+        setActiveContext(null);
+        setContextError("Sign in with GitHub to view or create repository inspection contexts.");
+        return;
+      }
       if (err instanceof ApiClientError && err.isNotFound) {
         return;
       }
@@ -214,7 +253,7 @@ export default function DiscoveryDashboard() {
         setContextsLoading(false);
       }
     }
-  }, [apiClient]);
+  }, [apiClient, onUnauthorized]);
 
   useEffect(() => {
     void loadSavedOpportunities();
@@ -230,7 +269,7 @@ export default function DiscoveryDashboard() {
       }
       timers.clear();
     };
-  }, [loadSavedOpportunities, loadContexts]);
+  }, [loadSavedOpportunities, loadContexts, authEpoch]);
 
   useEffect(() => {
     if (retryCountdownSeconds <= 0) {
@@ -553,6 +592,14 @@ export default function DiscoveryDashboard() {
         message: `Saved "${created.title}" to your opportunities.`,
       });
     } catch (err) {
+      if (err instanceof ApiClientError && err.isUnauthorized) {
+        onUnauthorized?.();
+        pushToast({
+          kind: "error",
+          message: "Please sign in with GitHub to save opportunities.",
+        });
+        return;
+      }
       if (err instanceof ApiClientError && err.isConflict) {
         await loadSavedOpportunities();
         pushToast({
@@ -595,6 +642,14 @@ export default function DiscoveryDashboard() {
         message: `Removed "${item.title}" from saved opportunities.`,
       });
     } catch (err) {
+      if (err instanceof ApiClientError && err.isUnauthorized) {
+        onUnauthorized?.();
+        pushToast({
+          kind: "error",
+          message: "Please sign in with GitHub to modify saved opportunities.",
+        });
+        return;
+      }
       if (err instanceof ApiClientError && err.status === 404) {
         setConfirmingKey((prev) => (prev === key ? null : prev));
         setSavedItems((prev) => prev.filter((entry) => entry.id !== item.id));
@@ -678,6 +733,9 @@ export default function DiscoveryDashboard() {
       if (err instanceof Error && err.name === "AbortError") {
         return;
       }
+      if (err instanceof ApiClientError && err.isUnauthorized) {
+        onUnauthorized?.();
+      }
       const msg = err instanceof Error ? err.message : "Repository inspection failed.";
       setContextError(msg);
       pushToast({ kind: "error", message: msg });
@@ -704,6 +762,9 @@ export default function DiscoveryDashboard() {
       });
       pushToast({ kind: "success", message: "Removed inspected repository context." });
     } catch (err) {
+      if (err instanceof ApiClientError && err.isUnauthorized) {
+        onUnauthorized?.();
+      }
       pushToast({
         kind: "error",
         message: err instanceof Error ? err.message : "Failed to remove context.",
@@ -724,6 +785,33 @@ export default function DiscoveryDashboard() {
   return (
     <section className="discovery" aria-labelledby="discovery-title">
       <ToastRegion toasts={toasts} onDismiss={dismissToast} />
+
+      {authErrorMessage && (
+        <div className="auth-banner" role="alert">
+          <span>{authErrorMessage}</span>
+          <div className="auth-banner-actions">
+            <a className="auth-button" href={effectiveLoginUrl}>
+              Sign in with GitHub
+            </a>
+            {onDismissAuthError && (
+              <button type="button" className="auth-button" onClick={onDismissAuthError}>
+                Dismiss
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {!authErrorMessage && authState?.status === "disconnected" && authState.required && (
+        <div className="auth-banner" role="status">
+          <span>{authState.note}</span>
+          <div className="auth-banner-actions">
+            <a className="auth-button" href={effectiveLoginUrl}>
+              Sign in with GitHub
+            </a>
+          </div>
+        </div>
+      )}
 
       <div className="section-heading">
         <div>

@@ -3,7 +3,7 @@
 import uuid
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.orm import Session
 
 from app.models import RepoContext, SavedOpportunity
@@ -13,18 +13,37 @@ class MissingOpportunityError(Exception):
     """Raised when a context request references a non-existent opportunity_id."""
 
 
+def _opportunity_owned_by(owner_id: uuid.UUID | None) -> ColumnElement[bool]:
+    if owner_id is None:
+        return SavedOpportunity.user_id.is_(None)
+    return SavedOpportunity.user_id == owner_id
+
+
+def _context_owned_by(owner_id: uuid.UUID | None) -> ColumnElement[bool]:
+    if owner_id is None:
+        return RepoContext.user_id.is_(None)
+    return RepoContext.user_id == owner_id
+
+
 def create_repo_context(
     session: Session,
     *,
     opportunity_id: uuid.UUID | None,
     inspected: dict[str, Any],
+    owner_id: uuid.UUID | None = None,
 ) -> RepoContext:
     if opportunity_id is not None:
-        exists = session.get(SavedOpportunity, opportunity_id)
+        exists = session.scalars(
+            select(SavedOpportunity).where(
+                SavedOpportunity.id == opportunity_id,
+                _opportunity_owned_by(owner_id),
+            )
+        ).one_or_none()
         if exists is None:
             raise MissingOpportunityError(f"Saved opportunity {opportunity_id} was not found.")
 
     context = RepoContext(
+        user_id=owner_id,
         opportunity_id=opportunity_id,
         repository_full_name=inspected["repository_full_name"],
         github_url=inspected["github_url"],
@@ -48,12 +67,13 @@ def create_repo_context(
 def list_repo_contexts(
     session: Session,
     *,
+    owner_id: uuid.UUID | None = None,
     repository_full_name: str | None = None,
     opportunity_id: uuid.UUID | None = None,
     page: int = 1,
     per_page: int = 20,
 ) -> tuple[int, list[RepoContext]]:
-    filters = []
+    filters = [_context_owned_by(owner_id)]
     if repository_full_name is not None:
         filters.append(RepoContext.repository_full_name == repository_full_name)
     if opportunity_id is not None:
@@ -70,12 +90,26 @@ def list_repo_contexts(
     return int(total or 0), list(session.scalars(statement))
 
 
-def get_repo_context(session: Session, context_id: uuid.UUID) -> RepoContext | None:
-    return session.get(RepoContext, context_id)
+def get_repo_context(
+    session: Session,
+    context_id: uuid.UUID,
+    *,
+    owner_id: uuid.UUID | None = None,
+) -> RepoContext | None:
+    statement = select(RepoContext).where(
+        RepoContext.id == context_id,
+        _context_owned_by(owner_id),
+    )
+    return session.scalars(statement).one_or_none()
 
 
-def delete_repo_context(session: Session, context_id: uuid.UUID) -> bool:
-    context = session.get(RepoContext, context_id)
+def delete_repo_context(
+    session: Session,
+    context_id: uuid.UUID,
+    *,
+    owner_id: uuid.UUID | None = None,
+) -> bool:
+    context = get_repo_context(session, context_id, owner_id=owner_id)
     if context is None:
         return False
     session.delete(context)

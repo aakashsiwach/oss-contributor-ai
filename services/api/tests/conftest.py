@@ -109,6 +109,13 @@ def db_engine(database_url: str) -> Iterator[Engine]:
     try:
         yield engine
     finally:
+        # Empty every table first: migrations refuse to downgrade over user-owned data.
+        from app import models  # noqa: F401  (registers tables)
+        from app.db import Base
+
+        with engine.begin() as connection:
+            for table in reversed(Base.metadata.sorted_tables):
+                connection.execute(table.delete())
         engine.dispose()
         command.downgrade(config, "base")
 

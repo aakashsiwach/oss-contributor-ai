@@ -1,12 +1,16 @@
 import ast
 import base64
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import httpx
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
+from app import auth as auth_core
 from app import repo_inspector
+from app.models import User
 from tests.conftest import FakeGitHub, FakeOSV
 
 API_APP_DIR = Path(__file__).resolve().parents[1] / "app"
@@ -228,3 +232,77 @@ def test_context_inspection_gracefully_handles_osv_failure_and_validates_inputs(
         json={"github_url": "https://internal.local/admin"},
     )
     assert bad_url.status_code == 422
+
+
+def test_contexts_enforce_auth_csrf_and_user_isolation(
+    api_client: TestClient,
+    db_session: Session,
+    fake_github: FakeGitHub,
+    fake_osv: FakeOSV,
+) -> None:
+    def gh_handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/repos/example/demo":
+            return httpx.Response(200, json={"default_branch": "main", "language": "Python"})
+        if path == "/repos/example/demo/commits/main":
+            return httpx.Response(200, json={"sha": "abc123def456"})
+        if path == "/repos/example/demo/git/trees/abc123def456":
+            return httpx.Response(200, json={"truncated": False, "tree": []})
+        return httpx.Response(404)
+
+    fake_github.handler = gh_handler
+    fake_osv.handler = lambda req: httpx.Response(200, json={"results": []})
+
+    current = api_client.app.state.settings  # type: ignore[attr-defined]
+    try:
+        api_client.app.state.settings = replace(  # type: ignore[attr-defined]
+            current,
+            auth=replace(current.auth, auth_required=True),
+        )
+
+        assert api_client.get("/api/v1/contexts").status_code == 401
+        assert (
+            api_client.post(
+                "/api/v1/contexts",
+                json={"github_url": "https://github.com/example/demo"},
+            ).status_code
+            == 401
+        )
+
+        alice = User(github_user_id=1001, github_login="alice")
+        bob = User(github_user_id=1002, github_login="bob")
+        db_session.add_all([alice, bob])
+        db_session.flush()
+        alice_token = auth_core.create_session(db_session, alice, 3600)
+        bob_token = auth_core.create_session(db_session, bob, 3600)
+        db_session.commit()
+
+        csrf = {auth_core.CSRF_HEADER: auth_core.CSRF_HEADER_VALUE}
+        api_client.cookies.set(auth_core.SESSION_COOKIE, alice_token)
+        assert (
+            api_client.post(
+                "/api/v1/contexts",
+                json={"github_url": "https://github.com/example/demo"},
+            ).status_code
+            == 403
+        )
+
+        created = api_client.post(
+            "/api/v1/contexts",
+            json={"github_url": "https://github.com/example/demo"},
+            headers=csrf,
+        )
+        assert created.status_code == 201
+        ctx_id = created.json()["id"]
+        assert api_client.get("/api/v1/contexts").json()["total_count"] == 1
+
+        # Bob cannot read or delete Alice's context bundle.
+        api_client.cookies.set(auth_core.SESSION_COOKIE, bob_token)
+        assert api_client.get("/api/v1/contexts").json()["total_count"] == 0
+        assert api_client.get(f"/api/v1/contexts/{ctx_id}").status_code == 404
+        assert api_client.delete(f"/api/v1/contexts/{ctx_id}", headers=csrf).status_code == 404
+
+        api_client.cookies.set(auth_core.SESSION_COOKIE, alice_token)
+        assert api_client.delete(f"/api/v1/contexts/{ctx_id}", headers=csrf).status_code == 204
+    finally:
+        api_client.app.state.settings = current  # type: ignore[attr-defined]
