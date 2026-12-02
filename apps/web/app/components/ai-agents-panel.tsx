@@ -33,7 +33,7 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
     if (!response.ok) throw new Error("Could not load your provider connections.");
     const data = await response.json() as { items: ProviderStatus[] };
     setItems(data.items);
-  }, []);
+  }, [apiBaseUrl]);
 
   useEffect(() => { void load().catch((error: Error) => setMessage(error.message)); }, [load]);
 
@@ -51,7 +51,7 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
       .catch((error: Error) => { if (!cancelled) setMessage(error.message); })
       .finally(() => { if (!cancelled) setCatalogLoading(false); });
     return () => { cancelled = true; };
-  }, [items, provider]);
+  }, [apiBaseUrl, items, provider]);
 
   async function saveAndValidate() {
     setBusy(true); setMessage("");
