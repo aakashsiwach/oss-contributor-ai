@@ -332,7 +332,7 @@ def test_me_returns_signed_in_user(client: TestClient, github: FakeGitHubOAuth) 
     body = response.json()
     assert body["github_login"] == "hubot"
     assert body["avatar_url"] == "https://a/42.png"
-    assert set(body) == {"id", "github_login", "avatar_url"}
+    assert set(body) == {"id", "github_login", "avatar_url", "access_status", "is_admin"}
     assert response.headers["cache-control"] == "no-store"
 
 
