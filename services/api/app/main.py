@@ -17,8 +17,8 @@ from app.db import create_db_engine, create_session_factory
 from app.errors import MaxBodySizeMiddleware, UnhandledErrorMiddleware, database_error_handler
 from app.github_client import build_timeout
 from app.rate_limit import RateLimitMiddleware
-from app.routes.auth import router as auth_router
 from app.routes.admin_access import router as admin_access_router
+from app.routes.auth import router as auth_router
 from app.routes.contexts import router as contexts_router
 from app.routes.contributions import router as contributions_router
 from app.routes.connected_github import router as connected_github_router
@@ -110,22 +110,37 @@ def create_app() -> FastAPI:
         # session introspection and health probes remain reachable for sign-in UX.
         path = request.url.path
         active_settings: Settings = getattr(request.app.state, "settings", settings)
-        public_paths = {"/health", "/ready", "/api/v1/auth/config", "/api/v1/auth/me",
-                        "/api/v1/auth/github/login", "/api/v1/auth/github/callback",
-                        "/api/v1/auth/logout"}
-        if (active_settings.auth.auth_required and path.startswith("/api/v1/")
-                and path not in public_paths):
+        public_paths = {
+            "/health",
+            "/ready",
+            "/api/v1/auth/config",
+            "/api/v1/auth/me",
+            "/api/v1/auth/github/login",
+            "/api/v1/auth/github/callback",
+            "/api/v1/auth/logout",
+        }
+        if (
+            active_settings.auth.auth_required
+            and path.startswith("/api/v1/")
+            and path not in public_paths
+        ):
             session_factory = getattr(request.app.state, "session_factory", None)
             if session_factory is None:
-                return JSONResponse({"detail": "Authentication database unavailable."}, status_code=503)
+                return JSONResponse(
+                    {"detail": "Authentication database unavailable."}, status_code=503
+                )
             from app.auth import SESSION_COOKIE, resolve_session_user
             with session_factory() as db_session:
                 user = resolve_session_user(db_session, request.cookies.get(SESSION_COOKIE))
                 if user is None:
                     return JSONResponse({"detail": "Authentication required."}, status_code=401)
                 if user.access_status != "approved":
-                    return JSONResponse({"detail": "Portal access is pending owner approval." if user.access_status == "pending" else "Portal access was not approved."},
-                                        status_code=403)
+                    detail = (
+                        "Portal access is pending owner approval."
+                        if user.access_status == "pending"
+                        else "Portal access was not approved."
+                    )
+                    return JSONResponse({"detail": detail}, status_code=403)
         return await call_next(request)
 
     @application.middleware("http")
