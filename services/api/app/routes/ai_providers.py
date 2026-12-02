@@ -57,7 +57,10 @@ class ProviderList(BaseModel):
 def _validate_base_url(provider: str, raw: str | None) -> str | None:
     if provider == "openrouter":
         if raw:
-            raise HTTPException(422, "OpenRouter uses its fixed API endpoint; base_url is not configurable.")
+            raise HTTPException(
+                422,
+                "OpenRouter uses its fixed API endpoint; base_url is not configurable.",
+            )
         return None
     try:
         return validate_ollama_base_url(raw)
@@ -68,7 +71,11 @@ def _validate_base_url(provider: str, raw: str | None) -> str | None:
 def _safe_status(row: UserAIProvider) -> ProviderStatus:
     return ProviderStatus(
         provider=row.provider,
-        configured=bool(row.encrypted_api_key) if row.provider == "openrouter" else bool(row.base_url),
+        configured=(
+            bool(row.encrypted_api_key)
+            if row.provider == "openrouter"
+            else bool(row.base_url)
+        ),
         enabled=row.enabled,
         selected_model=row.selected_model,
         priority=row.priority,
@@ -110,7 +117,11 @@ def save_provider(
             UserAIProvider.user_id == user.id, UserAIProvider.provider == provider
         )
     )
-    if provider == "openrouter" and not payload.api_key and (row is None or not row.encrypted_api_key):
+    if (
+        provider == "openrouter"
+        and not payload.api_key
+        and (row is None or not row.encrypted_api_key)
+    ):
         raise HTTPException(422, "An OpenRouter API key is required.")
     if row is None:
         row = UserAIProvider(
@@ -162,7 +173,9 @@ async def validate_provider(
                 try:
                     key = cipher.decrypt(row.encrypted_api_key)
                 except DecryptionError as exc:
-                    raise HTTPException(503, "Stored provider credential could not be decrypted.") from exc
+                    raise HTTPException(
+                        503, "Stored provider credential could not be decrypted."
+                    ) from exc
                 response = await client.get(
                     "https://openrouter.ai/api/v1/models",
                     headers={"Authorization": f"Bearer {key}"},
@@ -192,7 +205,10 @@ async def validate_provider(
                 session.commit()
                 raise HTTPException(
                     422,
-                    "Selected model is not present in the connected provider's current model catalog.",
+                    (
+                        "Selected model is not present in the connected provider's "
+                        "current model catalog."
+                    ),
                 )
         row.last_validation_status = "valid"
     except HTTPException:
@@ -201,7 +217,10 @@ async def validate_provider(
         row.last_validation_status = "failed"
         row.last_validated_at = datetime.now(UTC)
         session.commit()
-        raise HTTPException(502, "Provider validation failed. Check the endpoint, credentials and availability.")
+        raise HTTPException(
+            502,
+            "Provider validation failed. Check the endpoint, credentials and availability.",
+        )
     row.last_validated_at = datetime.now(UTC)
     session.commit()
     session.refresh(row)
