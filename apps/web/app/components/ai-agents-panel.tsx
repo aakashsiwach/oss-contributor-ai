@@ -17,7 +17,7 @@ type ProviderStatus = {
 
 const csrf = { "X-Requested-With": "oss-contributor-ai" };
 
-export default function AIAgentsPanel() {
+export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: { apiBaseUrl?: string }) {
   const [items, setItems] = useState<ProviderStatus[]>([]);
   const [provider, setProvider] = useState<Provider>("openrouter");
   const [apiKey, setApiKey] = useState("");
@@ -29,7 +29,7 @@ export default function AIAgentsPanel() {
   const [message, setMessage] = useState("");
 
   const load = useCallback(async () => {
-    const response = await fetch("/api/v1/ai/providers", { credentials: "include" });
+    const response = await fetch(apiBaseUrl + "/api/v1/ai/providers", { credentials: "include" });
     if (!response.ok) throw new Error("Could not load your provider connections.");
     const data = await response.json() as { items: ProviderStatus[] };
     setItems(data.items);
@@ -42,7 +42,7 @@ export default function AIAgentsPanel() {
     if (!configured) { setCatalog([]); return; }
     let cancelled = false;
     setCatalogLoading(true);
-    fetch("/api/v1/ai/providers/" + provider + "/models", { credentials: "include" })
+    fetch(apiBaseUrl + "/api/v1/ai/providers/" + provider + "/models", { credentials: "include" })
       .then(async response => {
         if (!response.ok) throw new Error("Model catalog unavailable. Check the provider connection.");
         return response.json() as Promise<{ items: CatalogItem[] }>;
@@ -63,11 +63,11 @@ export default function AIAgentsPanel() {
         selected_model: model,
         enabled: true,
       };
-      const saved = await fetch(`/api/v1/ai/providers/${provider}`, {
+      const saved = await fetch(apiBaseUrl + "/api/v1/ai/providers/" + provider, {
         method: "PUT", credentials: "include", headers: { ...csrf, "Content-Type": "application/json" }, body: JSON.stringify(body),
       });
       if (!saved.ok) throw new Error((await saved.json()).detail || "Could not save provider.");
-      const validated = await fetch(`/api/v1/ai/providers/${provider}/validate`, {
+      const validated = await fetch(apiBaseUrl + "/api/v1/ai/providers/" + provider + "/validate", {
         method: "POST", credentials: "include", headers: csrf,
       });
       if (!validated.ok) throw new Error((await validated.json()).detail || "Provider validation failed.");
@@ -82,7 +82,7 @@ export default function AIAgentsPanel() {
   async function remove(target: Provider) {
     setBusy(true);
     try {
-      const response = await fetch(`/api/v1/ai/providers/${target}`, { method: "DELETE", credentials: "include", headers: csrf });
+      const response = await fetch(apiBaseUrl + "/api/v1/ai/providers/" + target, { method: "DELETE", credentials: "include", headers: csrf });
       if (!response.ok) throw new Error("Could not remove provider.");
       await load(); setMessage(`${target} connection removed.`);
     } catch (error) { setMessage(error instanceof Error ? error.message : "Remove failed."); }
