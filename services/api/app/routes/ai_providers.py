@@ -62,10 +62,8 @@ def _validate_base_url(provider: str, raw: str | None) -> str | None:
     if not raw:
         raise HTTPException(422, "Ollama requires a reachable base_url.")
     parsed = urlparse(raw)
-    if parsed.scheme != "https" and not (
-        parsed.scheme == "http" and parsed.hostname in {"localhost", "127.0.0.1"}
-    ):
-        raise HTTPException(422, "Ollama URL must use HTTPS (HTTP is allowed only for localhost).")
+    if parsed.scheme != "https":
+        raise HTTPException(422, "Cloud-hosted Ollama connections must use HTTPS.")
     if not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
         raise HTTPException(422, "Ollama URL is invalid.")
     # Reject literal private, loopback, link-local, multicast and reserved addresses.
@@ -73,8 +71,15 @@ def _validate_base_url(provider: str, raw: str | None) -> str | None:
         address = ipaddress.ip_address(parsed.hostname)
     except ValueError:
         address = None
-    if address and (not address.is_global and parsed.hostname not in {"localhost", "127.0.0.1"}):
+    if address and not address.is_global:
         raise HTTPException(422, "Ollama URL resolves to a prohibited IP address.")
+    if address is None:
+        try:
+            resolved = socket.getaddrinfo(parsed.hostname, parsed.port or 443, type=socket.SOCK_STREAM)
+            if not resolved or any(not ipaddress.ip_address(item[4][0]).is_global for item in resolved):
+                raise HTTPException(422, "Ollama hostname resolves to a prohibited IP address.")
+        except OSError as exc:
+            raise HTTPException(422, "Ollama hostname could not be safely resolved.") from exc
     return raw.rstrip("/")
 
 
@@ -108,6 +113,8 @@ def save_provider(
     user: CurrentUser,
 ) -> ProviderStatus:
     enforce_csrf(request, get_settings(request))
+    if user.access_status != "approved":
+        raise HTTPException(403, "Workspace access is not approved.")
     if payload.provider != provider:
         raise HTTPException(422, "Provider path and request body must match.")
     base_url = _validate_base_url(provider, payload.base_url)
@@ -148,11 +155,15 @@ async def validate_provider(
     user: CurrentUser,
 ) -> ProviderStatus:
     enforce_csrf(request, get_settings(request))
+    if user.access_status != "approved":
+        raise HTTPException(403, "Workspace access is not approved.")
     row = session.scalar(
         select(UserAIProvider).where(
             UserAIProvider.user_id == user.id, UserAIProvider.provider == provider
         )
     )
+    if user.access_status != "approved":
+        raise HTTPException(403, "Workspace access is not approved.")
     if row is None or not row.enabled:
         raise HTTPException(404, "Enabled provider configuration was not found.")
     try:
@@ -200,6 +211,8 @@ def delete_provider(
             UserAIProvider.user_id == user.id, UserAIProvider.provider == provider
         )
     )
+    if user.access_status != "approved":
+        raise HTTPException(403, "Workspace access is not approved.")
     if row is not None:
         session.delete(row)
         session.commit()
