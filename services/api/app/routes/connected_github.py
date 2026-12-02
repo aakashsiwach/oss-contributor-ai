@@ -196,11 +196,9 @@ def connected_account(request: Request, user: CurrentUser, session: DbSession) -
         "login": user.github_login,
         "avatar_url": user.avatar_url,
         "scopes": [scope for scope in (credential.scopes or "").split() if scope],
-        "token_expires_at": (
-            credential.access_token_expires_at.isoformat()
-            if credential.access_token_expires_at
-            else None
-        ),
+        "token_expires_at": credential.access_token_expires_at.isoformat()
+        if credential.access_token_expires_at
+        else None,
         "permissions_model": "GitHub App permissions are enforced by GitHub per repository.",
     }
 
