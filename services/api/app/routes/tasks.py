@@ -23,8 +23,9 @@ from app.coding_agent import (
     select_coding_agent,
 )
 from app.db import get_db_session
-from app.github_client import GitHubAPIError
+from app.github_client import GitHubAPIError, GitHubClient
 from app.qualifier import qualify_github_target
+from app.routes.github import get_github_client
 from app.sandbox_quota import SandboxQuotaExceededError, enforce_sandbox_quota
 from app.schemas import (
     ErrorResponse,
@@ -54,7 +55,6 @@ from app.task_planner import (
     generate_bounded_task_plan,
     sanitize_repo_paths,
 )
-from app.user_github_client import get_user_github_client
 from app.validation_engine import validate_task_patch
 
 router = APIRouter(prefix="/api/v1/tasks", tags=["tasks"])
@@ -191,6 +191,7 @@ async def plan_task(
     task_id: uuid.UUID,
     session: DbSession,
     owner: Owner,
+    client: Annotated[GitHubClient, Depends(get_github_client)],
     request: Request,
     payload: TaskPlanRequest | None = None,
 ) -> TaskDetailResponse:
@@ -198,7 +199,6 @@ async def plan_task(
     if task is None:
         raise HTTPException(status_code=404, detail=NOT_FOUND_DETAIL)
 
-    client = get_user_github_client(request, session, owner.user_id)
     actor = actor_label(owner.user_id)
     try:
         transition_task_state(
