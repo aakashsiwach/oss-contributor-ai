@@ -15,8 +15,8 @@ from sqlalchemy.orm import Session
 
 from app.ai_provider_store import UserAIProvider
 from app.crypto import DecryptionError, TokenCipher
-from app.task_planner import OllamaModelProvider, OpenRouterModelProvider
 from app.provider_security import UnsafeProviderEndpoint, validate_ollama_base_url
+from app.task_planner import OllamaModelProvider, OpenRouterModelProvider
 
 
 class CompletionProvider(Protocol):
@@ -117,7 +117,7 @@ def load_user_model_targets(
         )
     ).all()
     targets: list[ModelTarget] = []
-    # Stable provider ordering until an explicit per-user priority column is introduced.
+    # Resolve primary and fallback providers in the authenticated user's configured order.
     for row in sorted(rows, key=lambda item: (item.priority, item.provider)):
         if row.provider == "openrouter":
             if cipher is None or not row.encrypted_api_key:
