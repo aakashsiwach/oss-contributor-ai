@@ -73,14 +73,19 @@ test("full OSS Contributor AI end-to-end journey with live Next.js + FastAPI + m
   await page.getByRole("button", { name: "Approve exact patch" }).click();
   await expect(page.locator(".commit-pill").getByText(/State:\s*approved/i)).toBeVisible();
 
-  // Open draft PR
+  // An unowned/anonymous E2E session must not borrow a server-wide GitHub PAT.
   await page.getByLabel(/Confirm opening draft PR on GitHub/i).check();
+  const prResponsePromise = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      response.url().includes("/api/v1/tasks/") &&
+      response.url().endsWith("/pull-request"),
+  );
   await page.getByRole("button", { name: "Open draft pull request" }).click();
-  await expect(page.getByRole("heading", { name: /Stage 7 · Pull Request #77/i })).toBeVisible();
-
-  // Sync PR outcome
-  await page.getByRole("button", { name: "Sync PR & CI status" }).click();
-  await expect(page.getByLabel("Submitted draft pull request").getByText(/merged/i).first()).toBeVisible();
+  const prResponse = await prResponsePromise;
+  assert.equal(prResponse.status(), 503);
+  const prError = (await prResponse.json()) as { detail?: string };
+  assert.match(prError.detail ?? "", /shared server token is not permitted/i);
 
   // Verify OperationsPanel renders Sandbox quota card & keyboard focus works
   await page.getByRole("button", { name: "Refresh metrics & jobs" }).click();
