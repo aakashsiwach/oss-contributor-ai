@@ -16,7 +16,7 @@ export default function GitHubConnectionStatus({
   const loginUrl = integration?.loginUrl;
   const isBusy = Boolean(integration?.isBusy);
 
-  if (auth.status === "connected" && auth.user) {
+  if ((auth.status === "connected" || auth.status === "pending_approval" || auth.status === "rejected") && auth.user) {
     const avatarUrl =
       auth.user.avatarUrl && isSafeHttpUrl(auth.user.avatarUrl) ? auth.user.avatarUrl : null;
     return (
