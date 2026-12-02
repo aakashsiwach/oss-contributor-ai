@@ -101,7 +101,51 @@ export default function WorkspaceShell() {
 
     const controller = new AbortController();
     void refreshSession(controller.signal);
-    return (
+    return () => controller.abort();
+  }, [refreshSession]);
+
+  const handleLogout = useCallback(async () => {
+    if (isLoggingOut) {
+      return;
+    }
+    setIsLoggingOut(true);
+    try {
+      await apiClient.logout();
+      setAuthState((prev) => ({
+        status: "disconnected",
+        user: null,
+        required: prev.required,
+        note: "Signed out.",
+      }));
+      setAuthEpoch((prev) => prev + 1);
+    } catch (err) {
+      setAuthErrorMessage(
+        err instanceof Error ? err.message : "Could not sign out cleanly. Please try again.",
+      );
+    } finally {
+      setIsLoggingOut(false);
+    }
+  }, [apiClient, isLoggingOut]);
+
+  const handleUnauthorized = useCallback(() => {
+    setAuthState((prev) => ({
+      status: prev.status === "disabled" ? "disabled" : "disconnected",
+      user: null,
+      required: true,
+      note: "Your session expired or sign-in is required.",
+    }));
+  }, []);
+
+  const authIntegration: GitHubAuthIntegration = {
+    state: authState,
+    loginUrl,
+    isBusy: isLoggingOut,
+    onDisconnect: () => {
+      void handleLogout();
+    },
+  };
+
+  return (
     <>
       <header className="topbar">
         <Link className="brand" href="/">
