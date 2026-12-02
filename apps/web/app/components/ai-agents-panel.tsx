@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 type Provider = "openrouter" | "ollama";
+type CatalogItem = { id: string; name: string; free?: boolean | null; context_length?: number | null };
 type ProviderStatus = {
   provider: Provider;
   configured: boolean;
@@ -22,7 +23,8 @@ export default function AIAgentsPanel() {
   const [apiKey, setApiKey] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [model, setModel] = useState("openai/gpt-4o-mini");
-  const [fallback, setFallback] = useState("qwen2.5-coder");
+  const [catalog, setCatalog] = useState<CatalogItem[]>([]);
+  const [catalogLoading, setCatalogLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
@@ -34,6 +36,22 @@ export default function AIAgentsPanel() {
   }, []);
 
   useEffect(() => { void load().catch((error: Error) => setMessage(error.message)); }, [load]);
+
+  useEffect(() => {
+    const configured = items.some(item => item.provider === provider && item.configured && item.enabled);
+    if (!configured) { setCatalog([]); return; }
+    let cancelled = false;
+    setCatalogLoading(true);
+    fetch("/api/v1/ai/providers/" + provider + "/models", { credentials: "include" })
+      .then(async response => {
+        if (!response.ok) throw new Error("Model catalog unavailable. Check the provider connection.");
+        return response.json() as Promise<{ items: CatalogItem[] }>;
+      })
+      .then(data => { if (!cancelled) setCatalog(data.items); })
+      .catch((error: Error) => { if (!cancelled) setMessage(error.message); })
+      .finally(() => { if (!cancelled) setCatalogLoading(false); });
+    return () => { cancelled = true; };
+  }, [items, provider]);
 
   async function saveAndValidate() {
     setBusy(true); setMessage("");
@@ -85,11 +103,14 @@ export default function AIAgentsPanel() {
         <div className="search-controls">
           {provider === "openrouter" ? <label className="control-group">API key <input type="password" autoComplete="new-password" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder="sk-or-…" /></label> :
             <label className="control-group">Ollama HTTPS URL <input value={baseUrl} onChange={e => setBaseUrl(e.target.value)} placeholder="https://ollama.example.com" /></label>}
-          <label className="control-group">Primary model <input value={model} onChange={e => setModel(e.target.value)} placeholder="provider/model-id" /></label>
-          <label className="control-group">Fallback preference <input value={fallback} onChange={e => setFallback(e.target.value)} /></label>
+          <label className="control-group">Primary model
+            {catalog.length ? <select value={model} onChange={e => setModel(e.target.value)}>
+              {catalog.map(item => <option key={item.id} value={item.id}>{item.name}{item.free === true ? " · free" : item.free === false ? " · paid" : ""}</option>)}
+            </select> : <input value={model} onChange={e => setModel(e.target.value)} placeholder="provider/model-id" />}
+          </label>
           <button className="search-button" type="button" disabled={busy || (provider === "openrouter" && !apiKey && !items.some(x => x.provider === provider && x.configured))} onClick={() => void saveAndValidate()}>{busy ? "Working…" : "Save & test connection"}</button>
         </div>
-        <p className="hint">Fallback is a preference preview in this UI; it is not active until server-side routing is configured. Model availability and pricing are provider-controlled.</p>
+        <p className="hint">The catalog is fetched from your connected provider. Free/paid labels appear only when the provider supplies pricing metadata. Enabled providers are used in the server fallback order.</p>
         {message ? <p role="status" className="hint">{message}</p> : null}
       </div>
       <div className="results-list">
