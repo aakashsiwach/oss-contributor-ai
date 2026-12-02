@@ -147,7 +147,7 @@ def load_user_model_targets(
                 base_url=safe_base_url,
                 model_name=row.selected_model,
                 timeout_seconds=timeout_seconds,
-                max_output_tokens=max_output_tokens
+                max_output_tokens=max_output_tokens,
             )
         else:
             continue
