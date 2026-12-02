@@ -18,6 +18,7 @@ from app.errors import MaxBodySizeMiddleware, UnhandledErrorMiddleware, database
 from app.github_client import build_timeout
 from app.rate_limit import RateLimitMiddleware
 from app.routes.auth import router as auth_router
+from app.routes.admin_access import router as admin_access_router
 from app.routes.contexts import router as contexts_router
 from app.routes.contributions import router as contributions_router
 from app.routes.connected_github import router as connected_github_router
@@ -104,6 +105,29 @@ def create_app() -> FastAPI:
     )
 
     @application.middleware("http")
+    async def portal_access_middleware(request: Request, call_next):
+        # Protect every application API when AUTH_REQUIRED is enabled. OAuth bootstrap,
+        # session introspection and health probes remain reachable for sign-in UX.
+        path = request.url.path
+        public_paths = {"/health", "/ready", "/api/v1/auth/config", "/api/v1/auth/me",
+                        "/api/v1/auth/github/login", "/api/v1/auth/github/callback",
+                        "/api/v1/auth/logout"}
+        if (settings.auth.auth_required and path.startswith("/api/v1/")
+                and path not in public_paths):
+            session_factory = getattr(request.app.state, "session_factory", None)
+            if session_factory is None:
+                return JSONResponse({"detail": "Authentication database unavailable."}, status_code=503)
+            from app.auth import SESSION_COOKIE, resolve_session_user
+            with session_factory() as db_session:
+                user = resolve_session_user(db_session, request.cookies.get(SESSION_COOKIE))
+                if user is None:
+                    return JSONResponse({"detail": "Authentication required."}, status_code=401)
+                if user.access_status != "approved":
+                    return JSONResponse({"detail": "Portal access is pending owner approval." if user.access_status == "pending" else "Portal access was not approved."},
+                                        status_code=403)
+        return await call_next(request)
+
+    @application.middleware("http")
     async def request_logging_middleware(request: Request, call_next):  # type: ignore[no-untyped-def]
         request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
         started = time.perf_counter()
@@ -123,6 +147,7 @@ def create_app() -> FastAPI:
     application.add_exception_handler(SQLAlchemyError, database_error_handler)
 
     application.include_router(auth_router)
+    application.include_router(admin_access_router)
     application.include_router(github_router)
     application.include_router(connected_github_router)
     application.include_router(opportunities_router)
