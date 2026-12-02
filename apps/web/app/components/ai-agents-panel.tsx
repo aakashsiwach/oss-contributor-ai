@@ -40,6 +40,15 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
   useEffect(() => { void load().catch((error: Error) => setMessage(error.message)); }, [load]);
 
   useEffect(() => {
+    const current = items.find(item => item.provider === provider);
+    if (current) {
+      setModel(current.selected_model);
+      setPriority(current.priority);
+      setBaseUrl(current.base_url || "");
+    }
+  }, [items, provider]);
+
+  useEffect(() => {
     const configured = items.some(item => item.provider === provider && item.configured && item.enabled);
     if (!configured) { setCatalog([]); return; }
     let cancelled = false;
@@ -82,6 +91,31 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
     } finally { setBusy(false); }
   }
 
+  async function setProviderEnabled(item: ProviderStatus, enabled: boolean) {
+    setBusy(true);
+    try {
+      const response = await fetch(apiBaseUrl + "/api/v1/ai/providers/" + item.provider, {
+        method: "PUT",
+        credentials: "include",
+        headers: { ...csrf, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          provider: item.provider,
+          base_url: item.base_url || undefined,
+          selected_model: item.selected_model,
+          priority: item.priority,
+          enabled,
+        }),
+      });
+      if (!response.ok) throw new Error("Could not update provider state.");
+      await load();
+      setMessage(`${item.provider} connection ${enabled ? "enabled" : "disabled"}.`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Provider update failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function remove(target: Provider) {
     setBusy(true);
     try {
@@ -121,12 +155,14 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
           </label>
           <button className="search-button" type="button" disabled={busy || (provider === "openrouter" && !apiKey && !items.some(x => x.provider === provider && x.configured))} onClick={() => void saveAndValidate()}>{busy ? "Working…" : "Save & test connection"}</button>
         </div>
+        {catalogLoading ? <p role="status" className="hint">Loading available models…</p> : null}
         <p className="hint">The catalog is fetched from your connected provider. Free/paid labels appear only when the provider supplies pricing metadata. Enabled providers are used in the server fallback order.</p>
         {message ? <p role="status" className="hint">{message}</p> : null}
       </div>
       <div className="results-list">
         {items.map(item => <article className="result-card" key={item.provider}>
           <div className="result-title"><div><strong>{item.provider}</strong><p>{item.selected_model} · {item.enabled ? "Enabled" : "Disabled"} · Priority {item.priority} · {item.last_validation_status}</p></div>
+            <button className="remove-button" type="button" disabled={busy} onClick={() => void setProviderEnabled(item, !item.enabled)}>{item.enabled ? "Disable" : "Enable"}</button>
             <button className="remove-button" type="button" disabled={busy} onClick={() => void remove(item.provider)}>Disconnect</button></div>
           {item.key_hint ? <p>Key ending in ••••{item.key_hint}</p> : null}
           {item.base_url ? <p>{item.base_url}</p> : null}
