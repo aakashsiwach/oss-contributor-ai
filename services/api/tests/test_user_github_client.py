@@ -8,6 +8,7 @@ from fastapi import HTTPException
 
 from app import user_github_client
 from app.models import User
+from app.routes.github import get_github_client
 
 
 class FakeSession:
@@ -67,3 +68,10 @@ def test_anonymous_owner_cannot_create_a_github_client() -> None:
         user_github_client.get_user_github_client(make_request(), FakeSession({}), None)
 
     assert exc.value.status_code == 401
+
+
+
+def test_public_discovery_client_never_uses_global_github_token() -> None:
+    client = get_github_client(make_request())
+
+    assert client._token == ""
