@@ -9,13 +9,14 @@ from sqlalchemy.orm import Session
 from app import job_queue, worker
 from app.auth import OpportunityOwner, auth_common_responses, get_opportunity_owner, get_settings
 from app.db import get_db_session
+from app.routes.github import get_github_client
+from app.github_client import GitHubClient
 from app.schemas import (
     BackgroundJobCreate,
     BackgroundJobListResponse,
     BackgroundJobResponse,
     ErrorResponse,
 )
-from app.user_github_client import get_user_github_client
 
 router = APIRouter(prefix="/api/v1/jobs", tags=["jobs"])
 
@@ -76,10 +77,10 @@ async def run_next_job(
     session: DbSession,
     owner: Owner,
     request: Request,
+    client: Annotated[GitHubClient, Depends(get_github_client)],
 ) -> BackgroundJobResponse | None:
     """Process one queued job immediately (handy for single-instance runs without separate worker)."""
     settings = get_settings(request)
-    client = get_user_github_client(request, session, owner.user_id)
     ran = await worker.run_worker_once(
         session=session,
         settings=settings,
