@@ -11,6 +11,7 @@ import {
   type GitHubAuthState,
 } from "../lib/auth";
 import GitHubConnectionStatus from "./github-connection-status";
+import ConnectedGitHubRepositories from "./connected-github-repositories";
 
 export default function WorkspaceShell() {
   const apiClient = useMemo(() => createApiClient(), []);
@@ -181,6 +182,7 @@ export default function WorkspaceShell() {
           </a>
         </div>
       </section>
+      {authState.status === "connected" ? <ConnectedGitHubRepositories /> : null}
       <DiscoveryDashboard
         apiClientOverride={apiClient}
         authState={authState}
