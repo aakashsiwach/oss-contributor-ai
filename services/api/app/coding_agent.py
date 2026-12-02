@@ -160,6 +160,7 @@ class HttpSandboxCodingAgent:
 
     async def collect_result(self, run_id: str) -> AgentPatchResult:
         data = await self._client.request("GET", f"/api/v1/sandbox/agent-runs/{run_id}/result")
+        model_latency_seconds = ((route.latency_ms + 999) // 1000) if route else 0
         events = [
             AgentEvent(
                 kind=str(ev.get("kind", "log")),
@@ -280,7 +281,7 @@ class VercelSandboxCodingAgent:
             diff_text=diff_text,
             events=events,
             used_tokens=used_tokens,
-            used_seconds=int(usage.get("wall_seconds") or 1),
+            used_seconds=int(usage.get("wall_seconds") or 1) + model_latency_seconds,
             used_cost_usd=used_cost,
         )
         return AgentRunStatus(
