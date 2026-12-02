@@ -1,0 +1,181 @@
+"""Stage 8 PostgreSQL-backed durable job queue & cooperative cancellation (ADR-0005)."""
+
+import uuid
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.auth import owned_by
+from app.models import BackgroundJob
+
+
+class JobStateError(Exception):
+    """Raised when cancelling or running a job in an invalid state."""
+
+
+def enqueue_job(
+    session: Session,
+    *,
+    owner_id: uuid.UUID | None,
+    job_type: str,
+    payload: dict[str, Any] | None = None,
+    idempotency_key: str | None = None,
+    max_attempts: int = 3,
+) -> tuple[BackgroundJob, bool]:
+    """Enqueue a job idempotently; returns ``(job, created)``."""
+    if idempotency_key:
+        existing = session.scalars(
+            select(BackgroundJob).where(
+                BackgroundJob.idempotency_key == idempotency_key,
+                owned_by(BackgroundJob, owner_id),
+            )
+        ).one_or_none()
+        if existing is not None:
+            return existing, False
+
+    job = BackgroundJob(
+        user_id=owner_id,
+        job_type=job_type,
+        idempotency_key=idempotency_key,
+        status="queued",
+        payload=payload or {},
+        max_attempts=max_attempts,
+    )
+    session.add(job)
+    session.commit()
+    session.refresh(job)
+    return job, True
+
+
+def list_jobs(
+    session: Session,
+    *,
+    owner_id: uuid.UUID | None = None,
+    page: int = 1,
+    per_page: int = 20,
+) -> tuple[int, list[BackgroundJob]]:
+    filters = [owned_by(BackgroundJob, owner_id)]
+    total = session.scalar(select(func.count()).select_from(BackgroundJob).where(*filters))
+    statement = (
+        select(BackgroundJob)
+        .where(*filters)
+        .order_by(BackgroundJob.created_at.desc(), BackgroundJob.id.desc())
+        .limit(per_page)
+        .offset((page - 1) * per_page)
+    )
+    return int(total or 0), list(session.scalars(statement))
+
+
+def get_job(
+    session: Session,
+    job_id: uuid.UUID,
+    *,
+    owner_id: uuid.UUID | None = None,
+) -> BackgroundJob | None:
+    return session.scalars(
+        select(BackgroundJob).where(
+            BackgroundJob.id == job_id,
+            owned_by(BackgroundJob, owner_id),
+        )
+    ).one_or_none()
+
+
+def claim_next_job(
+    session: Session,
+    *,
+    worker_id: str,
+    lease_seconds: int = 120,
+    owner_id: uuid.UUID | None = None,
+    filter_owner: bool = False,
+) -> BackgroundJob | None:
+    """Claim one eligible queued job (uses SKIP LOCKED when running on PostgreSQL)."""
+    now = datetime.now(UTC)
+    filters = [
+        BackgroundJob.status == "queued",
+        BackgroundJob.cancel_requested.is_(False),
+        BackgroundJob.run_after <= now,
+    ]
+    if filter_owner:
+        filters.append(owned_by(BackgroundJob, owner_id))
+    stmt = (
+        select(BackgroundJob)
+        .where(*filters)
+        .order_by(BackgroundJob.run_after.asc(), BackgroundJob.created_at.asc())
+        .limit(1)
+    )
+    if session.bind is not None and session.bind.dialect.name == "postgresql":
+        stmt = stmt.with_for_update(skip_locked=True)
+
+    job = session.scalars(stmt).first()
+    if job is None:
+        return None
+
+    job.status = "running"
+    job.attempts += 1
+    job.worker_id = worker_id
+    job.leased_until = now + timedelta(seconds=lease_seconds)
+    session.commit()
+    session.refresh(job)
+    return job
+
+
+def mark_job_succeeded(
+    session: Session,
+    job: BackgroundJob,
+    *,
+    result: dict[str, Any],
+) -> BackgroundJob:
+    job.status = "cancelled" if job.cancel_requested else "succeeded"
+    job.result = result
+    job.error_detail = None
+    job.leased_until = None
+    job.completed_at = datetime.now(UTC)
+    session.commit()
+    session.refresh(job)
+    return job
+
+
+def mark_job_failed(
+    session: Session,
+    job: BackgroundJob,
+    *,
+    error_detail: str,
+) -> BackgroundJob:
+    now = datetime.now(UTC)
+    job.error_detail = error_detail[:2000]
+    job.leased_until = None
+    if job.cancel_requested:
+        job.status = "cancelled"
+        job.completed_at = now
+    elif job.attempts >= job.max_attempts:
+        job.status = "dead_letter"
+        job.completed_at = now
+    else:
+        backoff_seconds = min(300, 15 * (2 ** max(job.attempts - 1, 0)))
+        job.status = "queued"
+        job.run_after = now + timedelta(seconds=backoff_seconds)
+    session.commit()
+    session.refresh(job)
+    return job
+
+
+def cancel_job(
+    session: Session,
+    *,
+    job_id: uuid.UUID,
+    owner_id: uuid.UUID | None = None,
+) -> BackgroundJob | None:
+    job = get_job(session, job_id, owner_id=owner_id)
+    if job is None:
+        return None
+    if job.status in {"succeeded", "cancelled", "dead_letter"}:
+        raise JobStateError(f"Job is already terminal (status: '{job.status}').")
+    job.cancel_requested = True
+    if job.status == "queued":
+        job.status = "cancelled"
+        job.completed_at = datetime.now(UTC)
+    session.commit()
+    session.refresh(job)
+    return job

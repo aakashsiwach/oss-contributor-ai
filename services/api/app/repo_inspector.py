@@ -17,6 +17,7 @@ import httpx
 from app.github_client import GitHubClient
 from app.osv_client import query_osv_vulnerabilities
 from app.schemas import (
+    AnalysisFinding,
     DependencyItem,
     DependencyVulnerability,
     DetectedStack,
@@ -520,18 +521,25 @@ async def inspect_repository(
                 dependencies,
             )
 
+    workflow_texts: dict[str, str] = {}
     for workflow_path in workflows[:2]:
         if fetched_count >= MAX_FILES_TO_FETCH:
             break
         file_result = await client.get_file_content(owner, repo, workflow_path, ref=commit_sha)
         fetched_count += 1
         if file_result is not None:
+            workflow_texts[workflow_path] = file_result[0]
             _extract_workflow_hints(file_result[0], test_commands, lint_commands)
 
     trimmed_deps = dependencies[:MAX_DEPENDENCIES_EXTRACTED]
     osv_status, vulnerabilities = await query_osv_vulnerabilities(
         trimmed_deps,
         http_client=osv_http_client,
+    )
+    analysis_findings = _build_static_findings(
+        workflow_texts=workflow_texts,
+        dependencies=trimmed_deps,
+        project_docs=project_docs,
     )
 
     return {
@@ -561,7 +569,103 @@ async def inspect_repository(
         "project_docs": project_docs,
         "dependencies": trimmed_deps,
         "vulnerabilities": vulnerabilities,
+        "analysis_findings": analysis_findings,
     }
+
+
+def _build_static_findings(
+    *,
+    workflow_texts: dict[str, str],
+    dependencies: list[DependencyItem],
+    project_docs: list[UntrustedDocument],
+) -> list[AnalysisFinding]:
+    """Produce deduplicated, unconfirmed static leads from fetched manifests, CI, and docs."""
+    caveat = (
+        "Static pattern lead from read-only repository artifacts; treat as an investigation "
+        "signal until confirmed in an isolated Stage 5 sandbox."
+    )
+    findings: list[AnalysisFinding] = []
+    seen: set[tuple[str, str, int]] = set()
+
+    def add(finding: AnalysisFinding) -> None:
+        key = (finding.rule_id, finding.file_path, finding.line_number)
+        if key not in seen:
+            seen.add(key)
+            findings.append(finding)
+
+    for wf_path, content in workflow_texts.items():
+        for line_no, line in enumerate(content.splitlines(), 1):
+            lower = line.lower()
+            if "pull_request_target" in lower:
+                add(
+                    AnalysisFinding(
+                        rule_id="ci.pull_request_target",
+                        category="ci_security",
+                        severity="high",
+                        confidence="medium",
+                        file_path=wf_path,
+                        line_number=line_no,
+                        evidence=line.strip()[:160],
+                        remediation="Verify fork PR checkout never runs untrusted code with repository write secrets.",
+                        caveat=caveat,
+                    )
+                )
+            elif (
+                "uses:" in lower
+                and "@sha" not in lower
+                and any(tag in lower for tag in ("@main", "@master", "@v1", "@v2", "@v3", "@v4"))
+            ):
+                add(
+                    AnalysisFinding(
+                        rule_id="ci.unpinned_action_ref",
+                        category="supply_chain",
+                        severity="medium",
+                        confidence="medium",
+                        file_path=wf_path,
+                        line_number=line_no,
+                        evidence=line.strip()[:160],
+                        remediation="Pin third-party GitHub Actions by full commit SHA rather than mutable branch/tag.",
+                        caveat=caveat,
+                    )
+                )
+
+    unpinned_manifests = sorted({dep.manifest_path for dep in dependencies if not dep.pinned})
+    for manifest_path in unpinned_manifests[:5]:
+        add(
+            AnalysisFinding(
+                rule_id="deps.unpinned_specifier",
+                category="supply_chain",
+                severity="low",
+                confidence="high",
+                file_path=manifest_path,
+                line_number=1,
+                evidence="Manifest declares unpinned version ranges (OSV matching is partial).",
+                remediation="Inspect lockfiles inside isolated Stage 5 sandbox for exact resolved versions.",
+                caveat=caveat,
+            )
+        )
+
+    injection_rx = re.compile(
+        r"ignore previous instructions|bypass policy|exfiltrate|rm -rf", re.IGNORECASE
+    )
+    for doc in project_docs:
+        for line_no, line in enumerate(doc.content.splitlines(), 1):
+            if injection_rx.search(line):
+                add(
+                    AnalysisFinding(
+                        rule_id="docs.suspicious_directive",
+                        category="untrusted_content",
+                        severity="high",
+                        confidence="low",
+                        file_path=doc.path,
+                        line_number=line_no,
+                        evidence=line.strip()[:160],
+                        remediation="Treat external instructions strictly as untrusted data; keep server scope controls active.",
+                        caveat=caveat,
+                    )
+                )
+
+    return findings[:25]
 
 
 def serialize_vulnerabilities(vulns: list[DependencyVulnerability]) -> list[dict[str, Any]]:

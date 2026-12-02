@@ -138,7 +138,7 @@ Automatically qualifies the query with `is:issue is:open` unless already present
 
 ## 4. Saved Opportunities
 
-Persisted in PostgreSQL (`DATABASE_URL`). If `DATABASE_URL` is not set, these endpoints return `503` and discovery keeps working. Saved opportunities are not yet scoped to a user. Per-user ownership arrives with GitHub OAuth (see `docs/AUTH_ASSESSMENT.md`).
+Persisted in PostgreSQL (`DATABASE_URL`). If `DATABASE_URL` is not set, these endpoints return `503` and discovery keeps working. When `AUTH_REQUIRED=true`, records are strictly scoped per authenticated `user_id` (`C-AUTH-1`, §7); when `AUTH_REQUIRED=false` (default local mode), records form one shared workspace list.
 
 ### Opportunity object
 
@@ -331,8 +331,9 @@ Stage 4 bounded contribution task persistence (`contribution_tasks`, `task_audit
 - `GET /api/v1/tasks/{task_id}` → `200 OK` (`TaskDetailResponse`) or `404`.
 - `POST /api/v1/tasks/{task_id}/plan` — Re-qualifies target issue via GitHub REST, validates command/path policies, distinguishes `confirmed_facts` vs `assumptions`, and transitions to `"awaiting_execution"` or `"rejected"` (`409` on invalid transition).
 - `POST /api/v1/tasks/{task_id}/execute` — Body: `{ "agent"?: "mini-swe-agent" | "openhands" }`. Fails closed with `503` if `SANDBOX_RUNNER_URL` is unset (never runs repo code on API host). Delegates to `CodingAgent` in isolated sandbox, enforces token/time budget + `ScopeViolationError` checks on changed files, stores SHA-256 `patch_metadata`, and transitions to `"validating"`.
-- `POST /api/v1/tasks/{task_id}/retry` — Increments `retry_count` (enforcing `budget.max_retries`, `409` at cap) and transitions retryable `"failed"`/`"revision_requested"` tasks back to `"planning"`.
+- `POST /api/v1/tasks/{task_id}/retry` — Increments `retry_count` (enforcing `budget.max_retries`, `409` at cap) and transitions retryable `"failed"`/`"revision_requested"` tasks back to `"awaiting_execution"` (when a plan already exists) or `"created"` (when planning failed before generating a plan).
 - `POST /api/v1/tasks/{task_id}/cancel` → Cancels active sandbox run (if running) and transitions task to `"cancelled"` (`409` if already terminal).
+- `DELETE /api/v1/tasks/{task_id}` → Removes terminal or non-executing task records for Stage 9 data-retention cleanup (`409` if currently `planning`, `executing`, or `validating`).
 
 ---
 
@@ -343,6 +344,30 @@ Persisted disposable sandbox workspace tracking (`sandbox_workspaces`, migration
 - `POST /api/v1/tasks/{task_id}/validate` — Runs static diff secret scanner, patch quality/scope checks, and isolated sandbox command execution (`SANDBOX_RUNNER_URL`, failing closed `503` if unset). Destroys workspace cleanly (`cleanup_verified`) and transitions to `"awaiting_review"` or `"revision_requested"`.
 - `GET /api/v1/sandbox/workspaces` / `GET /api/v1/sandbox/workspaces/{workspace_id}` — Scoped workspace lifecycle, logs, and resource usage records.
 - `POST /api/v1/sandbox/workspaces/{workspace_id}/destroy` — Idempotent workspace destruction & cleanup verification.
+
+---
+
+## 10. Stage 6 Human Review & Explicit Approval (`/api/v1/tasks/{task_id}/approve`, `/reject`, `/revise`)
+
+- `GET /api/v1/tasks/{task_id}/approvals` → Immutable approval/rejection/revision audit history (`task_approvals`, migration `0006`).
+- `POST /api/v1/tasks/{task_id}/approve` — Requires `awaiting_review` state, exact matching `patch_sha256` (`409` on mismatch), and passed Stage 5 validation (or `waive_validation=true` with non-empty `waiver_reason`; secret/scope findings cannot be waived, `422`). Transitions task to `"approved"`.
+- `POST /api/v1/tasks/{task_id}/revise` / `POST /api/v1/tasks/{task_id}/reject` — Requires non-empty `comment` and transitions `"awaiting_review"`/`"approved"` tasks to `"revision_requested"` or `"rejected"`.
+
+---
+
+## 11. Stage 7 Auditable Draft Pull Requests (`/api/v1/tasks/{task_id}/pull-request`, `/api/v1/pull-requests`)
+
+- `POST /api/v1/tasks/{task_id}/pull-request` — Single audited write gateway (`github_pr_service.py`). Re-verifies `"approved"` task state and matching `TaskApproval.patch_sha256` immediately before writing (`409` otherwise), prevents duplicate PRs (`409` with `existing_id`), creates fork/branch/commit and **draft** PR (`draft=true`), never auto-merges, and transitions task to `"completed"`.
+- `GET /api/v1/pull-requests` — Scoped list of contribution PRs (`pull_requests`, migration `0006`).
+- `POST /api/v1/pull-requests/{pr_id}/sync` — Synchronizes PR state (`open`/`merged`/`closed`) and CI commit status via GitHub REST API.
+
+---
+
+## 12. Stages 8 & 9 Preferences, ADR-0005 Job Queue & Metrics (`/api/v1/preferences`, `/api/v1/jobs`, `/api/v1/metrics`)
+
+- `GET` / `PUT /api/v1/preferences` — Per-user preferred languages, topics, excluded repositories, `daily_task_limit` (`429` enforcement), default token/timeout budgets, `schedule_enabled`/`schedule_cron`, and `retention_days`.
+- `GET` / `POST /api/v1/jobs`, `POST /api/v1/jobs/run-next`, `POST /api/v1/jobs/{job_id}/cancel` — PostgreSQL-backed durable queue (`background_jobs`, migration `0006`, `FOR UPDATE SKIP LOCKED` on PostgreSQL) supporting idempotency keys, capped backoff retries, dead-lettering, and `scheduled_discovery`, `pr_status_sync`, and `retention_cleanup` jobs (worker CLI: `python -m app.worker`).
+- `GET /api/v1/metrics` — Scoped task completion, validation pass, PR merge/close, token, runtime, and cost totals.
 
 ---
 

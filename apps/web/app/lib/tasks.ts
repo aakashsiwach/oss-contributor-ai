@@ -132,8 +132,97 @@ export type ContributionTask = {
   updated_at: string;
 };
 
+export type TaskApproval = {
+  id: string;
+  task_id: string;
+  decision: "approved" | "rejected" | "revision_requested";
+  patch_sha256: string | null;
+  validation_waived: boolean;
+  waiver_reason: string | null;
+  comment: string;
+  actor: string;
+  created_at: string;
+};
+
+export type ContributionPullRequest = {
+  id: string;
+  task_id: string;
+  approval_id: string;
+  repository_full_name: string;
+  fork_full_name: string;
+  branch_name: string;
+  pr_number: number;
+  pr_url: string;
+  title: string;
+  body: string;
+  patch_sha256: string;
+  draft: boolean;
+  pr_state: "open" | "closed" | "merged";
+  ci_status: "pending" | "success" | "failure" | "unknown";
+  maintainer_outcome: "pending" | "changes_requested" | "approved" | "merged" | "closed";
+  last_synced_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export type TaskDetail = ContributionTask & {
   audit_events: TaskAuditEvent[];
+  approvals?: TaskApproval[];
+  pull_request?: ContributionPullRequest | null;
+};
+
+export type UserPreferences = {
+  id: string;
+  preferred_languages: string[];
+  preferred_topics: string[];
+  excluded_repositories: string[];
+  daily_task_limit: number;
+  default_max_tokens: number;
+  default_max_wall_seconds: number;
+  schedule_enabled: boolean;
+  schedule_cron: string;
+  retention_days: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type UserPreferenceUpdatePayload = Omit<UserPreferences, "id" | "created_at" | "updated_at">;
+
+export type BackgroundJob = {
+  id: string;
+  job_type: "scheduled_discovery" | "pr_status_sync" | "retention_cleanup";
+  idempotency_key: string | null;
+  status: "queued" | "running" | "succeeded" | "failed" | "cancelled" | "dead_letter";
+  payload: Record<string, unknown>;
+  result: Record<string, unknown> | null;
+  error_detail: string | null;
+  attempts: number;
+  max_attempts: number;
+  cancel_requested: boolean;
+  run_after: string;
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
+};
+
+export type BackgroundJobListResponse = {
+  total_count: number;
+  page: number;
+  per_page: number;
+  items: BackgroundJob[];
+};
+
+export type MetricsSummary = {
+  total_tasks: number;
+  completed_tasks: number;
+  failed_tasks: number;
+  validation_passed_tasks: number;
+  total_pull_requests: number;
+  merged_pull_requests: number;
+  closed_pull_requests: number;
+  total_tokens_used: number;
+  total_wall_seconds: number;
+  total_cost_usd: number;
 };
 
 export type TaskListResponse = {
@@ -313,7 +402,14 @@ export function normalizeTaskDetail(raw: unknown): TaskDetail {
           : {},
       created_at: asNonEmptyString(ev.created_at) ?? base.created_at,
     }));
-  return { ...base, audit_events };
+  const approvals: TaskApproval[] = Array.isArray(item.approvals)
+    ? (item.approvals as TaskApproval[])
+    : [];
+  const pull_request =
+    item.pull_request && typeof item.pull_request === "object"
+      ? (item.pull_request as ContributionPullRequest)
+      : null;
+  return { ...base, audit_events, approvals, pull_request };
 }
 
 export function normalizeTaskList(raw: unknown): TaskListResponse {

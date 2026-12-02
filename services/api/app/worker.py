@@ -1,0 +1,182 @@
+"""Stage 8 background worker loop & job handlers (ADR-0005 PostgreSQL job queue)."""
+
+import asyncio
+import logging
+import socket
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from app import github_pr_service, preferences_store
+from app.auth import owned_by
+from app.config import Settings, load_settings
+from app.db import create_db_engine, create_session_factory
+from app.github_client import GitHubAPIError, GitHubClient
+from app.job_queue import claim_next_job, mark_job_failed, mark_job_succeeded
+from app.models import BackgroundJob, ContributionPullRequest, ContributionTask, RepoContext
+from app.search_filters import build_issue_query
+from app.task_lifecycle import TERMINAL_STATES
+
+logger = logging.getLogger(__name__)
+
+
+async def execute_claimed_job(
+    session: Session,
+    job: BackgroundJob,
+    *,
+    settings: Settings,
+    github_client: GitHubClient,
+) -> BackgroundJob:
+    """Execute one claimed job and record structured result or backoff failure."""
+    try:
+        if job.job_type == "scheduled_discovery":
+            result = await _run_scheduled_discovery(session, job, github_client=github_client)
+        elif job.job_type == "pr_status_sync":
+            result = await _run_pr_status_sync(session, job, github_client=github_client)
+        elif job.job_type == "retention_cleanup":
+            result = _run_retention_cleanup(session, job)
+        else:
+            raise ValueError(f"Unsupported background job type '{job.job_type}'.")
+    except (GitHubAPIError, ValueError) as exc:
+        logger.warning("Background job %s (%s) failed: %s", job.id, job.job_type, exc)
+        return mark_job_failed(session, job, error_detail=str(exc))
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Unexpected error in background job %s: %s", job.id, type(exc).__name__)
+        return mark_job_failed(session, job, error_detail=f"{type(exc).__name__}: failed")
+
+    return mark_job_succeeded(session, job, result=result)
+
+
+async def _run_scheduled_discovery(
+    session: Session,
+    job: BackgroundJob,
+    *,
+    github_client: GitHubClient,
+) -> dict[str, Any]:
+    pref = preferences_store.get_or_create_preferences(session, owner_id=job.user_id)
+    language = (
+        str(job.payload.get("language") or "")
+        or (pref.preferred_languages[0] if pref.preferred_languages else "")
+    ) or None
+    query = str(job.payload.get("query") or "good first issue").strip() or "good first issue"
+    built = build_issue_query(query, language=language, no_assignee=True)
+    res = await github_client.search_issues(built, per_page=10, page=1)
+    excluded = {r.lower() for r in pref.excluded_repositories}
+    filtered = [
+        item.model_dump(mode="json")
+        for item in res.items
+        if item.html_url.lower().split("/issues/")[0].removeprefix("https://github.com/")
+        not in excluded
+    ]
+    return {
+        "query": built,
+        "matched_count": len(filtered),
+        "excluded_skipped": len(res.items) - len(filtered),
+        "sample_urls": [item["html_url"] for item in filtered[:5]],
+    }
+
+
+async def _run_pr_status_sync(
+    session: Session,
+    job: BackgroundJob,
+    *,
+    github_client: GitHubClient,
+) -> dict[str, Any]:
+    prs = list(
+        session.scalars(
+            select(ContributionPullRequest).where(
+                owned_by(ContributionPullRequest, job.user_id),
+                ContributionPullRequest.pr_state == "open",
+            )
+        )
+    )
+    synced = 0
+    for pr in prs:
+        if job.cancel_requested:
+            break
+        await github_pr_service.sync_pull_request_status(
+            session,
+            pr_record=pr,
+            task=None,
+            owner_id=job.user_id,
+            client=github_client,
+        )
+        synced += 1
+    return {"synced_count": synced}
+
+
+def _run_retention_cleanup(session: Session, job: BackgroundJob) -> dict[str, Any]:
+    pref = preferences_store.get_or_create_preferences(session, owner_id=job.user_id)
+    cutoff = datetime.now(UTC) - timedelta(days=pref.retention_days)
+    deleted_tasks = (
+        session.execute(
+            delete(ContributionTask).where(
+                owned_by(ContributionTask, job.user_id),
+                ContributionTask.state.in_(list(TERMINAL_STATES)),
+                ContributionTask.updated_at < cutoff,
+            )
+        ).rowcount
+        or 0
+    )
+    deleted_contexts = (
+        session.execute(
+            delete(RepoContext).where(
+                owned_by(RepoContext, job.user_id),
+                RepoContext.updated_at < cutoff,
+            )
+        ).rowcount
+        or 0
+    )
+    session.commit()
+    return {
+        "retention_days": pref.retention_days,
+        "deleted_tasks": int(deleted_tasks),
+        "deleted_contexts": int(deleted_contexts),
+    }
+
+
+async def run_worker_once(
+    *,
+    session: Session,
+    settings: Settings,
+    github_client: GitHubClient,
+    worker_id: str | None = None,
+    owner_id: Any = None,
+    filter_owner: bool = False,
+) -> BackgroundJob | None:
+    wid = worker_id or f"worker-{socket.gethostname()}"
+    job = claim_next_job(
+        session,
+        worker_id=wid,
+        owner_id=owner_id,
+        filter_owner=filter_owner,
+    )
+    if job is None:
+        return None
+    return await execute_claimed_job(session, job, settings=settings, github_client=github_client)
+
+
+async def worker_loop(poll_interval: float = 5.0) -> None:  # pragma: no cover
+    settings = load_settings()
+    if not settings.database_url:
+        raise RuntimeError("DATABASE_URL must be configured to run the Stage 8 background worker.")
+    engine = create_db_engine(settings.database_url)
+    session_factory = create_session_factory(engine)
+    client = GitHubClient()
+    try:
+        while True:
+            with session_factory() as session:
+                ran = await run_worker_once(
+                    session=session, settings=settings, github_client=client
+                )
+            if ran is None:
+                await asyncio.sleep(poll_interval)
+    finally:
+        engine.dispose()
+
+
+if __name__ == "__main__":  # pragma: no cover
+    logging.basicConfig(level=logging.INFO)
+    asyncio.run(worker_loop())

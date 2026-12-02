@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from sqlalchemy import (
     JSON,
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -11,9 +12,12 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
     Uuid,
+    false,
     func,
     text,
+    true,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -219,6 +223,11 @@ class RepoContext(Base):
         default=list,
         server_default=text("'[]'"),
     )
+    analysis_findings: Mapped[list[dict]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"),
+        default=list,
+        server_default=text("'[]'"),
+    )
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = _updated_at()
 
@@ -347,3 +356,153 @@ class SandboxWorkspace(Base):
     destroyed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = _updated_at()
+
+
+class TaskApproval(Base):
+    """Immutable Stage 6 human approval/rejection/revision decision bound to a patch SHA-256."""
+
+    __tablename__ = "task_approvals"
+    __table_args__ = (
+        CheckConstraint(
+            "decision IN ('approved', 'rejected', 'revision_requested')",
+            name="approval_decision",
+        ),
+        Index(None, "task_id"),
+        Index(None, "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    task_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("contribution_tasks.id", ondelete="CASCADE")
+    )
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    decision: Mapped[str] = mapped_column(String(32))
+    patch_sha256: Mapped[str | None] = mapped_column(String(64))
+    validation_waived: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    waiver_reason: Mapped[str | None] = mapped_column(Text)
+    comment: Mapped[str] = mapped_column(Text, default="", server_default="")
+    actor: Mapped[str] = mapped_column(String(120))
+    created_at: Mapped[datetime] = _created_at()
+
+
+class ContributionPullRequest(Base):
+    """Stage 7 draft PR created exclusively after an explicit patch-hash-bound approval."""
+
+    __tablename__ = "pull_requests"
+    __table_args__ = (
+        UniqueConstraint("task_id", name="uq_pull_requests_task_id"),
+        Index(None, "user_id"),
+        Index(None, "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    task_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("contribution_tasks.id", ondelete="CASCADE")
+    )
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=True
+    )
+    approval_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("task_approvals.id", ondelete="RESTRICT")
+    )
+    repository_full_name: Mapped[str] = mapped_column(String(150))
+    fork_full_name: Mapped[str] = mapped_column(String(150))
+    branch_name: Mapped[str] = mapped_column(String(150))
+    pr_number: Mapped[int] = mapped_column(Integer)
+    pr_url: Mapped[str] = mapped_column(String(500))
+    title: Mapped[str] = mapped_column(String(500))
+    body: Mapped[str] = mapped_column(Text)
+    patch_sha256: Mapped[str] = mapped_column(String(64))
+    draft: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    pr_state: Mapped[str] = mapped_column(String(32), default="open", server_default="open")
+    ci_status: Mapped[str] = mapped_column(String(32), default="pending", server_default="pending")
+    maintainer_outcome: Mapped[str] = mapped_column(
+        String(32), default="pending", server_default="pending"
+    )
+    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _updated_at()
+
+
+class UserPreference(Base):
+    """Stage 8 user preferences, exclusions, budgets, quotas, and scheduling config."""
+
+    __tablename__ = "user_preferences"
+    __table_args__ = (Index(None, "user_id", unique=True),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=True
+    )
+    preferred_languages: Mapped[list[str]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"),
+        default=list,
+        server_default=text("'[]'"),
+    )
+    preferred_topics: Mapped[list[str]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"),
+        default=list,
+        server_default=text("'[]'"),
+    )
+    excluded_repositories: Mapped[list[str]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"),
+        default=list,
+        server_default=text("'[]'"),
+    )
+    daily_task_limit: Mapped[int] = mapped_column(Integer, default=5, server_default="5")
+    default_max_tokens: Mapped[int] = mapped_column(Integer, default=40000, server_default="40000")
+    default_max_wall_seconds: Mapped[int] = mapped_column(
+        Integer, default=600, server_default="600"
+    )
+    schedule_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    schedule_cron: Mapped[str] = mapped_column(
+        String(64), default="0 9 * * *", server_default="0 9 * * *"
+    )
+    retention_days: Mapped[int] = mapped_column(Integer, default=90, server_default="90")
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _updated_at()
+
+
+class BackgroundJob(Base):
+    """Stage 8 PostgreSQL-backed durable job queue (ADR-0005)."""
+
+    __tablename__ = "background_jobs"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('queued', 'running', 'succeeded', 'failed', 'cancelled', 'dead_letter')",
+            name="job_status",
+        ),
+        UniqueConstraint("idempotency_key", name="uq_background_jobs_idempotency_key"),
+        Index(None, "user_id"),
+        Index(None, "status", "run_after"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=True
+    )
+    job_type: Mapped[str] = mapped_column(String(64))
+    idempotency_key: Mapped[str | None] = mapped_column(String(160))
+    status: Mapped[str] = mapped_column(String(32), default="queued", server_default="queued")
+    payload: Mapped[dict] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"),
+        default=dict,
+        server_default=text("'{}'"),
+    )
+    result: Mapped[dict | None] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), nullable=True
+    )
+    error_detail: Mapped[str | None] = mapped_column(Text)
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    max_attempts: Mapped[int] = mapped_column(Integer, default=3, server_default="3")
+    cancel_requested: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    run_after: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, server_default=func.now()
+    )
+    leased_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    worker_id: Mapped[str | None] = mapped_column(String(120))
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _updated_at()
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

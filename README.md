@@ -6,7 +6,7 @@ OSS Contributor AI is a planned, human-supervised platform that helps developers
 
 The goal is not to generate large numbers of low-quality PRs. The goal is to make **small, useful, reviewable contributions** that respect each project's maintainers, contribution guidelines, tests, and security policies.
 
-**Project status:** Active development (Stages 0–5 partially implemented and tested; Stages 6–9 pending). See **[docs/roadmap.md](docs/roadmap.md)** for verified baseline, open PRs (`#14`–`#17`), and production-readiness status.
+**Project status:** Active development (Stages 0–8 software modules implemented and verified on stacked feature PRs `#14`–`#20` ahead of `main`; production deployment awaits owner infrastructure provisioning for GitHub App secrets, dedicated Stage 5 gVisor sandbox runner host, and background worker). See **[docs/roadmap.md](docs/roadmap.md)** for full stage status and production-readiness gates.
 
 ## Complete product plan
 
@@ -37,7 +37,7 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:3000`. Use Node.js 20 or newer. The frontend is a starter dashboard shell; live API and GitHub data integration are future work.
+Open `http://localhost:3000`. Use Node.js 20 or newer. The dashboard integrates Stage 1 GitHub discovery/auth, Stage 2–3 context inspection & findings, Stage 4–5 task planning/sandbox validation UI, Stage 6 diff approval controls, Stage 7 draft PR confirmation/sync, and Stage 8–9 preferences, job queue, and metrics against the FastAPI service.
 
 ### Configuration
 
@@ -180,48 +180,30 @@ The first usable release should stay deliberately small:
 
 **Out of scope for MVP:** unattended contribution across many repositories, automatic merging, complex multi-agent collaboration, and autonomous vulnerability disclosure.
 
-## Suggested initial repository structure
+## Repository structure
 
 ```text
 oss-contributor-ai/
 ├── apps/
-│   └── web/                    # Next.js dashboard (planned)
+│   └── web/                    # Next.js 15 / React 19 dashboard
 ├── services/
-│   └── api/                    # FastAPI application (planned)
-├── packages/
-│   ├── github/                 # GitHub client and models (planned)
-│   ├── discovery/              # Repository and issue discovery (planned)
-│   ├── analysis/               # Static analysis adapters (planned)
-│   ├── agents/                 # Coding-agent integrations (planned)
-│   └── sandbox/                # Isolated execution (planned)
-├── infrastructure/
-│   ├── docker/                 # Container definitions (planned)
-│   └── compose/                 # Local development services (planned)
+│   ├── api/                    # FastAPI application, Alembic migrations (0001–0006), worker
+│   └── sandbox/                # Hardened gVisor/Docker container policy & image definition
 ├── docs/
-│   ├── architecture.md         # Detailed architecture (planned)
-│   ├── security.md             # Threat model and controls (planned)
-│   └── roadmap.md              # Milestones and decisions (planned)
-├── tests/
+│   ├── architecture/           # ADRs (0001–0007) and STRIDE threat model
+│   ├── roadmap.md              # Product plan, milestones, and release criteria
+│   └── agent-coordination.md   # Engineering coordination & audit log
 ├── .env.example
 ├── .gitignore
 ├── LICENSE
 └── README.md
 ```
 
-The structure is a target layout; directories should be added when their first implementation lands.
+## Roadmap summary
 
-## Roadmap
-
-- [ ] **0. Product foundation** — README, license, project principles, architecture and threat model.
-- [ ] **1. GitHub discovery** — authentication, repository search, issue search, filters, and saved opportunities.
-- [ ] **2. Repository inspection** — safe checkout, project-instruction discovery, file/context selection.
-- [ ] **3. Analysis** — Semgrep integration, dependency checks, finding normalization and evidence.
-- [ ] **4. Agent execution** — OpenHands or SWE-agent adapter, model configuration, task state machine.
-- [ ] **5. Sandbox and validation** — disposable Docker workspace, tests, lint, limits and cleanup.
-- [ ] **6. Human review** — patch viewer, run logs, approval/rejection and audit history.
-- [ ] **7. Draft PR workflow** — fork/branch, commit, PR template and status synchronization.
-- [ ] **8. Dashboard and scheduling** — preferences, daily discovery, quotas and notifications.
-- [ ] **9. Quality improvements** — duplicate detection, feedback metrics, evaluation suite and reliability.
+See **[docs/roadmap.md](docs/roadmap.md)** for per-criterion checkboxes and verified status across **Stages 0–9**:
+- **Implemented & tested on feature branches (mocked external upstream / CI Postgres + SQLite):** Discovery, PKCE GitHub App auth (`C-AUTH-1`), zero-execution repo inspection & OSV/static findings, AI task planner & coding agent adapters, sandbox hardening policy & validation engine, patch-hash-bound human review & draft PR gateway, PostgreSQL job queue (`ADR-0005`), preferences/quotas, and metrics.
+- **Pending external infrastructure / owner actions before production GO:** Merging stacked PRs `#14`–`#20` into `main`, deploying with `AUTH_REQUIRED=true` + GitHub App secrets, provisioning a dedicated `runsc`/gVisor sandbox runner (`SANDBOX_RUNNER_URL`), running dedicated worker (`python -m app.worker`), resolving Next 15 `postcss` transitive audit advisories, and completing Neon backup/restore drills.
 
 ## Success metrics
 
@@ -258,4 +240,4 @@ This project is intended to be released under the MIT License. See [LICENSE](LIC
 
 ---
 
-**Status:** This is an early-stage project blueprint. Follow the roadmap and issue tracker for implementation progress.
+**Status:** Active development — see [docs/roadmap.md](docs/roadmap.md) and pull requests for verified stage progress and infrastructure prerequisites.

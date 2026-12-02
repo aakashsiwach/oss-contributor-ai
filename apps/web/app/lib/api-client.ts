@@ -29,12 +29,18 @@ import {
   type RepoContextListResponse,
 } from "./intelligence";
 import {
+  type BackgroundJob,
+  type BackgroundJobListResponse,
+  type ContributionPullRequest,
   type CreateTaskPayload,
+  type MetricsSummary,
   normalizeTaskDetail,
   normalizeTaskList,
   type PlanTaskPayload,
   type TaskDetail,
   type TaskListResponse,
+  type UserPreferences,
+  type UserPreferenceUpdatePayload,
 } from "./tasks";
 
 export const CSRF_HEADER_NAME = "X-Requested-With";
@@ -153,6 +159,45 @@ export type ApiClient = {
   validateTask: (taskId: string, signal?: AbortSignal) => Promise<TaskDetail>;
   retryTask: (taskId: string, signal?: AbortSignal) => Promise<TaskDetail>;
   cancelTask: (taskId: string, signal?: AbortSignal) => Promise<TaskDetail>;
+  deleteTask: (taskId: string, signal?: AbortSignal) => Promise<void>;
+  approveTask: (
+    taskId: string,
+    payload: {
+      patch_sha256: string;
+      comment?: string;
+      waive_validation?: boolean;
+      waiver_reason?: string | null;
+    },
+    signal?: AbortSignal,
+  ) => Promise<TaskDetail>;
+  rejectTask: (taskId: string, comment: string, signal?: AbortSignal) => Promise<TaskDetail>;
+  reviseTask: (taskId: string, comment: string, signal?: AbortSignal) => Promise<TaskDetail>;
+  createPullRequest: (
+    taskId: string,
+    payload: { title: string; body?: string; branch_name?: string; base_branch?: string },
+    signal?: AbortSignal,
+  ) => Promise<ContributionPullRequest>;
+  syncPullRequest: (prId: string, signal?: AbortSignal) => Promise<ContributionPullRequest>;
+  getPreferences: (signal?: AbortSignal) => Promise<UserPreferences>;
+  updatePreferences: (
+    payload: UserPreferenceUpdatePayload,
+    signal?: AbortSignal,
+  ) => Promise<UserPreferences>;
+  listJobs: (
+    params?: { page?: number; perPage?: number },
+    signal?: AbortSignal,
+  ) => Promise<BackgroundJobListResponse>;
+  enqueueJob: (
+    payload: {
+      job_type: BackgroundJob["job_type"];
+      idempotency_key?: string;
+      payload?: Record<string, unknown>;
+    },
+    signal?: AbortSignal,
+  ) => Promise<BackgroundJob>;
+  runNextJob: (signal?: AbortSignal) => Promise<BackgroundJob | null>;
+  cancelJob: (jobId: string, signal?: AbortSignal) => Promise<BackgroundJob>;
+  getMetrics: (signal?: AbortSignal) => Promise<MetricsSummary>;
 };
 
 export function resolveApiBaseUrl(configuredBase?: string): string {
@@ -704,6 +749,171 @@ export function createApiClient(options?: ApiClientOptions): ApiClient {
         "Retry task",
       );
       return parseWith(normalizeTaskDetail, data, "Unexpected retry task response format.");
+    },
+
+    async deleteTask(taskId, signal) {
+      const id = encodeURIComponent(requireNonEmptyId(taskId, "Task ID"));
+      await requestVoid(fetchImpl, `${baseUrl}/api/v1/tasks/${id}`, "DELETE", signal, "Delete task");
+    },
+
+    async approveTask(taskId, payload, signal) {
+      const id = encodeURIComponent(requireNonEmptyId(taskId, "Task ID"));
+      const data = await requestJson(
+        fetchImpl,
+        `${baseUrl}/api/v1/tasks/${id}/approve`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+          signal,
+        },
+        "Approve task patch",
+      );
+      return parseWith(normalizeTaskDetail, data, "Unexpected approval response format.");
+    },
+
+    async rejectTask(taskId, comment, signal) {
+      const id = encodeURIComponent(requireNonEmptyId(taskId, "Task ID"));
+      const data = await requestJson(
+        fetchImpl,
+        `${baseUrl}/api/v1/tasks/${id}/reject`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ comment }),
+          signal,
+        },
+        "Reject task",
+      );
+      return parseWith(normalizeTaskDetail, data, "Unexpected reject response format.");
+    },
+
+    async reviseTask(taskId, comment, signal) {
+      const id = encodeURIComponent(requireNonEmptyId(taskId, "Task ID"));
+      const data = await requestJson(
+        fetchImpl,
+        `${baseUrl}/api/v1/tasks/${id}/revise`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ comment }),
+          signal,
+        },
+        "Request revision",
+      );
+      return parseWith(normalizeTaskDetail, data, "Unexpected revision response format.");
+    },
+
+    async createPullRequest(taskId, payload, signal) {
+      const id = encodeURIComponent(requireNonEmptyId(taskId, "Task ID"));
+      const data = await requestJson(
+        fetchImpl,
+        `${baseUrl}/api/v1/tasks/${id}/pull-request`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+          signal,
+        },
+        "Create draft pull request",
+      );
+      return data as ContributionPullRequest;
+    },
+
+    async syncPullRequest(prId, signal) {
+      const id = encodeURIComponent(requireNonEmptyId(prId, "Pull Request ID"));
+      const data = await requestJson(
+        fetchImpl,
+        `${baseUrl}/api/v1/pull-requests/${id}/sync`,
+        { method: "POST", signal },
+        "Sync PR status",
+      );
+      return data as ContributionPullRequest;
+    },
+
+    async getPreferences(signal) {
+      const data = await requestJson(
+        fetchImpl,
+        `${baseUrl}/api/v1/preferences`,
+        { method: "GET", signal },
+        "Preferences",
+      );
+      return data as UserPreferences;
+    },
+
+    async updatePreferences(payload, signal) {
+      const data = await requestJson(
+        fetchImpl,
+        `${baseUrl}/api/v1/preferences`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+          signal,
+        },
+        "Update preferences",
+      );
+      return data as UserPreferences;
+    },
+
+    async listJobs(params, signal) {
+      const sp = new URLSearchParams({
+        page: String(params?.page ?? 1),
+        per_page: String(params?.perPage ?? 20),
+      });
+      const data = await requestJson(
+        fetchImpl,
+        `${baseUrl}/api/v1/jobs?${sp.toString()}`,
+        { method: "GET", signal },
+        "Background jobs",
+      );
+      return data as BackgroundJobListResponse;
+    },
+
+    async enqueueJob(payload, signal) {
+      const data = await requestJson(
+        fetchImpl,
+        `${baseUrl}/api/v1/jobs`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+          signal,
+        },
+        "Enqueue job",
+      );
+      return data as BackgroundJob;
+    },
+
+    async runNextJob(signal) {
+      const data = await requestJson(
+        fetchImpl,
+        `${baseUrl}/api/v1/jobs/run-next`,
+        { method: "POST", signal },
+        "Run queued job",
+      );
+      return (data as BackgroundJob | null) ?? null;
+    },
+
+    async cancelJob(jobId, signal) {
+      const id = encodeURIComponent(requireNonEmptyId(jobId, "Job ID"));
+      const data = await requestJson(
+        fetchImpl,
+        `${baseUrl}/api/v1/jobs/${id}/cancel`,
+        { method: "POST", signal },
+        "Cancel job",
+      );
+      return data as BackgroundJob;
+    },
+
+    async getMetrics(signal) {
+      const data = await requestJson(
+        fetchImpl,
+        `${baseUrl}/api/v1/metrics`,
+        { method: "GET", signal },
+        "Contribution metrics",
+      );
+      return data as MetricsSummary;
     },
   };
 }
