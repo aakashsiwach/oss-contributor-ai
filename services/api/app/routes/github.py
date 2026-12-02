@@ -58,7 +58,7 @@ SearchQuery = Annotated[
 def get_github_client(request: Request) -> GitHubClient:
     """Use the caller's OAuth token when signed in, otherwise anonymous public access."""
     settings = get_settings(request)
-    session_token = request.cookies.get(SESSION_COOKIE)
+    session_token = getattr(request, "cookies", {}).get(SESSION_COOKIE)
     session_factory = getattr(request.app.state, "session_factory", None)
     if session_token and session_factory is not None:
         with session_factory() as session:
@@ -70,7 +70,7 @@ def get_github_client(request: Request) -> GitHubClient:
                     session.commit()
                 # A session without a saved GitHub credential may still use public
                 # discovery, but must never inherit a server-wide token.
-                if session.get(GitHubCredential, user.id) is not None:
+                if settings.auth.configured and session.get(GitHubCredential, user.id) is not None:
                     return get_user_github_client(request, session, user.id)
     return GitHubClient(
         http_client=getattr(request.app.state, "http_client", None),
