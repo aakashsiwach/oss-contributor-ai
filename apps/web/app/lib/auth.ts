@@ -7,12 +7,16 @@ export type AuthenticatedUser = {
   id: string;
   github_login: string;
   avatar_url: string | null;
+  access_status: "pending" | "approved" | "rejected";
+  is_admin: boolean;
 };
 
 export type GitHubAuthStatus =
   | "loading"
   | "disconnected"
   | "connected"
+  | "pending_approval"
+  | "rejected"
   | "disabled"
   | "pending_contract";
 
@@ -21,6 +25,7 @@ export type GitHubUserSummary = {
   login: string;
   avatarUrl?: string;
   scopes?: string[];
+  isAdmin?: boolean;
 };
 
 export type GitHubAuthState = {
