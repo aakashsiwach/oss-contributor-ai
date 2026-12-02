@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from sqlalchemy.orm import Session
 
 from app import context_store
-from app.auth import OpportunityOwner, get_opportunity_owner
+from app.auth import OpportunityOwner, auth_common_responses, get_opportunity_owner
 from app.db import get_db_session
 from app.github_client import GitHubAPIError, GitHubClient
 from app.repo_inspector import inspect_repository
@@ -25,11 +25,7 @@ NOT_FOUND_DETAIL = "Repository context bundle not found."
 DbSession = Annotated[Session, Depends(get_db_session)]
 Owner = Annotated[OpportunityOwner, Depends(get_opportunity_owner)]
 
-COMMON_RESPONSES = {
-    401: {"model": ErrorResponse, "description": "Sign-in required (AUTH_REQUIRED=true)"},
-    403: {"model": ErrorResponse, "description": "CSRF check failed (AUTH_REQUIRED=true)"},
-    503: {"model": ErrorResponse},
-}
+COMMON_RESPONSES = auth_common_responses(ErrorResponse)
 
 
 def _location(request: Request, context_id: uuid.UUID) -> str:

@@ -3,26 +3,15 @@
 import uuid
 from typing import Any
 
-from sqlalchemy import ColumnElement, func, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.auth import owned_by
 from app.models import RepoContext, SavedOpportunity
 
 
 class MissingOpportunityError(Exception):
     """Raised when a context request references a non-existent opportunity_id."""
-
-
-def _opportunity_owned_by(owner_id: uuid.UUID | None) -> ColumnElement[bool]:
-    if owner_id is None:
-        return SavedOpportunity.user_id.is_(None)
-    return SavedOpportunity.user_id == owner_id
-
-
-def _context_owned_by(owner_id: uuid.UUID | None) -> ColumnElement[bool]:
-    if owner_id is None:
-        return RepoContext.user_id.is_(None)
-    return RepoContext.user_id == owner_id
 
 
 def create_repo_context(
@@ -36,7 +25,7 @@ def create_repo_context(
         exists = session.scalars(
             select(SavedOpportunity).where(
                 SavedOpportunity.id == opportunity_id,
-                _opportunity_owned_by(owner_id),
+                owned_by(SavedOpportunity, owner_id),
             )
         ).one_or_none()
         if exists is None:
@@ -73,7 +62,7 @@ def list_repo_contexts(
     page: int = 1,
     per_page: int = 20,
 ) -> tuple[int, list[RepoContext]]:
-    filters = [_context_owned_by(owner_id)]
+    filters = [owned_by(RepoContext, owner_id)]
     if repository_full_name is not None:
         filters.append(RepoContext.repository_full_name == repository_full_name)
     if opportunity_id is not None:
@@ -98,7 +87,7 @@ def get_repo_context(
 ) -> RepoContext | None:
     statement = select(RepoContext).where(
         RepoContext.id == context_id,
-        _context_owned_by(owner_id),
+        owned_by(RepoContext, owner_id),
     )
     return session.scalars(statement).one_or_none()
 

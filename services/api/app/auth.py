@@ -10,10 +10,10 @@ import secrets
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import Depends, HTTPException, Request, Response
-from sqlalchemy import delete, select
+from sqlalchemy import ColumnElement, delete, select
 from sqlalchemy.orm import Session
 
 from app.config import AuthSettings, Settings, load_settings
@@ -199,3 +199,19 @@ def get_opportunity_owner(
         raise HTTPException(status_code=401, detail=AUTH_REQUIRED_DETAIL)
     enforce_csrf(request, settings)
     return OpportunityOwner(user_id=user.id)
+
+
+def owned_by(model: Any, owner_id: uuid.UUID | None) -> ColumnElement[bool]:
+    """Scope a user-owned ORM query to ``owner_id`` or legacy shared (NULL) rows."""
+    if owner_id is None:
+        return model.user_id.is_(None)
+    return model.user_id == owner_id
+
+
+def auth_common_responses(error_model: type[Any]) -> dict[int | str, dict[str, Any]]:
+    """Shared OpenAPI error response descriptors for owner-scoped endpoints."""
+    return {
+        401: {"model": error_model, "description": "Sign-in required (AUTH_REQUIRED=true)"},
+        403: {"model": error_model, "description": "CSRF check failed (AUTH_REQUIRED=true)"},
+        503: {"model": error_model, "description": "Database not configured or unavailable"},
+    }

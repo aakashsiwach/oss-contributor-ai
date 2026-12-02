@@ -596,10 +596,9 @@ export function createApiClient(options?: ApiClientOptions): ApiClient {
     },
 
     async createTask(payload, signal) {
-      const url = `${baseUrl}/api/v1/tasks`;
       const data = await requestJson(
         fetchImpl,
-        url,
+        `${baseUrl}/api/v1/tasks`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -608,13 +607,7 @@ export function createApiClient(options?: ApiClientOptions): ApiClient {
         },
         "Create task",
       );
-      try {
-        return normalizeTaskDetail(data);
-      } catch (err) {
-        throw new ApiClientError(
-          err instanceof Error ? err.message : "Unexpected create task response format.",
-        );
-      }
+      return parseWith(normalizeTaskDetail, data, "Unexpected create task response format.");
     },
 
     async listTasks(params, signal) {
@@ -628,34 +621,31 @@ export function createApiClient(options?: ApiClientOptions): ApiClient {
       if (params?.repository_full_name) {
         searchParams.set("repository_full_name", params.repository_full_name);
       }
-      const url = `${baseUrl}/api/v1/tasks?${searchParams.toString()}`;
-      const data = await requestJson(fetchImpl, url, { method: "GET", signal }, "Tasks");
-      try {
-        return normalizeTaskList(data);
-      } catch (err) {
-        throw new ApiClientError(
-          err instanceof Error ? err.message : "Unexpected task list response format.",
-        );
-      }
+      const data = await requestJson(
+        fetchImpl,
+        `${baseUrl}/api/v1/tasks?${searchParams.toString()}`,
+        { method: "GET", signal },
+        "Tasks",
+      );
+      return parseWith(normalizeTaskList, data, "Unexpected task list response format.");
     },
 
     async getTask(taskId, signal) {
-      const url = `${baseUrl}/api/v1/tasks/${encodeURIComponent(taskId.trim())}`;
-      const data = await requestJson(fetchImpl, url, { method: "GET", signal }, "Task detail");
-      try {
-        return normalizeTaskDetail(data);
-      } catch (err) {
-        throw new ApiClientError(
-          err instanceof Error ? err.message : "Unexpected task detail response format.",
-        );
-      }
+      const id = encodeURIComponent(requireNonEmptyId(taskId, "Task ID"));
+      const data = await requestJson(
+        fetchImpl,
+        `${baseUrl}/api/v1/tasks/${id}`,
+        { method: "GET", signal },
+        "Task detail",
+      );
+      return parseWith(normalizeTaskDetail, data, "Unexpected task detail response format.");
     },
 
     async planTask(taskId, payload, signal) {
-      const url = `${baseUrl}/api/v1/tasks/${encodeURIComponent(taskId.trim())}/plan`;
+      const id = encodeURIComponent(requireNonEmptyId(taskId, "Task ID"));
       const data = await requestJson(
         fetchImpl,
-        url,
+        `${baseUrl}/api/v1/tasks/${id}/plan`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -664,32 +654,25 @@ export function createApiClient(options?: ApiClientOptions): ApiClient {
         },
         "Generate task plan",
       );
-      try {
-        return normalizeTaskDetail(data);
-      } catch (err) {
-        throw new ApiClientError(
-          err instanceof Error ? err.message : "Unexpected task plan response format.",
-        );
-      }
+      return parseWith(normalizeTaskDetail, data, "Unexpected task plan response format.");
     },
 
     async cancelTask(taskId, signal) {
-      const url = `${baseUrl}/api/v1/tasks/${encodeURIComponent(taskId.trim())}/cancel`;
-      const data = await requestJson(fetchImpl, url, { method: "POST", signal }, "Cancel task");
-      try {
-        return normalizeTaskDetail(data);
-      } catch (err) {
-        throw new ApiClientError(
-          err instanceof Error ? err.message : "Unexpected cancel task response format.",
-        );
-      }
+      const id = encodeURIComponent(requireNonEmptyId(taskId, "Task ID"));
+      const data = await requestJson(
+        fetchImpl,
+        `${baseUrl}/api/v1/tasks/${id}/cancel`,
+        { method: "POST", signal },
+        "Cancel task",
+      );
+      return parseWith(normalizeTaskDetail, data, "Unexpected cancel task response format.");
     },
 
     async executeTask(taskId, agent, signal) {
-      const url = `${baseUrl}/api/v1/tasks/${encodeURIComponent(taskId.trim())}/execute`;
+      const id = encodeURIComponent(requireNonEmptyId(taskId, "Task ID"));
       const data = await requestJson(
         fetchImpl,
-        url,
+        `${baseUrl}/api/v1/tasks/${id}/execute`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -698,42 +681,45 @@ export function createApiClient(options?: ApiClientOptions): ApiClient {
         },
         "Execute coding task",
       );
-      try {
-        return normalizeTaskDetail(data);
-      } catch (err) {
-        throw new ApiClientError(
-          err instanceof Error ? err.message : "Unexpected task execution response format.",
-        );
-      }
+      return parseWith(normalizeTaskDetail, data, "Unexpected task execution response format.");
     },
 
     async validateTask(taskId, signal) {
-      const url = `${baseUrl}/api/v1/tasks/${encodeURIComponent(taskId.trim())}/validate`;
+      const id = encodeURIComponent(requireNonEmptyId(taskId, "Task ID"));
       const data = await requestJson(
         fetchImpl,
-        url,
+        `${baseUrl}/api/v1/tasks/${id}/validate`,
         { method: "POST", signal },
         "Validate task patch",
       );
-      try {
-        return normalizeTaskDetail(data);
-      } catch (err) {
-        throw new ApiClientError(
-          err instanceof Error ? err.message : "Unexpected validation response format.",
-        );
-      }
+      return parseWith(normalizeTaskDetail, data, "Unexpected validation response format.");
     },
 
     async retryTask(taskId, signal) {
-      const url = `${baseUrl}/api/v1/tasks/${encodeURIComponent(taskId.trim())}/retry`;
-      const data = await requestJson(fetchImpl, url, { method: "POST", signal }, "Retry task");
-      try {
-        return normalizeTaskDetail(data);
-      } catch (err) {
-        throw new ApiClientError(
-          err instanceof Error ? err.message : "Unexpected retry task response format.",
-        );
-      }
+      const id = encodeURIComponent(requireNonEmptyId(taskId, "Task ID"));
+      const data = await requestJson(
+        fetchImpl,
+        `${baseUrl}/api/v1/tasks/${id}/retry`,
+        { method: "POST", signal },
+        "Retry task",
+      );
+      return parseWith(normalizeTaskDetail, data, "Unexpected retry task response format.");
     },
   };
+}
+
+function requireNonEmptyId(raw: string, label: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    throw new ApiClientError(`${label} is required.`);
+  }
+  return trimmed;
+}
+
+function parseWith<T>(parser: (raw: unknown) => T, data: unknown, fallbackError: string): T {
+  try {
+    return parser(data);
+  } catch (err) {
+    throw new ApiClientError(err instanceof Error ? err.message : fallbackError);
+  }
 }

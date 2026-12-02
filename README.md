@@ -6,7 +6,7 @@ OSS Contributor AI is a planned, human-supervised platform that helps developers
 
 The goal is not to generate large numbers of low-quality PRs. The goal is to make **small, useful, reviewable contributions** that respect each project's maintainers, contribution guidelines, tests, and security policies.
 
-**Project status:** Early-stage scaffold. The repository now contains the product blueprint, a minimal Next.js dashboard, a FastAPI health endpoint and test, a Dockerfile, environment template, and a GitHub Actions CI workflow. GitHub discovery, AI analysis, coding agents, and PR automation are not implemented yet.
+**Project status:** Active development (Stages 0–5 partially implemented and tested; Stages 6–9 pending). See **[docs/roadmap.md](docs/roadmap.md)** for verified baseline, open PRs (`#14`–`#17`), and production-readiness status.
 
 ## Complete product plan
 
@@ -14,7 +14,7 @@ The end-to-end product scope, user journey, architecture, implementation stages,
 
 ## Current implementation and local development
 
-The current scaffold is intentionally small. It is not yet connected to GitHub or an AI model.
+The repository currently includes the Next.js dashboard (`apps/web`), FastAPI service (`services/api`), Alembic migrations, isolated sandbox container policy (`services/sandbox`), and CI checks (`pytest`, Ruff, `npm test`, `npm run lint`, `next build`). Live production still requires owner-supplied GitHub App credentials and dedicated sandbox hosting before Stage 6–9 delivery.
 
 ### Backend API
 

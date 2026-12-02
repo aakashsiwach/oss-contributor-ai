@@ -7,10 +7,11 @@ like a missing record.
 
 import uuid
 
-from sqlalchemy import ColumnElement, delete, func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.auth import owned_by
 from app.models import SavedOpportunity
 from app.schemas import OpportunityCreate, OpportunityType
 
@@ -23,12 +24,6 @@ class DuplicateOpportunityError(Exception):
         self.existing_id = existing_id
 
 
-def _owned_by(owner_id: uuid.UUID | None) -> ColumnElement[bool]:
-    if owner_id is None:
-        return SavedOpportunity.user_id.is_(None)
-    return SavedOpportunity.user_id == owner_id
-
-
 def find_by_github_object(
     session: Session,
     opportunity_type: OpportunityType,
@@ -37,7 +32,7 @@ def find_by_github_object(
     owner_id: uuid.UUID | None = None,
 ) -> SavedOpportunity | None:
     statement = select(SavedOpportunity).where(
-        _owned_by(owner_id),
+        owned_by(SavedOpportunity, owner_id),
         SavedOpportunity.opportunity_type == opportunity_type,
         SavedOpportunity.github_id == github_id,
     )
@@ -96,7 +91,7 @@ def list_opportunities(
     per_page: int = 20,
 ) -> tuple[int, list[SavedOpportunity]]:
     """Return ``(total_count, page_items)``, newest first."""
-    filters = [_owned_by(owner_id)]
+    filters = [owned_by(SavedOpportunity, owner_id)]
     if opportunity_type is not None:
         filters.append(SavedOpportunity.opportunity_type == opportunity_type)
 
@@ -115,7 +110,7 @@ def get_opportunity(
     session: Session, opportunity_id: uuid.UUID, *, owner_id: uuid.UUID | None = None
 ) -> SavedOpportunity | None:
     statement = select(SavedOpportunity).where(
-        SavedOpportunity.id == opportunity_id, _owned_by(owner_id)
+        SavedOpportunity.id == opportunity_id, owned_by(SavedOpportunity, owner_id)
     )
     return session.scalars(statement).one_or_none()
 
@@ -129,7 +124,9 @@ def delete_opportunity(
     report success: exactly one affects a row.
     """
     result = session.execute(
-        delete(SavedOpportunity).where(SavedOpportunity.id == opportunity_id, _owned_by(owner_id))
+        delete(SavedOpportunity).where(
+            SavedOpportunity.id == opportunity_id, owned_by(SavedOpportunity, owner_id)
+        )
     )
     session.commit()
     return bool(result.rowcount)

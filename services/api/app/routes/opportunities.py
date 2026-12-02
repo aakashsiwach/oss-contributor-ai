@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app import opportunity_store
-from app.auth import OpportunityOwner, get_opportunity_owner
+from app.auth import OpportunityOwner, auth_common_responses, get_opportunity_owner
 from app.db import get_db_session
 from app.schemas import (
     ErrorResponse,
@@ -25,11 +25,7 @@ DUPLICATE_DETAIL = "This GitHub object is already saved."
 DbSession = Annotated[Session, Depends(get_db_session)]
 Owner = Annotated[OpportunityOwner, Depends(get_opportunity_owner)]
 
-COMMON_RESPONSES = {
-    401: {"model": ErrorResponse, "description": "Sign-in required (AUTH_REQUIRED=true)"},
-    403: {"model": ErrorResponse, "description": "CSRF check failed (AUTH_REQUIRED=true)"},
-    503: {"model": ErrorResponse, "description": "Database not configured or unavailable"},
-}
+COMMON_RESPONSES = auth_common_responses(ErrorResponse)
 
 
 def _location(request: Request, opportunity_id: uuid.UUID) -> str:

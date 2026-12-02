@@ -8,7 +8,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from sqlalchemy.orm import Session
 
 from app import context_store, task_store
-from app.auth import OpportunityOwner, get_opportunity_owner, get_settings
+from app.auth import (
+    OpportunityOwner,
+    auth_common_responses,
+    get_opportunity_owner,
+    get_settings,
+)
 from app.coding_agent import (
     CodingAgentTaskInput,
     SandboxUnavailableError,
@@ -54,11 +59,7 @@ NOT_FOUND_DETAIL = "Contribution task not found."
 DbSession = Annotated[Session, Depends(get_db_session)]
 Owner = Annotated[OpportunityOwner, Depends(get_opportunity_owner)]
 
-COMMON_RESPONSES = {
-    401: {"model": ErrorResponse, "description": "Sign-in required (AUTH_REQUIRED=true)"},
-    403: {"model": ErrorResponse, "description": "CSRF check failed (AUTH_REQUIRED=true)"},
-    503: {"model": ErrorResponse},
-}
+COMMON_RESPONSES = auth_common_responses(ErrorResponse)
 
 
 def _location(request: Request, task_id: uuid.UUID) -> str:

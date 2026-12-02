@@ -135,7 +135,12 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
   const savedAbortRef = useRef<AbortController | null>(null);
   const contextsAbortRef = useRef<AbortController | null>(null);
   const tasksAbortRef = useRef<AbortController | null>(null);
+  const activeTaskIdRef = useRef<string | null>(null);
   const inspectAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    activeTaskIdRef.current = activeTask?.id ?? null;
+  }, [activeTask]);
   const pendingKeysRef = useRef<Set<string>>(new Set());
   const toastTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const toastCounterRef = useRef<number>(0);
@@ -282,8 +287,9 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
       }
       setTasks(response.items);
       if (response.items.length > 0) {
-        const targetId = activeTask && response.items.some((t) => t.id === activeTask.id)
-          ? activeTask.id
+        const currentId = activeTaskIdRef.current;
+        const targetId = currentId && response.items.some((t) => t.id === currentId)
+          ? currentId
           : response.items[0].id;
         const detail = await apiClient.getTask(targetId, controller.signal);
         if (!controller.signal.aborted) {
@@ -312,7 +318,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
         setTasksLoading(false);
       }
     }
-  }, [apiClient, activeTask, onUnauthorized]);
+  }, [apiClient, onUnauthorized]);
 
   useEffect(() => {
     void loadSavedOpportunities();
@@ -330,9 +336,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
       }
       timers.clear();
     };
-    // loadTasks intentionally triggered via loadSavedOpportunities/loadContexts/authEpoch lifecycle
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loadSavedOpportunities, loadContexts, authEpoch]);
+  }, [loadSavedOpportunities, loadContexts, loadTasks, authEpoch]);
 
   useEffect(() => {
     if (retryCountdownSeconds <= 0) {
@@ -891,128 +895,104 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
     }
   }
 
-  async function handleGeneratePlan(taskId: string) {
-    if (planningTaskId === taskId) {
+  async function runTaskMutation(
+    taskId: string,
+    activeBusyId: string | null,
+    setBusyId: (value: string | null) => void,
+    operation: () => Promise<TaskDetail>,
+    fallbackError: string,
+    getToast: (updated: TaskDetail) => { kind: "success" | "error"; message: string },
+  ) {
+    if (activeBusyId === taskId) {
       return;
     }
-    setPlanningTaskId(taskId);
+    setBusyId(taskId);
     setTaskError("");
     try {
-      const updated = await apiClient.planTask(taskId, {});
+      const updated = await operation();
       setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
       setActiveTask(updated);
-      pushToast({
+      pushToast(getToast(updated));
+    } catch (err) {
+      if (err instanceof ApiClientError && err.isUnauthorized) {
+        onUnauthorized?.();
+      }
+      const msg = err instanceof Error ? err.message : fallbackError;
+      setTaskError(msg);
+      pushToast({ kind: "error", message: msg });
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  function handleGeneratePlan(taskId: string) {
+    return runTaskMutation(
+      taskId,
+      planningTaskId,
+      setPlanningTaskId,
+      () => apiClient.planTask(taskId, {}),
+      "Failed to generate AI plan.",
+      (updated) => ({
         kind: updated.state === "rejected" ? "error" : "success",
         message: `Task plan generated (state: ${updated.state}).`,
-      });
-    } catch (err) {
-      if (err instanceof ApiClientError && err.isUnauthorized) {
-        onUnauthorized?.();
-      }
-      const msg = err instanceof Error ? err.message : "Failed to generate AI plan.";
-      setTaskError(msg);
-      pushToast({ kind: "error", message: msg });
-    } finally {
-      setPlanningTaskId(null);
-    }
+      }),
+    );
   }
 
-  async function handleExecuteTask(taskId: string) {
-    if (executingTaskId === taskId) {
-      return;
-    }
-    setExecutingTaskId(taskId);
-    setTaskError("");
-    try {
-      const updated = await apiClient.executeTask(taskId);
-      setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
-      setActiveTask(updated);
-      pushToast({
+  function handleExecuteTask(taskId: string) {
+    return runTaskMutation(
+      taskId,
+      executingTaskId,
+      setExecutingTaskId,
+      () => apiClient.executeTask(taskId),
+      "Coding execution failed.",
+      (updated) => ({
         kind: "success",
         message: `Sandbox coding run finished (state: ${updated.state}).`,
-      });
-    } catch (err) {
-      if (err instanceof ApiClientError && err.isUnauthorized) {
-        onUnauthorized?.();
-      }
-      const msg = err instanceof Error ? err.message : "Coding execution failed.";
-      setTaskError(msg);
-      pushToast({ kind: "error", message: msg });
-    } finally {
-      setExecutingTaskId(null);
-    }
+      }),
+    );
   }
 
-  async function handleValidateTask(taskId: string) {
-    if (validatingTaskId === taskId) {
-      return;
-    }
-    setValidatingTaskId(taskId);
-    setTaskError("");
-    try {
-      const updated = await apiClient.validateTask(taskId);
-      setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
-      setActiveTask(updated);
-      pushToast({
+  function handleValidateTask(taskId: string) {
+    return runTaskMutation(
+      taskId,
+      validatingTaskId,
+      setValidatingTaskId,
+      () => apiClient.validateTask(taskId),
+      "Sandbox validation failed.",
+      (updated) => ({
         kind: updated.validation_results?.overall_status === "passed" ? "success" : "error",
         message: `Sandbox validation finished (${updated.validation_results?.overall_status ?? updated.state}).`,
-      });
-    } catch (err) {
-      if (err instanceof ApiClientError && err.isUnauthorized) {
-        onUnauthorized?.();
-      }
-      const msg = err instanceof Error ? err.message : "Sandbox validation failed.";
-      setTaskError(msg);
-      pushToast({ kind: "error", message: msg });
-    } finally {
-      setValidatingTaskId(null);
-    }
+      }),
+    );
   }
 
-  async function handleRetryTask(taskId: string) {
-    if (retryingTaskId === taskId) {
-      return;
-    }
-    setRetryingTaskId(taskId);
-    setTaskError("");
-    try {
-      const updated = await apiClient.retryTask(taskId);
-      setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
-      setActiveTask(updated);
-      pushToast({ kind: "success", message: `Task queued for retry #${updated.retry_count}.` });
-    } catch (err) {
-      if (err instanceof ApiClientError && err.isUnauthorized) {
-        onUnauthorized?.();
-      }
-      const msg = err instanceof Error ? err.message : "Retry failed.";
-      setTaskError(msg);
-      pushToast({ kind: "error", message: msg });
-    } finally {
-      setRetryingTaskId(null);
-    }
+  function handleRetryTask(taskId: string) {
+    return runTaskMutation(
+      taskId,
+      retryingTaskId,
+      setRetryingTaskId,
+      () => apiClient.retryTask(taskId),
+      "Retry failed.",
+      (updated) => ({
+        kind: "success",
+        message: `Task queued for retry #${updated.retry_count}.`,
+      }),
+    );
   }
 
-  async function handleCancelTask(taskId: string) {
-    if (cancellingTaskId === taskId) {
-      return;
-    }
-    setCancellingTaskId(taskId);
-    setTaskError("");
-    try {
-      const updated = await apiClient.cancelTask(taskId);
-      setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
-      setActiveTask(updated);
-      pushToast({ kind: "success", message: `Cancelled task "${updated.title}".` });
-    } catch (err) {
-      if (err instanceof ApiClientError && err.isUnauthorized) {
-        onUnauthorized?.();
-      }
-      const msg = err instanceof Error ? err.message : "Failed to cancel task.";
-      setTaskError(msg);
-      pushToast({ kind: "error", message: msg });
-    } finally {
-      setCancellingTaskId(null);
-    }
+  function handleCancelTask(taskId: string) {
+    return runTaskMutation(
+      taskId,
+      cancellingTaskId,
+      setCancellingTaskId,
+      () => apiClient.cancelTask(taskId),
+      "Failed to cancel task.",
+      (updated) => ({
+        kind: "success",
+        message: `Cancelled task "${updated.title}".`,
+      }),
+    );
   }
 
   const activeItems = mode === "issues" ? issues : repositories;
