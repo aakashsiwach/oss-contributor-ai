@@ -168,7 +168,15 @@ def get_optional_user(
     request: Request,
     session: Annotated[Session, Depends(get_db_session)],
 ) -> User | None:
-    return resolve_session_user(session, request.cookies.get(SESSION_COOKIE))
+    user = resolve_session_user(session, request.cookies.get(SESSION_COOKIE))
+    if user is None:
+        return None
+    # Keep persisted admin flags aligned with the single configured owner allowlist.
+    should_be_admin = user.github_login.lower() in get_settings(request).auth.admin_github_logins
+    if user.is_admin != should_be_admin:
+        user.is_admin = should_be_admin
+        session.commit()
+    return user
 
 
 def require_user(
