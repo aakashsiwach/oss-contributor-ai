@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.coding_agent import ScopeViolationError, parse_and_validate_patch
 from app.config import SandboxSettings
 from app.models import ContributionTask
+from app.sandbox_http import SandboxUnavailableError
 from app.sandbox_manager import (
     SandboxRunnerClient,
     create_workspace_record,
@@ -81,20 +82,27 @@ def evaluate_patch_quality(
         scope_findings.append(str(exc))
         return scope_findings, warnings, sha256
 
-    has_test_edit = any("test" in path.lower() for path in meta.changed_files)
-    if not has_test_edit:
-        warnings.append(
-            "No test files modified in patch; verify whether a regression test is required."
-        )
-
+    added_or_modified_tests = False
+    lines = diff_text.splitlines()
     deleted_tests = 0
-    for line in diff_text.splitlines():
-        if line.startswith("--- ") and "test" in line.lower():
+    for idx, line in enumerate(lines):
+        if line.startswith("+++ ") and line.strip() != "+++ /dev/null" and "test" in line.lower():
+            added_or_modified_tests = True
+        elif (
+            line.startswith("--- ")
+            and "test" in line.lower()
+            and idx + 1 < len(lines)
+            and lines[idx + 1].strip() == "+++ /dev/null"
+        ):
             deleted_tests += 1
         elif line.startswith(("-def test_", "-test(")):
             warnings.append("Existing test case appears modified or deleted; inspect carefully.")
             break
-    if deleted_tests and not has_test_edit:
+    if not added_or_modified_tests:
+        warnings.append(
+            "No test files modified in patch; verify whether a regression test is required."
+        )
+    if deleted_tests and not added_or_modified_tests:
         scope_findings.append("Tests appear removed without replacement coverage.")
 
     if meta.added_lines + meta.deleted_lines > 400:
@@ -148,6 +156,7 @@ async def validate_task_patch(
     cleanup_verified = False
     usage = SandboxResourceUsage()
     logs_excerpt = ""
+    execution_error = False
 
     try:
         await runner.create_workspace(
@@ -164,19 +173,26 @@ async def validate_task_patch(
         raw_usage = run_out.get("resource_usage") or {}
         usage = SandboxResourceUsage.model_validate(raw_usage)
         logs_excerpt = str(run_out.get("logs_excerpt", ""))
+    except Exception:
+        execution_error = True
+        raise
     finally:
         try:
             destroy_out = await runner.destroy_workspace(workspace.id)
             cleanup_verified = bool(destroy_out.get("cleanup_verified", True))
-        except (httpx.HTTPError, ValueError):
+        except (SandboxUnavailableError, httpx.HTTPError, ValueError):
             cleanup_verified = False
         failed_checks = [c for c in checks if c.status in {"failed", "error"}]
+        final_status = "failed" if (execution_error or failed_checks) else "completed"
+        final_exit_code = (
+            failed_checks[0].exit_code if failed_checks else (None if execution_error else 0)
+        )
         finalize_workspace_record(
             session,
             workspace,
-            status="failed" if failed_checks else "completed",
+            status=final_status,
             cleanup_verified=cleanup_verified,
-            exit_code=failed_checks[0].exit_code if failed_checks else 0,
+            exit_code=final_exit_code,
             resource_usage=usage.model_dump(mode="json"),
             logs_excerpt=logs_excerpt,
         )

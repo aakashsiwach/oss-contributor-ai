@@ -559,7 +559,7 @@ test("API client creates, lists, plans, and cancels Stage 4 bounded tasks", asyn
       }
       if (method === "POST" && url.endsWith("/api/v1/tasks/task-1/retry")) {
         return new Response(
-          JSON.stringify({ ...sampleTask, state: "planning", retry_count: 1 }),
+          JSON.stringify({ ...sampleTask, state: "awaiting_execution", retry_count: 1 }),
           { status: 200 },
         );
       }
@@ -584,6 +584,7 @@ test("API client creates, lists, plans, and cancels Stage 4 bounded tasks", asyn
   assert.equal(validated.validation_results?.overall_status, "passed");
   const retried = await client.retryTask("task-1");
   assert.equal(retried.retry_count, 1);
+  assert.equal(retried.state, "awaiting_execution");
   const cancelled = await client.cancelTask("task-1");
   assert.equal(cancelled.state, "cancelled");
 });

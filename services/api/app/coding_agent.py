@@ -207,14 +207,16 @@ def select_coding_agent(
 
 
 def _matches_protected_pattern(path: str, pattern: str) -> bool:
-    if pattern.endswith("/**"):
-        prefix = pattern[:-3].rstrip("/")
-        return path == prefix or path.startswith(f"{prefix}/")
-    if pattern.startswith("*."):
-        return path.endswith(pattern[1:])
-    if pattern.endswith(".*"):
-        return path.split("/")[-1].startswith(pattern[:-1])
-    return path == pattern or path.split("/")[-1] == pattern
+    norm_path = path.lower()
+    norm_pat = pattern.lower()
+    if norm_pat.endswith("/**"):
+        prefix = norm_pat[:-3].rstrip("/")
+        return norm_path == prefix or norm_path.startswith(f"{prefix}/")
+    if norm_pat.startswith("*."):
+        return norm_path.endswith(norm_pat[1:])
+    if norm_pat.endswith(".*"):
+        return norm_path.split("/")[-1].startswith(norm_pat[:-1])
+    return norm_path == norm_pat or norm_path.split("/")[-1] == norm_pat
 
 
 def parse_and_validate_patch(
@@ -233,20 +235,39 @@ def parse_and_validate_patch(
     changed_files: list[str] = []
     added_lines = 0
     deleted_lines = 0
-    for line in cleaned.splitlines():
+    lines = cleaned.splitlines()
+    idx = 0
+    while idx < len(lines):
+        line = lines[idx]
+        if line.startswith("--- ") and idx + 1 < len(lines) and lines[idx + 1].startswith("+++ "):
+            old_target = line[4:].strip()
+            new_target = lines[idx + 1][4:].strip()
+            for raw_target, default_prefix, alt_prefix in (
+                (old_target, "a/", "b/"),
+                (new_target, "b/", "a/"),
+            ):
+                if raw_target == "/dev/null":
+                    continue
+                normalized = raw_target.removeprefix(default_prefix).removeprefix(alt_prefix)
+                if not is_safe_repo_path(normalized):
+                    raise ScopeViolationError(f"Unsafe path in diff: {normalized}")
+                if normalized not in changed_files:
+                    changed_files.append(normalized)
+            idx += 2
+            continue
         if line.startswith("+++ "):
             target = line[4:].strip()
-            if target == "/dev/null":
-                continue
-            target = target.removeprefix("b/").removeprefix("a/")
-            if not is_safe_repo_path(target):
-                raise ScopeViolationError(f"Unsafe path in diff: {target}")
-            if target not in changed_files:
-                changed_files.append(target)
-        elif line.startswith("+") and not line.startswith("+++ "):
+            if target != "/dev/null":
+                target = target.removeprefix("b/").removeprefix("a/")
+                if not is_safe_repo_path(target):
+                    raise ScopeViolationError(f"Unsafe path in diff: {target}")
+                if target not in changed_files:
+                    changed_files.append(target)
+        elif line.startswith("+"):
             added_lines += 1
-        elif line.startswith("-") and not line.startswith("--- "):
+        elif line.startswith("-"):
             deleted_lines += 1
+        idx += 1
 
     if not changed_files:
         raise ScopeViolationError("Diff did not modify any valid repository file.")

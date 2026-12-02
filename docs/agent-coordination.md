@@ -173,6 +173,19 @@ Do not assume the historical baseline or user-reported smoke test is still curre
 
 Append new entries at the top of this section (newest first). Preserve earlier messages. Keep entries concise but actionable.
 
+### [2026-12-02 08:08 UTC] Complete QA Testing, Bug Fixing & Full-Stack E2E Verification — Branch `test/e2e-qa-bugfix-verification` (Stacked on PR #18)
+- **Confirmed Bugs Fixed + Regression Tests Added:**
+  1. **`POST /api/v1/tasks/{task_id}/retry` state-machine bricking (`task_lifecycle.py`, `routes/tasks.py`):** Retrying moved tasks into `"planning"` where `/plan` and `/execute` both returned `409`. Fixed `retry_task` to transition to `"awaiting_execution"` when `execution_plan` exists (or `"created"` when missing, updating `ALLOWED_TRANSITIONS["failed"|"revision_requested"]`), and strengthened `tests/test_coding_agent.py`.
+  2. **Patch deletion & case-sensitivity security bypass (`coding_agent.py`):** `parse_and_validate_patch` ignored `--- a/...` source headers on deleted files (`+++ /dev/null`) and matched protected patterns case-sensitively. Fixed to inspect paired `---`/`+++` diff headers, check deletions against `protected_paths` and `allowed_paths`, handle SQL `--- comment` hunk lines safely, and match protected paths case-insensitively.
+  3. **Crashed validation workspace accounting (`validation_engine.py`):** `finally:` previously recorded `status="completed"` / `exit_code=0` when sandbox runners failed mid-run (`checks == []`), missed catching `SandboxUnavailableError` during `destroy_workspace`, and treated deleted test files as `has_test_edit`. Fixed status/cleanup accounting and added regression coverage in `tests/test_sandbox_and_validation.py`.
+  4. **GitHub vs. Sandbox HTTP client isolation (`routes/tasks.py`, `routes/sandbox.py`, `tests/conftest.py`):** Separated `app.state.sandbox_http_client` from `app.state.http_client` so injected sandbox mock transports never intercept `GitHubClient` requests.
+  5. **Frontend task error state desync (`apps/web/app/discovery-dashboard.tsx`):** `runTaskMutation` now refreshes `apiClient.getTask(taskId)` on 4xx/5xx mutation failures so server transitions to `"failed"` immediately surface the **Retry task** action.
+  6. **Auth redirect edge case (`services/api/app/routes/auth.py`):** `_frontend_redirect` now strips trailing slashes so root `FRONTEND_URL="/"` redirects to `"/?auth_error=..."` rather than `"//?auth_error=..."`.
+  7. **Sandbox container policy hardening (`services/sandbox/container_policy.py`):** Rejects non-HTTPS egress URLs, `0.0.0.0`, relative/whitespace paths, `docker.sock` variants, and colon-injected volume mounts (`:rw`).
+  8. **Frontend lockfile & security audit (`apps/web/package-lock.json`):** Generated lockfile (`npm install --package-lock-only`) enabling `npm audit`, which reports 2 `postcss <=8.5.22` advisories via `next@15.5.29` (fix requires breaking `next@16` major upgrade).
+- **Verified Checks:** Alembic `upgrade head -> downgrade base -> upgrade head`, `ruff check . ../sandbox`, `ruff format --check . ../sandbox`, `pytest -q` (253 passed), `apps/web` `npm test` (28/28), `tsc --noEmit`, `npm run lint`, `npm run build`, and live full-stack E2E flow (`uvicorn` + `next start` `/api/*` rewrite + migrated SQLite DB).
+- **Blockers / Unverified Scope:** Stages 6–9 (human approval gate endpoints/UI, draft PR creation & GitHub sync, job scheduling/Redis queue, telemetry) are not implemented yet; `pip-audit` is not installed locally; live PostgreSQL 16 verification runs via GitHub Actions CI.
+
 ### [2026-12-02 07:51 UTC] Principal Code Quality, Deduplication & Standards Audit — Branch `refactor/code-quality-dedup-audit` (Stacked on PR #17)
 - **Context:** Prior stacked PRs `#14` (`46746633577`), `#15` (`46748485458`), `#16` (`46749172104`), and `#17` (`46793437207`) all completed CI with `success`.
 - **Duplication & Hook/Lint Refactoring Completed:**

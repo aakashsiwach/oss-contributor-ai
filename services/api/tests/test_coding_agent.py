@@ -109,7 +109,7 @@ def test_execute_with_mocked_sandbox_runner_and_retry_limits(
         return httpx.Response(404)
 
     current = api_client.app.state.settings  # type: ignore[attr-defined]
-    prev_client = getattr(api_client.app.state, "http_client", None)
+    prev_client = getattr(api_client.app.state, "sandbox_http_client", None)
     try:
         api_client.app.state.settings = replace(  # type: ignore[attr-defined]
             current,
@@ -120,7 +120,7 @@ def test_execute_with_mocked_sandbox_runner_and_retry_limits(
                 default_agent="mini-swe-agent",
             ),
         )
-        api_client.app.state.http_client = httpx.AsyncClient(  # type: ignore[attr-defined]
+        api_client.app.state.sandbox_http_client = httpx.AsyncClient(  # type: ignore[attr-defined]
             transport=httpx.MockTransport(runner_dispatch)
         )
 
@@ -139,7 +139,7 @@ def test_execute_with_mocked_sandbox_runner_and_retry_limits(
         assert "ghp_secret_never_leak" not in str(runner_requests[0]["body"])
     finally:
         api_client.app.state.settings = current  # type: ignore[attr-defined]
-        api_client.app.state.http_client = prev_client  # type: ignore[attr-defined]
+        api_client.app.state.sandbox_http_client = prev_client  # type: ignore[attr-defined]
 
 
 def test_execute_rejects_out_of_scope_diff_and_respects_retry_cap(
@@ -163,13 +163,13 @@ def test_execute_rejects_out_of_scope_diff_and_respects_retry_cap(
         )
 
     current = api_client.app.state.settings  # type: ignore[attr-defined]
-    prev_client = getattr(api_client.app.state, "http_client", None)
+    prev_client = getattr(api_client.app.state, "sandbox_http_client", None)
     try:
         api_client.app.state.settings = replace(  # type: ignore[attr-defined]
             current,
             sandbox=SandboxSettings(runner_url="https://sandbox.internal"),
         )
-        api_client.app.state.http_client = httpx.AsyncClient(  # type: ignore[attr-defined]
+        api_client.app.state.sandbox_http_client = httpx.AsyncClient(  # type: ignore[attr-defined]
             transport=httpx.MockTransport(bad_scope_dispatch)
         )
         blocked = api_client.post(f"/api/v1/tasks/{task_id}/execute", json={})
@@ -178,12 +178,76 @@ def test_execute_rejects_out_of_scope_diff_and_respects_retry_cap(
         retried = api_client.post(f"/api/v1/tasks/{task_id}/retry")
         assert retried.status_code == 200
         assert retried.json()["retry_count"] == 1
+        assert retried.json()["state"] == "awaiting_execution"
 
-        # Plan once more and fail, then second retry hits max_retries=1 -> 409
-        api_client.post(f"/api/v1/tasks/{task_id}/plan", json={})
-        api_client.post(f"/api/v1/tasks/{task_id}/execute", json={})
+        # Retried task can both regenerate a plan and re-execute (failing again moves it back to failed).
+        replanned = api_client.post(f"/api/v1/tasks/{task_id}/plan", json={})
+        assert replanned.status_code == 200
+        assert replanned.json()["state"] == "awaiting_execution"
+
+        reblocked = api_client.post(f"/api/v1/tasks/{task_id}/execute", json={})
+        assert reblocked.status_code == 422
+        assert api_client.get(f"/api/v1/tasks/{task_id}").json()["state"] == "failed"
+
         over_cap = api_client.post(f"/api/v1/tasks/{task_id}/retry")
         assert over_cap.status_code == 409
     finally:
         api_client.app.state.settings = current  # type: ignore[attr-defined]
-        api_client.app.state.http_client = prev_client  # type: ignore[attr-defined]
+        api_client.app.state.sandbox_http_client = prev_client  # type: ignore[attr-defined]
+
+
+def test_patch_validation_blocks_deletions_of_protected_or_out_of_scope_files() -> None:
+    delete_ci_diff = (
+        f"--- a/.github/workflows/ci.yml\n+++ /dev/null\n@@ -1 +0,0 @@\n-name: CI\n{VALID_DIFF}"
+    )
+    with pytest.raises(ScopeViolationError, match="protected path"):
+        parse_and_validate_patch(delete_ci_diff, allowed_paths=["src/index.ts"])
+
+    delete_uppercase_env = "--- a/.ENV\n+++ /dev/null\n-SECRET=1\n"
+    with pytest.raises(ScopeViolationError, match="protected path"):
+        parse_and_validate_patch(delete_uppercase_env, allowed_paths=[])
+
+    delete_outside_diff = f"--- a/other/secret.py\n+++ /dev/null\n-x = 1\n{VALID_DIFF}"
+    with pytest.raises(ScopeViolationError, match="out-of-scope"):
+        parse_and_validate_patch(delete_outside_diff, allowed_paths=["src/index.ts"])
+
+    # Hunk lines deleting '-- comment' produce '--- comment' lines and must not break path checks.
+    sql_comment_diff = (
+        "--- a/src/index.ts\n"
+        "+++ b/src/index.ts\n"
+        "@@ -1,2 +1,2 @@\n"
+        "--- legacy sql comment\n"
+        "+// clean comment\n"
+    )
+    meta = parse_and_validate_patch(sql_comment_diff, allowed_paths=["src/index.ts"])
+    assert meta.changed_files == ["src/index.ts"]
+    assert meta.deleted_lines == 1
+    assert meta.added_lines == 1
+
+
+def test_retry_from_failed_planning_returns_to_created_and_allows_replan(
+    api_client: TestClient, fake_github: FakeGitHub, fake_osv: FakeOSV
+) -> None:
+    ctx_id = _seed_context(api_client, fake_github, fake_osv)
+    created = api_client.post(
+        "/api/v1/tasks",
+        json={"context_id": ctx_id, "title": "Retry failed planning task"},
+    )
+    task_id = created.json()["id"]
+
+    # Requesting an unconfigured external provider transitions the task to failed with no plan.
+    bad_plan = api_client.post(
+        f"/api/v1/tasks/{task_id}/plan",
+        json={"provider": "openrouter"},
+    )
+    assert bad_plan.status_code == 422
+    assert api_client.get(f"/api/v1/tasks/{task_id}").json()["state"] == "failed"
+
+    retried = api_client.post(f"/api/v1/tasks/{task_id}/retry")
+    assert retried.status_code == 200
+    assert retried.json()["state"] == "created"
+    assert retried.json()["retry_count"] == 1
+
+    replanned = api_client.post(f"/api/v1/tasks/{task_id}/plan", json={})
+    assert replanned.status_code == 200
+    assert replanned.json()["state"] == "awaiting_execution"

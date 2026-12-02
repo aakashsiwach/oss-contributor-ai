@@ -68,6 +68,26 @@ def test_sandbox_container_policy_enforces_hardening_and_blocks_metadata_egress(
         )
         is True
     )
+    # Reject non-HTTPS schemes, colon-injected volume mounts, and unspecified IPv4 0.0.0.0
+    assert (
+        container_policy.is_egress_destination_allowed(
+            "http://pypi.org/simple/", allow_package_registries=True
+        )
+        is False
+    )
+    assert (
+        container_policy.is_egress_destination_allowed(
+            "https://0.0.0.0/", allow_package_registries=True
+        )
+        is False
+    )
+    with pytest.raises(container_policy.SandboxPolicyViolationError):
+        container_policy.build_hardened_docker_args(
+            container_name="sbx-colon",
+            image="ghcr.io/oss-ai/sandbox:py312",
+            workspace_host_dir="/tmp/ws:/etc:rw",
+            command=["pytest"],
+        )
 
 
 def test_secret_scanner_and_patch_quality_flag_credentials_and_deleted_tests() -> None:
@@ -144,13 +164,13 @@ def test_full_stage_5_validation_and_workspace_cleanup(
         return httpx.Response(404)
 
     current = api_client.app.state.settings  # type: ignore[attr-defined]
-    prev_client = getattr(api_client.app.state, "http_client", None)
+    prev_client = getattr(api_client.app.state, "sandbox_http_client", None)
     try:
         api_client.app.state.settings = replace(  # type: ignore[attr-defined]
             current,
             sandbox=SandboxSettings(runner_url="https://sandbox.internal"),
         )
-        api_client.app.state.http_client = httpx.AsyncClient(  # type: ignore[attr-defined]
+        api_client.app.state.sandbox_http_client = httpx.AsyncClient(  # type: ignore[attr-defined]
             transport=httpx.MockTransport(runner_dispatch)
         )
 
@@ -173,4 +193,69 @@ def test_full_stage_5_validation_and_workspace_cleanup(
         assert ws_list.json()["items"][0]["cleanup_status"] == "cleaned"
     finally:
         api_client.app.state.settings = current  # type: ignore[attr-defined]
-        api_client.app.state.http_client = prev_client  # type: ignore[attr-defined]
+        api_client.app.state.sandbox_http_client = prev_client  # type: ignore[attr-defined]
+
+
+def test_validation_failure_records_failed_workspace_status_and_deleted_test_block(
+    api_client: TestClient,
+    fake_github: FakeGitHub,
+    fake_osv: FakeOSV,
+) -> None:
+    deleted_test_diff = "--- a/tests/index.test.ts\n+++ /dev/null\n-test('a', () => {})\n"
+    scope_issues, _, _ = evaluate_patch_quality(
+        diff_text=deleted_test_diff,
+        allowed_paths=["tests/index.test.ts"],
+        protected_paths=[".env"],
+    )
+    assert any("Tests appear removed" in issue for issue in scope_issues)
+
+    task_id = _create_planned_task(api_client, fake_github, fake_osv)
+
+    def crashing_runner(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if request.method == "POST" and path == "/api/v1/sandbox/agent-runs":
+            return httpx.Response(200, json={"run_id": "run-crash", "status": "completed"})
+        if request.method == "GET" and path == "/api/v1/sandbox/agent-runs/run-crash/result":
+            return httpx.Response(
+                200,
+                json={
+                    "run_id": "run-crash",
+                    "diff_text": VALID_DIFF,
+                    "used_tokens": 100,
+                    "used_seconds": 1,
+                    "used_cost_usd": 0.0,
+                    "events": [],
+                },
+            )
+        if request.method == "POST" and path == "/api/v1/sandbox/workspaces":
+            return httpx.Response(201, json={"status": "ready"})
+        if request.method == "POST" and path.endswith("/validate"):
+            return httpx.Response(500, json={"detail": "runner crashed"})
+        if request.method == "POST" and path.endswith("/destroy"):
+            return httpx.Response(503, json={"detail": "cleanup unavailable"})
+        return httpx.Response(404)
+
+    current = api_client.app.state.settings  # type: ignore[attr-defined]
+    prev_client = getattr(api_client.app.state, "sandbox_http_client", None)
+    try:
+        api_client.app.state.settings = replace(  # type: ignore[attr-defined]
+            current,
+            sandbox=SandboxSettings(runner_url="https://sandbox.internal"),
+        )
+        api_client.app.state.sandbox_http_client = httpx.AsyncClient(  # type: ignore[attr-defined]
+            transport=httpx.MockTransport(crashing_runner)
+        )
+        assert api_client.post(f"/api/v1/tasks/{task_id}/execute", json={}).status_code == 200
+
+        failed_val = api_client.post(f"/api/v1/tasks/{task_id}/validate")
+        assert failed_val.status_code == 503
+
+        ws_list = api_client.get("/api/v1/sandbox/workspaces", params={"task_id": task_id})
+        assert ws_list.status_code == 200
+        ws = ws_list.json()["items"][0]
+        assert ws["status"] == "failed"
+        assert ws["cleanup_status"] == "cleanup_failed"
+        assert ws["exit_code"] is None
+    finally:
+        api_client.app.state.settings = current  # type: ignore[attr-defined]
+        api_client.app.state.sandbox_http_client = prev_client  # type: ignore[attr-defined]

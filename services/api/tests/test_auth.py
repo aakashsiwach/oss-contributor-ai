@@ -673,3 +673,27 @@ def test_samesite_none_without_secure_fails_startup(monkeypatch: pytest.MonkeyPa
     monkeypatch.setenv("SESSION_COOKIE_SECURE", "false")
     with pytest.raises(AuthConfigError, match="SAMESITE=none"), TestClient(create_app()):
         pass
+
+
+def test_frontend_redirect_with_root_frontend_url_never_emits_protocol_relative_path(
+    build_client: Callable[..., TestClient],
+) -> None:
+    client = build_client(frontend_url="/")
+    _, query = start_login(client)
+    res = client.get(
+        "/api/v1/auth/github/callback",
+        params={"error": "access_denied", "state": query["state"]},
+        follow_redirects=False,
+    )
+    assert res.status_code == 302
+    assert res.headers["location"] == "/?auth_error=access_denied"
+
+    trailing = build_client(frontend_url="http://localhost:3000/")
+    _, tquery = start_login(trailing)
+    tres = trailing.get(
+        "/api/v1/auth/github/callback",
+        params={"error": "access_denied", "state": tquery["state"]},
+        follow_redirects=False,
+    )
+    assert tres.status_code == 302
+    assert tres.headers["location"] == "http://localhost:3000/?auth_error=access_denied"

@@ -544,4 +544,71 @@ test("TaskWorkspace renders Stage 4 bounded plan, scope controls, and audit trai
   assert.match(html, /f1e2d3c4b5a69788/);
   assert.match(html, /Stage 5 validation report/);
   assert.match(html, /Workspace cleanup verified/);
+
+  const failedHtml = renderToStaticMarkup(
+    React.createElement(TaskWorkspace, {
+      activeContext: null,
+      tasks: [{ ...sampleTask, state: "failed", error_detail: "Agent exceeded budget." }],
+      activeTask: { ...sampleTask, state: "failed", error_detail: "Agent exceeded budget." },
+      loadingList: false,
+      creating: false,
+      planningTaskId: null,
+      cancellingTaskId: null,
+      error: "",
+      onSelectTask: () => {},
+      onCreateTask: () => {},
+      onGeneratePlan: () => {},
+      onExecuteTask: () => {},
+      onValidateTask: () => {},
+      onRetryTask: () => {},
+      onCancelTask: () => {},
+      onRefreshTasks: () => {},
+    }),
+  );
+  assert.match(failedHtml, /Retry task/);
+  assert.doesNotMatch(failedHtml, /Run coding agent/);
+  assert.match(failedHtml, /Agent exceeded budget\./);
+
+  const validatingHtml = renderToStaticMarkup(
+    React.createElement(TaskWorkspace, {
+      activeContext: null,
+      tasks: [{ ...sampleTask, state: "validating" }],
+      activeTask: { ...sampleTask, state: "validating" },
+      loadingList: false,
+      creating: false,
+      planningTaskId: null,
+      cancellingTaskId: null,
+      error: "",
+      onSelectTask: () => {},
+      onCreateTask: () => {},
+      onGeneratePlan: () => {},
+      onValidateTask: () => {},
+      onCancelTask: () => {},
+      onRefreshTasks: () => {},
+    }),
+  );
+  assert.match(validatingHtml, /Run Stage 5 validation/);
+
+  const cancelledHtml = renderToStaticMarkup(
+    React.createElement(TaskWorkspace, {
+      activeContext: null,
+      tasks: [{ ...sampleTask, state: "cancelled" }],
+      activeTask: { ...sampleTask, state: "cancelled" },
+      loadingList: false,
+      creating: false,
+      planningTaskId: null,
+      cancellingTaskId: null,
+      error: "",
+      onSelectTask: () => {},
+      onCreateTask: () => {},
+      onGeneratePlan: () => {},
+      onExecuteTask: () => {},
+      onRetryTask: () => {},
+      onCancelTask: () => {},
+      onRefreshTasks: () => {},
+    }),
+  );
+  assert.doesNotMatch(cancelledHtml, /Cancel task/);
+  assert.doesNotMatch(cancelledHtml, /Regenerate plan/);
+  assert.doesNotMatch(cancelledHtml, /Retry task/);
 });
