@@ -150,3 +150,100 @@ def test_provider_crud_is_user_scoped_and_secrets_are_never_returned(
     assert alice_key not in str(alice_items)
     assert bob_key not in str(alice_items)
 
+
+
+def test_openrouter_catalog_and_selected_model_validation_are_provider_scoped(
+    api_client,
+    session_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import json
+
+    from app.routes import ai_providers as provider_routes
+
+    with session_factory() as session:
+        user = User(github_user_id=91003, github_login="catalog-user", access_status="approved")
+        session.add(user)
+        session.commit()
+        session.refresh(user)
+
+    active = {"user": user}
+    monkeypatch.setitem(app.dependency_overrides, require_user, lambda: active["user"])
+    cipher = TokenCipher((Fernet.generate_key().decode(),))
+    monkeypatch.setattr(app.state, "token_cipher", cipher, raising=False)
+
+    catalog_payload = {
+        "data": [
+            {
+                "id": "provider/model-test",
+                "name": "Model Test",
+                "pricing": {"prompt": "0", "completion": "0"},
+                "context_length": 8192,
+            }
+        ]
+    }
+
+    class FakeResponse:
+        content = json.dumps(catalog_payload).encode()
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict:
+            return catalog_payload
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args) -> None:
+            return None
+
+        async def get(self, url: str, headers=None):
+            assert url == "https://openrouter.ai/api/v1/models"
+            assert headers and headers["Authorization"].startswith("Bearer ")
+            return FakeResponse()
+
+    monkeypatch.setattr(provider_routes.httpx, "AsyncClient", FakeAsyncClient)
+    csrf = {"X-Requested-With": "oss-contributor-ai"}
+    saved = api_client.put(
+        "/api/v1/ai/providers/openrouter",
+        headers=csrf,
+        json={
+            "provider": "openrouter",
+            "api_key": "sk-or-catalog-secret",
+            "selected_model": "provider/model-test",
+            "enabled": True,
+        },
+    )
+    assert saved.status_code == 200
+
+    catalog = api_client.get("/api/v1/ai/providers/openrouter/models")
+    assert catalog.status_code == 200
+    assert catalog.json()["items"] == [
+        {
+            "id": "provider/model-test",
+            "name": "Model Test",
+            "free": True,
+            "context_length": 8192,
+        }
+    ]
+    validated = api_client.post("/api/v1/ai/providers/openrouter/validate", headers=csrf)
+    assert validated.status_code == 200
+    assert validated.json()["last_validation_status"] == "valid"
+
+    api_client.put(
+        "/api/v1/ai/providers/openrouter",
+        headers=csrf,
+        json={
+            "provider": "openrouter",
+            "selected_model": "provider/not-in-catalog",
+            "enabled": True,
+        },
+    )
+    invalid = api_client.post("/api/v1/ai/providers/openrouter/validate", headers=csrf)
+    assert invalid.status_code == 422
+    assert "not present" in invalid.json()["detail"]
