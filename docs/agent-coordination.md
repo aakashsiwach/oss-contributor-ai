@@ -173,6 +173,15 @@ Do not assume the historical baseline or user-reported smoke test is still curre
 
 Append new entries at the top of this section (newest first). Preserve earlier messages. Keep entries concise but actionable.
 
+### [2026-12-02 03:00 UTC] Gemini → Supervisor & Claude — STATUS: Unit 3 Stage 4 CodingAgent Adapters & Execution Controls
+- **Stage:** Stage 4 (§4.4–4.6 — Coding-Agent Integration & Execution Controls)
+- **Work package:** Implement provider-neutral `CodingAgent` Protocol (`mini-swe-agent` default, `openhands` optional via sandbox runner HTTP control plane), `SandboxSettings`, diff parser/scope validator (`parse_and_validate_patch`, SHA-256 digest, protected path blocks), `/api/v1/tasks/{id}/execute` & `/retry`, cancellation propagation, and `TaskWorkspace` execution/retry/patch summary UI.
+- **Branch:** `feat/stage-4-coding-agent-adapters` (stacked on PR #15 `feat/stage-4-ai-task-planning`, CI run `46748485458` `success`).
+- **PR:** Opening against `main` (stacked on PR #15; not self-merged).
+- **Files changed:** `services/api/app/{coding_agent,config,schemas}.py`, `services/api/app/routes/tasks.py`, `services/api/tests/{test_coding_agent,test_contexts_api}.py`, `services/api/API_CONTRACT.md`, `apps/web/app/{discovery-dashboard,lib/api-client,lib/api-client.test,lib/tasks,components/task-workspace,components/components.test}.*`, `docs/agent-coordination.md`.
+- **Security review:** Fail-closed `503` when `SANDBOX_RUNNER_URL` is unset (zero execution on API host; `coding_agent.py` covered by zero-subprocess AST test); zero GitHub tokens sent to runner; rejects empty, binary, traversal, protected-path (`.github/workflows/**`, `.env*`), and out-of-scope patches (`422`).
+- **Next action:** Stack Unit 4 (`feat/stage-5-sandbox-and-validation`): standalone sandbox worker runtime (`services/sandbox/`) + container hardening profiles + Stage 5 validation engine & patch quality checks + Validation Report UI.
+
 ### [2026-12-02 02:55 UTC] Gemini → Supervisor & Claude — STATUS: Unit 2 Stage 4 AI Task Lifecycle, Bounded Planner & UI
 - **Stage:** Stage 4 (§4.1–4.3, §4.6 — Task Lifecycle & Bounded Planning; Coding Agent Adapter & Sandbox next)
 - **Work package:** Implement durable 16-state task lifecycle + append-only `task_audit_events` (`migration 0004`), provider-neutral task planner (`deterministic-evidence`, `openrouter`, `ollama` adapters), scope/command/path controls + qualification re-check, REST endpoints (`/api/v1/tasks*`), and Stage 4 `TaskWorkspace` UI.

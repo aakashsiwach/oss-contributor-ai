@@ -9,6 +9,13 @@ from sqlalchemy.orm import Session
 
 from app import context_store, task_store
 from app.auth import OpportunityOwner, get_opportunity_owner, get_settings
+from app.coding_agent import (
+    CodingAgentTaskInput,
+    SandboxUnavailableError,
+    ScopeViolationError,
+    parse_and_validate_patch,
+    select_coding_agent,
+)
 from app.db import get_db_session
 from app.github_client import GitHubAPIError, GitHubClient
 from app.qualifier import qualify_github_target
@@ -17,9 +24,11 @@ from app.schemas import (
     ErrorResponse,
     ExecutionBudget,
     RepoContextResponse,
+    StructuredTaskPlan,
     TaskAuditEventResponse,
     TaskCreate,
     TaskDetailResponse,
+    TaskExecuteRequest,
     TaskListResponse,
     TaskPlanRequest,
     TaskResponse,
@@ -292,11 +301,231 @@ async def plan_task(
 
 
 @router.post(
+    "/{task_id}/execute",
+    response_model=TaskDetailResponse,
+    responses={
+        404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+        **COMMON_RESPONSES,
+    },
+)
+async def execute_task(
+    task_id: uuid.UUID,
+    session: DbSession,
+    owner: Owner,
+    request: Request,
+    payload: TaskExecuteRequest | None = None,
+) -> TaskDetailResponse:
+    task = task_store.get_task(session, task_id, owner_id=owner.user_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail=NOT_FOUND_DETAIL)
+    if task.execution_plan is None:
+        raise HTTPException(
+            status_code=409,
+            detail="Task must have a validated execution plan before coding execution.",
+        )
+
+    settings = get_settings(request)
+    http_client = getattr(request.app.state, "http_client", None)
+    try:
+        agent = select_coding_agent(
+            settings.sandbox,
+            requested_agent=payload.agent if payload else None,
+            http_client=http_client,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except SandboxUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    actor = actor_label(owner.user_id)
+    try:
+        transition_task_state(
+            session,
+            task,
+            "executing",
+            event_type="execution_started",
+            actor=actor,
+            user_id=owner.user_id,
+            details={"agent_provider": agent.name},
+        )
+    except InvalidStateTransitionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    task.agent_provider = agent.name
+    session.commit()
+
+    plan = StructuredTaskPlan.model_validate(task.execution_plan)
+    scope = TaskScopeControls.model_validate(task.scope_controls)
+    budget = ExecutionBudget.model_validate(task.budget)
+
+    agent_input = CodingAgentTaskInput(
+        task_id=str(task.id),
+        repository_full_name=task.repository_full_name,
+        pinned_commit_sha=task.pinned_commit_sha,
+        title=task.title,
+        problem_statement=plan.problem_statement,
+        allowed_paths=scope.allowed_paths or plan.files_likely_to_change,
+        protected_paths=plan.files_must_not_change,
+        validation_commands=plan.validation_commands,
+        max_tokens=budget.max_tokens,
+        max_wall_seconds=budget.max_wall_seconds,
+    )
+
+    try:
+        run_status = await agent.start_task(agent_input)
+        task.run_id = run_status.run_id
+        session.commit()
+        result = await agent.collect_result(run_status.run_id)
+        if result.used_tokens > budget.max_tokens or result.used_seconds > budget.max_wall_seconds:
+            raise ScopeViolationError(
+                "Agent run exceeded configured token or wall-clock execution budget."
+            )
+        patch = parse_and_validate_patch(
+            result.diff_text,
+            allowed_paths=agent_input.allowed_paths,
+            protected_paths=agent_input.protected_paths,
+        )
+    except SandboxUnavailableError as exc:
+        transition_task_state(
+            session,
+            task,
+            "failed",
+            event_type="execution_failed",
+            actor=actor,
+            user_id=owner.user_id,
+            error_detail=str(exc),
+        )
+        session.commit()
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ScopeViolationError as exc:
+        transition_task_state(
+            session,
+            task,
+            "failed",
+            event_type="scope_violation",
+            actor=actor,
+            user_id=owner.user_id,
+            error_detail=str(exc),
+        )
+        session.commit()
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except (httpx.HTTPError, ValueError) as exc:
+        transition_task_state(
+            session,
+            task,
+            "failed",
+            event_type="execution_failed",
+            actor=actor,
+            user_id=owner.user_id,
+            error_detail="Coding agent sandbox execution failed.",
+        )
+        session.commit()
+        raise HTTPException(
+            status_code=502,
+            detail="Isolated coding agent runner failed during execution.",
+        ) from exc
+
+    budget.used_tokens += result.used_tokens
+    budget.used_seconds += result.used_seconds
+    budget.used_cost_usd += result.used_cost_usd
+    task.budget = budget.model_dump(mode="json")
+    task.patch_metadata = patch.model_dump(mode="json")
+    for ev in result.events[:20]:
+        record_audit_event(
+            session,
+            task=task,
+            event_type=f"agent:{ev.kind}",
+            from_state=task.state,
+            to_state=task.state,
+            actor=f"agent:{agent.name}",
+            user_id=owner.user_id,
+            details={"message": ev.message[:500], "timestamp": ev.timestamp},
+        )
+
+    transition_task_state(
+        session,
+        task,
+        "validating",
+        event_type="patch_collected",
+        actor=f"agent:{agent.name}",
+        user_id=owner.user_id,
+        details={
+            "patch_sha256": patch.patch_sha256,
+            "changed_files": patch.changed_files,
+            "added_lines": patch.added_lines,
+            "deleted_lines": patch.deleted_lines,
+        },
+    )
+    session.commit()
+    session.refresh(task)
+    return _to_detail(session, task)
+
+
+@router.post(
+    "/{task_id}/retry",
+    response_model=TaskDetailResponse,
+    responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}, **COMMON_RESPONSES},
+)
+def retry_task(task_id: uuid.UUID, session: DbSession, owner: Owner) -> TaskDetailResponse:
+    task = task_store.get_task(session, task_id, owner_id=owner.user_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail=NOT_FOUND_DETAIL)
+
+    budget = ExecutionBudget.model_validate(task.budget)
+    if task.retry_count >= budget.max_retries:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Task has reached maximum allowed retries ({budget.max_retries}).",
+        )
+
+    actor = actor_label(owner.user_id)
+    try:
+        transition_task_state(
+            session,
+            task,
+            "planning",
+            event_type="task_retried",
+            actor=actor,
+            user_id=owner.user_id,
+            details={"retry_count": task.retry_count + 1},
+        )
+    except InvalidStateTransitionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    task.retry_count += 1
+    task.error_detail = None
+    session.commit()
+    session.refresh(task)
+    return _to_detail(session, task)
+
+
+@router.post(
     "/{task_id}/cancel",
     response_model=TaskDetailResponse,
     responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}, **COMMON_RESPONSES},
 )
-def cancel_task(task_id: uuid.UUID, session: DbSession, owner: Owner) -> TaskDetailResponse:
+async def cancel_task(
+    task_id: uuid.UUID,
+    session: DbSession,
+    owner: Owner,
+    request: Request,
+) -> TaskDetailResponse:
+    existing = task_store.get_task(session, task_id, owner_id=owner.user_id)
+    if existing is None:
+        raise HTTPException(status_code=404, detail=NOT_FOUND_DETAIL)
+    if existing.run_id and existing.state == "executing":
+        settings = get_settings(request)
+        http_client = getattr(request.app.state, "http_client", None)
+        try:
+            agent = select_coding_agent(
+                settings.sandbox,
+                requested_agent=existing.agent_provider,
+                http_client=http_client,
+            )
+            await agent.cancel(existing.run_id)
+        except (SandboxUnavailableError, httpx.HTTPError, ValueError):
+            pass
     try:
         task = task_store.cancel_task(session, task_id, owner_id=owner.user_id)
     except InvalidStateTransitionError as exc:

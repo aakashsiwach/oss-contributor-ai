@@ -1,0 +1,189 @@
+"""Tests for Stage 4.4-4.5 CodingAgent adapters, fail-closed sandbox, scope & budget controls."""
+
+from dataclasses import replace
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from app.coding_agent import ScopeViolationError, parse_and_validate_patch, verify_patch_digest
+from app.config import SandboxSettings
+from tests.conftest import FakeGitHub, FakeOSV
+from tests.test_tasks_api import _seed_context
+
+VALID_DIFF = """--- a/src/index.ts
++++ b/src/index.ts
+@@ -1,2 +1,3 @@
+ export function parse(q: string) {
++  if (!q) return "";
+   return q.trim();
+ }
+"""
+
+
+def _create_planned_task(api_client: TestClient, fake_github: FakeGitHub, fake_osv: FakeOSV) -> str:
+    ctx_id = _seed_context(api_client, fake_github, fake_osv)
+    created = api_client.post(
+        "/api/v1/tasks",
+        json={
+            "context_id": ctx_id,
+            "github_url": "https://github.com/example/demo/issues/42",
+            "title": "Fix empty string handling",
+            "allowed_paths": ["src/index.ts"],
+            "budget": {"max_tokens": 5000, "max_wall_seconds": 300, "max_retries": 1},
+        },
+    )
+    task_id = str(created.json()["id"])
+    planned = api_client.post(f"/api/v1/tasks/{task_id}/plan", json={})
+    assert planned.status_code == 200
+    assert planned.json()["state"] == "awaiting_execution"
+    return task_id
+
+
+def test_patch_validation_enforces_scope_protected_paths_and_sha256() -> None:
+    meta = parse_and_validate_patch(VALID_DIFF, allowed_paths=["src/index.ts"])
+    assert meta.changed_files == ["src/index.ts"]
+    assert meta.added_lines == 1
+    assert meta.deleted_lines == 0
+    assert verify_patch_digest(VALID_DIFF, meta.patch_sha256) is True
+
+    with pytest.raises(ScopeViolationError, match="out-of-scope"):
+        parse_and_validate_patch(VALID_DIFF, allowed_paths=["other/file.ts"])
+
+    bad_workflow_diff = (
+        "--- a/.github/workflows/ci.yml\n+++ b/.github/workflows/ci.yml\n+run: evil\n"
+    )
+    with pytest.raises(ScopeViolationError, match="protected path"):
+        parse_and_validate_patch(bad_workflow_diff, allowed_paths=[])
+
+    with pytest.raises(ScopeViolationError, match="Binary"):
+        parse_and_validate_patch("Binary files a/foo and b/foo differ\n", allowed_paths=[])
+
+
+def test_execute_fails_closed_without_sandbox_runner(
+    api_client: TestClient, fake_github: FakeGitHub, fake_osv: FakeOSV
+) -> None:
+    task_id = _create_planned_task(api_client, fake_github, fake_osv)
+    res = api_client.post(f"/api/v1/tasks/{task_id}/execute", json={})
+    assert res.status_code == 503
+    assert "SANDBOX_RUNNER_URL" in res.json()["detail"]
+
+
+def test_execute_with_mocked_sandbox_runner_and_retry_limits(
+    api_client: TestClient, fake_github: FakeGitHub, fake_osv: FakeOSV
+) -> None:
+    task_id = _create_planned_task(api_client, fake_github, fake_osv)
+
+    runner_requests: list[dict[str, object]] = []
+
+    def runner_dispatch(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path == "/api/v1/sandbox/agent-runs":
+            runner_requests.append(
+                {
+                    "auth": request.headers.get("Authorization"),
+                    "body": request.content.decode("utf-8"),
+                }
+            )
+            return httpx.Response(200, json={"run_id": "run-abc", "status": "completed"})
+        if (
+            request.method == "GET"
+            and request.url.path == "/api/v1/sandbox/agent-runs/run-abc/result"
+        ):
+            return httpx.Response(
+                200,
+                json={
+                    "run_id": "run-abc",
+                    "diff_text": VALID_DIFF,
+                    "used_tokens": 1200,
+                    "used_seconds": 14,
+                    "used_cost_usd": 0.05,
+                    "events": [
+                        {
+                            "kind": "command",
+                            "message": "Ran npm test cleanly",
+                            "timestamp": "2026-12-02T00:00:00Z",
+                        }
+                    ],
+                },
+            )
+        return httpx.Response(404)
+
+    current = api_client.app.state.settings  # type: ignore[attr-defined]
+    prev_client = getattr(api_client.app.state, "http_client", None)
+    try:
+        api_client.app.state.settings = replace(  # type: ignore[attr-defined]
+            current,
+            github_token="ghp_secret_never_leak",
+            sandbox=SandboxSettings(
+                runner_url="https://sandbox.internal",
+                runner_token="runner-secret",
+                default_agent="mini-swe-agent",
+            ),
+        )
+        api_client.app.state.http_client = httpx.AsyncClient(  # type: ignore[attr-defined]
+            transport=httpx.MockTransport(runner_dispatch)
+        )
+
+        res = api_client.post(f"/api/v1/tasks/{task_id}/execute", json={})
+        assert res.status_code == 200
+        body = res.json()
+        assert body["state"] == "validating"
+        assert body["agent_provider"] == "mini-swe-agent"
+        assert body["run_id"] == "run-abc"
+        assert body["budget"]["used_tokens"] == 1200
+        assert body["patch_metadata"]["changed_files"] == ["src/index.ts"]
+        assert verify_patch_digest(VALID_DIFF, body["patch_metadata"]["patch_sha256"])
+
+        # Never leak GitHub credentials to coding agent / sandbox runner.
+        assert runner_requests
+        assert "ghp_secret_never_leak" not in str(runner_requests[0]["body"])
+    finally:
+        api_client.app.state.settings = current  # type: ignore[attr-defined]
+        api_client.app.state.http_client = prev_client  # type: ignore[attr-defined]
+
+
+def test_execute_rejects_out_of_scope_diff_and_respects_retry_cap(
+    api_client: TestClient, fake_github: FakeGitHub, fake_osv: FakeOSV
+) -> None:
+    task_id = _create_planned_task(api_client, fake_github, fake_osv)
+
+    def bad_scope_dispatch(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            return httpx.Response(200, json={"run_id": "run-bad", "status": "completed"})
+        return httpx.Response(
+            200,
+            json={
+                "run_id": "run-bad",
+                "diff_text": "--- a/secret.py\n+++ b/secret.py\n+x = 1\n",
+                "used_tokens": 100,
+                "used_seconds": 2,
+                "used_cost_usd": 0.0,
+                "events": [],
+            },
+        )
+
+    current = api_client.app.state.settings  # type: ignore[attr-defined]
+    prev_client = getattr(api_client.app.state, "http_client", None)
+    try:
+        api_client.app.state.settings = replace(  # type: ignore[attr-defined]
+            current,
+            sandbox=SandboxSettings(runner_url="https://sandbox.internal"),
+        )
+        api_client.app.state.http_client = httpx.AsyncClient(  # type: ignore[attr-defined]
+            transport=httpx.MockTransport(bad_scope_dispatch)
+        )
+        blocked = api_client.post(f"/api/v1/tasks/{task_id}/execute", json={})
+        assert blocked.status_code == 422
+
+        retried = api_client.post(f"/api/v1/tasks/{task_id}/retry")
+        assert retried.status_code == 200
+        assert retried.json()["retry_count"] == 1
+
+        # Plan once more and fail, then second retry hits max_retries=1 -> 409
+        api_client.post(f"/api/v1/tasks/{task_id}/plan", json={})
+        api_client.post(f"/api/v1/tasks/{task_id}/execute", json={})
+        over_cap = api_client.post(f"/api/v1/tasks/{task_id}/retry")
+        assert over_cap.status_code == 409
+    finally:
+        api_client.app.state.settings = current  # type: ignore[attr-defined]
+        api_client.app.state.http_client = prev_client  # type: ignore[attr-defined]

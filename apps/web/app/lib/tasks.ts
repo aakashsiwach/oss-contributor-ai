@@ -59,6 +59,14 @@ export type StructuredTaskPlan = {
   planner_provider: string;
 };
 
+export type PatchMetadata = {
+  diff_text: string;
+  patch_sha256: string;
+  changed_files: string[];
+  added_lines: number;
+  deleted_lines: number;
+};
+
 export type TaskAuditEvent = {
   id: string;
   task_id: string;
@@ -88,6 +96,7 @@ export type ContributionTask = {
   run_id: string | null;
   budget: ExecutionBudget;
   retry_count: number;
+  patch_metadata: PatchMetadata | null;
   error_detail: string | null;
   started_at: string | null;
   ended_at: string | null;
@@ -227,6 +236,22 @@ export function normalizeTask(raw: unknown): ContributionTask {
     run_id: asNonEmptyString(item.run_id),
     budget: normalizeBudget(item.budget),
     retry_count: typeof item.retry_count === "number" ? item.retry_count : 0,
+    patch_metadata:
+      item.patch_metadata &&
+      typeof item.patch_metadata === "object" &&
+      typeof (item.patch_metadata as Record<string, unknown>).patch_sha256 === "string"
+        ? {
+            diff_text: String((item.patch_metadata as Record<string, unknown>).diff_text ?? ""),
+            patch_sha256: String((item.patch_metadata as Record<string, unknown>).patch_sha256),
+            changed_files: asStringArray(
+              (item.patch_metadata as Record<string, unknown>).changed_files,
+            ),
+            added_lines: Number((item.patch_metadata as Record<string, unknown>).added_lines ?? 0),
+            deleted_lines: Number(
+              (item.patch_metadata as Record<string, unknown>).deleted_lines ?? 0,
+            ),
+          }
+        : null,
     error_detail: asNonEmptyString(item.error_detail),
     started_at: asNonEmptyString(item.started_at),
     ended_at: asNonEmptyString(item.ended_at),
