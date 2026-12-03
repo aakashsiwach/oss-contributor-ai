@@ -104,8 +104,8 @@ Each scheduled run:
    languages and three preferred topics (or a broad active-repository query when
    no preferences are set).
 2. Excludes repositories configured by the user.
-3. Samples up to three open, unassigned "good first issue" candidates from each of
-   at most five repositories.
+3. Samples up to three open, unassigned issues labelled "good first issue",
+   "help wanted", or "bug" from each of at most five repositories.
 4. Reuses the existing qualification checks, including repository health, license,
    contribution guidance, issue assignment, and competing pull requests.
 5. Saves repository and non-skipped issue opportunities to the user's saved

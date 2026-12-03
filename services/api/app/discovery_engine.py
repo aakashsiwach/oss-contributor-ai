@@ -272,7 +272,7 @@ async def run_public_repository_discovery(
             scan = await run_discovery_scan(
                 client,
                 DiscoveryScanRequest(
-                    query="good first issue",
+                    query='label:"good first issue" OR label:"help wanted" OR label:"bug"',
                     language=repository.language,
                     repository=repository.full_name,
                     limit=issues_per_repository,

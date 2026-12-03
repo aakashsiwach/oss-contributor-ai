@@ -132,6 +132,7 @@ async def test_public_repository_discovery_searches_repos_then_qualifies_repo_is
     assert any("topic:cli" in query for query in client.repository_queries)
     assert "archived:false" in client.repository_queries[0]
     assert any("repo:example/parser" in query for query in client.issue_queries)
+    assert any('label:"help wanted"' in query for query in client.issue_queries)
 
 
 @pytest.mark.asyncio
