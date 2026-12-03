@@ -1,0 +1,316 @@
+"""Worker-side adapter that drives the canonical eight-stage contribution lifecycle."""
+
+import uuid
+from types import SimpleNamespace
+from typing import Any
+
+from fastapi import HTTPException, Response
+from sqlalchemy.orm import Session
+
+from app import context_store, github_pr_service, review_service, task_store
+from app.auth import OpportunityOwner
+from app.crypto import TokenCipher
+from app.github_client import GitHubAPIError, GitHubClient
+from app.models import (
+    ContributionTask,
+    ContributionWorkflow,
+    TaskApproval,
+    WorkflowStageRun,
+)
+from app.qualifier import qualify_github_target
+from app.routes.contributions import create_task_pull_request
+from app.routes.tasks import execute_task, plan_task, validate_task
+from app.schemas import (
+    CreatePullRequestRequest,
+    TaskApprovalRequest,
+    TaskExecuteRequest,
+    TaskPlanRequest,
+)
+from app.task_lifecycle import record_audit_event
+from app.workflow_orchestrator import (
+    LIFECYCLE_STAGES,
+    complete_stage,
+    fail_stage,
+    pause_workflow,
+)
+
+
+def _worker_request(settings: Any, http_client: Any) -> Any:
+    state = SimpleNamespace(
+        settings=settings,
+        token_cipher=TokenCipher(settings.auth.token_encryption_keys),
+        http_client=http_client,
+        sandbox_http_client=http_client,
+        model_http_transport=None,
+    )
+    return SimpleNamespace(app=SimpleNamespace(state=state))
+
+
+def _task(session: Session, workflow: ContributionWorkflow) -> ContributionTask:
+    task = task_store.get_task(session, workflow.task_id, owner_id=workflow.user_id)
+    if task is None:
+        raise ValueError("The contribution task for this workflow no longer exists.")
+    return task
+
+
+async def execute_workflow_stage(
+    session: Session,
+    *,
+    workflow: ContributionWorkflow,
+    run: WorkflowStageRun,
+    settings: Any,
+    http_client: Any,
+) -> dict[str, Any]:
+    """Execute one stage; all stage outputs are metadata/evidence, not credentials."""
+    from app.user_github_client import get_user_github_client
+
+    task = _task(session, workflow)
+    owner = OpportunityOwner(user_id=workflow.user_id)
+    request = _worker_request(settings, http_client)
+    client: GitHubClient | None = None
+    if workflow.user_id is not None:
+        client = get_user_github_client(request, session, workflow.user_id)
+
+    stage = run.stage_name
+    if stage == "Discover":
+        if task.issue_number is None:
+            raise ValueError("Contribution workflows must target a specific GitHub issue.")
+        if client is None:
+            raise ValueError("Sign in with GitHub before starting a contribution workflow.")
+        issue = await client.get_issue(
+            *task.repository_full_name.split("/", 1), task.issue_number
+        )
+        if issue.get("state") != "open" or issue.get("pull_request"):
+            raise ValueError("The selected issue is not an open, actionable GitHub issue.")
+        output = {
+            "repository_full_name": task.repository_full_name,
+            "issue_number": task.issue_number,
+            "issue_url": task.github_url,
+            "issue_state": issue.get("state"),
+            "issue_updated_at": issue.get("updated_at"),
+        }
+        evidence = {"source": "GitHub Issues API", "verified": True}
+
+    elif stage == "Understand":
+        context = (
+            context_store.get_repo_context(session, task.context_id, owner_id=workflow.user_id)
+            if task.context_id is not None
+            else None
+        )
+        if context is None:
+            raise ValueError("Repository context is missing; inspect the repository again.")
+        if context.commit_sha != task.pinned_commit_sha:
+            raise ValueError("Repository context does not match the task's pinned commit.")
+        output = {
+            "repository_full_name": context.repository_full_name,
+            "commit_sha": context.commit_sha,
+            "detected_stack": context.detected_stack,
+            "repo_map_files": len(context.repo_map.get("files", [])),
+            "project_docs_count": len(context.project_docs),
+            "dependency_count": len(context.dependencies),
+            "osv_status": context.osv_status,
+        }
+        evidence = {
+            "context_id": str(context.id),
+            "pinned_commit_sha": context.commit_sha,
+            "provenance_verified": True,
+        }
+
+    elif stage == "Qualify":
+        if client is None:
+            raise ValueError("GitHub authentication is required for issue qualification.")
+        qualification = await qualify_github_target(task.github_url, client)
+        if qualification.readiness_tier == "avoid":
+            raise ValueError("Issue qualification rejected this contribution opportunity.")
+        output = qualification.model_dump(mode="json")
+        evidence = {
+            "readiness_tier": qualification.readiness_tier,
+            "score": qualification.score,
+            "competing_pr_count": len(qualification.competing_prs),
+            "checked_at": qualification.checked_at.isoformat(),
+        }
+
+    elif stage == "Plan":
+        if client is None:
+            raise ValueError("GitHub authentication is required for contribution planning.")
+        result = await plan_task(
+            task.id,
+            session,
+            owner,
+            client,
+            request,
+            TaskPlanRequest(),
+        )
+        if result.state != "awaiting_execution":
+            raise ValueError(
+                f"Contribution plan did not pass policy checks (task state: '{result.state}')."
+            )
+        output = result.model_dump(mode="json")
+        evidence = {
+            "recommended_action": result.execution_plan.recommended_action
+            if result.execution_plan
+            else None,
+            "pinned_commit_sha": result.pinned_commit_sha,
+        }
+
+    elif stage == "Develop":
+        result = await execute_task(
+            task.id,
+            session,
+            owner,
+            request,
+            TaskExecuteRequest(),
+        )
+        if result.state != "validating":
+            raise ValueError(
+                f"Coding stage did not produce a patch for validation (task state: '{result.state}')."
+            )
+        output = {
+            "run_id": result.run_id,
+            "patch_sha256": result.patch_metadata.patch_sha256 if result.patch_metadata else None,
+            "changed_files": result.patch_metadata.changed_files if result.patch_metadata else [],
+            "added_lines": result.patch_metadata.added_lines if result.patch_metadata else 0,
+            "deleted_lines": result.patch_metadata.deleted_lines if result.patch_metadata else 0,
+        }
+        evidence = {"sandbox_execution": True, "patch_digest_present": bool(output["patch_sha256"])}
+
+    elif stage == "Test":
+        result = await validate_task(task.id, session, owner, request)
+        report = result.validation_results
+        if report is None or report.overall_status != "passed":
+            raise ValueError("Validation did not pass; no pull request will be submitted.")
+        output = report.model_dump(mode="json")
+        evidence = {
+            "overall_status": report.overall_status,
+            "patch_sha256": report.patch_sha256,
+            "cleanup_verified": report.cleanup_verified,
+            "blocking_issue_count": len(report.blocking_issues),
+        }
+
+    elif stage == "Submit PR":
+        if workflow.autonomy_policy == "review_before_submit":
+            workflow.status = "paused"
+            workflow.pause_requested = True
+            run.status = "queued"
+            run.error_detail = "Waiting for the user's explicit review before GitHub submission."
+            session.commit()
+            return {"_paused": True, "reason": "review_before_submit"}
+
+        task = _task(session, workflow)
+        patch_sha = str((task.patch_metadata or {}).get("patch_sha256") or "")
+        if task.state != "awaiting_review" or not patch_sha:
+            raise ValueError("A validated patch awaiting review is required before submission.")
+        approval = review_service.approve_task_patch(
+            session,
+            task=task,
+            owner_id=workflow.user_id,
+            payload=TaskApprovalRequest(
+                patch_sha256=patch_sha,
+                comment="Authorized by the setup-time autonomous PR submission policy.",
+                waive_validation=False,
+            ),
+        )
+        title = task.title[:200]
+        body = (
+            f"## Summary\n\n{task.title}\n\n"
+            f"## Related issue\n\nCloses #{task.issue_number}\n\n"
+            f"## Validation\n\n"
+            f"- Validation status: {(task.validation_results or {}).get('overall_status', 'unknown')}\n"
+            f"- Patch SHA-256: {patch_sha}\n"
+            f"- Changed files: {', '.join((task.patch_metadata or {}).get('changed_files', []))}\n\n"
+            "Created by OSS Contributor AI under the user's configured submission policy. "
+            "This PR is not auto-merged; maintainers retain merge authority."
+        )
+        pr_result = await create_task_pull_request(
+            task.id,
+            CreatePullRequestRequest(title=title, body=body),
+            session,
+            owner,
+            request,
+            Response(),
+        )
+        pr_data = pr_result.model_dump(mode="json")
+        output = {
+            "approval_id": str(approval.id),
+            "pr_number": pr_data["pr_number"],
+            "pr_url": pr_data["pr_url"],
+            "draft": pr_data["draft"],
+            "merged": False,
+        }
+        evidence = {
+            "policy": workflow.autonomy_policy,
+            "patch_sha256": patch_sha,
+            "approval_actor": approval.actor,
+            "github_write_gateway": True,
+            "auto_merge": False,
+        }
+
+    elif stage == "Track contribution":
+        task = _task(session, workflow)
+        pr_record = github_pr_service.get_pull_request_for_task(
+            session, task.id, owner_id=workflow.user_id
+        )
+        if pr_record is None:
+            raise ValueError("No submitted pull request exists to track.")
+        if client is None:
+            raise ValueError("GitHub authentication is required to track the contribution.")
+        synced = await github_pr_service.sync_pull_request_status(
+            session,
+            pr_record=pr_record,
+            task=task,
+            owner_id=workflow.user_id,
+            client=client,
+        )
+        output = {
+            "pr_number": synced.pr_number,
+            "pr_url": synced.pr_url,
+            "pr_state": synced.pr_state,
+            "ci_status": synced.ci_status,
+            "maintainer_outcome": synced.maintainer_outcome,
+        }
+        evidence = {"last_synced_at": synced.last_synced_at.isoformat() if synced.last_synced_at else None}
+
+    else:
+        raise ValueError(f"Unsupported workflow stage '{stage}'.")
+
+    task = _task(session, workflow)
+    record_audit_event(
+        session,
+        task=task,
+        event_type="workflow_stage_completed",
+        actor="contribution-orchestrator",
+        user_id=workflow.user_id,
+        details={
+            "workflow_id": str(workflow.id),
+            "correlation_id": workflow.correlation_id,
+            "stage": stage,
+            "stage_run_id": str(run.id),
+        },
+    )
+    complete_stage(
+        session,
+        workflow=workflow,
+        run=run,
+        output_data=output,
+        evidence=evidence,
+    )
+    return {"stage": stage, "status": "succeeded", "workflow_id": str(workflow.id)}
+
+
+def record_workflow_stage_failure(
+    session: Session,
+    *,
+    workflow: ContributionWorkflow,
+    run: WorkflowStageRun,
+    error: Exception,
+) -> None:
+    retryable = isinstance(error, GitHubAPIError) and (
+        error.status_code == 429 or error.status_code >= 500
+    )
+    fail_stage(
+        session,
+        workflow=workflow,
+        run=run,
+        error_detail=str(error),
+        retryable=retryable,
+    )
