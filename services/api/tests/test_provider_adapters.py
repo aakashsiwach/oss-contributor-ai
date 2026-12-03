@@ -374,7 +374,6 @@ def test_anthropic_catalog_lists_active_models() -> None:
 # --- Router target loading ---------------------------------------------------------------
 
 
-
 def test_agent_profile_provider_priority_and_fallback_policy() -> None:
     primary = ModelTarget("openrouter", "profile-model", object())
     fallback = ModelTarget("anthropic", "fallback-model", object())
