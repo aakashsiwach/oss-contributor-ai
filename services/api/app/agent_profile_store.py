@@ -52,6 +52,9 @@ class UserAgentProfile(Base):
     max_wall_seconds: Mapped[int] = mapped_column(Integer, default=60, server_default="60")
     max_cost_usd: Mapped[float] = mapped_column(Float, default=1.0, server_default="1.0")
     fallback_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    autonomy_policy: Mapped[str] = mapped_column(
+        String(40), default="autonomous_pr_submission", server_default="autonomous_pr_submission"
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC), server_default=func.now()
     )
