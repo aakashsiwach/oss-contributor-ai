@@ -204,6 +204,4 @@ The first autonomous discovery slice uses the existing PostgreSQL worker and sav
 opportunity store. A user's enabled UTC cron schedule queues a bounded
 autonomous_discovery job. The worker searches public repositories by configured
 languages/topics, samples open unassigned issues, reuses qualification and competing
-PR checks, and saves ranked candidate summaries. This milestone deliberately stops
-before task creation or contribution workflows. CI and live worker verification
-must pass before this item is marked complete.
+PR checks, and saves ranked candidate summaries. The worker now selects at most one highest-scoring `contribute` candidate and enqueues a separate idempotent `scheduled_discovery` handoff job. That job re-qualifies the exact issue, applies repository exclusions and daily quotas, persists commit-pinned context, creates one deduplicated task, and starts the existing eight-stage workflow using the user's configured submission policy. The Operations panel reports the queued handoff. The discovery job itself does not create branches, commits, or PRs, and the platform never auto-merges. Keep Stage 8 verification in progress until API/web/E2E CI and a live PostgreSQL worker smoke test pass.
