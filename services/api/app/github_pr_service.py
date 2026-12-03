@@ -11,7 +11,7 @@ Threat Model (§5.2 & T14) invariants:
 import hmac
 import re
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import func, select
@@ -22,7 +22,12 @@ from app.coding_agent import ScopeViolationError, parse_and_validate_patch, veri
 from app.config import Settings
 from app.crypto import DecryptionError, TokenCipher
 from app.github_client import GitHubClient, GitHubNotFoundError
-from app.models import ContributionPullRequest, ContributionTask, GitHubCredential
+from app.models import (
+    ContributionPullRequest,
+    ContributionSubmissionAttempt,
+    ContributionTask,
+    GitHubCredential,
+)
 from app.review_service import get_latest_approval
 from app.schemas import CreatePullRequestRequest, PullRequestResponse
 from app.task_lifecycle import actor_label, record_audit_event, transition_task_state
@@ -59,6 +64,78 @@ def get_pull_request_for_task(
             owned_by(ContributionPullRequest, owner_id),
         )
     ).one_or_none()
+
+
+class SubmissionInProgressError(Exception):
+    """Raised when another worker currently owns the task's GitHub submission lease."""
+
+    status_code = 409
+
+
+def _claim_submission_attempt(
+    session: Session,
+    *,
+    task: ContributionTask,
+    owner_id: uuid.UUID | None,
+    patch_sha256: str,
+    requested_branch: str,
+) -> ContributionSubmissionAttempt:
+    now = datetime.now(UTC)
+    attempt = session.scalars(
+        select(ContributionSubmissionAttempt)
+        .where(ContributionSubmissionAttempt.task_id == task.id)
+        .with_for_update()
+    ).one_or_none()
+    if attempt is not None and attempt.status == "in_progress" and attempt.lease_until is not None:
+        lease_until = attempt.lease_until
+        if lease_until.tzinfo is None:
+            lease_until = lease_until.replace(tzinfo=UTC)
+        if lease_until > now:
+            raise SubmissionInProgressError(
+                "Another worker is already submitting a pull request for this task."
+            )
+
+    if attempt is None:
+        attempt = ContributionSubmissionAttempt(
+            task_id=task.id,
+            user_id=owner_id,
+            status="in_progress",
+            attempt_count=1,
+            patch_sha256=patch_sha256,
+            branch_name=requested_branch,
+        )
+        session.add(attempt)
+    else:
+        attempt.status = "in_progress"
+        attempt.attempt_count += 1
+        attempt.patch_sha256 = patch_sha256
+        attempt.user_id = owner_id
+        attempt.branch_name = attempt.branch_name or requested_branch
+        attempt.last_error = None
+    attempt.lease_until = now + timedelta(seconds=600)
+    session.commit()
+    session.refresh(attempt)
+    return attempt
+
+
+def _mark_submission_attempt_failed(
+    session: Session,
+    *,
+    task_id: uuid.UUID,
+    error: Exception,
+) -> None:
+    session.rollback()
+    attempt = session.scalars(
+        select(ContributionSubmissionAttempt).where(
+            ContributionSubmissionAttempt.task_id == task_id
+        )
+    ).one_or_none()
+    if attempt is None or attempt.status != "in_progress":
+        return
+    attempt.status = "failed"
+    attempt.lease_until = None
+    attempt.last_error = str(error)[:2000]
+    session.commit()
 
 
 def list_pull_requests(
