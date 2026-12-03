@@ -3,7 +3,7 @@
 from types import SimpleNamespace
 from typing import Any
 
-from fastapi import HTTPException, Response
+from fastapi import Response
 from sqlalchemy.orm import Session
 
 from app import context_store, github_pr_service, review_service, task_store
@@ -137,17 +137,17 @@ async def execute_workflow_stage(
             request,
             TaskPlanRequest(),
         )
-        if result.state != "awaiting_execution":
-            raise ValueError(
-                f"Contribution plan did not pass policy checks (task state: '{result.state}')."
-            )
-        output = result.model_dump(mode="json")
-        evidence = {
-            "recommended_action": result.execution_plan.recommended_action
-            if result.execution_plan
-            else None,
-            "pinned_commit_sha": result.pinned_commit_sha,
-        }
+            if result.state != "awaiting_execution":
+                raise ValueError(
+                    f"Contribution plan did not pass policy checks (task state: '{result.state}')."
+                )
+            output = result.model_dump(mode="json")
+            evidence = {
+                "recommended_action": result.execution_plan.recommended_action
+                if result.execution_plan
+                else None,
+                "pinned_commit_sha": result.pinned_commit_sha,
+            }
 
     elif stage == "Develop":
         result = await execute_task(
