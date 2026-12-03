@@ -564,9 +564,7 @@ async def _run_autonomous_public_discovery(
         # The source scan only includes these labels. Fail closed if that contract
         # changes instead of broadening the follow-up GitHub query unexpectedly.
         if handoff_label is not None:
-            idempotency_key = (
-                f"autonomous-handoff:{job.user_id}:{handoff_candidate.github_id}"
-            )
+            idempotency_key = f"autonomous-handoff:{job.user_id}:{handoff_candidate.github_id}"
             try:
                 handoff_job, handoff_created = enqueue_job(
                     session,
