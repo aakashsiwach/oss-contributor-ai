@@ -283,6 +283,25 @@ def resume_workflow(
     return workflow
 
 
+def retry_workflow(
+    session: Session,
+    workflow: ContributionWorkflow,
+) -> ContributionWorkflow:
+    if workflow.status != "failed":
+        raise WorkflowConflictError(f"Workflow cannot be retried from '{workflow.status}'.")
+    workflow.status = "queued"
+    workflow.retry_count = 0
+    workflow.last_error = None
+    workflow.ended_at = None
+    workflow.cancel_requested = False
+    workflow.pause_requested = False
+    session.flush()
+    enqueue_current_stage(session, workflow)
+    session.commit()
+    session.refresh(workflow)
+    return workflow
+
+
 def cancel_workflow(
     session: Session,
     workflow: ContributionWorkflow,
@@ -354,7 +373,7 @@ def fail_stage(
         return
     run.status = "failed"
     workflow.last_error = error_detail[:2000]
-    if retryable and run.attempt <= workflow.max_retries:
+    if retryable and workflow.retry_count < workflow.max_retries:
         workflow.retry_count += 1
         workflow.status = "queued"
         enqueue_current_stage(session, workflow)
