@@ -954,6 +954,12 @@ async def cancel_task(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     if task is None:
         raise HTTPException(status_code=404, detail=NOT_FOUND_DETAIL)
+    workflow = get_workflow(session, task_id=task_id, owner_id=owner.user_id)
+    if workflow is not None and workflow.status not in {"completed", "failed", "cancelled"}:
+        try:
+            cancel_durable_workflow(session, workflow)
+        except WorkflowConflictError:
+            pass
     return _to_detail(session, task)
 
 
