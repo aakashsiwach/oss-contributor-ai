@@ -852,6 +852,11 @@ class DiscoveryQueueRequest(BaseModel):
         max_length=40,
         pattern=r"^[A-Za-z0-9][A-Za-z0-9+#. -]{0,49}$",
     )
+    repository: str | None = Field(
+        default=None,
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$",
+    )
+    label: Literal["good first issue", "help wanted", "bug"] | None = None
     limit: int = Field(default=8, ge=1, le=10)
     max_tasks: int = Field(default=1, ge=1, le=2)
     selected_issue_urls: list[str] = Field(default_factory=list, max_length=2)
