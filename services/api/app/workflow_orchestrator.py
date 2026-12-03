@@ -216,7 +216,45 @@ def pause_workflow(
     if workflow.status not in {"queued", "running"}:
         raise WorkflowConflictError(f"Workflow cannot be paused from '{workflow.status}'.")
     workflow.pause_requested = True
-    workflow.status = "paused"
+    active_run = session.scalars(
+        select(WorkflowStageRun).where(
+            WorkflowStageRun.workflow_id == workflow.id,
+            WorkflowStageRun.status == "running",
+        )
+    ).first()
+    if active_run is None:
+        # Cancel the queued dispatch and persist a cancelled attempt so resume gets
+        # a fresh idempotency key instead of replaying a terminal queue job.
+        queued_jobs = list(
+            session.scalars(
+                select(BackgroundJob).where(
+                    BackgroundJob.job_type == "contribution_workflow",
+                    BackgroundJob.status == "queued",
+                    BackgroundJob.payload["workflow_id"].as_string() == str(workflow.id),
+                )
+            )
+        )
+        now = datetime.now(UTC)
+        for job in queued_jobs:
+            job.status = "cancelled"
+            job.completed_at = now
+        attempt = _next_attempt(session, workflow.id, workflow.current_stage)
+        session.add(
+            WorkflowStageRun(
+                workflow_id=workflow.id,
+                stage_name=workflow.current_stage,
+                attempt=attempt,
+                status="cancelled",
+                idempotency_key=_stage_job_key(workflow.id, workflow.current_stage, attempt),
+                error_detail="Paused before the stage worker began execution.",
+                ended_at=now,
+            )
+        )
+        workflow.status = "paused"
+    else:
+        # The in-flight stage is allowed to finish; complete_stage pauses at its
+        # next durable checkpoint.
+        workflow.status = "paused"
     session.commit()
     session.refresh(workflow)
     return workflow
@@ -246,6 +284,19 @@ def cancel_workflow(
     workflow.cancel_requested = True
     workflow.status = "cancelled"
     workflow.ended_at = datetime.now(UTC)
+    now = datetime.now(UTC)
+    queued_jobs = list(
+        session.scalars(
+            select(BackgroundJob).where(
+                BackgroundJob.job_type == "contribution_workflow",
+                BackgroundJob.status == "queued",
+                BackgroundJob.payload["workflow_id"].as_string() == str(workflow.id),
+            )
+        )
+    )
+    for job in queued_jobs:
+        job.status = "cancelled"
+        job.completed_at = now
     active_run = session.scalars(
         select(WorkflowStageRun).where(
             WorkflowStageRun.workflow_id == workflow.id,
