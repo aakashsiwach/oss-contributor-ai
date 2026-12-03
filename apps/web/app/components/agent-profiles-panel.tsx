@@ -220,7 +220,7 @@ export default function AgentProfilesPanel({
   const readyProviders = providers.filter(item => item.enabled && item.configured && item.last_validation_status === "valid");
 
   return (
-    <section className="discovery" aria-labelledby="agent-profiles-title">
+    <section id="agent-profiles" className="discovery" aria-labelledby="agent-profiles-title">
       <div className="section-heading">
         <div>
           <p className="eyebrow">MILESTONE 2 · AGENT CONFIGURATION</p>
