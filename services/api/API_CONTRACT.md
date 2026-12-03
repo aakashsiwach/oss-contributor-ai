@@ -375,17 +375,33 @@ Persisted disposable sandbox workspace tracking (`sandbox_workspaces`, migration
 
 All provider routes require an authenticated, approved user. Reads and writes are scoped to the current user ID. Writes require the same CSRF header as other cookie-authenticated mutations: `X-Requested-With: oss-contributor-ai`.
 
-Supported providers in this milestone are `openrouter` and `ollama`. Provider credentials are encrypted using the application's `TOKEN_ENCRYPTION_KEY` key ring. Raw API keys and ciphertext are never returned by these routes.
+Supported providers (`ProviderName`): `openrouter`, `anthropic`, `openai`, `gemini`, `groq`, `mistral`, `deepseek`, `xai`, `together`, `ollama`. Any other path value returns `422`. Provider credentials are encrypted with the application's `TOKEN_ENCRYPTION_KEY` key ring. Raw API keys and ciphertext are never returned by these routes.
 
-- `GET /api/v1/ai/providers` — Lists only the current user's connections. The response includes `provider`, `configured`, `enabled`, `selected_model`, `priority`, `key_hint`, `last_validation_status`, `last_validated_at`, and (for Ollama) `base_url`.
-- `PUT /api/v1/ai/providers/{provider}` — Creates or replaces the current user's provider configuration. Body: `{ "provider": "openrouter" | "ollama", "api_key"?: string, "base_url"?: string, "selected_model": string, "priority"?: integer, "enabled"?: boolean }`. `priority` is bounded to `0..1000` (default `100`); lower values are tried first. Existing OpenRouter keys may be retained by omitting `api_key` from an update.
-- `POST /api/v1/ai/providers/{provider}/validate` — Tests connectivity and verifies that `selected_model` is present in the current provider catalog. Returns a safe status object; invalid credentials or models never disclose provider response bodies.
-- `GET /api/v1/ai/providers/{provider}/models` — Retrieves a provider-sourced catalog for the current user's enabled connection. The response includes a retrieval timestamp; OpenRouter free/paid metadata is advisory and only shown when the provider supplies pricing fields.
-- `DELETE /api/v1/ai/providers/{provider}` — Deletes only the current user's connection.
+- `GET /api/v1/ai/providers/registry` (**new, additive**): lists the supported providers so the UI can render them. Item: `{ "id", "label", "kind": "openai_compatible" | "anthropic" | "ollama", "requires_api_key", "key_placeholder", "key_url", "default_model", "description" }`. `default_model` may be `""`, in which case the user should pick from the catalog.
+- `GET /api/v1/ai/providers`: lists only the current user's connections. Each item includes `provider`, `label` (**new, additive**), `configured`, `enabled`, `selected_model`, `priority`, `key_hint`, `last_validation_status`, `last_validated_at`, and (for Ollama) `base_url`.
+- `PUT /api/v1/ai/providers/{provider}`: creates or replaces the current user's provider configuration. Body: `{ "provider": ProviderName, "api_key"?: string, "base_url"?: string, "selected_model": string, "priority"?: integer, "enabled"?: boolean }`.
+  - `api_key` is required on the first save for every provider except Ollama. It may be omitted on later updates to keep the stored key.
+  - `base_url` is accepted only for Ollama; hosted providers return `422` if one is sent.
+  - `priority` is bounded to `0..1000` (default `100`); lower values are tried first.
+- `POST /api/v1/ai/providers/{provider}/models/preview` (**new, additive**; requires CSRF): body `{ "api_key"?: string, "base_url"?: string }`. Returns the same shape as `GET .../models`, using credentials that have **not** been saved, so the user can pick a real model before the first save. The key is used for that single request and is never stored or logged. If `api_key` is omitted, the saved key is used.
+- `POST /api/v1/ai/providers/{provider}/validate`: tests the stored credentials by fetching the live catalog, then checks that `selected_model` is in it. Failures return actionable messages that never include provider response bodies or keys:
+
+  | Cause | HTTP | `last_validation_status` |
+  |---|---|---|
+  | Key rejected (provider 401), billing problem (402) or no access (403) | `422` | `invalid_credentials` |
+  | Endpoint or model not found (404) | `422` | `failed` |
+  | Provider rate limit or quota exhausted (429) | `429` | `failed` |
+  | Provider 5xx or unreachable | `502` | `failed` |
+  | Provider timed out | `504` | `failed` |
+  | Key works but `selected_model` is not in the catalog | `422` | `invalid_model` |
+
+- `GET /api/v1/ai/providers/{provider}/models`: retrieves a provider-sourced catalog (at most 500 items) for the current user's enabled connection. Free/paid flags appear only when the provider returns pricing (OpenRouter); Anthropic models are marked paid, and only `active` models are listed.
+- `DELETE /api/v1/ai/providers/{provider}`: deletes only the current user's connection.
 
 ### Network and execution constraints
 
-- OpenRouter uses the fixed `https://openrouter.ai/api/v1` endpoint.
+- Every hosted provider uses a fixed HTTPS endpoint compiled into `app/provider_adapters.py` (OpenRouter `https://openrouter.ai/api/v1`, OpenAI `https://api.openai.com/v1`, Gemini `https://generativelanguage.googleapis.com/v1beta/openai`, Groq `https://api.groq.com/openai/v1`, Mistral `https://api.mistral.ai/v1`, DeepSeek `https://api.deepseek.com`, xAI `https://api.x.ai/v1`, Together `https://api.together.xyz/v1`). Anthropic is called through the official `anthropic` Python SDK on its default endpoint. Users cannot change these URLs, so hosted providers add no SSRF surface.
+- Generation requests a JSON object: OpenAI-compatible providers get `response_format: json_object` (retried once without it if the model rejects it with `400`), and every provider's system prompt asks for JSON only. Output is parsed tolerantly (Markdown fences and preambles are stripped). An Anthropic `refusal` stop reason fails the run without retrying.
 - Cloud-configured Ollama endpoints must use HTTPS, omit URL credentials/query/fragment, and resolve only to public IP addresses. The endpoint is revalidated before provider catalog/validation and model-router use; redirects are disabled.
 - DNS checks performed in application code do not completely eliminate DNS time-of-check/time-of-use races. Production use of user-supplied Ollama endpoints still requires an outbound egress firewall/proxy that blocks private, loopback, link-local, and cloud-metadata networks. Treat that infrastructure control as a release gate.
 - Signed-in task planning and coding use only the authenticated user's enabled provider rows. If no provider is configured, planning falls back to deterministic evidence and coding is rejected until the user connects a provider. Process-wide provider keys are not used for signed-in tasks.

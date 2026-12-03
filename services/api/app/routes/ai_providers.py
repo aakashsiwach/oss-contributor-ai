@@ -1,9 +1,13 @@
-"""Authenticated per-user AI provider connection management."""
+"""Authenticated per-user AI provider connection management.
+
+Supported providers come from ``app.provider_adapters.PROVIDERS``. Hosted providers use
+fixed HTTPS endpoints and need only an API key; Ollama takes a user URL that must pass
+the public-HTTPS egress check. Keys are encrypted at rest and never returned.
+"""
 
 from datetime import UTC, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
@@ -14,12 +18,22 @@ from app.auth import enforce_csrf, get_settings, require_user
 from app.crypto import DecryptionError
 from app.db import get_db_session
 from app.models import User
+from app.provider_adapters import (
+    ProviderConnectionError,
+    ProviderHTTPError,
+    ProviderName,
+    ProviderSpec,
+    describe_provider_error,
+    fetch_model_catalog,
+    get_spec,
+    public_registry,
+)
 from app.provider_security import UnsafeProviderEndpoint, validate_ollama_base_url
 
 router = APIRouter(prefix="/api/v1/ai/providers", tags=["ai-providers"])
 DbSession = Annotated[Session, Depends(get_db_session)]
 CurrentUser = Annotated[User, Depends(require_user)]
-ProviderName = Literal["openrouter", "ollama"]
+_KNOWN = {item["id"] for item in public_registry()}
 
 
 class ProviderUpsert(BaseModel):
@@ -39,8 +53,17 @@ class ProviderUpsert(BaseModel):
         return value
 
 
+class CatalogPreviewRequest(BaseModel):
+    """Credentials to list models with before saving. Nothing here is stored."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    api_key: str | None = Field(default=None, min_length=8, max_length=4096)
+    base_url: str | None = Field(default=None, max_length=500)
+
+
 class ProviderStatus(BaseModel):
     provider: ProviderName
+    label: str
     configured: bool
     enabled: bool
     selected_model: str
@@ -55,12 +78,46 @@ class ProviderList(BaseModel):
     items: list[ProviderStatus]
 
 
+class ProviderRegistryItem(BaseModel):
+    id: ProviderName
+    label: str
+    kind: str
+    requires_api_key: bool
+    key_placeholder: str
+    key_url: str
+    default_model: str
+    description: str
+
+
+class ProviderRegistry(BaseModel):
+    items: list[ProviderRegistryItem]
+
+
+class ModelCatalogItem(BaseModel):
+    id: str
+    name: str
+    free: bool | None = None
+    context_length: int | None = None
+
+
+class ModelCatalogResponse(BaseModel):
+    provider: ProviderName
+    retrieved_at: datetime
+    items: list[ModelCatalogItem]
+
+
+def _require_approved(user: User) -> None:
+    if user.access_status != "approved":
+        raise HTTPException(403, "Workspace access is not approved.")
+
+
 def _validate_base_url(provider: str, raw: str | None) -> str | None:
-    if provider == "openrouter":
+    if get_spec(provider).kind != "ollama":
         if raw:
             raise HTTPException(
                 422,
-                "OpenRouter uses its fixed API endpoint; base_url is not configurable.",
+                f"{get_spec(provider).label} uses its fixed API endpoint; "
+                "base_url is not configurable.",
             )
         return None
     try:
@@ -70,11 +127,11 @@ def _validate_base_url(provider: str, raw: str | None) -> str | None:
 
 
 def _safe_status(row: UserAIProvider) -> ProviderStatus:
+    spec = get_spec(row.provider)
     return ProviderStatus(
         provider=row.provider,
-        configured=(
-            bool(row.encrypted_api_key) if row.provider == "openrouter" else bool(row.base_url)
-        ),
+        label=spec.label,
+        configured=bool(row.encrypted_api_key) if spec.requires_api_key else bool(row.base_url),
         enabled=row.enabled,
         selected_model=row.selected_model,
         priority=row.priority,
@@ -85,16 +142,60 @@ def _safe_status(row: UserAIProvider) -> ProviderStatus:
     )
 
 
+def _user_row(
+    session: Session, user: User, provider: str, *, enabled_only: bool = False
+) -> UserAIProvider | None:
+    query = select(UserAIProvider).where(
+        UserAIProvider.user_id == user.id, UserAIProvider.provider == provider
+    )
+    if enabled_only:
+        query = query.where(UserAIProvider.enabled.is_(True))
+    return session.scalar(query)
+
+
+def _stored_api_key(request: Request, row: UserAIProvider, spec: ProviderSpec) -> str | None:
+    if not spec.requires_api_key:
+        return None
+    cipher = getattr(request.app.state, "token_cipher", None)
+    if cipher is None or not row.encrypted_api_key:
+        raise HTTPException(503, "Provider secret cannot be decrypted on this server.")
+    try:
+        return cipher.decrypt(row.encrypted_api_key)
+    except DecryptionError as exc:
+        raise HTTPException(503, "Stored provider credential could not be decrypted.") from exc
+
+
+async def _catalog(
+    spec: ProviderSpec, *, api_key: str | None, base_url: str | None
+) -> list[dict[str, Any]]:
+    """Fetch a live catalog, translating provider failures into actionable HTTP errors."""
+    try:
+        return await fetch_model_catalog(spec.id, api_key=api_key, base_url=base_url)
+    except (ProviderHTTPError, ProviderConnectionError) as exc:
+        status_code, detail, _ = describe_provider_error(exc, spec.label)
+        raise HTTPException(status_code, detail) from exc
+    except (ValueError, TypeError, KeyError) as exc:
+        raise HTTPException(502, f"{spec.label} returned an invalid model catalog.") from exc
+
+
+@router.get("/registry", response_model=ProviderRegistry)
+def list_supported_providers(user: CurrentUser) -> ProviderRegistry:
+    """Providers this server supports, with the fields the UI needs to connect them."""
+    _require_approved(user)
+    return ProviderRegistry(
+        items=[ProviderRegistryItem(**item) for item in public_registry()]  # type: ignore[arg-type]
+    )
+
+
 @router.get("", response_model=ProviderList)
 def list_providers(session: DbSession, user: CurrentUser) -> ProviderList:
-    if user.access_status != "approved":
-        raise HTTPException(403, "Workspace access is not approved.")
+    _require_approved(user)
     rows = session.scalars(
         select(UserAIProvider)
         .where(UserAIProvider.user_id == user.id)
         .order_by(UserAIProvider.priority, UserAIProvider.provider)
     ).all()
-    return ProviderList(items=[_safe_status(row) for row in rows])
+    return ProviderList(items=[_safe_status(row) for row in rows if row.provider in _KNOWN])
 
 
 @router.put("/{provider}", response_model=ProviderStatus)
@@ -106,22 +207,14 @@ def save_provider(
     user: CurrentUser,
 ) -> ProviderStatus:
     enforce_csrf(request, get_settings(request))
-    if user.access_status != "approved":
-        raise HTTPException(403, "Workspace access is not approved.")
+    _require_approved(user)
     if payload.provider != provider:
         raise HTTPException(422, "Provider path and request body must match.")
+    spec = get_spec(provider)
     base_url = _validate_base_url(provider, payload.base_url)
-    row = session.scalar(
-        select(UserAIProvider).where(
-            UserAIProvider.user_id == user.id, UserAIProvider.provider == provider
-        )
-    )
-    if (
-        provider == "openrouter"
-        and not payload.api_key
-        and (row is None or not row.encrypted_api_key)
-    ):
-        raise HTTPException(422, "An OpenRouter API key is required.")
+    row = _user_row(session, user, provider)
+    if spec.requires_api_key and not payload.api_key and (row is None or not row.encrypted_api_key):
+        raise HTTPException(422, f"An API key for {spec.label} is required.")
     if row is None:
         row = UserAIProvider(
             user_id=user.id,
@@ -130,6 +223,8 @@ def save_provider(
         )
         session.add(row)
     if payload.api_key:
+        if not spec.requires_api_key:
+            raise HTTPException(422, f"{spec.label} does not use an API key.")
         cipher = getattr(request.app.state, "token_cipher", None)
         if cipher is None:
             raise HTTPException(503, "Secret encryption is not configured on this server.")
@@ -153,78 +248,41 @@ async def validate_provider(
     user: CurrentUser,
 ) -> ProviderStatus:
     enforce_csrf(request, get_settings(request))
-    if user.access_status != "approved":
-        raise HTTPException(403, "Workspace access is not approved.")
-    row = session.scalar(
-        select(UserAIProvider).where(
-            UserAIProvider.user_id == user.id, UserAIProvider.provider == provider
-        )
-    )
+    _require_approved(user)
+    spec = get_spec(provider)
+    row = _user_row(session, user, provider)
     if row is None or not row.enabled:
         raise HTTPException(404, "Enabled provider configuration was not found.")
+    api_key = _stored_api_key(request, row, spec)
+    # Re-resolve immediately before use. This catches DNS changes since save;
+    # production egress firewalling is still required to close DNS TOCTOU.
+    base_url = _validate_base_url(provider, row.base_url) if spec.kind == "ollama" else None
     try:
-        timeout = httpx.Timeout(8.0, connect=3.0)
-        async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
-            if provider == "openrouter":
-                cipher = getattr(request.app.state, "token_cipher", None)
-                if cipher is None or not row.encrypted_api_key:
-                    raise HTTPException(503, "Provider secret cannot be decrypted on this server.")
-                try:
-                    key = cipher.decrypt(row.encrypted_api_key)
-                except DecryptionError as exc:
-                    raise HTTPException(
-                        503, "Stored provider credential could not be decrypted."
-                    ) from exc
-                response = await client.get(
-                    "https://openrouter.ai/api/v1/models",
-                    headers={"Authorization": f"Bearer {key}"},
-                )
-            else:
-                # Re-resolve immediately before use. This catches DNS changes since save;
-                # production egress firewalling is still required to close DNS TOCTOU.
-                safe_url = _validate_base_url("ollama", row.base_url)
-                response = await client.get(f"{safe_url}/api/tags")
-            response.raise_for_status()
-            if len(response.content) > 2_000_000:
-                raise HTTPException(502, "Provider validation response exceeded the size limit.")
-            provider_payload = response.json()
-            if not isinstance(provider_payload, dict):
-                raise HTTPException(502, "Provider validation returned an invalid catalog.")
-            if provider == "openrouter":
-                available_models = {
-                    str(item.get("id", ""))
-                    for item in provider_payload.get("data", [])
-                    if isinstance(item, dict)
-                }
-            else:
-                available_models = {
-                    str(item.get("name", ""))
-                    for item in provider_payload.get("models", [])
-                    if isinstance(item, dict)
-                }
-            if row.selected_model not in available_models:
-                row.last_validation_status = "invalid_model"
-                row.last_validated_at = datetime.now(UTC)
-                session.commit()
-                raise HTTPException(
-                    422,
-                    (
-                        "Selected model is not present in the connected provider's "
-                        "current model catalog."
-                    ),
-                )
-        row.last_validation_status = "valid"
-    except HTTPException:
-        raise
-    except (httpx.HTTPError, ValueError):
+        catalog = await fetch_model_catalog(provider, api_key=api_key, base_url=base_url)
+    except (ProviderHTTPError, ProviderConnectionError) as exc:
+        status_code, detail, validation_status = describe_provider_error(exc, spec.label)
+        row.last_validation_status = validation_status
+        row.last_validated_at = datetime.now(UTC)
+        session.commit()
+        raise HTTPException(status_code, detail) from exc
+    except (ValueError, TypeError, KeyError) as exc:
         row.last_validation_status = "failed"
         row.last_validated_at = datetime.now(UTC)
         session.commit()
-        raise HTTPException(
-            502,
-            "Provider validation failed. Check the endpoint, credentials and availability.",
-        )
+        raise HTTPException(502, f"{spec.label} returned an invalid model catalog.") from exc
+
     row.last_validated_at = datetime.now(UTC)
+    if row.selected_model not in {item["id"] for item in catalog}:
+        row.last_validation_status = "invalid_model"
+        session.commit()
+        raise HTTPException(
+            422,
+            (
+                f"The key works, but model '{row.selected_model}' is not present in your "
+                f"{spec.label} model list. Pick a model from the list and save again."
+            ),
+        )
+    row.last_validation_status = "valid"
     session.commit()
     session.refresh(row)
     return _safe_status(row)
@@ -238,29 +296,11 @@ def delete_provider(
     user: CurrentUser,
 ) -> None:
     enforce_csrf(request, get_settings(request))
-    row = session.scalar(
-        select(UserAIProvider).where(
-            UserAIProvider.user_id == user.id, UserAIProvider.provider == provider
-        )
-    )
-    if user.access_status != "approved":
-        raise HTTPException(403, "Workspace access is not approved.")
+    _require_approved(user)
+    row = _user_row(session, user, provider)
     if row is not None:
         session.delete(row)
         session.commit()
-
-
-class ModelCatalogItem(BaseModel):
-    id: str
-    name: str
-    free: bool | None = None
-    context_length: int | None = None
-
-
-class ModelCatalogResponse(BaseModel):
-    provider: ProviderName
-    retrieved_at: datetime
-    items: list[ModelCatalogItem]
 
 
 @router.get("/{provider}/models", response_model=ModelCatalogResponse)
@@ -270,70 +310,51 @@ async def list_provider_models(
     session: DbSession,
     user: CurrentUser,
 ) -> ModelCatalogResponse:
-    """Fetch a bounded, provider-sourced model catalog for the current user."""
-    if user.access_status != "approved":
-        raise HTTPException(403, "Workspace access is not approved.")
-    row = session.scalar(
-        select(UserAIProvider).where(
-            UserAIProvider.user_id == user.id,
-            UserAIProvider.provider == provider,
-            UserAIProvider.enabled.is_(True),
-        )
-    )
+    """Fetch a bounded, provider-sourced model catalog using the saved credentials."""
+    _require_approved(user)
+    spec = get_spec(provider)
+    row = _user_row(session, user, provider, enabled_only=True)
     if row is None:
         raise HTTPException(404, "Enabled provider configuration was not found.")
-    timeout = httpx.Timeout(8.0, connect=3.0)
-    try:
-        async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
-            if provider == "openrouter":
-                cipher = getattr(request.app.state, "token_cipher", None)
-                if cipher is None or not row.encrypted_api_key:
-                    raise HTTPException(503, "Provider secret cannot be decrypted on this server.")
-                try:
-                    key = cipher.decrypt(row.encrypted_api_key)
-                except DecryptionError as exc:
-                    raise HTTPException(
-                        503, "Stored provider credential could not be decrypted."
-                    ) from exc
-                response = await client.get(
-                    "https://openrouter.ai/api/v1/models",
-                    headers={"Authorization": f"Bearer {key}"},
-                )
-            else:
-                safe_url = _validate_base_url("ollama", row.base_url)
-                response = await client.get(f"{safe_url}/api/tags")
-            response.raise_for_status()
-            if len(response.content) > 2_000_000:
-                raise HTTPException(502, "Provider model catalog exceeded the response size limit.")
-            payload = response.json()
-        items: list[ModelCatalogItem] = []
-        if provider == "openrouter":
-            for item in payload.get("data", [])[:500]:
-                pricing = item.get("pricing") or {}
-                prompt_price = pricing.get("prompt")
-                completion_price = pricing.get("completion")
-                free = (
-                    str(prompt_price) in {"0", "0.0", "0.000000"}
-                    and str(completion_price) in {"0", "0.0", "0.000000"}
-                    if prompt_price is not None and completion_price is not None
-                    else None
-                )
-                items.append(
-                    ModelCatalogItem(
-                        id=str(item.get("id", "")),
-                        name=str(item.get("name") or item.get("id", "")),
-                        free=free,
-                        context_length=item.get("context_length"),
-                    )
-                )
-        else:
-            for item in payload.get("models", [])[:500]:
-                model_id = str(item.get("name", ""))
-                if model_id:
-                    items.append(ModelCatalogItem(id=model_id, name=model_id, free=None))
-        items = [item for item in items if item.id]
-        return ModelCatalogResponse(provider=provider, retrieved_at=datetime.now(UTC), items=items)
-    except HTTPException:
-        raise
-    except (httpx.HTTPError, ValueError, TypeError, KeyError):
-        raise HTTPException(502, "Could not retrieve the provider model catalog.")
+    api_key = _stored_api_key(request, row, spec)
+    base_url = _validate_base_url(provider, row.base_url) if spec.kind == "ollama" else None
+    items = await _catalog(spec, api_key=api_key, base_url=base_url)
+    return ModelCatalogResponse(
+        provider=provider,
+        retrieved_at=datetime.now(UTC),
+        items=[ModelCatalogItem(**item) for item in items],
+    )
+
+
+@router.post("/{provider}/models/preview", response_model=ModelCatalogResponse)
+async def preview_provider_models(
+    provider: ProviderName,
+    payload: CatalogPreviewRequest,
+    request: Request,
+    session: DbSession,
+    user: CurrentUser,
+) -> ModelCatalogResponse:
+    """List models with credentials that have not been saved yet.
+
+    Lets the user pick a valid model before the first save, instead of guessing an id.
+    The key is used for this one request and is never stored or logged. If no key is
+    sent, the user's saved key (if any) is used.
+    """
+    enforce_csrf(request, get_settings(request))
+    _require_approved(user)
+    spec = get_spec(provider)
+    api_key = payload.api_key
+    if spec.requires_api_key and not api_key:
+        row = _user_row(session, user, provider)
+        if row is None or not row.encrypted_api_key:
+            raise HTTPException(422, f"Enter your {spec.label} API key to load models.")
+        api_key = _stored_api_key(request, row, spec)
+    if not spec.requires_api_key and payload.api_key:
+        raise HTTPException(422, f"{spec.label} does not use an API key.")
+    base_url = _validate_base_url(provider, payload.base_url)
+    items = await _catalog(spec, api_key=api_key, base_url=base_url)
+    return ModelCatalogResponse(
+        provider=provider,
+        retrieved_at=datetime.now(UTC),
+        items=[ModelCatalogItem(**item) for item in items],
+    )

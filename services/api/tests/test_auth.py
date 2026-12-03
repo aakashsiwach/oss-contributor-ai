@@ -401,7 +401,12 @@ def test_callback_with_tampered_login_cookie_is_rejected(
     forged = TokenCipher((Fernet.generate_key().decode(),)).encrypt(
         json.dumps({"s": query["state"], "v": "attacker"})
     )
-    client.cookies.set(auth_core.OAUTH_COOKIE, forged, path="/api/v1/auth/github")
+    # Overwrite the real cookie on its own domain/path. httpx2 (Starlette's TestClient
+    # backend once installed) keeps a domain-less cookie as a separate entry and would
+    # still send the genuine one first, so the forged value must replace it exactly.
+    [real] = [c for c in client.cookies.jar if c.name == auth_core.OAUTH_COOKIE]
+    client.cookies.set(auth_core.OAUTH_COOKIE, forged, domain=real.domain, path=real.path)
+    assert [c.value for c in client.cookies.jar if c.name == auth_core.OAUTH_COOKIE] == [forged]
 
     response = client.get(
         "/api/v1/auth/github/callback",

@@ -159,7 +159,7 @@ def test_openrouter_catalog_and_selected_model_validation_are_provider_scoped(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
 
-    from app.routes import ai_providers as provider_routes
+    from app import provider_adapters
 
     with session_factory() as session:
         user = User(github_user_id=91003, github_login="catalog-user", access_status="approved")
@@ -185,6 +185,8 @@ def test_openrouter_catalog_and_selected_model_validation_are_provider_scoped(
 
     class FakeResponse:
         content = json.dumps(catalog_payload).encode()
+        status_code = 200
+        is_error = False
 
         def raise_for_status(self) -> None:
             return None
@@ -207,7 +209,7 @@ def test_openrouter_catalog_and_selected_model_validation_are_provider_scoped(
             assert headers and headers["Authorization"].startswith("Bearer ")
             return FakeResponse()
 
-    monkeypatch.setattr(provider_routes.httpx, "AsyncClient", FakeAsyncClient)
+    monkeypatch.setattr(provider_adapters.httpx, "AsyncClient", FakeAsyncClient)
     csrf = {"X-Requested-With": "oss-contributor-ai"}
     saved = api_client.put(
         "/api/v1/ai/providers/openrouter",

@@ -23,6 +23,14 @@ from app.model_router import (
     load_user_model_targets,
 )
 from app.models import User
+from app.provider_adapters import (
+    PROVIDERS,
+    ProviderConnectionError,
+    ProviderHTTPError,
+    ProviderName,
+    ProviderRefusalError,
+    describe_provider_error,
+)
 
 router = APIRouter(prefix="/api/v1/ai/agents", tags=["ai-agents"])
 DbSession = Annotated[Session, Depends(get_db_session)]
@@ -86,7 +94,7 @@ AGENT_REGISTRY: tuple[dict[str, object], ...] = (
 class AgentProfileUpsert(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     enabled: bool = False
-    provider: Literal["openrouter", "ollama"] | None = None
+    provider: ProviderName | None = None
     model: str | None = Field(default=None, min_length=1, max_length=200)
     instructions: str = Field(default="", max_length=4000)
     allowed_tools: list[str] = Field(default_factory=list, max_length=10)
@@ -426,6 +434,17 @@ async def test_agent_profile(
         run.completed_at = datetime.now(UTC)
         session.commit()
         raise
+    except (ProviderHTTPError, ProviderConnectionError, ProviderRefusalError) as exc:
+        run.status = "failed"
+        run.error_code = "provider_request_failed"
+        run.latency_ms = int((time.monotonic() - started) * 1000)
+        run.completed_at = datetime.now(UTC)
+        session.commit()
+        if isinstance(exc, ProviderRefusalError):
+            raise HTTPException(422, "The model declined this request.") from exc
+        spec = PROVIDERS.get(profile.provider)
+        status_code, detail, _ = describe_provider_error(exc, spec.label if spec else "Provider")
+        raise HTTPException(status_code, detail) from exc
     except (httpx.HTTPError, ModelRouteExhausted, TimeoutError, ValueError, TypeError):
         run.status = "failed"
         run.error_code = "provider_request_failed"
