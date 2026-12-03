@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import DiscoveryDashboard from "../discovery-dashboard";
 import { createApiClient } from "../lib/api-client";
 import {
@@ -16,15 +16,27 @@ import AdminAccessRequests from "./admin-access-requests";
 import AIAgentsPanel from "./ai-agents-panel";
 
 const workspaceTabs = [
-  { href: "#overview", label: "Overview" },
-  { href: "#repositories", label: "Repositories" },
-  { href: "#discover", label: "Discover" },
-  { href: "#saved", label: "Saved" },
-  { href: "#contexts", label: "Contexts" },
-  { href: "#tasks", label: "Tasks & PRs" },
-  { href: "#ai-agents", label: "AI Agents" },
-  { href: "#operations", label: "Operations & Settings" },
-];
+  { href: "#overview", label: "Overview", group: "Workspace" },
+  { href: "#repositories", label: "Repositories", group: "Workspace" },
+  { href: "#discover", label: "Discover", group: "Discover" },
+  { href: "#saved", label: "Saved opportunities", group: "Discover" },
+  { href: "#contexts", label: "Repository contexts", group: "Analyze" },
+  { href: "#tasks", label: "Tasks & PRs", group: "Build" },
+  { href: "#ai-agents", label: "AI Agents", group: "Build" },
+  { href: "#operations", label: "Operations & Settings", group: "Manage" },
+] as const;
+
+const workspaceGroups = [
+  { id: "Workspace", label: "Workspace", tabs: ["#overview", "#repositories"] },
+  { id: "Discover", label: "Discover", tabs: ["#discover", "#saved"] },
+  { id: "Analyze", label: "Analyze", tabs: ["#contexts"] },
+  { id: "Build", label: "Build", tabs: ["#tasks", "#ai-agents"] },
+  { id: "Manage", label: "Manage", tabs: ["#operations"] },
+] as const;
+
+const ACTIVE_TAB_STORAGE_KEY = "oss-contributor-ai:active-tab";
+const ACTIVE_GROUP_STORAGE_KEY = "oss-contributor-ai:active-group";
+
 
 export default function WorkspaceShell() {
   const apiClient = useMemo(() => createApiClient(), []);
@@ -36,11 +48,18 @@ export default function WorkspaceShell() {
   const [authEpoch, setAuthEpoch] = useState(0);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [authErrorMessage, setAuthErrorMessage] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<string>("#discover");
+  const [activeGroup, setActiveGroup] = useState<string>("Discover");
+  const pendingTabScrollRef = useRef(false);
   const loginUrl = apiClient.getGitHubLoginUrl();
 
   const refreshSession = useCallback(async (signal?: AbortSignal) => {
     try {
-      const config = await apiClient.getAuthConfig(signal);
+      // Both endpoints are read-only. Fetch in parallel to avoid serial network latency.
+      const [config, user] = await Promise.all([
+        apiClient.getAuthConfig(signal),
+        apiClient.getCurrentUser(signal),
+      ]);
       if (signal?.aborted) return;
       if (!config.enabled) {
         setAuthState({
@@ -51,8 +70,6 @@ export default function WorkspaceShell() {
         });
         return;
       }
-      const user = await apiClient.getCurrentUser(signal);
-      if (signal?.aborted) return;
       if (user) {
         setAuthState({
           status:
@@ -95,6 +112,17 @@ export default function WorkspaceShell() {
   }, [apiClient]);
 
   useEffect(() => {
+    const storedTab = window.localStorage.getItem(ACTIVE_TAB_STORAGE_KEY);
+    const storedGroup = window.localStorage.getItem(ACTIVE_GROUP_STORAGE_KEY);
+    if (storedTab && workspaceTabs.some((tab) => tab.href === storedTab)) {
+      setActiveTab(storedTab);
+      const group = workspaceTabs.find((tab) => tab.href === storedTab)?.group;
+      if (group) setActiveGroup(group);
+    }
+    if (storedGroup && workspaceGroups.some((group) => group.id === storedGroup)) {
+      setActiveGroup(storedGroup);
+    }
+
     const url = new URL(window.location.href);
     const code = url.searchParams.get("auth_error");
     const formatted = formatAuthError(code);
@@ -131,6 +159,50 @@ export default function WorkspaceShell() {
     });
   }, []);
 
+  const canEnterWorkspace = authState.status === "connected";
+
+  const activateTab = useCallback((href: string) => {
+    const tab = workspaceTabs.find((item) => item.href === href);
+    if (!tab) return;
+    setActiveTab(href);
+    setActiveGroup(tab.group);
+    window.localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, href);
+    window.localStorage.setItem(ACTIVE_GROUP_STORAGE_KEY, tab.group);
+    pendingTabScrollRef.current = true;
+  }, []);
+
+  const activateGroup = useCallback((groupId: string) => {
+    setActiveGroup(groupId);
+    window.localStorage.setItem(ACTIVE_GROUP_STORAGE_KEY, groupId);
+    const group = workspaceGroups.find((item) => item.id === groupId);
+    const firstTab = group?.tabs[0];
+    if (firstTab) activateTab(firstTab);
+  }, [activateTab]);
+
+  useEffect(() => {
+    if (!canEnterWorkspace) return;
+    const sections = workspaceTabs
+      .filter((tab) => tab.href !== "#discover")
+      .map((tab) => document.querySelector<HTMLElement>(tab.href))
+      .filter((section): section is HTMLElement => Boolean(section));
+    if (sections.length === 0) return;
+    const observer = new IntersectionObserver((entries) => {
+      const visible = entries
+        .filter((entry) => entry.isIntersecting)
+        .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
+      if (!visible) return;
+      const href = `#${visible.target.id}`;
+      const tab = workspaceTabs.find((item) => item.href === href);
+      if (!tab) return;
+      setActiveTab(href);
+      setActiveGroup(tab.group);
+      window.localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, href);
+      window.localStorage.setItem(ACTIVE_GROUP_STORAGE_KEY, tab.group);
+    }, { rootMargin: "-110px 0px -68% 0px", threshold: [0, 0.15, 0.4, 0.7] });
+    sections.forEach((section) => observer.observe(section));
+    return () => observer.disconnect();
+  }, [activeTab, canEnterWorkspace]);
+
   const authIntegration: GitHubAuthIntegration = {
     state: authState,
     loginUrl,
@@ -138,7 +210,29 @@ export default function WorkspaceShell() {
     onDisconnect: () => void handleLogout(),
   };
 
-  const canEnterWorkspace = authState.status === "connected";
+  const hasRestoredWorkspaceRef = useRef(false);
+
+  useEffect(() => {
+    if (!pendingTabScrollRef.current) return;
+    pendingTabScrollRef.current = false;
+    window.requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>(activeTab)?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+    });
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (!canEnterWorkspace || hasRestoredWorkspaceRef.current) return;
+    hasRestoredWorkspaceRef.current = true;
+    window.requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>(activeTab)?.scrollIntoView({
+        behavior: "auto",
+        block: "start",
+      });
+    });
+  }, [activeTab, canEnterWorkspace]);
 
   return (
     <>
@@ -189,7 +283,7 @@ export default function WorkspaceShell() {
 
       {canEnterWorkspace ? (
         <>
-          <section id="overview" className="dashboard-welcome">
+          <section id="overview" className="dashboard-welcome dashboard-anchor">
             <div>
               <p className="eyebrow">YOUR OPEN-SOURCE WORKSPACE</p>
               <h1>Welcome back, @{authState.user?.login}</h1>
@@ -198,11 +292,37 @@ export default function WorkspaceShell() {
             <span className="dashboard-secure-label">🔒 Personal GitHub access</span>
           </section>
 
-          <nav className="workspace-nav" aria-label="Workspace categories">
-            {workspaceTabs.map((tab) => (
-              <a href={tab.href} key={tab.href}>{tab.label}</a>
-            ))}
-          </nav>
+          <div className="workspace-navigation">
+            <nav className="workspace-nav" aria-label="Workspace categories">
+              {workspaceGroups.map((group) => (
+                <button
+                  className={activeGroup === group.id ? "workspace-nav-group active" : "workspace-nav-group"}
+                  type="button"
+                  key={group.id}
+                  aria-pressed={activeGroup === group.id}
+                  onClick={() => activateGroup(group.id)}
+                >
+                  {group.label}
+                  <span aria-hidden="true">{group.tabs.length > 1 ? "⌄" : "·"}</span>
+                </button>
+              ))}
+            </nav>
+            <div className="workspace-subnav" aria-label="Workspace sections">
+              {workspaceTabs
+                .filter((tab) => tab.group === activeGroup)
+                .map((tab) => (
+                  <button
+                    type="button"
+                    key={tab.href}
+                    className={activeTab === tab.href ? "workspace-subtab active" : "workspace-subtab"}
+                    aria-current={activeTab === tab.href ? "page" : undefined}
+                    onClick={() => activateTab(tab.href)}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+            </div>
+          </div>
 
           {authErrorMessage ? (
             <div className="auth-banner" role="alert">
@@ -211,11 +331,16 @@ export default function WorkspaceShell() {
             </div>
           ) : null}
 
-          <div id="repositories" className="dashboard-anchor">
-            <ConnectedGitHubRepositories />
-          </div>
-          {authState.user?.isAdmin ? <AdminAccessRequests /> : null}
+          {activeTab === "#repositories" ? (
+            <>
+              <div id="repositories" className="dashboard-anchor">
+                <ConnectedGitHubRepositories />
+              </div>
+              {authState.user?.isAdmin ? <AdminAccessRequests /> : null}
+            </>
+          ) : null}
           <DiscoveryDashboard
+            activeSection={activeTab}
             apiClientOverride={apiClient}
             authState={authState}
             loginUrl={loginUrl}
@@ -224,7 +349,17 @@ export default function WorkspaceShell() {
             onDismissAuthError={() => setAuthErrorMessage(null)}
             onUnauthorized={handleUnauthorized}
           />
-          <AIAgentsPanel apiBaseUrl={apiClient.baseUrl} />
+          {activeTab === "#ai-agents" ? <AIAgentsPanel apiBaseUrl={apiClient.baseUrl} /> : null}
+          <footer className="workspace-credit">
+            <span>© {new Date().getFullYear()} Aakash Siwach. MIT License.</span>
+            <span>Developed by <a href="https://github.com/aakashsiwach" target="_blank" rel="noreferrer">Aakash Siwach</a></span>
+            <span>Powered by open-source technologies and GitHub APIs</span>
+            <span className="workspace-credit-links">
+              <a href="https://github.com/aakashsiwach" target="_blank" rel="noreferrer">GitHub profile</a>
+              <a href="https://www.linkedin.com/search/results/people/?keywords=Aakash%20Siwach" target="_blank" rel="noreferrer">LinkedIn</a>
+              <a href="https://github.com/aakashsiwach/oss-contributor-ai" target="_blank" rel="noreferrer">Project repository</a>
+            </span>
+          </footer>
         </>
       ) : null}
     </>

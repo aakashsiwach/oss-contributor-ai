@@ -66,6 +66,7 @@ export type DiscoveryDashboardProps = {
   authErrorMessage?: string | null;
   onDismissAuthError?: () => void;
   onUnauthorized?: () => void;
+  activeSection?: string;
 };
 
 export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
@@ -77,6 +78,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
     authErrorMessage,
     onDismissAuthError,
     onUnauthorized,
+    activeSection = "#discover",
   } = props;
   const apiClient = useMemo(
     () => apiClientOverride ?? createApiClient(),
@@ -164,6 +166,12 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
 
   useEffect(() => {
     activeTaskIdRef.current = activeTask?.id ?? null;
+    if (activeTask?.id && typeof window !== "undefined") {
+      window.localStorage.setItem(
+        `oss-contributor-ai:${authState?.user?.login ?? "guest"}:active-task`,
+        activeTask.id,
+      );
+    }
   }, [activeTask]);
   const pendingKeysRef = useRef<Set<string>>(new Set());
   const toastTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
@@ -311,7 +319,12 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
       }
       setTasks(response.items);
       if (response.items.length > 0) {
-        const currentId = activeTaskIdRef.current;
+        const currentId = activeTaskIdRef.current ??
+          (typeof window !== "undefined"
+            ? window.localStorage.getItem(
+                `oss-contributor-ai:${authState?.user?.login ?? "guest"}:active-task`,
+              )
+            : null);
         const targetId = currentId && response.items.some((t) => t.id === currentId)
           ? currentId
           : response.items[0].id;
@@ -1190,6 +1203,11 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
     setDeletingTaskId(taskId);
     try {
       await apiClient.deleteTask(taskId);
+      if (typeof window !== "undefined" && activeTask?.id === taskId) {
+        window.localStorage.removeItem(
+          `oss-contributor-ai:${authState?.user?.login ?? "guest"}:active-task`,
+        );
+      }
       setTasks((prev) => {
         const remaining = prev.filter((t) => t.id !== taskId);
         if (activeTask?.id === taskId) {
@@ -1282,7 +1300,13 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
   const isCheckingInitialSaved = savedLoading && !savedHydrated && !savedError;
 
   return (
-    <section id="discover" className="discovery" aria-labelledby="discovery-title">
+    <section
+      id="discover"
+      className="discovery"
+      aria-labelledby="discovery-title"
+      data-active-section={activeSection}
+      hidden={!["#discover", "#saved", "#contexts", "#tasks", "#operations"].includes(activeSection)}
+    >
       <ToastRegion toasts={toasts} onDismiss={dismissToast} />
 
       {authErrorMessage && (
