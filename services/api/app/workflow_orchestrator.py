@@ -234,15 +234,18 @@ def pause_workflow(
             session.scalars(
                 select(BackgroundJob).where(
                     BackgroundJob.job_type == "contribution_workflow",
-                    BackgroundJob.status == "queued",
+                    BackgroundJob.status.in_(["queued", "running"]),
                     BackgroundJob.payload["workflow_id"].as_string() == str(workflow.id),
                 )
             )
         )
         now = datetime.now(UTC)
         for job in queued_jobs:
-            job.status = "cancelled"
-            job.completed_at = now
+            if job.status == "queued":
+                job.status = "cancelled"
+                job.completed_at = now
+            else:
+                job.cancel_requested = True
         attempt = _next_attempt(session, workflow.id, workflow.current_stage)
         session.add(
             WorkflowStageRun(
@@ -287,30 +290,35 @@ def cancel_workflow(
     if workflow.status in {"completed", "failed", "cancelled"}:
         raise WorkflowConflictError(f"Workflow is already terminal ('{workflow.status}').")
     workflow.cancel_requested = True
-    workflow.status = "cancelled"
-    workflow.ended_at = datetime.now(UTC)
     now = datetime.now(UTC)
     queued_jobs = list(
         session.scalars(
             select(BackgroundJob).where(
                 BackgroundJob.job_type == "contribution_workflow",
-                BackgroundJob.status == "queued",
+                BackgroundJob.status.in_(["queued", "running"]),
                 BackgroundJob.payload["workflow_id"].as_string() == str(workflow.id),
             )
         )
     )
     for job in queued_jobs:
-        job.status = "cancelled"
-        job.completed_at = now
+        if job.status == "queued":
+            job.status = "cancelled"
+            job.completed_at = now
+        else:
+            job.cancel_requested = True
     active_run = session.scalars(
         select(WorkflowStageRun).where(
             WorkflowStageRun.workflow_id == workflow.id,
             WorkflowStageRun.status == "running",
         )
     ).first()
-    if active_run is not None:
-        active_run.status = "cancelled"
-        active_run.ended_at = datetime.now(UTC)
+    if active_run is None:
+        workflow.status = "cancelled"
+        workflow.ended_at = now
+    else:
+        # Cancellation is cooperative while a stage is executing. The stage runner
+        # finalizes the cancellation at the next safe checkpoint.
+        workflow.status = "running"
     session.commit()
     session.refresh(workflow)
     return workflow
