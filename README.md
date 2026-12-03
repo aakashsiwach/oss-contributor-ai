@@ -8,9 +8,15 @@ The goal is not to generate large numbers of low-quality PRs. The goal is to mak
 
 **Project status:** Integrated on `main` through Stages 0–9 software delivery (PRs `#14`–`#20` merged on `main`, expanded with `@vercel/sandbox` control-plane integration per [ADR-0008](docs/architecture/adr/0008-vercel-sandbox-control-plane.md), Hobby usage quota guardrails, `/ready` readiness probe, API rate limiting, and Playwright E2E coverage on the active readiness branch). Production deployment awaits owner environment secret provisioning (`AUTH_REQUIRED=true`, GitHub App credentials, `SANDBOX_RUNNER_TOKEN`, and Neon backup drill). See **[docs/roadmap.md](docs/roadmap.md)** and **[docs/production-readiness.md](docs/production-readiness.md)** for full verification evidence and exit gates.
 
-## Complete product plan
+## Project specification and AI contributor instructions
 
-The end-to-end product scope, user journey, architecture, implementation stages, stage exit criteria, MVP boundary, safety requirements, and success metrics are maintained in **[docs/roadmap.md](docs/roadmap.md)**. This is the detailed source of truth for what we are building and the order in which we will build it.
+- **[AGENTS.md](AGENTS.md)** — mandatory first-read instructions for ChatGPT, Claude, Gemini, and every contributor.
+- **[Canonical Product Specification](docs/product-spec.md)** — the two required setup steps, eight-stage contribution lifecycle, agent system, target architecture, autonomy model, and safety rules.
+- **[Implementation Roadmap](docs/roadmap.md)** — implementation stages, acceptance criteria, current status, and verification evidence.
+- **[Current Architecture and Alignment Plan](docs/architecture/current-architecture.md)** — verified implementation baseline and architecture gaps.
+- **[Architecture Decision Records](docs/architecture/adr/README.md)** — durable technical decisions and trade-offs.
+
+All AI assistants must read `AGENTS.md` and `docs/product-spec.md` before implementation. The product specification is the canonical requirements source; the roadmap tracks delivery progress.
 
 ## Current implementation and local development
 
