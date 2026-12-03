@@ -32,7 +32,6 @@ import {
   type BackgroundJob,
   type BackgroundJobListResponse,
   type ContributionPullRequest,
-  type WorkflowDetail,
   type CreateTaskPayload,
   type MetricsSummary,
   type ReadinessSummary,
