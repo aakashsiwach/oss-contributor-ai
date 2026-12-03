@@ -234,7 +234,6 @@ class FallbackModelProvider:
         return result.output
 
 
-
 def prioritize_agent_model_targets(
     targets: list[ModelTarget],
     *,
