@@ -35,6 +35,7 @@ export function hasReadyAgent(
 ): boolean {
   return agents.some((agent) => {
     if (
+      agent.role !== "coding" ||
       !agent.enabled ||
       !agent.configured ||
       agent.last_test_run_status !== "completed" ||
