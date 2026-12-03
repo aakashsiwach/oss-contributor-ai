@@ -244,8 +244,16 @@ def list_agent_profiles(session: DbSession, user: CurrentUser) -> AgentProfileLi
         profile = by_role.get(run.role)
         if profile is None:
             continue
-        run_created = run.created_at if run.created_at.tzinfo else run.created_at.replace(tzinfo=UTC)
-        profile_updated = profile.updated_at if profile.updated_at.tzinfo else profile.updated_at.replace(tzinfo=UTC)
+        run_created = (
+            run.created_at
+            if run.created_at.tzinfo
+            else run.created_at.replace(tzinfo=UTC)
+        )
+        profile_updated = (
+            profile.updated_at
+            if profile.updated_at.tzinfo
+            else profile.updated_at.replace(tzinfo=UTC)
+        )
         if run_created >= profile_updated:
             latest_run_by_role.setdefault(run.role, run)
     return AgentProfileList(
@@ -329,8 +337,16 @@ def save_agent_profile(
         .limit(1)
     ).first()
     if last_run is not None:
-        run_created = last_run.created_at if last_run.created_at.tzinfo else last_run.created_at.replace(tzinfo=UTC)
-        profile_updated = row.updated_at if row.updated_at.tzinfo else row.updated_at.replace(tzinfo=UTC)
+        run_created = (
+            last_run.created_at
+            if last_run.created_at.tzinfo
+            else last_run.created_at.replace(tzinfo=UTC)
+        )
+        profile_updated = (
+            row.updated_at
+            if row.updated_at.tzinfo
+            else row.updated_at.replace(tzinfo=UTC)
+        )
         if run_created < profile_updated:
             last_run = None
     return _profile_response(
