@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.auth import owned_by
 from app.job_queue import enqueue_job
 from app.models import (
+    BackgroundJob,
     ContributionTask,
     ContributionWorkflow,
     WorkflowStageRun,
