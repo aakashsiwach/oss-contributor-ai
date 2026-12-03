@@ -203,6 +203,7 @@ export default function AgentProfilesPanel({
       setOutputPreview(data.output_preview || "");
       setMessage("Test run completed. No tools or repository writes were executed.");
       await load();
+      window.dispatchEvent(new Event("oss-contributor-ai:setup-updated"));
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Agent test run failed.");
       await load().catch(() => undefined);
