@@ -112,7 +112,7 @@ def _claim_submission_attempt(
         attempt.user_id = owner_id
         attempt.branch_name = attempt.branch_name or requested_branch
         attempt.last_error = None
-    attempt.lease_until = now + timedelta(seconds=600)
+    attempt.lease_until = now + timedelta(seconds=840)
     session.commit()
     session.refresh(attempt)
     return attempt
