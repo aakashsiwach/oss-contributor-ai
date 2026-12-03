@@ -526,3 +526,10 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **Architecture impact:** Fixes provenance propagation at the task-store boundary; no schema/migration, workflow stage, submission policy, or GitHub write behavior change. No auto-merge.
 - **Verification:** Code and regression test committed to the existing PR branch; CI for the updated head is pending. CI run #410 remains a failed historical run; its API/web jobs passed and E2E failed at Discover.
 - **Branch / PR:** `fix/authenticated-cors-preflight`; [PR #45](https://github.com/aakashsiwach/oss-contributor-ai/pull/45), intentionally open and unmerged.
+
+
+### [2026-12-03] ChatGPT → Project — Ruff formatting correction (IN PROGRESS)
+- **Evidence:** CI run #411 reported `ruff format --check .` failed only on `services/api/app/task_store.py` and `services/api/tests/test_tasks_api.py`; 112 other files were already formatted.
+- **Change:** Applied the two exact line-wrap transformations reported by Ruff. No behavior or test semantics changed.
+- **Verification:** The formatting correction is committed to the existing PR branch. Awaiting the new CI run; do not mark Ruff or E2E as passing until the corresponding job completes successfully.
+- **Branch / PR:** `fix/authenticated-cors-preflight`; [PR #45](https://github.com/aakashsiwach/oss-contributor-ai/pull/45), intentionally open and unmerged.
