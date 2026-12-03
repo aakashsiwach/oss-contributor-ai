@@ -285,7 +285,7 @@ def test_autonomous_discovery_persists_candidates_and_queues_only_the_best_hando
                 score=98,
                 recommendation="contribute",
                 reasons=["Repository and issue checks passed."],
-                labels=["good first issue"],
+                labels=["Good First Issue"],
             ),
             SimpleNamespace(
                 github_id=655,
