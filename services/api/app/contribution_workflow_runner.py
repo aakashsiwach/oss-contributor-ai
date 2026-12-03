@@ -129,14 +129,15 @@ async def execute_workflow_stage(
     elif stage == "Plan":
         if client is None:
             raise ValueError("GitHub authentication is required for contribution planning.")
-        result = await plan_task(
-            task.id,
-            session,
-            owner,
-            client,
-            request,
-            TaskPlanRequest(),
-        )
+        if task.execution_plan is not None and task.state in {
+            "awaiting_execution", "executing", "validating", "awaiting_review", "approved", "completed"
+        }:
+            output = {"execution_plan": task.execution_plan, "recovered": True}
+            evidence = {"pinned_commit_sha": task.pinned_commit_sha, "reconciled": True}
+        else:
+            result = await plan_task(
+                task.id, session, owner, client, request, TaskPlanRequest()
+            )
             if result.state != "awaiting_execution":
                 raise ValueError(
                     f"Contribution plan did not pass policy checks (task state: '{result.state}')."
@@ -150,41 +151,65 @@ async def execute_workflow_stage(
             }
 
     elif stage == "Develop":
-        result = await execute_task(
-            task.id,
-            session,
-            owner,
-            request,
-            TaskExecuteRequest(),
-        )
-        if result.state != "validating":
-            raise ValueError(
-                f"Coding stage did not produce a patch for validation (task state: '{result.state}')."
+        if task.patch_metadata is not None and task.state in {
+            "validating", "awaiting_review", "approved", "completed"
+        }:
+            patch = task.patch_metadata
+            output = {
+                "run_id": task.run_id,
+                "patch_sha256": patch.get("patch_sha256"),
+                "changed_files": patch.get("changed_files", []),
+                "added_lines": patch.get("added_lines", 0),
+                "deleted_lines": patch.get("deleted_lines", 0),
+                "recovered": True,
+            }
+            evidence = {"sandbox_execution": True, "reconciled": True}
+        else:
+            result = await execute_task(
+                task.id, session, owner, request, TaskExecuteRequest()
             )
-        output = {
-            "run_id": result.run_id,
-            "patch_sha256": result.patch_metadata.patch_sha256 if result.patch_metadata else None,
-            "changed_files": result.patch_metadata.changed_files if result.patch_metadata else [],
-            "added_lines": result.patch_metadata.added_lines if result.patch_metadata else 0,
-            "deleted_lines": result.patch_metadata.deleted_lines if result.patch_metadata else 0,
-        }
-        evidence = {"sandbox_execution": True, "patch_digest_present": bool(output["patch_sha256"])}
+            if result.state != "validating":
+                raise ValueError(
+                    f"Coding stage did not produce a patch for validation (task state: '{result.state}')."
+                )
+            output = {
+                "run_id": result.run_id,
+                "patch_sha256": result.patch_metadata.patch_sha256 if result.patch_metadata else None,
+                "changed_files": result.patch_metadata.changed_files if result.patch_metadata else [],
+                "added_lines": result.patch_metadata.added_lines if result.patch_metadata else 0,
+                "deleted_lines": result.patch_metadata.deleted_lines if result.patch_metadata else 0,
+            }
+            evidence = {
+                "sandbox_execution": True,
+                "patch_digest_present": bool(output["patch_sha256"]),
+            }
 
     elif stage == "Test":
-        result = await validate_task(task.id, session, owner, request)
-        report = result.validation_results
-        if report is None or report.overall_status != "passed":
-            raise ValueError("Validation did not pass; no pull request will be submitted.")
-        output = report.model_dump(mode="json")
-        evidence = {
-            "overall_status": report.overall_status,
-            "patch_sha256": report.patch_sha256,
-            "cleanup_verified": report.cleanup_verified,
-            "blocking_issue_count": len(report.blocking_issues),
-        }
+        if task.validation_results is not None and task.state in {
+            "awaiting_review", "approved", "completed"
+        }:
+            report_data = task.validation_results
+            if report_data.get("overall_status") != "passed":
+                raise ValueError("Previously recorded validation did not pass.")
+            output = report_data
+            evidence = {"overall_status": "passed", "reconciled": True}
+        else:
+            result = await validate_task(task.id, session, owner, request)
+            report = result.validation_results
+            if report is None or report.overall_status != "passed":
+                raise ValueError("Validation did not pass; no pull request will be submitted.")
+            output = report.model_dump(mode="json")
+            evidence = {
+                "overall_status": report.overall_status,
+                "patch_sha256": report.patch_sha256,
+                "cleanup_verified": report.cleanup_verified,
+                "blocking_issue_count": len(report.blocking_issues),
+            }
 
     elif stage == "Submit PR":
-        if workflow.autonomy_policy == "review_before_submit":
+        task = _task(session, workflow)
+        patch_sha = str((task.patch_metadata or {}).get("patch_sha256") or "")
+        if workflow.autonomy_policy == "review_before_submit" and task.state != "approved":
             workflow.status = "paused"
             workflow.pause_requested = True
             run.status = "queued"
@@ -192,45 +217,62 @@ async def execute_workflow_stage(
             session.commit()
             return {"_paused": True, "reason": "review_before_submit"}
 
-        task = _task(session, workflow)
-        patch_sha = str((task.patch_metadata or {}).get("patch_sha256") or "")
-        if task.state != "awaiting_review" or not patch_sha:
-            raise ValueError("A validated patch awaiting review is required before submission.")
-        approval = review_service.approve_task_patch(
-            session,
-            task=task,
-            owner_id=workflow.user_id,
-            payload=TaskApprovalRequest(
-                patch_sha256=patch_sha,
-                comment="Authorized by the setup-time autonomous PR submission policy.",
-                waive_validation=False,
-            ),
+        if task.state == "awaiting_review":
+            approval = review_service.approve_task_patch(
+                session,
+                task=task,
+                owner_id=workflow.user_id,
+                payload=TaskApprovalRequest(
+                    patch_sha256=patch_sha,
+                    comment="Authorized by the setup-time autonomous PR submission policy.",
+                    waive_validation=False,
+                ),
+                actor_override="policy:autonomous_pr_submission",
+            )
+        elif task.state == "approved":
+            approval = review_service.get_latest_approval(session, task.id)
+            if (
+                approval is None
+                or approval.decision != "approved"
+                or approval.patch_sha256 != patch_sha
+            ):
+                raise ValueError("The current patch has no matching approval record.")
+        else:
+            raise ValueError("A validated and approved patch is required before submission.")
+
+        existing_pr = github_pr_service.get_pull_request_for_task(
+            session, task.id, owner_id=workflow.user_id
         )
-        title = task.title[:200]
-        body = (
-            f"## Summary\n\n{task.title}\n\n"
-            f"## Related issue\n\nCloses #{task.issue_number}\n\n"
-            f"## Validation\n\n"
-            f"- Validation status: {(task.validation_results or {}).get('overall_status', 'unknown')}\n"
-            f"- Patch SHA-256: {patch_sha}\n"
-            f"- Changed files: {', '.join((task.patch_metadata or {}).get('changed_files', []))}\n\n"
-            "Created by OSS Contributor AI under the user's configured submission policy. "
-            "This PR is not auto-merged; maintainers retain merge authority."
-        )
-        pr_result = await create_task_pull_request(
-            task.id,
-            CreatePullRequestRequest(title=title, body=body),
-            session,
-            owner,
-            request,
-            Response(),
-        )
-        pr_data = pr_result.model_dump(mode="json")
+        if existing_pr is None:
+            title = task.title[:200]
+            body = (
+                f"## Summary\n\n{task.title}\n\n"
+                f"## Related issue\n\nCloses #{task.issue_number}\n\n"
+                f"## Validation\n\n"
+                f"- Validation status: {(task.validation_results or {}).get('overall_status', 'unknown')}\n"
+                f"- Patch SHA-256: {patch_sha}\n"
+                f"- Changed files: {', '.join((task.patch_metadata or {}).get('changed_files', []))}\n\n"
+                "Created by OSS Contributor AI under the user's configured submission policy. "
+                "This PR is not auto-merged; maintainers retain merge authority."
+            )
+            await create_task_pull_request(
+                task.id,
+                CreatePullRequestRequest(title=title, body=body),
+                session,
+                owner,
+                request,
+                Response(),
+            )
+            existing_pr = github_pr_service.get_pull_request_for_task(
+                session, task.id, owner_id=workflow.user_id
+            )
+        if existing_pr is None:
+            raise ValueError("GitHub submission did not persist a pull request record.")
         output = {
             "approval_id": str(approval.id),
-            "pr_number": pr_data["pr_number"],
-            "pr_url": pr_data["pr_url"],
-            "draft": pr_data["draft"],
+            "pr_number": existing_pr.pr_number,
+            "pr_url": existing_pr.pr_url,
+            "draft": existing_pr.draft,
             "merged": False,
         }
         evidence = {
