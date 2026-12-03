@@ -101,9 +101,7 @@ def test_discovery_queue_endpoint_requires_ready_user_agent(
     body = response.json()
     assert body["job_type"] == "scheduled_discovery"
     assert body["status"] == "queued"
-    assert body["payload"]["selected_issue_urls"] == [
-        "https://github.com/example/parser/issues/14"
-    ]
+    assert body["payload"]["selected_issue_urls"] == ["https://github.com/example/parser/issues/14"]
     with session_factory() as session:
         jobs = list(session.scalars(select(BackgroundJob).where(BackgroundJob.user_id == user.id)))
         assert len(jobs) == 1
@@ -162,31 +160,23 @@ async def test_scheduled_discovery_creates_one_task_and_workflow_then_deduplicat
     )
     client = _DiscoveryGitHub()
 
-    first = await worker._run_scheduled_discovery(
-        db_session, job, github_client=client
-    )
+    first = await worker._run_scheduled_discovery(db_session, job, github_client=client)
     assert first["created_task_count"] == 1
     assert first["auto_merge"] is False
     assert len(first["created_workflows"]) == 1
 
     tasks = list(
-        db_session.scalars(
-            select(ContributionTask).where(ContributionTask.user_id == user.id)
-        )
+        db_session.scalars(select(ContributionTask).where(ContributionTask.user_id == user.id))
     )
     workflows = list(
-        db_session.scalars(
-            select(ContributionWorkflow).where(ContributionWorkflow.user_id == user.id)
-        )
+        db_session.scalars(select(ContributionWorkflow).where(ContributionWorkflow.user_id == user.id))
     )
     assert len(tasks) == 1
     assert len(workflows) == 1
     assert workflows[0].status == "queued"
     assert workflows[0].autonomy_policy == "review_before_submit"
 
-    second = await worker._run_scheduled_discovery(
-        db_session, job, github_client=client
-    )
+    second = await worker._run_scheduled_discovery(db_session, job, github_client=client)
     assert second["created_task_count"] == 0
     assert second["skipped"][0]["reason"] == "already_has_workflow"
 

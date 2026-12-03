@@ -164,7 +164,9 @@ async def _run_scheduled_discovery(
                 skipped.append({"issue": candidate.html_url, "reason": "already_has_workflow"})
                 continue
             if existing_task.state != "created":
-                skipped.append({"issue": candidate.html_url, "reason": "existing_task_requires_review"})
+                skipped.append(
+                    {"issue": candidate.html_url, "reason": "existing_task_requires_review"}
+                )
                 continue
             workflow, _ = workflow_orchestrator.start_workflow(
                 session,
@@ -172,12 +174,14 @@ async def _run_scheduled_discovery(
                 owner_id=job.user_id,
                 autonomy_policy=profile.autonomy_policy,
             )
-            created.append({
-                "issue": candidate.html_url,
-                "task_id": str(existing_task.id),
-                "workflow_id": str(workflow.id),
-                "recovered": "true",
-            })
+            created.append(
+                {
+                    "issue": candidate.html_url,
+                    "task_id": str(existing_task.id),
+                    "workflow_id": str(workflow.id),
+                    "recovered": "true",
+                }
+            )
             continue
 
         try:
@@ -223,7 +227,9 @@ async def _run_scheduled_discovery(
                 )
             inspected = inspected_by_repo[repository]
             if inspected.get("status") != "ready":
-                skipped.append({"issue": candidate.html_url, "reason": "repository_inspection_not_ready"})
+                skipped.append(
+                    {"issue": candidate.html_url, "reason": "repository_inspection_not_ready"}
+                )
                 continue
             context = context_store.create_repo_context(
                 session,
@@ -262,12 +268,14 @@ async def _run_scheduled_discovery(
                 owner_id=job.user_id,
                 autonomy_policy=profile.autonomy_policy,
             )
-            created.append({
-                "issue": candidate.html_url,
-                "task_id": str(task.id),
-                "workflow_id": str(workflow.id),
-                "recovered": "false",
-            })
+            created.append(
+                {
+                    "issue": candidate.html_url,
+                    "task_id": str(task.id),
+                    "workflow_id": str(workflow.id),
+                    "recovered": "false",
+                }
+            )
         except GitHubRateLimitError:
             raise
         except task_store.DailyQuotaExceededError:
@@ -286,12 +294,14 @@ async def _run_scheduled_discovery(
                 owner_id=job.user_id,
                 autonomy_policy=profile.autonomy_policy,
             )
-            created.append({
-                "issue": candidate.html_url,
-                "task_id": str(exc.existing.id),
-                "workflow_id": str(workflow.id),
-                "recovered": "true",
-            })
+            created.append(
+                {
+                    "issue": candidate.html_url,
+                    "task_id": str(exc.existing.id),
+                    "workflow_id": str(workflow.id),
+                    "recovered": "true",
+                }
+            )
         except (GitHubAPIError, ValueError) as exc:
             session.rollback()
             logger.info(
@@ -299,7 +309,9 @@ async def _run_scheduled_discovery(
                 candidate.html_url,
                 type(exc).__name__,
             )
-            skipped.append({"issue": candidate.html_url, "reason": "verification_or_inspection_failed"})
+            skipped.append(
+                {"issue": candidate.html_url, "reason": "verification_or_inspection_failed"}
+            )
 
     return {
         "status": "completed",
