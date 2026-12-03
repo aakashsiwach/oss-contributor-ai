@@ -799,6 +799,7 @@ test("setup readiness requires a validated enabled provider and an enabled match
     configured: true,
     enabled: true,
     last_validation_status: "valid",
+    last_validated_at: "2026-12-03T10:00:00Z",
   };
   const agent = {
     role: "coding",
@@ -808,6 +809,7 @@ test("setup readiness requires a validated enabled provider and an enabled match
     provider: "openrouter",
     model: "openai/gpt-4.1",
     last_test_run_status: "completed",
+    last_test_run_at: "2026-12-03T10:01:00Z",
   };
 
   assert.equal(isProviderReady(provider), true);
@@ -818,6 +820,7 @@ test("setup readiness requires a validated enabled provider and an enabled match
   assert.equal(hasReadyAgent([{ ...agent, enabled: false }], [provider]), false);
   assert.equal(hasReadyAgent([{ ...agent, last_test_run_status: "failed" }], [provider]), false);
   assert.equal(hasReadyAgent([{ ...agent, last_test_run_status: null }], [provider]), false);
+  assert.equal(hasReadyAgent([{ ...agent, last_test_run_at: "2026-12-03T09:59:00Z" }], [provider]), false);
 });
 
 test("SetupChecklist renders exactly the two required setup activities", () => {
