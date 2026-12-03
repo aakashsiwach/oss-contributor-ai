@@ -64,6 +64,7 @@ export type TaskWorkspaceProps = {
   onRefreshWorkflow?: (taskId: string) => void;
   onPauseWorkflow?: (taskId: string) => void;
   onResumeWorkflow?: (taskId: string) => void;
+  onRetryWorkflow?: (taskId: string) => void;
   onRefreshTasks: () => void;
 };
 
@@ -102,6 +103,7 @@ export default function TaskWorkspace({
   onRefreshWorkflow,
   onPauseWorkflow,
   onResumeWorkflow,
+  onRetryWorkflow,
   onRefreshTasks,
 }: TaskWorkspaceProps) {
   const [title, setTitle] = useState("");
@@ -346,6 +348,16 @@ export default function TaskWorkspace({
                   >
                     Refresh workflow
                   </button>
+                  {workflow.status === "failed" && onRetryWorkflow ? (
+                    <button
+                      type="button"
+                      className="save-button"
+                      disabled={workflowBusy}
+                      onClick={() => onRetryWorkflow(activeTask.id)}
+                    >
+                      {workflowBusy ? "Retrying…" : "Retry workflow"}
+                    </button>
+                  ) : null}
                   {workflow.status === "paused" ? (
                     <button
                       type="button"
