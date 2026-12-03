@@ -95,7 +95,6 @@ class UserAgentRun(Base):
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
-
 def get_ready_agent_profile(
     session: Session,
     *,
