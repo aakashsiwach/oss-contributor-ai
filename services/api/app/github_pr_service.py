@@ -543,6 +543,11 @@ async def create_draft_pull_request(
             user_id=owner_id,
             details={"pr_number": pr_record.pr_number, "pr_url": pr_record.pr_url},
         )
+    attempt.status = "completed"
+    attempt.lease_until = None
+    attempt.pr_number = pr_record.pr_number
+    attempt.pr_url = pr_record.pr_url
+    attempt.last_error = None
     session.commit()
     session.refresh(pr_record)
     return pr_record
