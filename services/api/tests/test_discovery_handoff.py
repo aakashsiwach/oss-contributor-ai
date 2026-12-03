@@ -161,9 +161,7 @@ def test_scheduled_discovery_creates_one_task_and_workflow_then_deduplicates(
     )
     client = _DiscoveryGitHub()
 
-    first = asyncio.run(
-        worker._run_scheduled_discovery(db_session, job, github_client=client)
-    )
+    first = asyncio.run(worker._run_scheduled_discovery(db_session, job, github_client=client))
     assert first["created_task_count"] == 1
     assert first["auto_merge"] is False
     assert len(first["created_workflows"]) == 1
@@ -181,9 +179,7 @@ def test_scheduled_discovery_creates_one_task_and_workflow_then_deduplicates(
     assert workflows[0].status == "queued"
     assert workflows[0].autonomy_policy == "review_before_submit"
 
-    second = asyncio.run(
-        worker._run_scheduled_discovery(db_session, job, github_client=client)
-    )
+    second = asyncio.run(worker._run_scheduled_discovery(db_session, job, github_client=client))
     assert second["created_task_count"] == 0
     assert second["skipped"][0]["reason"] == "already_has_workflow"
 
