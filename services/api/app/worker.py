@@ -41,7 +41,7 @@ from app.models import (
     TaskApproval,
 )
 from app.repo_inspector import inspect_repository
-from app.schemas import ExecutionBudget, OpportunityCreate, TaskCreate
+from app.schemas import DiscoveryQueueRequest, ExecutionBudget, OpportunityCreate, TaskCreate
 from app.task_lifecycle import TERMINAL_STATES
 from app.user_github_client import get_user_github_client
 from app.workflow_orchestrator import begin_stage
@@ -110,23 +110,21 @@ async def _run_scheduled_discovery(
         }
 
     pref = preferences_store.get_or_create_preferences(session, owner_id=job.user_id)
-    language = (
-        str(job.payload.get("language") or "").strip()
-        or (pref.preferred_languages[0] if pref.preferred_languages else "")
-    ) or None
-    query = str(job.payload.get("query") or "good first issue").strip() or "good first issue"
-    limit = min(10, max(1, int(job.payload.get("limit") or 8)))
-    max_tasks = min(2, max(1, int(job.payload.get("max_tasks") or 1)))
-    selected_urls = set(job.payload.get("selected_issue_urls") or [])
+    queue_request = DiscoveryQueueRequest.model_validate(job.payload)
+    language = queue_request.language or (
+        pref.preferred_languages[0] if pref.preferred_languages else None
+    )
+    selected_urls = set(queue_request.selected_issue_urls)
     scan = await run_discovery_scan(
         github_client,
         DiscoveryScanRequest(
-            query=query,
+            query=queue_request.query,
             language=language,
-            limit=limit,
+            limit=queue_request.limit,
             updated_within_days=180,
         ),
     )
+    max_tasks = queue_request.max_tasks
 
     excluded = {name.casefold() for name in pref.excluded_repositories}
     created: list[dict[str, str]] = []
