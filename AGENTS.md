@@ -57,3 +57,8 @@ Do not begin implementation until the relevant files and current code have been 
 - Update `docs/roadmap.md` only when the acceptance criteria are evidenced.
 - Update `docs/agent-coordination.md` with files changed, contracts, test evidence, blockers, and next handoff.
 - Report limitations honestly. Do not merge or deploy without explicit authorization.
+
+
+## End-to-end acceptance proof
+
+Demonstrate 5–10 genuine, independently reviewable upstream contribution PRs after implementation and automated verification. This is evidence of product capability, not a volume target. Never create empty, duplicate, speculative, or low-quality PRs to reach the count. Contribution PRs must never be auto-merged; maintainers retain merge authority.
