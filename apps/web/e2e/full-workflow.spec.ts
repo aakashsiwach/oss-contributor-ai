@@ -56,7 +56,7 @@ test("full OSS Contributor AI end-to-end journey with live Next.js + FastAPI + m
       headers,
     });
     if (!validated.ok) return { provider: provider.status, validated: validated.status, detail: await validated.text() };
-    const agent = await fetch(baseUrl + "/api/v1/ai/agents/research", {
+    const agent = await fetch(baseUrl + "/api/v1/ai/agents/coding", {
       method: "PUT",
       credentials: "include",
       headers,
@@ -65,7 +65,7 @@ test("full OSS Contributor AI end-to-end journey with live Next.js + FastAPI + m
         provider: "openrouter",
         model: "e2e/mock-model",
         instructions: "Use only supplied E2E context.",
-        allowed_tools: ["github.read", "issue.search", "repository.inspect"],
+        allowed_tools: ["repository.read", "sandbox.write"],
         context_budget: 16000,
         max_output_tokens: 2048,
         max_wall_seconds: 60,
