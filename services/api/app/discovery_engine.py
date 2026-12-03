@@ -28,9 +28,7 @@ class DiscoveryScanRequest(BaseModel):
     @field_validator("query")
     @classmethod
     def validate_query(cls, value: str) -> str:
-        if len(value.strip()) < 2 or any(
-            ord(char) < 32 or ord(char) == 127 for char in value
-        ):
+        if len(value.strip()) < 2 or any(ord(char) < 32 or ord(char) == 127 for char in value):
             raise ValueError(
                 "Query must contain at least two visible characters and no control characters."
             )
@@ -141,9 +139,7 @@ async def run_discovery_scan(
         repository_full_name = "Unknown repository"
         async with semaphore:
             try:
-                repository_full_name, issue_url = _issue_target(
-                    issue.repository_url, issue.number
-                )
+                repository_full_name, issue_url = _issue_target(issue.repository_url, issue.number)
                 result = await qualify_github_target(issue_url, client, now=checked_at)
                 score, recommendation, reasons = _candidate_score(issue, result)
                 return DiscoveryCandidate(

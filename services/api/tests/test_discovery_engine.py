@@ -101,7 +101,6 @@ def test_discovery_scan_request_is_strictly_bounded():
         DiscoveryScanRequest(query="good first issue", limit=50)
 
 
-
 @pytest.mark.asyncio
 async def test_discovery_scan_never_promotes_assigned_or_unlicensed_issue(monkeypatch):
     client = FakeGitHubClient()
