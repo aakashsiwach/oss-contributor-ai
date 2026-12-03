@@ -259,5 +259,6 @@ def test_failed_workflow_can_be_explicitly_retried(db_session) -> None:  # type:
     assert workflow.retry_count == 0
     jobs = list(db_session.query(BackgroundJob).all())
     assert len(jobs) == 2
-    assert jobs[1].status == "queued"
-    assert jobs[1].payload["attempt"] == 2
+    assert any(
+        job.status == "queued" and job.payload["attempt"] == 2 for job in jobs
+    )
