@@ -179,6 +179,7 @@ export default function AgentProfilesPanel({
       if (!response.ok) throw new Error(data.detail || "Could not save this agent profile.");
       await load();
       setMessage("Agent profile saved.");
+      window.dispatchEvent(new Event("oss-contributor-ai:setup-updated"));
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Profile save failed.");
     } finally {
