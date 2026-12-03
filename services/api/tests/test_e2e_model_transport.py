@@ -43,4 +43,20 @@ def test_e2e_model_transport_serves_catalog_and_structured_plan() -> None:
             assert result["status"] == "ok"
             assert result["summary"] == "Connectivity verified"
 
+            coding = await client.post(
+                "/chat/completions",
+                json={
+                    "messages": [
+                        {
+                            "role": "system",
+                            "content": "Generate strictly scoped unified diffs.",
+                        },
+                        {"role": "user", "content": json.dumps({"task": "empty query"})},
+                    ]
+                },
+            )
+            patch = json.loads(coding.json()["choices"][0]["message"]["content"])
+            assert "diff_text" in patch
+            assert "if (!q) return" in patch["diff_text"]
+
     asyncio.run(run())
