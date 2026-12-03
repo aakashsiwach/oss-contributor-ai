@@ -44,3 +44,7 @@ Status definitions follow Addendum Section 18 strictly (`IMPLEMENTED`, `UNIT TES
 4. **Vercel Hobby Commercial Restriction:** Vercel Hobby (including its 5 Active CPU hours/month Sandbox allowance) is restricted to **personal, non-commercial use**. Commercial deployment requires upgrading to a paid Vercel plan under explicit owner authorization.
 5. **Render Free Worker Sleep Behavior:** Render Free does not provide free always-on background workers without inactivity spin-down limits. Scheduled background jobs work interactively via `POST /api/v1/jobs/run-next` or externally via `python -m app.worker` when a worker host is available.
 6. **Neon Backup/Restore Verification (`OWNER ACTION REQUIRED`):** Execute a non-destructive Neon recovery branch drill per `docs/runbooks/database-recovery.md`.
+
+## GitHub contribution write permission
+
+The GitHub OAuth application must request `public_repo` for public open-source contribution submission. Existing sessions authorized without that scope must reauthorize before setup can complete. The API reports `github_write_authorized`, gates ready Coding profiles, and checks the permission again before any fork, branch, commit, or PR write. Do not substitute a broad personal access token or store user tokens in agent prompts or logs.
