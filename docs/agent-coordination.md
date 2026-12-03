@@ -554,3 +554,11 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **PR:** #47 — https://github.com/aakashsiwach/oss-contributor-ai/pull/47 (open; not merged).
 - **Verification:** CI pending. No claim of browser/CI pass until the regression test and full E2E job pass.
 - **Safety:** Frontend navigation/test only. No provider credentials, agent profiles, autonomy policy, GitHub authorization, database, or production configuration changed. No merge/deploy performed.
+
+### [2026-12-03 16:55 UTC] ChatGPT → Project — setup completion handoff regression (IN PROGRESS)
+- **Evidence:** PR #47 CI run `47153892998` passed web and API jobs, then full-stack Playwright failed at `full-workflow.spec.ts:107`: after clicking Configure AI agent and completing setup, `Find your next contribution` was not visible.
+- **Root cause:** the CTA correctly switches activeTab to `#ai-agents`; when setup becomes complete, `DiscoveryDashboard` mounts but its active section remains `#ai-agents`, which is not one of its rendered dashboard sections. This leaves the workspace on an empty content state.
+- **Fix:** when setup changes to complete while `#ai-agents` is active, `WorkspaceShell` now switches to `#discover`, persists the tab/group selection, and scrolls to Discover. Existing E2E assertion now verifies the post-setup destination.
+- **Files:** `apps/web/app/components/workspace-shell.tsx`.
+- **Commit:** `d815be6943526b57503f7629c8071c4294fbe2a6` on PR #47 branch.
+- **Verification:** rerun CI pending. Prior CI: web/API passed; E2E failed at the post-setup navigation assertion. No passing full-flow claim.
