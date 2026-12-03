@@ -38,9 +38,11 @@ import {
   type SandboxQuotaSummary,
   normalizeTaskDetail,
   normalizeWorkflowDetail,
+  normalizeWorkflowDetail,
   normalizeTaskList,
   type PlanTaskPayload,
   type TaskDetail,
+  type WorkflowDetail,
   type TaskListResponse,
   type UserPreferences,
   type UserPreferenceUpdatePayload,
@@ -149,6 +151,10 @@ export type ApiClient = {
     signal?: AbortSignal,
   ) => Promise<TaskListResponse>;
   getTask: (taskId: string, signal?: AbortSignal) => Promise<TaskDetail>;
+  startWorkflow: (taskId: string, signal?: AbortSignal) => Promise<WorkflowDetail>;
+  getWorkflow: (taskId: string, signal?: AbortSignal) => Promise<WorkflowDetail>;
+  pauseWorkflow: (taskId: string, signal?: AbortSignal) => Promise<WorkflowDetail>;
+  resumeWorkflow: (taskId: string, signal?: AbortSignal) => Promise<WorkflowDetail>;
   planTask: (
     taskId: string,
     payload?: PlanTaskPayload,
