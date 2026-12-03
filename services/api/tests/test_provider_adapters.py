@@ -22,7 +22,11 @@ from app.ai_provider_store import UserAIProvider
 from app.auth import require_user
 from app.crypto import TokenCipher
 from app.main import app
-from app.model_router import is_retryable_provider_error, load_user_model_targets
+from app.model_router import (
+    is_retryable_provider_error,
+    load_user_model_targets,
+    prioritize_agent_model_targets,
+)
 from app.models import User
 from app.provider_adapters import (
     PROVIDERS,
@@ -367,6 +371,29 @@ def test_anthropic_catalog_lists_active_models() -> None:
 
 
 # --- Router target loading ---------------------------------------------------------------
+
+
+
+def test_agent_profile_provider_priority_and_fallback_policy() -> None:
+    primary = ModelTarget("openrouter", "profile-model", object())
+    fallback = ModelTarget("anthropic", "fallback-model", object())
+    targets = [fallback, primary]
+
+    assert prioritize_agent_model_targets(
+        targets,
+        primary_provider="openrouter",
+        fallback_enabled=False,
+    ) == [primary]
+    assert prioritize_agent_model_targets(
+        targets,
+        primary_provider="openrouter",
+        fallback_enabled=True,
+    ) == [primary, fallback]
+    assert prioritize_agent_model_targets(
+        targets,
+        primary_provider="missing",
+        fallback_enabled=True,
+    ) == []
 
 
 def test_router_builds_adapters_for_every_hosted_provider(
