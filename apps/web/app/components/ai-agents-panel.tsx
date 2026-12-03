@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import AgentProfilesPanel from "./agent-profiles-panel";
 
 type Provider = "openrouter" | "ollama";
 type CatalogItem = { id: string; name: string; free?: boolean | null; context_length?: number | null };
@@ -132,7 +133,8 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
   }
 
   return (
-    <section id="ai-agents" className="discovery" aria-labelledby="ai-agents-title">
+    <>
+      <section id="ai-agents" className="discovery" aria-labelledby="ai-agents-title">
       <div className="section-heading">
         <div><p className="eyebrow">PERSONAL MODEL WORKSPACE</p><h2 id="ai-agents-title">AI Agents & Models</h2>
           <p>Connect your own inference providers. Credentials are stored per account and never displayed again.</p></div>
@@ -173,6 +175,8 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
           {item.base_url ? <p>{item.base_url}</p> : null}
         </article>)}
       </div>
-    </section>
+      </section>
+      <AgentProfilesPanel apiBaseUrl={apiBaseUrl} />
+    </>
   );
 }
