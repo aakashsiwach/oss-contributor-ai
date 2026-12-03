@@ -276,4 +276,6 @@ def create_app() -> FastAPI:
 
 app = create_app()
 if os.getenv("E2E_MOCK_MODEL_PROVIDER", "").lower() == "true":
+    if not str(app.state.settings.database_url).startswith("sqlite:///"):
+        raise RuntimeError("E2E mock model transport is restricted to SQLite test databases.")
     app.state.model_http_transport = create_e2e_model_transport()
