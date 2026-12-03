@@ -347,3 +347,20 @@ def test_autonomous_discovery_persists_candidates_and_queues_only_the_best_hando
     assert result["created_workflow_count"] == 0
     assert result["created_pull_request_count"] == 0
     assert result["auto_merge"] is False
+
+    repeated = asyncio.run(
+        worker._run_autonomous_public_discovery(
+            db_session, SimpleNamespace(user_id=user.id), github_client=DiscoveryGitHub()
+        )
+    )
+    repeated_handoffs = list(
+        db_session.scalars(
+            select(BackgroundJob).where(
+                BackgroundJob.user_id == user.id,
+                BackgroundJob.job_type == "scheduled_discovery",
+            )
+        )
+    )
+    assert len(repeated_handoffs) == 1
+    assert repeated["handoff_created"] is False
+    assert repeated["handoff_job_id"] == result["handoff_job_id"]
