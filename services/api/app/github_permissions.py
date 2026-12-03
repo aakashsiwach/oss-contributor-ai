@@ -11,8 +11,5 @@ def has_public_repository_write_scope(session: Session, user_id: uuid.UUID) -> b
     credential = session.get(GitHubCredential, user_id)
     if credential is None:
         return False
-    scopes = {
-        scope.strip()
-        for scope in (credential.scopes or "").replace(",", " ").split()
-    }
+    scopes = {scope.strip() for scope in (credential.scopes or "").replace(",", " ").split()}
     return bool({"public_repo", "repo"} & scopes)
