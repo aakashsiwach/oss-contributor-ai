@@ -1,4 +1,5 @@
 import logging
+import os
 import time
 import uuid
 from collections.abc import AsyncIterator
@@ -19,6 +20,7 @@ from app.config import Settings, load_settings
 from app.crypto import TokenCipher
 from app.db import create_db_engine, create_session_factory
 from app.errors import MaxBodySizeMiddleware, UnhandledErrorMiddleware, database_error_handler
+from app.e2e_model_transport import create_e2e_model_transport
 from app.github_client import build_timeout
 from app.rate_limit import RateLimitMiddleware
 from app.routes.admin_access import router as admin_access_router
@@ -273,3 +275,5 @@ def create_app() -> FastAPI:
 
 
 app = create_app()
+if os.getenv("E2E_MOCK_MODEL_PROVIDER", "").lower() == "true":
+    app.state.model_http_transport = create_e2e_model_transport()
