@@ -21,7 +21,7 @@ from app.auth import owned_by
 from app.coding_agent import ScopeViolationError, parse_and_validate_patch, verify_patch_digest
 from app.config import Settings
 from app.crypto import DecryptionError, TokenCipher
-from app.github_client import GitHubClient
+from app.github_client import GitHubClient, GitHubNotFoundError
 from app.models import ContributionPullRequest, ContributionTask, GitHubCredential
 from app.review_service import get_latest_approval
 from app.schemas import CreatePullRequestRequest, PullRequestResponse
@@ -263,68 +263,132 @@ async def create_draft_pull_request(
         _BRANCH_SAFE_RE.sub("-", raw_branch).strip("-/") or f"oss-ai/task-{str(task.id)[:8]}"
     )
 
+    # Persist the submission intent before any remote GitHub write. This gives a
+    # retry a durable record to reconcile after worker/process failure.
+    actor = actor_label(owner_id)
+    record_audit_event(
+        session,
+        task=task,
+        event_type="github_submission_started",
+        from_state=task.state,
+        to_state=task.state,
+        actor=actor,
+        user_id=owner_id,
+        details={
+            "branch": branch_name,
+            "base_branch": base_branch,
+            "patch_sha256": expected_sha,
+            "pinned_commit_sha": task.pinned_commit_sha,
+        },
+    )
+    session.commit()
+
     fork_data = await client.create_fork(owner_name, repo_name)
     fork_full_name = str(fork_data.get("full_name") or task.repository_full_name)
     fork_owner, fork_repo = fork_full_name.split("/", 1)
+    head_ref = f"{fork_owner}:{branch_name}"
 
-    await client.create_branch_ref(
-        fork_owner,
-        fork_repo,
-        branch_name=branch_name,
-        base_sha=task.pinned_commit_sha,
-    )
+    # A previous attempt may have created the upstream PR but failed before the
+    # local database transaction committed. Recover that exact PR instead of
+    # creating another branch or PR.
+    created_pr = await client.find_pull_request_by_head(owner_name, repo_name, head_ref)
+    if created_pr is None:
+        # If a branch exists without a PR, it may contain a partial patch from a
+        # failed write sequence. Never apply the patch twice to that branch; use a
+        # fresh deterministic recovery branch based on the same pinned commit.
+        try:
+            await client.get_commit(fork_owner, fork_repo, branch_name)
+        except GitHubNotFoundError:
+            pass
+        else:
+            recovery_branch = None
+            for recovery_index in range(1, 21):
+                candidate = f"{branch_name[:90]}-recovery-{recovery_index}"
+                try:
+                    await client.get_commit(fork_owner, fork_repo, candidate)
+                except GitHubNotFoundError:
+                    recovery_branch = candidate
+                    break
+            if recovery_branch is None:
+                raise ScopeViolationError("Could not allocate a clean recovery branch for this task.")
+            branch_name = recovery_branch
+            head_ref = f"{fork_owner}:{branch_name}"
+            record_audit_event(
+                session,
+                task=task,
+                event_type="github_submission_recovery_branch_selected",
+                from_state=task.state,
+                to_state=task.state,
+                actor=actor,
+                user_id=owner_id,
+                details={"branch": branch_name, "previous_branch": raw_branch},
+            )
+            session.commit()
 
-    for old_path, new_path, hunk_lines in _split_diff_by_file(diff_text):
-        commit_msg = f"fix: {payload.title[:72]}"
-        if new_path is None and old_path is not None:
-            blob = await client.get_file_blob(fork_owner, fork_repo, old_path, ref=branch_name)
-            if blob is not None:
-                await client.delete_file_contents(
+        await client.create_branch_ref(
+            fork_owner,
+            fork_repo,
+            branch_name=branch_name,
+            base_sha=task.pinned_commit_sha,
+        )
+
+        for old_path, new_path, hunk_lines in _split_diff_by_file(diff_text):
+            commit_msg = f"fix: {payload.title[:72]}"
+            if new_path is None and old_path is not None:
+                blob = await client.get_file_blob(fork_owner, fork_repo, old_path, ref=branch_name)
+                if blob is not None:
+                    await client.delete_file_contents(
+                        fork_owner,
+                        fork_repo,
+                        old_path,
+                        branch=branch_name,
+                        message=commit_msg,
+                        sha=blob[1],
+                    )
+                continue
+            if new_path is None:
+                continue
+            existing_blob = await client.get_file_blob(fork_owner, fork_repo, new_path, ref=branch_name)
+            original_text = existing_blob[0] if existing_blob is not None else None
+            blob_sha = existing_blob[1] if existing_blob is not None else None
+            updated_text = apply_unified_diff_in_memory(original_text, hunk_lines)
+            if updated_text is not None:
+                await client.put_file_contents(
                     fork_owner,
                     fork_repo,
-                    old_path,
+                    new_path,
                     branch=branch_name,
                     message=commit_msg,
-                    sha=blob[1],
+                    content_text=updated_text,
+                    sha=blob_sha,
                 )
-            continue
-        if new_path is None:
-            continue
-        existing_blob = await client.get_file_blob(fork_owner, fork_repo, new_path, ref=branch_name)
-        original_text = existing_blob[0] if existing_blob is not None else None
-        blob_sha = existing_blob[1] if existing_blob is not None else None
-        updated_text = apply_unified_diff_in_memory(original_text, hunk_lines)
-        if updated_text is not None:
-            await client.put_file_contents(
-                fork_owner,
-                fork_repo,
-                new_path,
-                branch=branch_name,
-                message=commit_msg,
-                content_text=updated_text,
-                sha=blob_sha,
-            )
 
-    head_ref = f"{fork_owner}:{branch_name}" if fork_owner != owner_name else branch_name
-    issue_ref = (
-        f"Closes #{task.issue_number}" if task.issue_number else f"Target: {task.github_url}"
-    )
-    pr_body = payload.body.strip() or (
-        f"## Summary\n\n{payload.title}\n\n{issue_ref}\n\n"
-        f"- **Pinned base SHA:** `{task.pinned_commit_sha}`\n"
-        f"- **Patch SHA-256:** `{expected_sha}`\n"
-        f"- **Human review:** Approved by `{approval.actor}`\n\n"
-        "> Opened as a **draft** pull request after explicit human approval."
-    )
-    created_pr = await client.create_pull_request(
-        owner_name,
-        repo_name,
-        title=payload.title,
-        head=head_ref,
-        base=base_branch,
-        body=pr_body,
-        draft=True,
-    )
+        issue_ref = (
+            f"Closes #{task.issue_number}" if task.issue_number else f"Target: {task.github_url}"
+        )
+        pr_body = payload.body.strip() or (
+            f"## Summary\n\n{payload.title}\n\n{issue_ref}\n\n"
+            f"- **Pinned base SHA:** `{task.pinned_commit_sha}`\n"
+            f"- **Patch SHA-256:** `{expected_sha}`\n"
+            f"- **Authorization:** `{approval.actor}`\n\n"
+            "> Opened as a **draft** pull request. Maintainers retain merge authority."
+        )
+        created_pr = await client.create_pull_request(
+            owner_name,
+            repo_name,
+            title=payload.title,
+            head=head_ref,
+            base=base_branch,
+            body=pr_body,
+            draft=True,
+        )
+    else:
+        # Use the actual remote head branch when reconciling an earlier submission.
+        remote_head = created_pr.get("head") or {}
+        branch_name = str(remote_head.get("ref") or branch_name)
+        remote_repo = remote_head.get("repo") or {}
+        fork_full_name = str(remote_repo.get("full_name") or fork_full_name)
+        pr_body = str(created_pr.get("body") or payload.body or "")
 
     pr_record = ContributionPullRequest(
         task_id=task.id,
