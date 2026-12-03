@@ -1068,7 +1068,6 @@ def resume_contribution_workflow(
     return _to_workflow_detail(session, workflow)
 
 
-
 @router.post(
     "/{task_id}/workflow/retry",
     response_model=WorkflowDetailResponse,
@@ -1079,9 +1078,7 @@ def retry_contribution_workflow(
     session: DbSession,
     owner: Owner,
 ) -> WorkflowDetailResponse:
-    workflow = workflow_orchestrator.get_workflow(
-        session, task_id=task_id, owner_id=owner.user_id
-    )
+    workflow = workflow_orchestrator.get_workflow(session, task_id=task_id, owner_id=owner.user_id)
     if workflow is None:
         raise HTTPException(status_code=404, detail="Contribution workflow not found.")
     try:
