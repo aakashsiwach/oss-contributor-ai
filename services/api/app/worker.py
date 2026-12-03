@@ -554,9 +554,10 @@ async def _run_autonomous_public_discovery(
     handoff_issue_url: str | None = None
     handoff_created = False
     if handoff_candidate is not None:
-        recognized_labels = {"good first issue", "help wanted", "bug"}
+        recognized_labels = ("good first issue", "help wanted", "bug")
+        candidate_labels = {label.casefold() for label in handoff_candidate.labels}
         handoff_label = next(
-            (label for label in handoff_candidate.labels if label.casefold() in recognized_labels),
+            (label for label in recognized_labels if label in candidate_labels),
             None,
         )
         # The source scan only includes these labels. Fail closed if that contract
