@@ -313,6 +313,18 @@ def cancel_workflow(
         )
     ).first()
     if active_run is None:
+        queued_runs = list(
+            session.scalars(
+                select(WorkflowStageRun).where(
+                    WorkflowStageRun.workflow_id == workflow.id,
+                    WorkflowStageRun.status == "queued",
+                )
+            )
+        )
+        for queued_run in queued_runs:
+            queued_run.status = "cancelled"
+            queued_run.ended_at = now
+            queued_run.error_detail = "Workflow was cancelled before this stage started."
         workflow.status = "cancelled"
         workflow.ended_at = now
     else:
