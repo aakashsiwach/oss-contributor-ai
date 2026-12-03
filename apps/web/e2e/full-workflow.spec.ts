@@ -1,26 +1,23 @@
 import assert from "node:assert/strict";
 import { expect, test } from "@playwright/test";
 
-test("full OSS Contributor AI end-to-end journey with live Next.js + FastAPI + migrated DB", async ({
-  page,
-}) => {
+test("setup-to-PR journey executes all eight durable contribution stages", async ({ page }) => {
   const consoleErrors: string[] = [];
   const pageErrors: string[] = [];
+  const apiBase = process.env.E2E_API_URL;
+  const mockBase = process.env.E2E_MOCK_URL;
+  assert.ok(apiBase, "E2E_API_URL must be configured by run-e2e.mjs");
+  assert.ok(mockBase, "E2E_MOCK_URL must be configured by run-e2e.mjs");
+
   page.on("console", (msg) => {
-    if (msg.type() === "error") {
-      consoleErrors.push(msg.text());
-    }
+    if (msg.type() === "error") consoleErrors.push(msg.text());
   });
-  page.on("pageerror", (err) => {
-    pageErrors.push(err.message);
-  });
+  page.on("pageerror", (err) => pageErrors.push(err.message));
 
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
 
-  // The public homepage is crawlable marketing content; the application lives behind login.
   await expect(page.getByRole("heading", { name: /Find meaningful work/i })).toBeVisible();
-  await expect(page.getByRole("link", { name: /Get started with GitHub/i })).toHaveAttribute("href", "/dashboard");
   await page.getByRole("link", { name: /Get started with GitHub/i }).click();
   await expect(page.getByRole("heading", { name: "Connect your GitHub account" })).toBeVisible();
   await page.getByRole("link", { name: "Continue with GitHub" }).click();
@@ -28,10 +25,7 @@ test("full OSS Contributor AI end-to-end journey with live Next.js + FastAPI + m
   await expect(page.getByRole("heading", { name: "Workspace setup" })).toBeVisible();
   await expect(page.getByText("Setup incomplete")).toBeVisible();
 
-  // Complete setup step 2 through the real API. The provider HTTP transport is
-  // deterministic and local to this E2E process; no external model is contacted.
-  const apiBase = process.env.E2E_API_URL;
-  assert.ok(apiBase, "E2E_API_URL must be configured by run-e2e.mjs");
+  // Configure and validate the provider and Coding profile through the real API.
   const setupStatuses = await page.evaluate(async (baseUrl: string) => {
     const headers = {
       "Content-Type": "application/json",
@@ -55,7 +49,9 @@ test("full OSS Contributor AI end-to-end journey with live Next.js + FastAPI + m
       credentials: "include",
       headers,
     });
-    if (!validated.ok) return { provider: provider.status, validated: validated.status, detail: await validated.text() };
+    if (!validated.ok) {
+      return { provider: provider.status, validated: validated.status, detail: await validated.text() };
+    }
     const agent = await fetch(baseUrl + "/api/v1/ai/agents/coding", {
       method: "PUT",
       credentials: "include",
@@ -71,15 +67,29 @@ test("full OSS Contributor AI end-to-end journey with live Next.js + FastAPI + m
         max_wall_seconds: 60,
         max_cost_usd: 1,
         fallback_enabled: false,
+        autonomy_policy: "autonomous_pr_submission",
       }),
     });
-    if (!agent.ok) return { provider: provider.status, validated: validated.status, agent: agent.status, detail: await agent.text() };
-    const tested = await fetch(baseUrl + "/api/v1/ai/agents/research/test-run", {
+    if (!agent.ok) {
+      return {
+        provider: provider.status,
+        validated: validated.status,
+        agent: agent.status,
+        detail: await agent.text(),
+      };
+    }
+    const tested = await fetch(baseUrl + "/api/v1/ai/agents/coding/test-run", {
       method: "POST",
       credentials: "include",
       headers,
     });
-    return { provider: provider.status, validated: validated.status, agent: agent.status, tested: tested.status, detail: tested.ok ? "" : await tested.text() };
+    return {
+      provider: provider.status,
+      validated: validated.status,
+      agent: agent.status,
+      tested: tested.status,
+      detail: tested.ok ? "" : await tested.text(),
+    };
   }, apiBase);
   assert.deepEqual(setupStatuses, {
     provider: 200,
@@ -88,81 +98,134 @@ test("full OSS Contributor AI end-to-end journey with live Next.js + FastAPI + m
     tested: 200,
     detail: "",
   });
+
   await page.getByRole("button", { name: "Check setup again" }).click();
   await expect(page.getByText("Setup complete")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Find your next contribution" })).toBeVisible();
   await expect(page.getByText("@e2e-user")).toBeVisible();
 
-  // Confirm the readiness route remains distinct from the API proxy.
-  const sbxHealth = await page.request.get("/vercel-sandbox/health");
-  assert.equal(sbxHealth.status(), 503);
-  const sbxJson = (await sbxHealth.json()) as { detail?: string };
-  assert.match(sbxJson.detail ?? "", /SANDBOX_RUNNER_TOKEN/i);
+  const sandboxHealth = await page.request.get("/vercel-sandbox/health");
+  expect(sandboxHealth.status()).toBe(200);
+  expect((await sandboxHealth.json()).status).toBe("ok");
 
-  // Search open issues
+  // Discover and inspect an issue, then create one bounded contribution task.
   await page.getByRole("tab", { name: "Open issues" }).click();
   await page.locator("#discovery-query").fill("empty query");
   await page.getByRole("button", { name: "Search GitHub" }).click();
   await expect(page.getByText("Handle empty query strings safely")).toBeVisible();
-
-  // Save opportunity & inspect repository context
   await page.getByRole("button", { name: "Save opportunity" }).first().click();
   await expect(page.getByLabel("Saved opportunity").first()).toBeVisible();
-
   await page.getByRole("button", { name: "Inspect context" }).first().click();
   await expect(
     page.getByRole("heading", { name: "Repository inspection & security findings" }),
   ).toBeVisible();
   await expect(page.getByText("Untrusted content boundary:")).toBeVisible();
 
-  // Verify untrusted XSS payload in README does not execute
   await page.getByRole("tab", { name: /Repo map & docs/i }).click();
   const xssState = await page.evaluate(() =>
     Boolean((window as unknown as { __xssFired?: boolean }).__xssFired),
   );
   assert.equal(xssState, false);
 
-  // Create bounded Stage 4 task
   await page.locator("#task-title-input").fill("Handle empty string edge case");
   await page.locator("#task-paths-input").fill("src/index.ts");
   await page.getByRole("button", { name: "Create bounded task" }).click();
   await expect(page.getByText("Handle empty string edge case").first()).toBeVisible();
 
-  // Generate AI plan
-  await page.getByRole("button", { name: "Generate AI plan" }).click();
-  await expect(page.locator(".commit-pill").getByText(/State:\s*awaiting_execution/i)).toBeVisible();
+  const taskListResponse = await page.request.get(apiBase + "/api/v1/tasks?per_page=100");
+  assert.equal(taskListResponse.status(), 200);
+  const taskList = (await taskListResponse.json()) as {
+    items: Array<{ id: string; title: string }>;
+  };
+  const task = taskList.items.find((item) => item.title === "Handle empty string edge case");
+  assert.ok(task, "the bounded task should be persisted before workflow start");
 
-  // Execute in isolated coding agent runner
-  await page.getByRole("button", { name: "Run coding agent" }).click();
-  await expect(page.locator(".commit-pill").getByText(/State:\s*validating/i)).toBeVisible();
+  // The worker, not the browser, drives Discover through Track contribution.
+  await page.getByRole("button", { name: "Start end-to-end contribution" }).click();
+  await expect(page.getByLabel("Durable contribution workflow")).toBeVisible();
 
-  // Run Stage 5 validation via Vercel Sandbox protocol
-  await page.getByRole("button", { name: "Run Stage 5 validation" }).click();
-  await expect(page.locator(".commit-pill").getByText(/State:\s*awaiting_review/i)).toBeVisible();
-  await expect(page.getByText(/Stage 5 validation report:\s*passed/i)).toBeVisible();
-  await expect(page.getByText(/Workspace cleanup verified:\s*yes/i)).toBeVisible();
+  await expect
+    .poll(
+      async () => {
+        const response = await page.request.get(
+          apiBase + `/api/v1/tasks/${task.id}/workflow`,
+        );
+        if (!response.ok()) return "not-ready";
+        const workflow = (await response.json()) as { status: string };
+        return workflow.status;
+      },
+      { timeout: 180_000, intervals: [500, 1000, 2000, 3000] },
+    )
+    .toBe("completed");
 
-  // Explicit human approval
-  await page.getByRole("button", { name: "Approve exact patch" }).click();
-  await expect(page.locator(".commit-pill").getByText(/State:\s*approved/i)).toBeVisible();
+  const workflowResponse = await page.request.get(
+    apiBase + `/api/v1/tasks/${task.id}/workflow`,
+  );
+  assert.equal(workflowResponse.status(), 200);
+  const workflow = (await workflowResponse.json()) as {
+    status: string;
+    autonomy_policy: string;
+    stage_runs: Array<{
+      stage_name: string;
+      status: string;
+      output_data: Record<string, unknown>;
+      evidence: Record<string, unknown>;
+    }>;
+  };
+  assert.equal(workflow.status, "completed");
+  assert.equal(workflow.autonomy_policy, "autonomous_pr_submission");
+  assert.deepEqual(
+    workflow.stage_runs.map((run) => run.stage_name),
+    [
+      "Discover",
+      "Understand",
+      "Qualify",
+      "Plan",
+      "Develop",
+      "Test",
+      "Submit PR",
+      "Track contribution",
+    ],
+  );
+  assert.ok(workflow.stage_runs.every((run) => run.status === "succeeded"));
 
-  // Open and sync a draft PR using only this E2E user's OAuth identity.
-  await page.getByLabel(/Confirm opening draft PR on GitHub/i).check();
-  await page.getByRole("button", { name: "Open draft pull request" }).click();
-  await expect(page.getByRole("heading", { name: /Stage 7 · Pull Request #77/i })).toBeVisible();
+  const submission = workflow.stage_runs.find((run) => run.stage_name === "Submit PR");
+  assert.ok(submission);
+  assert.equal(submission.output_data.pr_number, 77);
+  assert.equal(submission.output_data.pr_url, "https://github.com/example/demo/pull/77");
+  assert.equal(submission.output_data.draft, true);
+  assert.equal(submission.output_data.merged, false);
+  assert.equal(submission.evidence.auto_merge, false);
 
-  await page.getByRole("button", { name: "Sync PR & CI status" }).click();
-  await expect(page.getByLabel("Submitted draft pull request").getByText(/merged/i).first()).toBeVisible();
+  // The mock simulates a maintainer later merging the PR during Track; the agent
+  // itself must never call GitHub's merge endpoint.
+  const recordedResponse = await page.request.get(mockBase + "/__e2e__/recorded");
+  assert.equal(recordedResponse.status(), 200);
+  const recorded = (await recordedResponse.json()) as {
+    githubRequests: string[];
+    sandboxRequests: string[];
+  };
+  assert.equal(
+    recorded.githubRequests.filter((entry) => entry === "POST /repos/example/demo/pulls").length,
+    1,
+  );
+  assert.equal(recorded.githubRequests.some((entry) => entry.includes("/merge")), false);
+  assert.ok(recorded.githubRequests.includes("POST /repos/example/demo/forks"));
+  assert.ok(recorded.githubRequests.includes("POST /repos/e2e-user/demo/git/refs"));
 
-  // Verify OperationsPanel renders Sandbox quota card & keyboard focus works
+  await expect(page.getByText(/End-to-end workflow · completed/i)).toBeVisible();
+  await expect(page.getByText(/Pull request #77/i)).toBeVisible();
+
   await page.getByRole("button", { name: "Refresh metrics & jobs" }).click();
   await expect(page.getByLabel("Sandbox provider and free-tier quota")).toBeVisible();
   await expect(page.getByText(/Isolated sandbox \(vercel\)/i)).toBeVisible();
+
   await page.keyboard.press("Tab");
-  const hasActiveElement = await page.evaluate(() => Boolean(document.activeElement && document.activeElement !== document.body));
+  const hasActiveElement = await page.evaluate(() =>
+    Boolean(document.activeElement && document.activeElement !== document.body),
+  );
   assert.equal(hasActiveElement, true);
 
-  // Responsive mobile layout check (zero horizontal scroll overflow)
   await page.setViewportSize({ width: 375, height: 812 });
   const hasHorizontalOverflow = await page.evaluate(
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 4,
