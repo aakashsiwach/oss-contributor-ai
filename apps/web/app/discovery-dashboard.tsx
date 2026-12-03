@@ -134,6 +134,8 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
 
   const [tasks, setTasks] = useState<ContributionTask[]>([]);
   const [activeTask, setActiveTask] = useState<TaskDetail | null>(null);
+  const [activeWorkflow, setActiveWorkflow] = useState<WorkflowDetail | null>(null);
+  const [workflowBusy, setWorkflowBusy] = useState<boolean>(false);
   const [tasksLoading, setTasksLoading] = useState<boolean>(false);
   const [creatingTask, setCreatingTask] = useState<boolean>(false);
   const [planningTaskId, setPlanningTaskId] = useState<string | null>(null);
@@ -306,6 +308,20 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
     }
   }, [apiClient, onUnauthorized]);
 
+  const loadWorkflow = useCallback(async (taskId: string) => {
+    try {
+      const workflow = await apiClient.getWorkflow(taskId);
+      setActiveWorkflow(workflow);
+      return workflow;
+    } catch (err) {
+      if (err instanceof ApiClientError && err.isNotFound) {
+        setActiveWorkflow(null);
+        return null;
+      }
+      throw err;
+    }
+  }, [apiClient]);
+
   const loadTasks = useCallback(async () => {
     tasksAbortRef.current?.abort();
     const controller = new AbortController();
@@ -331,9 +347,11 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
         const detail = await apiClient.getTask(targetId, controller.signal);
         if (!controller.signal.aborted) {
           setActiveTask(detail);
+          void loadWorkflow(targetId).catch(() => setActiveWorkflow(null));
         }
       } else {
         setActiveTask(null);
+        setActiveWorkflow(null);
       }
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") {
@@ -355,7 +373,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
         setTasksLoading(false);
       }
     }
-  }, [apiClient, onUnauthorized]);
+  }, [apiClient, loadWorkflow, onUnauthorized]);
 
   const loadOperations = useCallback(async () => {
     opsAbortRef.current?.abort();
@@ -414,6 +432,22 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
       timers.clear();
     };
   }, [loadSavedOpportunities, loadContexts, loadTasks, loadOperations, authEpoch]);
+
+  useEffect(() => {
+    if (!activeWorkflow || !["queued", "running"].includes(activeWorkflow.status)) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      void apiClient.getWorkflow(activeWorkflow.task_id).then((workflow) => {
+        setActiveWorkflow(workflow);
+        return apiClient.getTask(activeWorkflow.task_id);
+      }).then((detail) => {
+        setActiveTask(detail);
+        setTasks((prev) => prev.map((task) => task.id === detail.id ? detail : task));
+      }).catch(() => undefined);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [apiClient, activeWorkflow?.id, activeWorkflow?.status, activeWorkflow?.task_id]);
 
   useEffect(() => {
     if (retryCountdownSeconds <= 0) {
@@ -923,6 +957,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
     try {
       const detail = await apiClient.getTask(taskId);
       setActiveTask(detail);
+      await loadWorkflow(taskId);
     } catch (err) {
       if (err instanceof ApiClientError && err.isUnauthorized) {
         onUnauthorized?.();
@@ -1007,6 +1042,67 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
       pushToast({ kind: "error", message: msg });
     } finally {
       setBusyId(null);
+    }
+  }
+
+  async function handleStartWorkflow(taskId: string) {
+    if (workflowBusy) return;
+    setWorkflowBusy(true);
+    setTaskError("");
+    try {
+      const workflow = await apiClient.startWorkflow(taskId);
+      setActiveWorkflow(workflow);
+      const detail = await apiClient.getTask(taskId);
+      setActiveTask(detail);
+      setTasks((prev) => prev.map((task) => task.id === detail.id ? detail : task));
+      pushToast({ kind: "success", message: "End-to-end contribution workflow queued." });
+      void loadOperations();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Could not start contribution workflow.";
+      setTaskError(msg);
+      pushToast({ kind: "error", message: msg });
+    } finally {
+      setWorkflowBusy(false);
+    }
+  }
+
+  async function handleRefreshWorkflow(taskId: string) {
+    if (workflowBusy) return;
+    setWorkflowBusy(true);
+    try {
+      await loadWorkflow(taskId);
+      const detail = await apiClient.getTask(taskId);
+      setActiveTask(detail);
+      setTasks((prev) => prev.map((task) => task.id === detail.id ? detail : task));
+    } catch (err) {
+      setTaskError(err instanceof Error ? err.message : "Could not refresh contribution workflow.");
+    } finally {
+      setWorkflowBusy(false);
+    }
+  }
+
+  async function handlePauseWorkflow(taskId: string) {
+    if (workflowBusy) return;
+    setWorkflowBusy(true);
+    try {
+      setActiveWorkflow(await apiClient.pauseWorkflow(taskId));
+    } catch (err) {
+      setTaskError(err instanceof Error ? err.message : "Could not pause contribution workflow.");
+    } finally {
+      setWorkflowBusy(false);
+    }
+  }
+
+  async function handleResumeWorkflow(taskId: string) {
+    if (workflowBusy) return;
+    setWorkflowBusy(true);
+    try {
+      setActiveWorkflow(await apiClient.resumeWorkflow(taskId));
+      pushToast({ kind: "success", message: "Contribution workflow resumed." });
+    } catch (err) {
+      setTaskError(err instanceof Error ? err.message : "Could not resume contribution workflow.");
+    } finally {
+      setWorkflowBusy(false);
     }
   }
 
@@ -1972,6 +2068,8 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
         deletingTaskId={deletingTaskId}
         retryingTaskId={retryingTaskId}
         cancellingTaskId={cancellingTaskId}
+        workflow={activeWorkflow}
+        workflowBusy={workflowBusy}
         error={taskError}
         onSelectTask={(id) => void handleSelectTask(id)}
         onCreateTask={(input) => void handleCreateTask(input)}
@@ -1986,6 +2084,10 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
         onDeleteTask={(id) => void handleDeleteTask(id)}
         onRetryTask={(id) => void handleRetryTask(id)}
         onCancelTask={(id) => void handleCancelTask(id)}
+        onStartWorkflow={(id) => void handleStartWorkflow(id)}
+        onRefreshWorkflow={(id) => void handleRefreshWorkflow(id)}
+        onPauseWorkflow={(id) => void handlePauseWorkflow(id)}
+        onResumeWorkflow={(id) => void handleResumeWorkflow(id)}
         onRefreshTasks={() => void loadTasks()}
       />
 
