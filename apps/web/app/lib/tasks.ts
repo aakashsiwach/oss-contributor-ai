@@ -188,9 +188,50 @@ export type UserPreferences = {
 
 export type UserPreferenceUpdatePayload = Omit<UserPreferences, "id" | "created_at" | "updated_at">;
 
+export type ContributionWorkflowStatus =
+  | "queued" | "running" | "paused" | "completed" | "failed" | "cancelled";
+
+export type WorkflowStageRun = {
+  id: string;
+  workflow_id: string;
+  stage_name: string;
+  stage_version: number;
+  attempt: number;
+  status: "queued" | "running" | "succeeded" | "failed" | "skipped" | "cancelled";
+  input_data: Record<string, unknown>;
+  output_data: Record<string, unknown> | null;
+  evidence: Record<string, unknown>;
+  error_detail: string | null;
+  started_at: string | null;
+  ended_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ContributionWorkflow = {
+  id: string;
+  task_id: string;
+  status: ContributionWorkflowStatus;
+  current_stage: string;
+  autonomy_policy: "review_before_submit" | "autonomous_pr_submission";
+  policy_version: number;
+  correlation_id: string;
+  retry_count: number;
+  max_retries: number;
+  last_error: string | null;
+  started_at: string | null;
+  ended_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type WorkflowDetail = ContributionWorkflow & {
+  stage_runs: WorkflowStageRun[];
+};
+
 export type BackgroundJob = {
   id: string;
-  job_type: "scheduled_discovery" | "pr_status_sync" | "retention_cleanup";
+  job_type: "scheduled_discovery" | "pr_status_sync" | "retention_cleanup" | "contribution_workflow";
   idempotency_key: string | null;
   status: "queued" | "running" | "succeeded" | "failed" | "cancelled" | "dead_letter";
   payload: Record<string, unknown>;
@@ -453,5 +494,63 @@ export function normalizeTaskList(raw: unknown): TaskListResponse {
     page: typeof obj.page === "number" ? obj.page : 1,
     per_page: typeof obj.per_page === "number" ? obj.per_page : 20,
     items,
+  };
+}
+
+
+export function normalizeWorkflowDetail(raw: unknown): WorkflowDetail {
+  if (!raw || typeof raw !== "object") {
+    throw new Error("Invalid contribution workflow payload.");
+  }
+  const item = raw as Record<string, unknown>;
+  const id = asNonEmptyString(item.id);
+  const taskId = asNonEmptyString(item.task_id);
+  const correlationId = asNonEmptyString(item.correlation_id);
+  const status = asNonEmptyString(item.status) as ContributionWorkflowStatus | null;
+  const policy = asNonEmptyString(item.autonomy_policy);
+  const currentStage = asNonEmptyString(item.current_stage);
+  if (!id || !taskId || !correlationId || !status || !currentStage ||
+      (policy !== "review_before_submit" && policy !== "autonomous_pr_submission")) {
+    throw new Error("Contribution workflow response is missing required fields.");
+  }
+  const runs = Array.isArray(item.stage_runs) ? item.stage_runs : [];
+  return {
+    id,
+    task_id: taskId,
+    correlation_id: correlationId,
+    status,
+    current_stage: currentStage,
+    autonomy_policy: policy,
+    policy_version: typeof item.policy_version === "number" ? item.policy_version : 1,
+    retry_count: typeof item.retry_count === "number" ? item.retry_count : 0,
+    max_retries: typeof item.max_retries === "number" ? item.max_retries : 2,
+    last_error: typeof item.last_error === "string" ? item.last_error : null,
+    started_at: typeof item.started_at === "string" ? item.started_at : null,
+    ended_at: typeof item.ended_at === "string" ? item.ended_at : null,
+    created_at: typeof item.created_at === "string" ? item.created_at : "",
+    updated_at: typeof item.updated_at === "string" ? item.updated_at : "",
+    stage_runs: runs.map((rawRun) => {
+      const run = (rawRun && typeof rawRun === "object" ? rawRun : {}) as Record<string, unknown>;
+      const runStatus = asNonEmptyString(run.status);
+      const allowedStatus: WorkflowStageRun["status"] =
+        runStatus === "running" || runStatus === "succeeded" || runStatus === "failed" ||
+        runStatus === "skipped" || runStatus === "cancelled" ? runStatus : "queued";
+      return {
+        id: asNonEmptyString(run.id) ?? "",
+        workflow_id: asNonEmptyString(run.workflow_id) ?? id,
+        stage_name: asNonEmptyString(run.stage_name) ?? "Unknown",
+        stage_version: typeof run.stage_version === "number" ? run.stage_version : 1,
+        attempt: typeof run.attempt === "number" ? run.attempt : 1,
+        status: allowedStatus,
+        input_data: (run.input_data && typeof run.input_data === "object" ? run.input_data : {}) as Record<string, unknown>,
+        output_data: (run.output_data && typeof run.output_data === "object" ? run.output_data : null) as Record<string, unknown> | null,
+        evidence: (run.evidence && typeof run.evidence === "object" ? run.evidence : {}) as Record<string, unknown>,
+        error_detail: typeof run.error_detail === "string" ? run.error_detail : null,
+        started_at: typeof run.started_at === "string" ? run.started_at : null,
+        ended_at: typeof run.ended_at === "string" ? run.ended_at : null,
+        created_at: typeof run.created_at === "string" ? run.created_at : "",
+        updated_at: typeof run.updated_at === "string" ? run.updated_at : "",
+      };
+    }),
   };
 }
