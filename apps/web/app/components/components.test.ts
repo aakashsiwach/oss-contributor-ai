@@ -789,7 +789,7 @@ test("AgentProfilesPanel renders the per-user agent profile editor shell", () =>
   assert.match(html, /Agent Profiles/);
   assert.match(html, /Role instructions/);
   assert.match(html, /Test agent/);
-  assert.match(html, /These are permissions for future orchestration/);
+  assert.match(html, /For the active Coding profile, repository.read and sandbox.write gate the single-agent workflow/);
 });
 
 
