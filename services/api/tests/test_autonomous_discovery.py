@@ -147,11 +147,14 @@ async def test_discovery_scan_can_be_scoped_to_one_public_repository(monkeypatch
     monkeypatch.setattr("app.discovery_engine.qualify_github_target", fake_qualify)
     result = await run_discovery_scan(
         client,
-        DiscoveryScanRequest(query="good first issue", repository="example/parser", limit=1),
+        DiscoveryScanRequest(
+            query="good first issue", repository="example/parser", label="bug", limit=1
+        ),
         now=datetime(2026, 12, 3, tzinfo=UTC),
     )
     assert result.searched_count == 1
     assert "repo:example/parser" in client.issue_queries[0]
+    assert 'label:bug' in client.issue_queries[0]
 
 
 def test_schedule_cron_is_valid_and_rate_limited():
