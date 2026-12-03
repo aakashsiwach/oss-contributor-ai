@@ -25,6 +25,7 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from app.ai_provider_store import UserAIProvider
 from app.db import Base
+from app.github_permissions import has_public_repository_write_scope
 
 
 class UserAgentProfile(Base):
@@ -109,7 +110,9 @@ def get_ready_agent_profile(
     user_id: uuid.UUID,
     role: str,
 ) -> UserAgentProfile | None:
-    """Return a profile only when its provider and latest test run are current and valid."""
+    """Return a profile only when GitHub write scope, provider, and test run are current."""
+    if not has_public_repository_write_scope(session, user_id):
+        return None
     profile = session.scalar(
         select(UserAgentProfile).where(
             UserAgentProfile.user_id == user_id,
