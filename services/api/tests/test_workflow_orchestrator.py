@@ -1,0 +1,209 @@
+"""Tests for durable eight-stage workflow checkpoints and recovery."""
+
+from datetime import UTC, datetime, timedelta
+
+from app.job_queue import claim_next_job
+from app.models import BackgroundJob, ContributionTask, WorkflowStageRun
+from app.workflow_orchestrator import (
+    LIFECYCLE_STAGES,
+    begin_stage,
+    cancel_workflow,
+    complete_stage,
+    fail_stage,
+    get_workflow,
+    list_stage_runs,
+    pause_workflow,
+    resume_workflow,
+    start_workflow,
+)
+
+
+def _task(session) -> ContributionTask:  # type: ignore[no-untyped-def]
+    task = ContributionTask(
+        repository_full_name="example/project",
+        issue_number=17,
+        github_url="https://github.com/example/project/issues/17",
+        pinned_commit_sha="a" * 40,
+        title="Fix a documented issue",
+        task_description="A focused, reproducible change.",
+    )
+    session.add(task)
+    session.commit()
+    session.refresh(task)
+    return task
+
+
+def test_workflow_start_is_idempotent_and_persists_first_job(db_session) -> None:  # type: ignore[no-untyped-def]
+    task = _task(db_session)
+
+    workflow, created = start_workflow(
+        db_session,
+        task=task,
+        owner_id=None,
+        autonomy_policy="autonomous_pr_submission",
+    )
+    replay, replay_created = start_workflow(
+        db_session,
+        task=task,
+        owner_id=None,
+        autonomy_policy="autonomous_pr_submission",
+    )
+
+    assert created is True
+    assert replay_created is False
+    assert replay.id == workflow.id
+    assert workflow.status == "queued"
+    assert workflow.current_stage == "Discover"
+    assert workflow.autonomy_policy == "autonomous_pr_submission"
+    jobs = list(db_session.query(BackgroundJob).all())
+    assert len(jobs) == 1
+    assert jobs[0].job_type == "contribution_workflow"
+    assert jobs[0].payload["stage"] == "Discover"
+
+
+def test_stage_checkpoints_advance_and_pause_resume_safely(db_session) -> None:  # type: ignore[no-untyped-def]
+    task = _task(db_session)
+    workflow, _ = start_workflow(
+        db_session,
+        task=task,
+        owner_id=None,
+        autonomy_policy="review_before_submit",
+    )
+    run = begin_stage(
+        db_session,
+        workflow=workflow,
+        stage="Discover",
+        attempt=1,
+        input_data={"issue_number": 17},
+    )
+    complete_stage(
+        db_session,
+        workflow=workflow,
+        run=run,
+        output_data={"issue_state": "open"},
+        evidence={"source_verified": True},
+    )
+
+    assert run.status == "succeeded"
+    assert run.evidence == {"source_verified": True}
+    assert workflow.current_stage == "Understand"
+    assert workflow.status == "queued"
+
+    pause_workflow(db_session, workflow)
+    assert workflow.status == "paused"
+    resume_workflow(db_session, workflow)
+    assert workflow.status == "queued"
+    assert workflow.pause_requested is False
+    assert len(list_stage_runs(db_session, workflow.id)) == 1
+    assert len(list(db_session.query(BackgroundJob).all())) == 2
+
+
+def test_pause_requested_during_a_stage_stops_at_next_checkpoint(db_session) -> None:  # type: ignore[no-untyped-def]
+    task = _task(db_session)
+    workflow, _ = start_workflow(
+        db_session,
+        task=task,
+        owner_id=None,
+        autonomy_policy="autonomous_pr_submission",
+    )
+    run = begin_stage(
+        db_session,
+        workflow=workflow,
+        stage="Discover",
+        attempt=1,
+    )
+    pause_workflow(db_session, workflow)
+    complete_stage(
+        db_session,
+        workflow=workflow,
+        run=run,
+        output_data={"verified": True},
+    )
+
+    assert workflow.status == "paused"
+    assert workflow.current_stage == "Understand"
+    assert len(list(db_session.query(BackgroundJob).all())) == 1
+
+
+def test_retryable_stage_failure_creates_a_new_attempt(db_session) -> None:  # type: ignore[no-untyped-def]
+    task = _task(db_session)
+    workflow, _ = start_workflow(
+        db_session,
+        task=task,
+        owner_id=None,
+        autonomy_policy="autonomous_pr_submission",
+    )
+    run = begin_stage(
+        db_session,
+        workflow=workflow,
+        stage="Discover",
+        attempt=1,
+    )
+    fail_stage(
+        db_session,
+        workflow=workflow,
+        run=run,
+        error_detail="Temporary GitHub outage",
+        retryable=True,
+    )
+
+    assert run.status == "failed"
+    assert workflow.status == "queued"
+    assert workflow.retry_count == 1
+    assert len(list(db_session.query(BackgroundJob).all())) == 2
+
+
+def test_workflow_rejects_invalid_policy_and_cancels_active_stage(db_session) -> None:  # type: ignore[no-untyped-def]
+    task = _task(db_session)
+    try:
+        start_workflow(
+            db_session,
+            task=task,
+            owner_id=None,
+            autonomy_policy="auto_merge",
+        )
+    except ValueError as exc:
+        assert "Unsupported" in str(exc)
+    else:
+        raise AssertionError("Unsupported autonomy policy was accepted.")
+
+    workflow, _ = start_workflow(
+        db_session,
+        task=task,
+        owner_id=None,
+        autonomy_policy="review_before_submit",
+    )
+    run = begin_stage(
+        db_session,
+        workflow=workflow,
+        stage=LIFECYCLE_STAGES[0],
+        attempt=1,
+    )
+    cancel_workflow(db_session, workflow)
+    assert workflow.status == "cancelled"
+    assert run.status == "cancelled"
+    assert get_workflow(db_session, task_id=task.id, owner_id=None) is workflow
+
+
+def test_expired_worker_lease_is_reclaimed(db_session) -> None:  # type: ignore[no-untyped-def]
+    job = BackgroundJob(
+        job_type="contribution_workflow",
+        idempotency_key="expired-workflow-job",
+        status="running",
+        payload={"workflow_id": "not-used"},
+        attempts=1,
+        max_attempts=3,
+        leased_until=datetime.now(UTC) - timedelta(seconds=5),
+        worker_id="dead-worker",
+    )
+    db_session.add(job)
+    db_session.commit()
+
+    claimed = claim_next_job(db_session, worker_id="replacement-worker")
+
+    assert claimed is not None
+    assert claimed.id == job.id
+    assert claimed.status == "running"
+    assert claimed.worker_id == "replacement-worker"
+    assert claimed.attempts == 2
+    assert claimed.leased_until is not None
