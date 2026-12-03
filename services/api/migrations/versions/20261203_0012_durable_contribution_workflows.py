@@ -73,7 +73,7 @@ def upgrade() -> None:
         sa.UniqueConstraint("correlation_id", name=op.f("uq_contribution_workflows_correlation_id")),
     )
     op.create_index(
-        op.f("ix_contribution_workflows_user_id"), "contribution_workflows", ["user_id", "status"]
+        op.f("ix_contribution_workflows_user_id_status"), "contribution_workflows", ["user_id", "status"]
     )
     op.create_index(
         op.f("ix_contribution_workflows_created_at"), "contribution_workflows", ["created_at"]
@@ -112,14 +112,14 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id", name=op.f("pk_workflow_stage_runs")),
         sa.UniqueConstraint(
             "workflow_id", "stage_name", "attempt",
-            name=op.f("uq_workflow_stage_runs_workflow_id"),
+            name="uq_workflow_stage_attempt",
         ),
         sa.UniqueConstraint(
-            "idempotency_key", name=op.f("uq_workflow_stage_runs_idempotency_key")
+            "idempotency_key", name="uq_workflow_stage_idempotency_key"
         ),
     )
     op.create_index(
-        op.f("ix_workflow_stage_runs_workflow_id"),
+        op.f("ix_workflow_stage_runs_workflow_id_created_at"),
         "workflow_stage_runs",
         ["workflow_id", "created_at"],
     )
