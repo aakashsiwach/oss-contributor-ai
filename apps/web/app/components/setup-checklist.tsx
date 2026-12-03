@@ -21,12 +21,14 @@ type SetupChecklistProps = {
   apiBaseUrl: string;
   githubConnected: boolean;
   onConfigureAgent: () => void;
+  onSetupStatusChange: (complete: boolean, checked: boolean) => void;
 };
 
 export default function SetupChecklist({
   apiBaseUrl,
   githubConnected,
   onConfigureAgent,
+  onSetupStatusChange,
 }: SetupChecklistProps) {
   const [loading, setLoading] = useState(true);
   const [providersReady, setProvidersReady] = useState(false);
@@ -68,13 +70,15 @@ export default function SetupChecklist({
       setProvidersReady(readyProviders.length > 0);
       setAgentsReady(readyAgents.length > 0);
       setError("");
+      onSetupStatusChange(githubConnected && readyProviders.length > 0 && readyAgents.length > 0, true);
     } catch (cause) {
       if (cause instanceof Error && cause.name === "AbortError") return;
       setError(cause instanceof Error ? cause.message : "Could not verify setup.");
+      onSetupStatusChange(false, true);
     } finally {
       if (!signal?.aborted) setLoading(false);
     }
-  }, [apiBaseUrl]);
+  }, [apiBaseUrl, githubConnected, onSetupStatusChange]);
 
   useEffect(() => {
     const controller = new AbortController();
