@@ -674,6 +674,33 @@ def test_cors_allows_credentials_for_listed_origins(client: TestClient) -> None:
     assert response.headers["access-control-allow-origin"] == FRONTEND
 
 
+def test_cors_preflight_reaches_cors_middleware_before_portal_auth(
+    strict_client: TestClient,
+) -> None:
+    # Browsers omit cookies from preflight requests. CORS must validate and answer
+    # the preflight before the portal's session guard sees the actual PUT request.
+    preflight = strict_client.options(
+        "/api/v1/ai/providers/openrouter",
+        headers={
+            "Origin": FRONTEND,
+            "Access-Control-Request-Method": "PUT",
+            "Access-Control-Request-Headers": "content-type,x-requested-with",
+        },
+    )
+    assert preflight.status_code == 200
+    assert preflight.headers["access-control-allow-origin"] == FRONTEND
+    assert preflight.headers["access-control-allow-credentials"] == "true"
+    assert "PUT" in preflight.headers["access-control-allow-methods"]
+
+    # The preflight exception must not weaken authentication on the real request.
+    unauthenticated = strict_client.put(
+        "/api/v1/ai/providers/openrouter",
+        json={"provider": "openrouter", "api_key": "not-used"},
+        headers={**CSRF, "Origin": FRONTEND},
+    )
+    assert unauthenticated.status_code == 401
+
+
 def test_cors_never_allows_credentials_with_wildcard(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CORS_ORIGINS", "*")
     response = TestClient(create_app()).options(

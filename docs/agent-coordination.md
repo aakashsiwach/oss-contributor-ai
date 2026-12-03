@@ -505,3 +505,42 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **Architecture:** reuse PostgreSQL queue/worker, per-user GitHub OAuth client, discovery scan, qualification service, preferences, and saved-opportunity store. No new service or queue.
 - **Bounds:** up to six repository queries, five repositories, three issue candidates per repository, and one scheduled run per six-hour interval. Cron is UTC. A unique user/slot idempotency key protects multiple workers.
 - **Verification required:** cron validation and due-slot tests, repository/issue search tests, persisted-result/no-workflow tests, full API CI, and deployed worker smoke test. Do not mark production scheduling verified until the worker is deployed and observed processing a scheduled job.
+
+
+
+### [2026-12-03] ChatGPT → Project — authenticated CORS preflight fix (IN PROGRESS)
+- **Evidence:** CI run #407 (triggered by merged PR #44) passed API and web jobs but failed E2E at provider setup. The browser's cross-origin `PUT /api/v1/ai/providers/openrouter` generated an unauthenticated `OPTIONS` preflight; `portal_access_middleware` returned 401 before the inner `CORSMiddleware` could validate and answer it.
+- **Root cause:** Starlette/FastAPI middleware ordering places the custom portal-access middleware outside the CORS middleware. Browser preflight requests intentionally omit session cookies, so applying the portal session guard to OPTIONS blocks valid cross-origin requests.
+- **Change:** Detect only genuine CORS preflights (OPTIONS with Origin and Access-Control-Request-Method) and pass them to the inner CORS middleware. CORS still validates the origin, method, and requested headers; actual API requests remain protected by portal authentication and endpoint CSRF checks.
+- **Regression coverage:** Added a strict-auth test asserting an allowed PUT preflight returns 200 with credentialed CORS headers, while an unauthenticated real PUT remains 401.
+- **Architecture impact:** Corrects middleware boundary only; no auth relaxation, endpoint contract change, data migration, or contribution submission/merge behavior change.
+- **Verification:** CI run #409 is in progress; API and web jobs were still running at the last check. Full-stack E2E has not yet started or passed.
+- **Branch / PR:** `fix/authenticated-cors-preflight`; [PR #45](https://github.com/aakashsiwach/oss-contributor-ai/pull/45), intentionally open and unmerged.
+
+
+### [2026-12-03] ChatGPT → Project — Discover stage issue-target handoff fix (IN PROGRESS)
+- **Evidence:** CI run #410 passed API and web jobs but failed the full-stack E2E workflow at Discover. The worker rejects tasks without an issue number; the E2E UI created a task from an inspected repository context while the form submitted only `context_id` and `opportunity_id`.
+- **Root cause:** `task_store.create_task` selected `context.github_url` (repository URL) before resolving the linked saved opportunity. It later persisted the opportunity relationship but never used the issue URL, leaving `ContributionTask.issue_number` null. Discover correctly refused to run an issue-less contribution workflow.
+- **Change:** Resolve the owner-scoped saved opportunity before parsing the task target. When the linked opportunity is an issue and no explicit task URL is supplied, derive the canonical task URL from that issue. Verify the opportunity belongs to the same repository as the pinned context. Existing explicit `github_url` behavior remains intact.
+- **Regression coverage:** Added an API test mirroring the frontend contract: save an issue, inspect its repository with that opportunity ID, create a task using only context/opportunity IDs, and assert the persisted issue number and canonical issue URL.
+- **Architecture impact:** Fixes provenance propagation at the task-store boundary; no schema/migration, workflow stage, submission policy, or GitHub write behavior change. No auto-merge.
+- **Verification:** Code and regression test committed to the existing PR branch; CI for the updated head is pending. CI run #410 remains a failed historical run; its API/web jobs passed and E2E failed at Discover.
+- **Branch / PR:** `fix/authenticated-cors-preflight`; [PR #45](https://github.com/aakashsiwach/oss-contributor-ai/pull/45), intentionally open and unmerged.
+
+
+### [2026-12-03] ChatGPT → Project — Ruff formatting correction (IN PROGRESS)
+- **Evidence:** CI run #411 reported `ruff format --check .` failed only on `services/api/app/task_store.py` and `services/api/tests/test_tasks_api.py`; 112 other files were already formatted.
+- **Change:** Applied the two exact line-wrap transformations reported by Ruff. No behavior or test semantics changed.
+- **Verification:** The formatting correction is committed to the existing PR branch. Awaiting the new CI run; do not mark Ruff or E2E as passing until the corresponding job completes successfully.
+- **Branch / PR:** `fix/authenticated-cors-preflight`; [PR #45](https://github.com/aakashsiwach/oss-contributor-ai/pull/45), intentionally open and unmerged.
+
+### [2026-12-03] ChatGPT → Project — worker-side E2E model transport wiring (IN PROGRESS)
+- **Evidence:** The full-stack E2E reached Plan after successful authentication, provider setup, discovery, issue qualification, task creation, and durable workflow dispatch. The worker logged an outbound `POST https://openrouter.ai/api/v1/chat/completions` returning HTTP 401, then persisted the Plan stage as failed.
+- **Root cause:** `E2E_MOCK_MODEL_PROVIDER=true` installed `create_e2e_model_transport()` on the API process's `app.state`, but the background worker is a separate process. `contribution_workflow_runner._worker_request()` constructed a fresh request state with `model_http_transport=None`, so `plan_task()` bypassed the configured E2E transport and called the real provider.
+- **Change:** Resolve the deterministic transport inside the worker request only when `E2E_MOCK_MODEL_PROVIDER=true` and the worker database URL is SQLite. Reject the flag for non-SQLite databases. Normal runtime remains unchanged and continues to use the user's configured provider adapter.
+- **Regression coverage:** Added a worker-request test that verifies the mock completion is served, the transport is absent when the flag is disabled, and enabling it against a PostgreSQL URL fails closed.
+- **Architecture impact:** No production provider fallback, schema/API change, migration, or workflow-stage change. The mock remains explicitly opt-in and test-database restricted. No GitHub submission or merge behavior changed; no auto-merge.
+- **Verification:** Pending CI on this focused branch. The uploaded E2E log confirms the prior run failed at Plan with OpenRouter 401; it does not prove the fix until a subsequent full E2E run passes.
+- **Branch:** `fix/e2e-worker-model-mock-transport`, based on PR #45 head `7dcc8153ce83c82b342a1b84a3dd23ac556e9e29`.
+
+- **CI trigger note:** PR #46 now targets `main` so the repository's current `pull_request.branches: [main]` workflow applies. This PR includes the preceding PR #45 commits as a dependency; do not merge #46 before #45 is reviewed and integrated.

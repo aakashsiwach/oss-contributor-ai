@@ -53,7 +53,29 @@ def create_task(
     if context is None:
         raise MissingContextError(f"Repository context {payload.context_id} was not found.")
 
-    target_url = payload.github_url or context.github_url
+    # An inspected context is repository-scoped, while a saved issue opportunity
+    # carries the issue URL needed by the contribution workflow. Resolve and validate
+    # the owner-scoped opportunity before choosing the task target so the UI can pass
+    # only its existing opportunity_id instead of duplicating the GitHub URL.
+    opportunity_id = payload.opportunity_id or context.opportunity_id
+    opportunity = None
+    if opportunity_id is not None:
+        opportunity = session.scalars(
+            select(SavedOpportunity).where(
+                SavedOpportunity.id == opportunity_id,
+                owned_by(SavedOpportunity, owner_id),
+            )
+        ).one_or_none()
+        if opportunity is None:
+            raise MissingOpportunityError(f"Saved opportunity {opportunity_id} was not found.")
+        if opportunity.repository_full_name != context.repository_full_name:
+            raise ValueError("Task opportunity repository must match inspected context repository.")
+
+    target_url = payload.github_url or (
+        opportunity.github_url
+        if opportunity is not None and opportunity.opportunity_type == "issue"
+        else context.github_url
+    )
     issue_number: int | None = None
     parsed = parse_opportunity_url(
         "issue" if "/issues/" in target_url else "repository",
@@ -102,17 +124,6 @@ def create_task(
         raise DailyQuotaExceededError(
             f"Daily task limit reached ({pref.daily_task_limit} task(s)/day). Adjust preferences or try tomorrow."
         )
-
-    opportunity_id = payload.opportunity_id or context.opportunity_id
-    if opportunity_id is not None:
-        opp = session.scalars(
-            select(SavedOpportunity).where(
-                SavedOpportunity.id == opportunity_id,
-                owned_by(SavedOpportunity, owner_id),
-            )
-        ).one_or_none()
-        if opp is None:
-            raise MissingOpportunityError(f"Saved opportunity {opportunity_id} was not found.")
 
     allowed_paths = sanitize_repo_paths(payload.allowed_paths)
     budget = payload.budget or ExecutionBudget(
