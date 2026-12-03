@@ -14,6 +14,7 @@ import GitHubConnectionStatus from "./github-connection-status";
 import ConnectedGitHubRepositories from "./connected-github-repositories";
 import AdminAccessRequests from "./admin-access-requests";
 import AIAgentsPanel from "./ai-agents-panel";
+import SetupChecklist from "./setup-checklist";
 
 const workspaceTabs = [
   { href: "#overview", label: "Overview", group: "Workspace" },
@@ -291,6 +292,12 @@ export default function WorkspaceShell() {
             </div>
             <span className="dashboard-secure-label">🔒 Personal GitHub access</span>
           </section>
+
+          <SetupChecklist
+            apiBaseUrl={apiClient.baseUrl}
+            githubConnected={authState.status === "connected"}
+            onConfigureAgent={() => activateTab("#ai-agents")}
+          />
 
           <div className="workspace-navigation">
             <nav className="workspace-nav" aria-label="Workspace categories">
