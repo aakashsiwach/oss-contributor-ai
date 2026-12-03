@@ -1,8 +1,10 @@
+import itertools
 import re
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 
+from croniter import croniter
 from pydantic import (
     AfterValidator,
     BaseModel,
@@ -800,6 +802,20 @@ class UserPreferenceUpdate(BaseModel):
     schedule_enabled: bool = False
     schedule_cron: str = Field(default="0 9 * * *", min_length=5, max_length=64)
     retention_days: int = Field(default=90, ge=7, le=365)
+
+    @field_validator("schedule_cron", mode="after")
+    @classmethod
+    def _validate_schedule_cron(cls, value: str) -> str:
+        if len(value.split()) != 5 or not croniter.is_valid(value):
+            raise ValueError("Schedule must be a valid five-field cron expression (UTC).")
+        iterator = croniter(value, datetime(2026, 1, 1, tzinfo=UTC))
+        occurrences = [iterator.get_next(datetime) for _ in range(8)]
+        if any(
+            (later - earlier) < timedelta(hours=6)
+            for earlier, later in itertools.pairwise(occurrences)
+        ):
+            raise ValueError("Autonomous discovery can run at most once every six hours.")
+        return value
 
 
 class UserPreferenceResponse(BaseModel):

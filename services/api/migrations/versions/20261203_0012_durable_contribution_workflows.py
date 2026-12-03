@@ -138,11 +138,26 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_index(
-        op.f("ix_workflow_stage_runs_workflow_id_created_at"),
-        table_name="workflow_stage_runs",
-    )
-    op.drop_table("workflow_stage_runs")
-    op.drop_index(op.f("ix_contribution_workflows_created_at"), table_name="contribution_workflows")
-    op.drop_index(op.f("ix_contribution_workflows_user_id"), table_name="contribution_workflows")
-    op.drop_table("contribution_workflows")
+    bind = op.get_bind()
+    tables = set(sa.inspect(bind).get_table_names())
+    if "workflow_stage_runs" in tables:
+        index_names = {
+            index["name"] for index in sa.inspect(bind).get_indexes("workflow_stage_runs")
+        }
+        stage_index = op.f("ix_workflow_stage_runs_workflow_id_created_at")
+        if stage_index in index_names:
+            op.drop_index(stage_index, table_name="workflow_stage_runs")
+        op.drop_table("workflow_stage_runs")
+
+    tables = set(sa.inspect(bind).get_table_names())
+    if "contribution_workflows" in tables:
+        index_names = {
+            index["name"] for index in sa.inspect(bind).get_indexes("contribution_workflows")
+        }
+        for index_name in (
+            op.f("ix_contribution_workflows_created_at"),
+            op.f("ix_contribution_workflows_user_id_status"),
+        ):
+            if index_name in index_names:
+                op.drop_index(index_name, table_name="contribution_workflows")
+        op.drop_table("contribution_workflows")

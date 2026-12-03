@@ -231,7 +231,7 @@ export type WorkflowDetail = ContributionWorkflow & {
 
 export type BackgroundJob = {
   id: string;
-  job_type: "scheduled_discovery" | "pr_status_sync" | "retention_cleanup" | "contribution_workflow";
+  job_type: "scheduled_discovery" | "autonomous_discovery" | "pr_status_sync" | "retention_cleanup" | "contribution_workflow";
   idempotency_key: string | null;
   status: "queued" | "running" | "succeeded" | "failed" | "cancelled" | "dead_letter";
   payload: Record<string, unknown>;

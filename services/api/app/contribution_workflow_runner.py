@@ -206,14 +206,25 @@ async def execute_workflow_stage(
         else:
             result = await validate_task(task.id, session, owner, request)
             report = result.validation_results
-            if report is None or report.overall_status != "passed":
+            if report is None:
                 raise ValueError("Validation did not pass; no pull request will be submitted.")
-            output = report.model_dump(mode="json")
+            dump_method = getattr(report, "model_dump", None)
+            if isinstance(report, dict):
+                report_data = report
+            elif callable(dump_method):
+                report_data = dump_method(mode="json")
+            elif isinstance(dump_method, dict):
+                report_data = dump_method
+            else:
+                report_data = vars(report)
+            if report_data.get("overall_status") != "passed":
+                raise ValueError("Validation did not pass; no pull request will be submitted.")
+            output = report_data
             evidence = {
-                "overall_status": report.overall_status,
-                "patch_sha256": report.patch_sha256,
-                "cleanup_verified": report.cleanup_verified,
-                "blocking_issue_count": len(report.blocking_issues),
+                "overall_status": report_data.get("overall_status"),
+                "patch_sha256": report_data.get("patch_sha256"),
+                "cleanup_verified": report_data.get("cleanup_verified"),
+                "blocking_issue_count": len(report_data.get("blocking_issues") or []),
             }
 
     elif stage == "Submit PR":

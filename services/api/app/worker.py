@@ -29,7 +29,12 @@ from app.contribution_workflow_runner import (
 )
 from app.crypto import TokenCipher
 from app.db import create_db_engine, create_session_factory
-from app.discovery_engine import DiscoveryScanRequest, run_discovery_scan
+from app.discovery_engine import (
+    DiscoveryScanRequest,
+    run_discovery_scan,
+    run_public_repository_discovery,
+)
+from app.discovery_scheduler import enqueue_due_discovery_jobs
 from app.github_client import GitHubAPIError, GitHubClient, GitHubRateLimitError
 from app.job_queue import claim_next_job, mark_job_failed, mark_job_succeeded
 from app.models import (
@@ -59,7 +64,10 @@ async def execute_claimed_job(
 ) -> BackgroundJob:
     """Execute one claimed job and record structured result or backoff failure."""
     try:
-        if job.job_type in {"scheduled_discovery", "pr_status_sync"} and github_client is None:
+        if (
+            job.job_type in {"scheduled_discovery", "autonomous_discovery", "pr_status_sync"}
+            and github_client is None
+        ):
             if job.user_id is None:
                 raise ValueError("GitHub background jobs must belong to a signed-in user.")
             worker_request = SimpleNamespace(
@@ -74,6 +82,10 @@ async def execute_claimed_job(
             github_client = get_user_github_client(worker_request, session, job.user_id)
         if job.job_type == "scheduled_discovery":
             result = await _run_scheduled_discovery(session, job, github_client=github_client)
+        elif job.job_type == "autonomous_discovery":
+            result = await _run_autonomous_public_discovery(
+                session, job, github_client=github_client
+            )
         elif job.job_type == "pr_status_sync":
             result = await _run_pr_status_sync(session, job, github_client=github_client)
         elif job.job_type == "retention_cleanup":
@@ -437,6 +449,117 @@ async def _run_contribution_workflow(
     return result
 
 
+async def _run_autonomous_public_discovery(
+    session: Session,
+    job: BackgroundJob,
+    *,
+    github_client: GitHubClient,
+) -> dict[str, Any]:
+    """Search public repositories/issues and persist candidates without starting tasks."""
+    if job.user_id is None:
+        raise ValueError("Autonomous public discovery jobs must belong to a signed-in user.")
+
+    profile = get_ready_agent_profile(session, user_id=job.user_id, role="coding")
+    if profile is None or "repository.read" not in profile.allowed_tools:
+        return {
+            "status": "blocked",
+            "reason": "A validated Coding agent profile with repository.read is required.",
+            "created_task_count": 0,
+            "created_workflow_count": 0,
+        }
+
+    pref = preferences_store.get_or_create_preferences(session, owner_id=job.user_id)
+    scan = await run_public_repository_discovery(
+        github_client,
+        preferred_languages=pref.preferred_languages,
+        preferred_topics=pref.preferred_topics,
+        excluded_repositories=pref.excluded_repositories,
+        repository_limit=5,
+        issues_per_repository=3,
+    )
+
+    saved_repositories = 0
+    saved_issues = 0
+    duplicates = 0
+    skipped = 0
+    language_by_repository = {
+        repository.full_name.casefold(): repository.language for repository in scan.repositories
+    }
+
+    for repository in scan.repositories:
+        try:
+            opportunity_store.create_opportunity(
+                session,
+                OpportunityCreate(
+                    opportunity_type="repository",
+                    github_id=repository.id,
+                    github_url=repository.html_url,
+                    title=repository.full_name,
+                    description=(repository.description or "")[:2000] or None,
+                    language=repository.language,
+                ),
+                owner_id=job.user_id,
+            )
+            saved_repositories += 1
+        except opportunity_store.DuplicateOpportunityError:
+            duplicates += 1
+
+    candidate_results: list[dict[str, Any]] = []
+    for candidate in scan.candidates:
+        candidate_results.append(
+            {
+                "github_id": candidate.github_id,
+                "repository": candidate.repository_full_name,
+                "title": candidate.title,
+                "url": candidate.html_url,
+                "score": candidate.score,
+                "recommendation": candidate.recommendation,
+                "reasons": candidate.reasons,
+            }
+        )
+        if candidate.recommendation == "skip":
+            skipped += 1
+            continue
+        try:
+            opportunity_store.create_opportunity(
+                session,
+                OpportunityCreate(
+                    opportunity_type="issue",
+                    github_id=candidate.github_id,
+                    github_url=candidate.html_url,
+                    title=candidate.title,
+                    language=language_by_repository.get(candidate.repository_full_name.casefold()),
+                    labels=candidate.labels,
+                    state="open",
+                ),
+                owner_id=job.user_id,
+            )
+            saved_issues += 1
+        except opportunity_store.DuplicateOpportunityError:
+            duplicates += 1
+        except ValueError:
+            skipped += 1
+
+    return {
+        "status": "completed",
+        "checked_at": scan.checked_at.isoformat(),
+        "repository_queries": scan.repository_queries,
+        "searched_repositories": scan.searched_repositories,
+        "searched_issues": scan.searched_issues,
+        "qualified_count": scan.qualified_count,
+        "saved_repository_count": saved_repositories,
+        "saved_issue_count": saved_issues,
+        "duplicate_count": duplicates,
+        "skipped_count": skipped,
+        "candidate_results": candidate_results,
+        "created_task_count": 0,
+        "created_workflow_count": 0,
+        "created_branch_count": 0,
+        "created_pull_request_count": 0,
+        "auto_merge": False,
+    }
+
+
 def _run_retention_cleanup(session: Session, job: BackgroundJob) -> dict[str, Any]:
     pref = preferences_store.get_or_create_preferences(session, owner_id=job.user_id)
     cutoff = datetime.now(UTC) - timedelta(days=pref.retention_days)
@@ -507,6 +630,7 @@ async def worker_loop(poll_interval: float | None = None) -> None:  # pragma: no
     try:
         while True:
             with session_factory() as session:
+                enqueue_due_discovery_jobs(session)
                 ran = await run_worker_once(session=session, settings=settings, github_client=None)
             if ran is None:
                 await asyncio.sleep(poll_interval)

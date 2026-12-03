@@ -123,7 +123,7 @@ Do not introduce Redis/Celery, LangGraph, Kafka, Kubernetes, a second backend, o
 **Exit criteria:** according to the selected setup-time policy, the platform can create exactly one accurate draft PR from a validated patch, return the existing PR on retries, and track its status. The platform never auto-merges.
 
 ### Stage 8 — Scheduling, scale, and feedback
-- [ ] Add scheduled discovery with configurable daily quotas.
+- [ ] Add scheduled, preference-driven public repository and issue discovery with bounded scans, UTC cron dispatch, per-user exclusions, durable idempotent jobs, and saved candidate results (implementation and verification in progress).
 - [ ] Add per-repository and per-user limits, retry policies, and cancellation.
 - [ ] Add duplicate-task prevention and prioritization.
 - [ ] Track maintainer feedback, CI outcomes, merge/rejection rates, and regressions.
@@ -196,3 +196,14 @@ After the implementation and automated verification are complete, manually verif
 ### Public discovery → workflow handoff (3 December 2026)
 
 The Discover panel can now queue a bounded, user-scoped handoff through `POST /api/v1/jobs/discovery`. The PostgreSQL worker re-qualifies selected candidates, rechecks issue state/assignment, applies repository exclusions and task quotas, persists the opportunity and commit-pinned repository context, creates one deduplicated task, and starts the existing eight-stage workflow under the user's Coding-agent submission policy. This remains a user-triggered bounded queue action; recurring schedule dispatch and production end-to-end proof remain open.
+
+
+### Autonomous public-repository discovery — implementation slice
+
+The first autonomous discovery slice uses the existing PostgreSQL worker and saved
+opportunity store. A user's enabled UTC cron schedule queues a bounded
+autonomous_discovery job. The worker searches public repositories by configured
+languages/topics, samples open unassigned issues, reuses qualification and competing
+PR checks, and saves ranked candidate summaries. This milestone deliberately stops
+before task creation or contribution workflows. CI and live worker verification
+must pass before this item is marked complete.

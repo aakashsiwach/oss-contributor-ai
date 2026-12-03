@@ -9,8 +9,13 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.github_client import GitHubAPIError, GitHubClient, GitHubRateLimitError
 from app.qualifier import qualify_github_target
-from app.schemas import QualificationResponse, parse_opportunity_url
-from app.search_filters import LANGUAGE_PATTERN, build_issue_query
+from app.schemas import QualificationResponse, RepositoryItem, parse_opportunity_url
+from app.search_filters import (
+    LANGUAGE_PATTERN,
+    REPOSITORY_PATTERN,
+    build_issue_query,
+    build_repository_query,
+)
 
 
 class DiscoveryScanRequest(BaseModel):
@@ -22,6 +27,7 @@ class DiscoveryScanRequest(BaseModel):
     language: str | None = Field(
         default=None, min_length=1, max_length=40, pattern=LANGUAGE_PATTERN
     )
+    repository: str | None = Field(default=None, pattern=REPOSITORY_PATTERN)
     limit: int = Field(default=8, ge=1, le=10)
     updated_within_days: int = Field(default=180, ge=1, le=365)
 
@@ -131,9 +137,11 @@ async def run_discovery_scan(
     query = build_issue_query(
         request.query,
         language=request.language,
+        repository=request.repository,
         no_assignee=True,
         updated_after=updated_after,
     )
+    query = f"{query} is:issue is:open"
     search = await client.search_issues(
         query, per_page=request.limit, page=1, sort="updated", order="desc"
     )
@@ -187,5 +195,110 @@ async def run_discovery_scan(
         searched_count=len(search.items),
         qualified_count=sum(candidate.recommendation == "contribute" for candidate in candidates),
         candidates=candidates,
+        checked_at=checked_at,
+    )
+
+
+class PublicRepositoryDiscoveryResponse(BaseModel):
+    """Bounded public-repository and issue discovery result for autonomous scans."""
+
+    repository_queries: int
+    searched_repositories: int
+    searched_issues: int
+    repositories: list[RepositoryItem]
+    candidates: list[DiscoveryCandidate]
+    qualified_count: int
+    checked_at: datetime
+
+
+async def run_public_repository_discovery(
+    client: GitHubClient,
+    *,
+    preferred_languages: list[str],
+    preferred_topics: list[str],
+    excluded_repositories: list[str],
+    now: datetime | None = None,
+    repository_limit: int = 5,
+    issues_per_repository: int = 3,
+) -> PublicRepositoryDiscoveryResponse:
+    """Search active public repositories, then qualify a small issue sample in each."""
+    checked_at = now or datetime.now(UTC)
+    repository_limit = max(1, min(repository_limit, 10))
+    issues_per_repository = max(1, min(issues_per_repository, 5))
+    excluded = {name.casefold() for name in excluded_repositories}
+    languages = list(dict.fromkeys(v.strip() for v in preferred_languages if v.strip()))
+    topics = list(dict.fromkeys(v.strip().lower() for v in preferred_topics if v.strip()))
+    query_specs: list[tuple[str | None, str | None]] = [
+        *((language, None) for language in languages[:3]),
+        *((None, topic) for topic in topics[:3]),
+    ]
+    if not query_specs:
+        query_specs = [(None, None)]
+
+    repositories_by_name: dict[str, RepositoryItem] = {}
+    repository_queries = 0
+    pushed_after = checked_at.date() - timedelta(days=180)
+    for language, topic in query_specs[:6]:
+        query = build_repository_query(
+            "stars:>=10 is:public",
+            language=language,
+            topic=topic,
+            pushed_after=pushed_after,
+            exclude_archived=True,
+        )
+        repository_queries += 1
+        try:
+            result = await client.search_repositories(
+                query, per_page=5, page=1, sort="updated", order="desc"
+            )
+        except GitHubRateLimitError:
+            raise
+        except GitHubAPIError:
+            continue
+        for repository in result.items:
+            key = repository.full_name.casefold()
+            if key in excluded or repository.open_issues_count <= 0:
+                continue
+            repositories_by_name.setdefault(key, repository)
+            if len(repositories_by_name) >= repository_limit:
+                break
+        if len(repositories_by_name) >= repository_limit:
+            break
+
+    repositories = list(repositories_by_name.values())
+    candidates_by_id: dict[int, DiscoveryCandidate] = {}
+    searched_issues = 0
+    for repository in repositories:
+        try:
+            scan = await run_discovery_scan(
+                client,
+                DiscoveryScanRequest(
+                    query='(label:"good first issue" OR label:"help wanted" OR label:"bug")',
+                    language=repository.language,
+                    repository=repository.full_name,
+                    limit=issues_per_repository,
+                    updated_within_days=180,
+                ),
+                now=checked_at,
+            )
+        except GitHubRateLimitError:
+            raise
+        except GitHubAPIError:
+            continue
+        searched_issues += scan.searched_count
+        for candidate in scan.candidates:
+            candidates_by_id.setdefault(candidate.github_id, candidate)
+
+    candidates = list(candidates_by_id.values())
+    candidates.sort(
+        key=lambda candidate: (candidate.score, candidate.updated_at or ""), reverse=True
+    )
+    return PublicRepositoryDiscoveryResponse(
+        repository_queries=repository_queries,
+        searched_repositories=len(repositories),
+        searched_issues=searched_issues,
+        repositories=repositories,
+        candidates=candidates,
+        qualified_count=sum(item.recommendation == "contribute" for item in candidates),
         checked_at=checked_at,
     )
