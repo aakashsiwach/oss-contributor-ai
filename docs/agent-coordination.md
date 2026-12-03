@@ -542,3 +542,5 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **Architecture impact:** No production provider fallback, schema/API change, migration, or workflow-stage change. The mock remains explicitly opt-in and test-database restricted. No GitHub submission or merge behavior changed; no auto-merge.
 - **Verification:** Pending CI on this focused branch. The uploaded E2E log confirms the prior run failed at Plan with OpenRouter 401; it does not prove the fix until a subsequent full E2E run passes.
 - **Branch:** `fix/e2e-worker-model-mock-transport`, based on PR #45 head `7dcc8153ce83c82b342a1b84a3dd23ac556e9e29`.
+
+- **CI trigger note:** PR #46 now targets `main` so the repository's current `pull_request.branches: [main]` workflow applies. This PR includes the preceding PR #45 commits as a dependency; do not merge #46 before #45 is reviewed and integrated.
