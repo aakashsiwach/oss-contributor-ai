@@ -4,6 +4,7 @@ The orchestrator only coordinates model calls. It never executes profile tools, 
 commands, repository writes, or GitHub mutations; those remain behind the existing
 sandbox and human-approval boundaries.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -37,9 +38,7 @@ DEPENDENCIES: dict[str, tuple[str, ...]] = {
 ROLE_TOOL_CEILINGS: dict[str, frozenset[str]] = {
     "research": frozenset({"github.read", "issue.search", "repository.inspect"}),
     "issue_qualification": frozenset({"github.read", "issue.search"}),
-    "repository_analysis": frozenset(
-        {"repository.inspect", "repository.read", "security.scan"}
-    ),
+    "repository_analysis": frozenset({"repository.inspect", "repository.read", "security.scan"}),
     "planning": frozenset({"repository.read", "issue.read"}),
     "coding": frozenset({"repository.read", "sandbox.write"}),
     "testing": frozenset({"repository.read", "sandbox.test"}),
@@ -262,7 +261,10 @@ async def run_agent_workflow(
                     role
                     for role in AGENT_ORDER
                     if role in pending
-                    and all(dep in steps and steps[dep].status == "completed" for dep in DEPENDENCIES[role])
+                    and all(
+                        dep in steps and steps[dep].status == "completed"
+                        for dep in DEPENDENCIES[role]
+                    )
                 ]
                 if not ready:
                     raise OrchestrationError("Workflow dependency graph cannot make progress")
