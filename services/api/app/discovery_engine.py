@@ -28,6 +28,7 @@ class DiscoveryScanRequest(BaseModel):
         default=None, min_length=1, max_length=40, pattern=LANGUAGE_PATTERN
     )
     repository: str | None = Field(default=None, pattern=REPOSITORY_PATTERN)
+    label: Literal["good first issue", "help wanted", "bug"] | None = None
     limit: int = Field(default=8, ge=1, le=10)
     updated_within_days: int = Field(default=180, ge=1, le=365)
 
@@ -137,6 +138,7 @@ async def run_discovery_scan(
     query = build_issue_query(
         request.query,
         language=request.language,
+        labels=[request.label] if request.label else None,
         repository=request.repository,
         no_assignee=True,
         updated_after=updated_after,
