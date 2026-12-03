@@ -103,6 +103,17 @@ def _to_detail(session: Session, task) -> TaskDetailResponse:  # type: ignore[no
     )
 
 
+def _to_workflow_detail(session: Session, workflow) -> WorkflowDetailResponse:  # type: ignore[no-untyped-def]
+    base = WorkflowResponse.model_validate(workflow)
+    return WorkflowDetailResponse(
+        **base.model_dump(),
+        stage_runs=[
+            WorkflowStageRunResponse.model_validate(run)
+            for run in list_stage_runs(session, workflow.id)
+        ],
+    )
+
+
 @router.get("", response_model=TaskListResponse, responses=COMMON_RESPONSES)
 def list_tasks(
     session: DbSession,
@@ -191,12 +202,6 @@ def get_task(task_id: uuid.UUID, session: DbSession, owner: Owner) -> TaskDetail
     task = task_store.get_task(session, task_id, owner_id=owner.user_id)
     if task is None:
         raise HTTPException(status_code=404, detail=NOT_FOUND_DETAIL)
-    workflow = get_workflow(session, task_id=task_id, owner_id=owner.user_id)
-    if workflow is not None and workflow.status not in {"completed", "failed", "cancelled"}:
-        try:
-            cancel_durable_workflow(session, workflow)
-        except WorkflowConflictError:
-            pass
     return _to_detail(session, task)
 
 
