@@ -26,6 +26,13 @@ registerHooks({
   },
 
   load(url, context, nextLoad) {
+    if (url.startsWith("file:") && url.endsWith(".module.css")) {
+      return {
+        format: "module",
+        source: "const styles = new Proxy({}, { get: (_target, key) => String(key) }); export default styles;",
+        shortCircuit: true,
+      };
+    }
     if (url.startsWith("file:") && url.endsWith(".tsx")) {
       const filePath = fileURLToPath(url);
       const source = fs.readFileSync(filePath, "utf8");

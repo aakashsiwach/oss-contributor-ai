@@ -163,8 +163,11 @@ class RateLimitMiddleware:
                     app_state.redis_client = None
                 try:
                     await redis_client.aclose()
-                except Exception:  # noqa: BLE001
-                    pass
+                except Exception as close_exc:  # noqa: BLE001
+                    logger.debug(
+                        "Failed to close Redis rate-limit client during fallback (%s).",
+                        type(close_exc).__name__,
+                    )
 
         if decision is None:
             windows = self._windows

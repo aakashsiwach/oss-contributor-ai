@@ -5,8 +5,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import AfterValidator
 
 from app.auth import SESSION_COOKIE, get_settings, resolve_session_user
-from app.github_client import GitHubAPIError, GitHubClient
 from app.discovery_engine import DiscoveryScanRequest, DiscoveryScanResponse, run_discovery_scan
+from app.github_client import GitHubAPIError, GitHubClient
 from app.models import GitHubCredential
 from app.qualifier import qualify_github_target
 from app.schemas import (
