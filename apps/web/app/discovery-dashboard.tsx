@@ -164,6 +164,9 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
 
   useEffect(() => {
     activeTaskIdRef.current = activeTask?.id ?? null;
+    if (activeTask?.id && typeof window !== "undefined") {
+      window.sessionStorage.setItem("oss-contributor-ai:active-task", activeTask.id);
+    }
   }, [activeTask]);
   const pendingKeysRef = useRef<Set<string>>(new Set());
   const toastTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
@@ -311,7 +314,10 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
       }
       setTasks(response.items);
       if (response.items.length > 0) {
-        const currentId = activeTaskIdRef.current;
+        const currentId = activeTaskIdRef.current ??
+          (typeof window !== "undefined"
+            ? window.sessionStorage.getItem("oss-contributor-ai:active-task")
+            : null);
         const targetId = currentId && response.items.some((t) => t.id === currentId)
           ? currentId
           : response.items[0].id;
