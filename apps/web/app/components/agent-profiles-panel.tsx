@@ -73,7 +73,7 @@ export default function AgentProfilesPanel({
   const [profiles, setProfiles] = useState<AgentProfile[]>([]);
   const [providers, setProviders] = useState<ProviderStatus[]>([]);
   const [runs, setRuns] = useState<AgentRun[]>([]);
-  const [role, setRole] = useState("research");
+  const [role, setRole] = useState("coding");
   const [form, setForm] = useState<FormState>(defaults);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
