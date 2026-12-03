@@ -810,6 +810,7 @@ test("setup readiness requires a validated enabled provider and an enabled match
     model: "openai/gpt-4.1",
     last_test_run_status: "completed",
     last_test_run_at: "2026-12-03T10:01:00Z",
+    allowed_tools: ["repository.read", "sandbox.write"],
   };
 
   assert.equal(isProviderReady(provider), true);
@@ -821,6 +822,7 @@ test("setup readiness requires a validated enabled provider and an enabled match
   assert.equal(hasReadyAgent([{ ...agent, last_test_run_status: "failed" }], [provider]), false);
   assert.equal(hasReadyAgent([{ ...agent, last_test_run_status: null }], [provider]), false);
   assert.equal(hasReadyAgent([{ ...agent, last_test_run_at: "2026-12-03T09:59:00Z" }], [provider]), false);
+  assert.equal(hasReadyAgent([{ ...agent, allowed_tools: ["repository.read"] }], [provider]), false);
 });
 
 test("SetupChecklist renders exactly the two required setup activities", () => {
