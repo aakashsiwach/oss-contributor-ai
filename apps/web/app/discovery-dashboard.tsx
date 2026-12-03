@@ -17,6 +17,7 @@ import type {
   ReadinessSummary,
   SandboxQuotaSummary,
   TaskDetail,
+  WorkflowDetail,
   UserPreferences,
   UserPreferenceUpdatePayload,
 } from "./lib/tasks";
