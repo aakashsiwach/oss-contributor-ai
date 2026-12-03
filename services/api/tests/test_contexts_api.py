@@ -284,8 +284,8 @@ def test_contexts_enforce_auth_csrf_and_user_isolation(
             == 401
         )
 
-        alice = User(github_user_id=1001, github_login="alice")
-        bob = User(github_user_id=1002, github_login="bob")
+        alice = User(github_user_id=1001, github_login="alice", access_status="approved")
+        bob = User(github_user_id=1002, github_login="bob", access_status="approved")
         db_session.add_all([alice, bob])
         db_session.flush()
         alice_token = auth_core.create_session(db_session, alice, 3600)

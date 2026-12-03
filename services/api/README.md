@@ -23,6 +23,9 @@ uvicorn app.main:app --reload
 | `FRONTEND_URL` | For sign-in | Where users land after sign-in or sign-out; also an allowed CSRF origin |
 | `TOKEN_ENCRYPTION_KEY` | For sign-in | Comma-separated Fernet keys; the first encrypts and all decrypt (rotation). Generate: `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Secret. |
 | `AUTH_REQUIRED` | No (default `false`) | `true` makes saved opportunities per-user and sign-in mandatory. Startup fails if sign-in is not fully configured. |
+| `REQUIRE_USER_APPROVAL` | No (default `true`) | New accounts start `pending` until an admin approves them |
+| `ADMIN_GITHUB_USER_IDS` | For admin access | Comma-separated **numeric** GitHub user ids granted admin + auto-approval. Never logins (renamable). Unset = no admins. |
+| `RATE_LIMIT_TRUSTED_PROXY_HOPS` | Behind a proxy (default `0`) | Number of trusted proxies appending to `X-Forwarded-For`; `0` ignores the header. Set `1` on Render. |
 | `SESSION_TTL_SECONDS` | No (default 7 days) | Absolute session lifetime, clamped to 5 min to 30 days |
 | `SESSION_COOKIE_SECURE` | No (default `true`) | Set `false` only for local plain-http development |
 | `SESSION_COOKIE_SAMESITE` | No (default `lax`) | `lax`, `strict` or `none` (`none` requires `Secure`) |
