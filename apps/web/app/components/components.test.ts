@@ -807,6 +807,7 @@ test("setup readiness requires a validated enabled provider and an enabled match
     enabled: true,
     provider: "openrouter",
     model: "openai/gpt-4.1",
+    last_test_run_status: "completed",
   };
 
   assert.equal(isProviderReady(provider), true);
@@ -815,6 +816,8 @@ test("setup readiness requires a validated enabled provider and an enabled match
   assert.equal(hasReadyAgent([agent], [provider]), true);
   assert.equal(hasReadyAgent([agent], []), false);
   assert.equal(hasReadyAgent([{ ...agent, enabled: false }], [provider]), false);
+  assert.equal(hasReadyAgent([{ ...agent, last_test_run_status: "failed" }], [provider]), false);
+  assert.equal(hasReadyAgent([{ ...agent, last_test_run_status: null }], [provider]), false);
 });
 
 test("SetupChecklist renders exactly the two required setup activities", () => {
