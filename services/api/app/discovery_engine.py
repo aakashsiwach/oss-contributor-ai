@@ -141,6 +141,7 @@ async def run_discovery_scan(
         no_assignee=True,
         updated_after=updated_after,
     )
+    query = f"{query} is:issue is:open"
     search = await client.search_issues(
         query, per_page=request.limit, page=1, sort="updated", order="desc"
     )

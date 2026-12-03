@@ -208,7 +208,15 @@ async def execute_workflow_stage(
             report = result.validation_results
             if report is None:
                 raise ValueError("Validation did not pass; no pull request will be submitted.")
-            report_data = report if isinstance(report, dict) else report.model_dump(mode="json")
+            dump_method = getattr(report, "model_dump", None)
+            if isinstance(report, dict):
+                report_data = report
+            elif callable(dump_method):
+                report_data = dump_method(mode="json")
+            elif isinstance(dump_method, dict):
+                report_data = dump_method
+            else:
+                report_data = vars(report)
             if report_data.get("overall_status") != "passed":
                 raise ValueError("Validation did not pass; no pull request will be submitted.")
             output = report_data
