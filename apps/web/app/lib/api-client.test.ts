@@ -666,6 +666,7 @@ test("API client covers Stage 6 approval, Stage 7 draft PR/sync, Stage 8 prefs/j
     default_max_tokens: 40000,
     default_max_wall_seconds: 600,
     schedule_enabled: false,
+    autonomous_workflow_enabled: false,
     schedule_cron: "0 9 * * *",
     retention_days: 90,
     created_at: "2026-12-02T00:00:00Z",
