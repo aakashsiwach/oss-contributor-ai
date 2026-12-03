@@ -307,7 +307,6 @@ def test_stage_7_draft_pr_requires_approval_and_never_uses_global_pat(
         api_client.app.state.settings = replace(current, github_token=prev_token)  # type: ignore[attr-defined]
 
 
-
 def test_replaying_single_pr_submission_returns_existing_pr_without_writes(
     api_client: TestClient,
     db_session: Session,
