@@ -121,12 +121,12 @@ class Settings:
     github_token: str | None
     github_timeout_seconds: float
     database_url: str | None = None
-    redis_url: str | None = field(default=None, repr=False)
     auth: AuthSettings = field(default_factory=AuthSettings)
     model: ModelSettings = field(default_factory=ModelSettings)
     sandbox: SandboxSettings = field(default_factory=SandboxSettings)
     rate_limit: RateLimitSettings = field(default_factory=RateLimitSettings)
     free_tier_mode: bool = True
+    redis_url: str | None = field(default=None, repr=False)
 
 
 def _parse_timeout(raw_value: str | None, default: float) -> float:
