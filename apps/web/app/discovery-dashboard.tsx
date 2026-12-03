@@ -68,6 +68,7 @@ export type DiscoveryDashboardProps = {
   authErrorMessage?: string | null;
   onDismissAuthError?: () => void;
   onUnauthorized?: () => void;
+  onNavigateSection?: (section: string) => void;
   activeSection?: string;
 };
 
@@ -80,6 +81,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
     authErrorMessage,
     onDismissAuthError,
     onUnauthorized,
+    onNavigateSection,
     activeSection = "#discover",
   } = props;
   const apiClient = useMemo(
@@ -905,6 +907,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
       }
       setContexts((prev) => [bundle, ...prev.filter((entry) => entry.id !== bundle.id)]);
       setActiveContext(bundle);
+      onNavigateSection?.("#contexts");
       pushToast({
         kind: "success",
         message: `Inspected ${bundle.repository_full_name} @ ${bundle.commit_sha.slice(0, 7)}.`,
