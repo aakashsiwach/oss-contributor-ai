@@ -392,14 +392,16 @@ def test_cors_and_lifespan_behavior() -> None:
         assert blocked_response.headers.get("access-control-allow-origin") is None
 
 
-
 def test_find_pull_request_by_head_reconciles_exact_fork_branch() -> None:
     requests: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         requests.append(request)
         if request.url.path == "/search/issues":
-            assert request.url.params["q"] == "repo:upstream/project is:pr head:contributor:oss-ai/task-1234"
+            assert (
+                request.url.params["q"]
+                == "repo:upstream/project is:pr head:contributor:oss-ai/task-1234"
+            )
             return httpx.Response(
                 200,
                 json={"total_count": 1, "items": [{"number": 42}]},
