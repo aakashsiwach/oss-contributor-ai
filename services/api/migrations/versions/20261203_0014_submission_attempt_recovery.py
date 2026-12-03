@@ -31,26 +31,30 @@ def upgrade() -> None:
         sa.Column("pr_url", sa.String(length=500), nullable=True),
         sa.Column("lease_until", sa.DateTime(timezone=True), nullable=True),
         sa.Column("last_error", sa.Text(), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+        sa.Column(
+            "created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+        ),
+        sa.Column(
+            "updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+        ),
         sa.CheckConstraint(
             "status IN ('in_progress', 'completed', 'failed')",
             name=op.f("ck_contribution_submission_attempts_submission_attempt_status"),
         ),
         sa.ForeignKeyConstraint(
-            ["task_id"], ["contribution_tasks.id"],
+            ["task_id"],
+            ["contribution_tasks.id"],
             name=op.f("fk_contribution_submission_attempts_task_id_contribution_tasks"),
             ondelete="CASCADE",
         ),
         sa.ForeignKeyConstraint(
-            ["user_id"], ["users.id"],
+            ["user_id"],
+            ["users.id"],
             name=op.f("fk_contribution_submission_attempts_user_id_users"),
             ondelete="SET NULL",
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_contribution_submission_attempts")),
-        sa.UniqueConstraint(
-            "task_id", name="uq_contribution_submission_attempt_task"
-        ),
+        sa.UniqueConstraint("task_id", name="uq_contribution_submission_attempt_task"),
     )
     op.create_index(
         op.f("ix_contribution_submission_attempts_status_lease_until"),
