@@ -209,6 +209,26 @@ def test_agent_profile_test_run_records_metadata_without_persisting_output(
     profiles = api_client.get("/api/v1/ai/agents").json()["items"]
     research_profile = next(item for item in profiles if item["role"] == "research")
     assert research_profile["last_test_run_status"] == "completed"
+    assert research_profile["last_test_run_at"] is not None
+
+    updated_profile = api_client.put(
+        "/api/v1/ai/agents/research",
+        headers=csrf,
+        json={
+            "enabled": True,
+            "provider": "openrouter",
+            "model": "provider/base-model",
+            "instructions": "Updated instructions must be tested again.",
+            "allowed_tools": ["github.read", "issue.search"],
+            "context_budget": 16000,
+            "max_output_tokens": 2048,
+            "max_wall_seconds": 60,
+            "max_cost_usd": 1,
+            "fallback_enabled": False,
+        },
+    )
+    assert updated_profile.status_code == 200
+    assert updated_profile.json()["last_test_run_status"] is None
 
     with session_factory() as session:
         runs = session.query(UserAgentRun).filter_by(user_id=user.id, role="research").all()
