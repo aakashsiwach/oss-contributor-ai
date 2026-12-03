@@ -8,7 +8,6 @@ from types import SimpleNamespace
 from typing import Any
 
 import httpx
-
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
