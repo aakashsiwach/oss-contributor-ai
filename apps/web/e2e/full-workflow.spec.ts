@@ -70,14 +70,8 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
         autonomy_policy: "autonomous_pr_submission",
       }),
     });
-    if (!agent.ok) {
-      return {
-        provider: provider.status,
-        validated: validated.status,
-        agent: agent.status,
-        detail: await agent.text(),
-      };
-    }
+
+    if (!agent.ok) return { provider: provider.status, validated: validated.status, agent: agent.status, detail: await agent.text() };
     const tested = await fetch(baseUrl + "/api/v1/ai/agents/coding/test-run", {
       method: "POST",
       credentials: "include",
