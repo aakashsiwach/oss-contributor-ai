@@ -505,3 +505,14 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **Architecture:** reuse PostgreSQL queue/worker, per-user GitHub OAuth client, discovery scan, qualification service, preferences, and saved-opportunity store. No new service or queue.
 - **Bounds:** up to six repository queries, five repositories, three issue candidates per repository, and one scheduled run per six-hour interval. Cron is UTC. A unique user/slot idempotency key protects multiple workers.
 - **Verification required:** cron validation and due-slot tests, repository/issue search tests, persisted-result/no-workflow tests, full API CI, and deployed worker smoke test. Do not mark production scheduling verified until the worker is deployed and observed processing a scheduled job.
+
+
+
+### [2026-12-03] ChatGPT → Project — authenticated CORS preflight fix (IN PROGRESS)
+- **Evidence:** CI run #407 (triggered by merged PR #44) passed API and web jobs but failed E2E at provider setup. The browser's cross-origin `PUT /api/v1/ai/providers/openrouter` generated an unauthenticated `OPTIONS` preflight; `portal_access_middleware` returned 401 before the inner `CORSMiddleware` could validate and answer it.
+- **Root cause:** Starlette/FastAPI middleware ordering places the custom portal-access middleware outside the CORS middleware. Browser preflight requests intentionally omit session cookies, so applying the portal session guard to OPTIONS blocks valid cross-origin requests.
+- **Change:** Detect only genuine CORS preflights (OPTIONS with Origin and Access-Control-Request-Method) and pass them to the inner CORS middleware. CORS still validates the origin, method, and requested headers; actual API requests remain protected by portal authentication and endpoint CSRF checks.
+- **Regression coverage:** Added a strict-auth test asserting an allowed PUT preflight returns 200 with credentialed CORS headers, while an unauthenticated real PUT remains 401.
+- **Architecture impact:** Corrects middleware boundary only; no auth relaxation, endpoint contract change, data migration, or contribution submission/merge behavior change.
+- **Verification:** Not yet run locally or in CI. Next: run API auth tests and full-stack E2E on this branch; continue from the next failing assertion only after this gate passes.
+- **Branch:** `fix/authenticated-cors-preflight`; PR to be opened after reviewing the branch diff.
