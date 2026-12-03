@@ -389,11 +389,14 @@ def test_agent_profile_provider_priority_and_fallback_policy() -> None:
         primary_provider="openrouter",
         fallback_enabled=True,
     ) == [primary, fallback]
-    assert prioritize_agent_model_targets(
-        targets,
-        primary_provider="missing",
-        fallback_enabled=True,
-    ) == []
+    assert (
+        prioritize_agent_model_targets(
+            targets,
+            primary_provider="missing",
+            fallback_enabled=True,
+        )
+        == []
+    )
 
 
 def test_router_builds_adapters_for_every_hosted_provider(
