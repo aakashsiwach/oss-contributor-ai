@@ -80,7 +80,8 @@ async function main() {
     SESSION_COOKIE_SECURE: "false",
     REQUIRE_USER_APPROVAL: "false",
     TOKEN_ENCRYPTION_KEY: crypto.randomBytes(32).toString("base64url"),
-    AUTH_REQUIRED: "false",
+    // Exercise the same user-scoped workflow authorization as production.
+    AUTH_REQUIRED: "true",
     SANDBOX_RUNNER_URL: `${mock.url}/vercel-sandbox`,
     SANDBOX_RUNNER_TOKEN: "e2e-sandbox-token",
     SANDBOX_PROVIDER: "vercel",
