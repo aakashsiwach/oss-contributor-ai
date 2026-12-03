@@ -42,6 +42,7 @@ from app.models import (
 )
 from app.repo_inspector import inspect_repository
 from app.schemas import DiscoveryQueueRequest, ExecutionBudget, OpportunityCreate, TaskCreate
+from app.search_filters import build_issue_query
 from app.task_lifecycle import TERMINAL_STATES
 from app.user_github_client import get_user_github_client
 from app.workflow_orchestrator import begin_stage
@@ -99,7 +100,30 @@ async def _run_scheduled_discovery(
 ) -> dict[str, Any]:
     """Discover, inspect, create tasks, and enqueue workflows with replay-safe checks."""
     if job.user_id is None:
-        raise ValueError("Automatic contribution discovery requires a signed-in user.")
+        # Preserve the legacy shared, read-only discovery job contract. Automatic
+        # contribution handoff is deliberately available only to signed-in owners.
+        pref = preferences_store.get_or_create_preferences(session, owner_id=None)
+        queue_request = DiscoveryQueueRequest.model_validate(job.payload)
+        language = queue_request.language or (
+            pref.preferred_languages[0] if pref.preferred_languages else None
+        )
+        built = build_issue_query(queue_request.query, language=language, no_assignee=True)
+        result = await github_client.search_issues(
+            built, per_page=queue_request.limit, page=1
+        )
+        excluded = {name.casefold() for name in pref.excluded_repositories}
+        filtered = [
+            item
+            for item in result.items
+            if item.repository_url.rsplit("/repos/", 1)[-1].casefold() not in excluded
+        ]
+        return {
+            "query": built,
+            "matched_count": len(filtered),
+            "excluded_skipped": len(result.items) - len(filtered),
+            "sample_urls": [item.html_url for item in filtered[:5]],
+            "created_task_count": 0,
+        }
 
     profile = get_ready_agent_profile(session, user_id=job.user_id, role="coding")
     if profile is None or "repository.read" not in profile.allowed_tools:
