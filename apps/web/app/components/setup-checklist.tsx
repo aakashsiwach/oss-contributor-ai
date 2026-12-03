@@ -7,6 +7,7 @@ type ProviderStatus = {
   configured: boolean;
   enabled: boolean;
   last_validation_status: string;
+  last_validated_at: string | null;
 };
 
 type AgentProfile = {
@@ -17,6 +18,7 @@ type AgentProfile = {
   provider: string | null;
   model: string | null;
   last_test_run_status: string | null;
+  last_test_run_at: string | null;
 };
 
 export function isProviderReady(provider: ProviderStatus): boolean {
@@ -31,15 +33,21 @@ export function hasReadyAgent(
   agents: AgentProfile[],
   readyProviders: ProviderStatus[],
 ): boolean {
-  return agents.some(
-    (agent) =>
-      agent.enabled &&
-      agent.configured &&
-      agent.last_test_run_status === "completed" &&
-      Boolean(agent.provider) &&
-      Boolean(agent.model) &&
-      readyProviders.some((provider) => provider.provider === agent.provider),
-  );
+  return agents.some((agent) => {
+    if (
+      !agent.enabled ||
+      !agent.configured ||
+      agent.last_test_run_status !== "completed" ||
+      !agent.provider ||
+      !agent.model ||
+      !agent.last_test_run_at
+    ) {
+      return false;
+    }
+    const provider = readyProviders.find((item) => item.provider === agent.provider);
+    if (!provider?.last_validated_at) return false;
+    return Date.parse(agent.last_test_run_at) >= Date.parse(provider.last_validated_at);
+  });
 }
 
 type SetupChecklistProps = {
