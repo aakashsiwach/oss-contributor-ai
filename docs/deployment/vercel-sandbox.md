@@ -53,3 +53,13 @@ This guide configures the Option A control-plane adapter ([ADR-0008](../architec
 2. Or manually verify:
    - `curl -H "Authorization: Bearer $SANDBOX_RUNNER_TOKEN" https://oss-contributor-ai.vercel.app/vercel-sandbox/health` — confirm HTTP `200`, `credentials_configured: true`.
    - `GET https://oss-contributor-ai-api-docker.onrender.com/ready` — confirm `database.status == "ok"`, `sandbox.status == "ok"`, `sandbox_provider == "vercel"`, `free_tier_mode == true`.
+
+
+## Vercel deployment branch policy
+
+The Vercel sandbox control project is rooted at `services/api`, where its Dockerfile
+and `pyproject.toml` are colocated. The project-level Ignored Build Step also allows
+builds only when `VERCEL_GIT_COMMIT_REF=main`. The checked-in
+`services/api/vercel.json` repeats the branch policy: all branches are disabled by
+default and `main` is explicitly enabled. This prevents feature-branch pushes from
+building or deploying the sandbox control project.
