@@ -21,9 +21,9 @@ from app.models import (
     UserPreference,
 )
 from app.schemas import (
+    DiscoveryQueueRequest,
     IssueItem,
     IssueSearchResponse,
-    DiscoveryQueueRequest,
     QualificationResponse,
     QualificationSignal,
     RepositoryItem,
