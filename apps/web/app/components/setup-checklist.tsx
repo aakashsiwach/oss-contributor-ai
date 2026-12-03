@@ -155,8 +155,8 @@ export default function SetupChecklist({
             <strong>Set up your AI agent</strong>
             <p>
               {aiSetupComplete
-                ? "A provider is validated and at least one enabled agent has passed its configuration test."
-                : "Connect and validate a model provider, configure an agent, and run its test successfully."}
+                ? "A provider is validated and the Coding agent has passed its configuration test."
+                : "Connect and validate a model provider, configure the Coding agent, and run its test successfully."}
             </p>
           </div>
         </li>
