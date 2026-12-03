@@ -427,6 +427,7 @@ class UserResponse(BaseModel):
     avatar_url: str | None = None
     access_status: Literal["pending", "approved", "rejected"] = "approved"
     is_admin: bool = False
+    github_write_authorized: bool = False
 
 
 # --- Stage 4: AI Task Lifecycle & Bounded Planning ----------------------------------
