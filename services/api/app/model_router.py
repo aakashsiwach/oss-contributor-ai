@@ -232,3 +232,19 @@ class FallbackModelProvider:
         self.last_usage = dict(usage or {})
         self.last_route = result
         return result.output
+
+
+
+def prioritize_agent_model_targets(
+    targets: list[ModelTarget],
+    *,
+    primary_provider: str,
+    fallback_enabled: bool,
+) -> list[ModelTarget]:
+    """Put the profile-selected provider first and honor its fallback policy."""
+    primary = next((target for target in targets if target.provider == primary_provider), None)
+    if primary is None:
+        return []
+    if not fallback_enabled:
+        return [primary]
+    return [primary, *(target for target in targets if target.provider != primary_provider)]
