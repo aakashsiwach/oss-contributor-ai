@@ -223,3 +223,36 @@ def test_issue_creation_failure_is_audited(
     [row] = _audit_rows(session_factory)
     assert row.outcome == "failed"
     assert row.details["status_code"] == 403
+
+
+# --- Portal access middleware must not block the event loop ------------------------------
+
+
+def test_portal_access_lookup_runs_off_the_event_loop(
+    build_client: Callable[..., TestClient],  # noqa: F811
+    github: FakeGitHubOAuth,  # noqa: F811
+    session_factory: sessionmaker[Session],
+) -> None:
+    import asyncio
+
+    client = build_client(required=True, require_user_approval=True)
+    sign_in(client, github, user_id=5150, login="pending-person")
+    calls: list[bool] = []
+
+    def tracking_factory() -> Session:
+        try:
+            asyncio.get_running_loop()
+            calls.append(True)  # called on the event-loop thread: blocking
+        except RuntimeError:
+            calls.append(False)  # worker thread: fine
+        return session_factory()
+
+    client.app.state.session_factory = tracking_factory  # type: ignore[attr-defined]
+    res = client.get("/api/v1/opportunities")
+    assert res.status_code == 403
+    assert "approval" in res.json()["detail"].lower()
+    # First call is the middleware's portal check; it must not run on the loop.
+    assert calls and calls[0] is False
+
+    client.cookies.clear()
+    assert client.get("/api/v1/opportunities").status_code == 401

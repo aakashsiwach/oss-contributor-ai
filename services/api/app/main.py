@@ -10,6 +10,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session, sessionmaker
+from starlette.concurrency import run_in_threadpool
 
 from app import agent_profile_store  # noqa: F401 (registers profile/run tables)
 from app.ai_provider_store import UserAIProvider  # noqa: F401 (registers provider table)
@@ -79,6 +81,27 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             engine.dispose()
 
 
+def _portal_access_denial(
+    session_factory: sessionmaker[Session], session_token: str | None
+) -> tuple[int, str] | None:
+    """Return ``(status_code, detail)`` if the session may not use the portal, else ``None``.
+
+    Synchronous by design (blocking DB I/O); callers on the event loop must run it in
+    a worker thread. Returns plain values so no ORM object escapes its session.
+    """
+    from app.auth import resolve_session_user
+
+    with session_factory() as db_session:
+        user = resolve_session_user(db_session, session_token)
+        if user is None:
+            return 401, "Authentication required."
+        if user.access_status == "approved":
+            return None
+        if user.access_status == "pending":
+            return 403, "Portal access is pending owner approval."
+        return 403, "Portal access was not approved."
+
+
 def create_app() -> FastAPI:
     settings = load_settings()
     application = FastAPI(
@@ -133,19 +156,16 @@ def create_app() -> FastAPI:
                 return JSONResponse(
                     {"detail": "Authentication database unavailable."}, status_code=503
                 )
-            from app.auth import SESSION_COOKIE, resolve_session_user
+            from app.auth import SESSION_COOKIE
 
-            with session_factory() as db_session:
-                user = resolve_session_user(db_session, request.cookies.get(SESSION_COOKIE))
-                if user is None:
-                    return JSONResponse({"detail": "Authentication required."}, status_code=401)
-                if user.access_status != "approved":
-                    detail = (
-                        "Portal access is pending owner approval."
-                        if user.access_status == "pending"
-                        else "Portal access was not approved."
-                    )
-                    return JSONResponse({"detail": detail}, status_code=403)
+            # The lookup uses the synchronous SQLAlchemy session; run it in the
+            # threadpool so a slow database never blocks the event loop.
+            denial = await run_in_threadpool(
+                _portal_access_denial, session_factory, request.cookies.get(SESSION_COOKIE)
+            )
+            if denial is not None:
+                status_code, detail = denial
+                return JSONResponse({"detail": detail}, status_code=status_code)
         return await call_next(request)
 
     @application.middleware("http")
