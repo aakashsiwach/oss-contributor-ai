@@ -16,6 +16,7 @@ type AgentProfile = {
   enabled: boolean;
   provider: string | null;
   model: string | null;
+  last_test_run_status: string | null;
 };
 
 export function isProviderReady(provider: ProviderStatus): boolean {
@@ -34,6 +35,7 @@ export function hasReadyAgent(
     (agent) =>
       agent.enabled &&
       agent.configured &&
+      agent.last_test_run_status === "completed" &&
       Boolean(agent.provider) &&
       Boolean(agent.model) &&
       readyProviders.some((provider) => provider.provider === agent.provider),
@@ -144,8 +146,8 @@ export default function SetupChecklist({
             <strong>Set up your AI agent</strong>
             <p>
               {aiSetupComplete
-                ? "A provider is connected and at least one enabled agent has a model assigned."
-                : "Connect a model provider, choose a model, and enable one or more role-based agents."}
+                ? "A provider is validated and at least one enabled agent has passed its configuration test."
+                : "Connect and validate a model provider, configure an agent, and run its test successfully."}
             </p>
           </div>
         </li>
