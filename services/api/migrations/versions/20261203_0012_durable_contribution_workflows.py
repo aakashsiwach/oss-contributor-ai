@@ -38,7 +38,12 @@ def upgrade() -> None:
         sa.Column("user_id", sa.Uuid(), nullable=True),
         sa.Column("status", sa.String(length=24), server_default="queued", nullable=False),
         sa.Column("current_stage", sa.String(length=32), server_default="Discover", nullable=False),
-        sa.Column("autonomy_policy", sa.String(length=40), server_default="review_before_submit", nullable=False),
+        sa.Column(
+            "autonomy_policy",
+            sa.String(length=40),
+            server_default="review_before_submit",
+            nullable=False,
+        ),
         sa.Column("policy_version", sa.Integer(), server_default="1", nullable=False),
         sa.Column("correlation_id", sa.String(length=64), nullable=False),
         sa.Column("pause_requested", sa.Boolean(), server_default=sa.false(), nullable=False),
@@ -59,21 +64,27 @@ def upgrade() -> None:
             name=op.f("ck_contribution_workflows_workflow_autonomy_policy"),
         ),
         sa.ForeignKeyConstraint(
-            ["task_id"], ["contribution_tasks.id"],
+            ["task_id"],
+            ["contribution_tasks.id"],
             name=op.f("fk_contribution_workflows_task_id_contribution_tasks"),
             ondelete="CASCADE",
         ),
         sa.ForeignKeyConstraint(
-            ["user_id"], ["users.id"],
+            ["user_id"],
+            ["users.id"],
             name=op.f("fk_contribution_workflows_user_id_users"),
             ondelete="CASCADE",
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_contribution_workflows")),
         sa.UniqueConstraint("task_id", name=op.f("uq_contribution_workflows_task_id")),
-        sa.UniqueConstraint("correlation_id", name=op.f("uq_contribution_workflows_correlation_id")),
+        sa.UniqueConstraint(
+            "correlation_id", name=op.f("uq_contribution_workflows_correlation_id")
+        ),
     )
     op.create_index(
-        op.f("ix_contribution_workflows_user_id_status"), "contribution_workflows", ["user_id", "status"]
+        op.f("ix_contribution_workflows_user_id_status"),
+        "contribution_workflows",
+        ["user_id", "status"]
     )
     op.create_index(
         op.f("ix_contribution_workflows_created_at"), "contribution_workflows", ["created_at"]
@@ -105,7 +116,8 @@ def upgrade() -> None:
             name=op.f("ck_workflow_stage_runs_workflow_stage_status"),
         ),
         sa.ForeignKeyConstraint(
-            ["workflow_id"], ["contribution_workflows.id"],
+            ["workflow_id"],
+            ["contribution_workflows.id"],
             name=op.f("fk_workflow_stage_runs_workflow_id_contribution_workflows"),
             ondelete="CASCADE",
         ),
