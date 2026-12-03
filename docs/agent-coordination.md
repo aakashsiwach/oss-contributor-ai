@@ -2,6 +2,8 @@
 
 > Shared engineering communication and integration record for Claude Code (backend/platform) and Gemini Code (frontend). This is a living coordination document, not a replacement for `docs/roadmap.md`.
 
+> **Mandatory shared context:** All assistants must first read [`AGENTS.md`](../AGENTS.md) and [`docs/product-spec.md`](product-spec.md). The product spec defines the two required setup activities and canonical lifecycle: **Discover → Understand → Qualify → Plan → Develop → Test → Submit PR → Track contribution**. This log coordinates implementation; it does not redefine product scope.
+
 **Product target:** complete every roadmap stage (0–9) and meet the production-readiness gates. The goal is a production-ready product, not a partial MVP, isolated demo, or a few completed phases.
 
 ## Supervisor directive — Gemini-led completion of the remaining roadmap

@@ -1,6 +1,6 @@
 # Product Plan and End-to-End Roadmap
 
-> This document is the source of truth for what OSS Contributor AI is intended to become, how the pieces fit together, and the order in which we will build them.
+> This document is the implementation roadmap: it tracks delivery stages, acceptance criteria, current status, and verification evidence. Canonical product requirements and target architecture live in [docs/product-spec.md](product-spec.md); repository-wide AI instructions live in [AGENTS.md](../AGENTS.md).
 
 **Current status (2 December 2026 — Integrated through `main` + Vercel Sandbox Readiness Branch):**
 - PRs `#14`–`#20` have been merged into `main`, and this integration branch adds **Vercel Sandbox** control-plane integration (`ADR-0008`, `@vercel/sandbox@5.1.0`), provider abstraction (`VercelSandboxProvider` / `LegacySandboxProvider`), Hobby usage quota ledger (migration `0007`), `/ready` readiness endpoint, sliding-window rate limiting (`Threat T6`), `pip-audit` security upgrades, Playwright Chromium E2E testing, and operational runbooks.
@@ -15,43 +15,37 @@ OSS Contributor AI is a human-supervised autonomous open-source contribution pla
 
 **Quality principle:** optimize for useful, maintainable, reviewable contributions and maintainer trust—not PR volume.
 
-## 2. End-to-end user journey
+## 2. End-to-end product lifecycle
 
-1. Sign in and connect GitHub with minimum required permissions.
-2. Set contribution preferences: languages, frameworks, topics, excluded repositories, time/compute budget, and daily limits.
-3. Discover public repositories and open issues using GitHub search and repository metadata.
-4. Qualify opportunities using issue labels, age/activity, assignment status, contribution guidelines, project health, and duplicate checks.
-5. Select an opportunity and inspect its README, CONTRIBUTING guide, project instructions, relevant source files, tests, and dependencies.
-6. Analyze the code and issue. Run appropriate static-analysis and dependency checks; distinguish evidence-backed findings from hypotheses.
-7. Produce a proposed change plan: problem, evidence, expected behavior, files likely to change, risk, and validation steps.
-8. Delegate one bounded task to a coding agent (initially evaluate OpenHands and mini-SWE-agent) in a disposable sandbox.
-9. Run tests, formatters, linters, type checks, and security checks. Review the complete diff and reject unrelated changes.
-10. Present the patch, logs, evidence, test results, limitations, and risk summary to the user.
-11. After explicit approval, create a branch on an authorized fork and open a clearly described draft PR.
-12. Track CI and maintainer feedback; record whether the PR is merged, changed, closed, or rejected and use outcomes to improve prioritization.
+There are exactly two required human setup activities before automated contribution workflows begin:
+
+1. **GitHub authentication and authorization** — connect the account and grant the least-privilege permissions required for discovery and the selected contribution policy.
+2. **AI agent system configuration** — configure a single agent or multi-agent mode, provider/model credentials or local runtime, tool capabilities, and budgets. The autonomy policy is selected here.
+
+After setup, the product runs the canonical lifecycle without requiring manual operation at every stage. Users retain optional monitoring, pause, cancellation, and review controls.
+
+The eight canonical stages (use these exact names and order across the product):
+
+1. **Discover** — find relevant repositories and contribution opportunities.
+2. **Understand** — inspect repository instructions, architecture, code, dependencies, tests, history, and issue context.
+3. **Qualify** — assess feasibility, duplication, project health, suitability, confidence, and budgets.
+4. **Plan** — generate a bounded technical plan, acceptance criteria, risks, and validation plan.
+5. **Develop** — implement the smallest maintainable change in an isolated workspace.
+6. **Test** — run relevant tests, lint, formatting, type checks, security checks, and diff validation.
+7. **Submit PR** — create a branch and pull request under the configured GitHub permissions and autonomy policy.
+8. **Track contribution** — monitor CI, maintainer feedback, requested changes, and merge/closure outcomes.
+
+The numbered implementation stages below are delivery milestones, not a competing product lifecycle. Map every implementation task to one or more of these eight stages.
 
 ## 3. System architecture
 
-### User-facing application
-- Next.js / React dashboard: discovery feed, repository and issue details, task runs, diff review, approvals, PR tracking, settings.
+The architecture baseline and alignment decisions are maintained in [docs/architecture/current-architecture.md](architecture/current-architecture.md), with the complete target architecture in [docs/product-spec.md](product-spec.md).
 
-### Backend and orchestration
-- Python + FastAPI: authentication callbacks, API endpoints, preferences, task lifecycle, approval gates.
-- PostgreSQL: users, connected accounts metadata, repositories, issues, findings, task runs, approvals, PRs, audit events.
-- Redis + Celery: scheduled discovery and long-running background jobs.
-- LangGraph or a small explicit state machine: orchestrate discovery, analysis, coding, validation, review, and contribution steps. Start with the simplest reliable option.
+Preserve the existing Next.js 15 / React 19 frontend, FastAPI backend, SQLAlchemy/Alembic/PostgreSQL persistence, GitHub integration, PostgreSQL-backed job queue, agent/provider adapters, and sandbox provider abstraction. The current Vercel Sandbox control-plane integration is documented in [ADR-0008](architecture/adr/0008-vercel-sandbox-control-plane.md).
 
-### Integrations and execution
-- GitHub REST/GraphQL APIs and Git: search, repository metadata, issues, forks, branches, commits, and pull requests.
-- Repository analysis: Semgrep and dependency advisory sources; evaluate CodeQL where suitable.
-- Coding agent: adapter interface, initially evaluate OpenHands and mini-SWE-agent rather than hard-coupling the product to one tool.
-- Model runtime: Ollama for local inference, with optional hosted providers behind a provider-neutral interface.
-- Docker-based disposable workspaces for repository inspection, builds, tests, and agent commands.
-- Structured logs and optional Langfuse tracing for model and agent observability.
+The key architectural goal is a durable **Contribution Orchestrator** that coordinates the eight lifecycle stages, stage contracts, checkpoints, retries, budgets, cancellation, idempotency, policy enforcement, audit events, and safe resume. Single-agent execution is the first reliable mode; multi-agent delegation must use the same orchestrator and typed stage contracts.
 
-### Main data flow
-
-GitHub discovery -> opportunity qualification -> repository context -> analysis -> change plan -> coding agent in sandbox -> validation -> human review -> approved draft PR -> outcome tracking.
+Do not introduce Redis/Celery, LangGraph, Kafka, Kubernetes, a second backend, or additional microservices without measured need and an accepted architecture decision record. Never execute untrusted repository code in the API process or on the host. Never auto-merge pull requests; maintainers retain merge authority.
 
 ## 4. Implementation stages and exit criteria
 
@@ -184,4 +178,4 @@ Start Stage 1 with the smallest vertical slice: a FastAPI health endpoint, GitHu
 
 ---
 
-**Last updated:** 1 December 2026.
+**Last updated:** 3 December 2026.
