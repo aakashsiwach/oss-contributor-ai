@@ -533,3 +533,12 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **Change:** Applied the two exact line-wrap transformations reported by Ruff. No behavior or test semantics changed.
 - **Verification:** The formatting correction is committed to the existing PR branch. Awaiting the new CI run; do not mark Ruff or E2E as passing until the corresponding job completes successfully.
 - **Branch / PR:** `fix/authenticated-cors-preflight`; [PR #45](https://github.com/aakashsiwach/oss-contributor-ai/pull/45), intentionally open and unmerged.
+
+### [2026-12-03] ChatGPT → Project — worker-side E2E model transport wiring (IN PROGRESS)
+- **Evidence:** The full-stack E2E reached Plan after successful authentication, provider setup, discovery, issue qualification, task creation, and durable workflow dispatch. The worker logged an outbound `POST https://openrouter.ai/api/v1/chat/completions` returning HTTP 401, then persisted the Plan stage as failed.
+- **Root cause:** `E2E_MOCK_MODEL_PROVIDER=true` installed `create_e2e_model_transport()` on the API process's `app.state`, but the background worker is a separate process. `contribution_workflow_runner._worker_request()` constructed a fresh request state with `model_http_transport=None`, so `plan_task()` bypassed the configured E2E transport and called the real provider.
+- **Change:** Resolve the deterministic transport inside the worker request only when `E2E_MOCK_MODEL_PROVIDER=true` and the worker database URL is SQLite. Reject the flag for non-SQLite databases. Normal runtime remains unchanged and continues to use the user's configured provider adapter.
+- **Regression coverage:** Added a worker-request test that verifies the mock completion is served, the transport is absent when the flag is disabled, and enabling it against a PostgreSQL URL fails closed.
+- **Architecture impact:** No production provider fallback, schema/API change, migration, or workflow-stage change. The mock remains explicitly opt-in and test-database restricted. No GitHub submission or merge behavior changed; no auto-merge.
+- **Verification:** Pending CI on this focused branch. The uploaded E2E log confirms the prior run failed at Plan with OpenRouter 401; it does not prove the fix until a subsequent full E2E run passes.
+- **Branch:** `fix/e2e-worker-model-mock-transport`, based on PR #45 head `7dcc8153ce83c82b342a1b84a3dd23ac556e9e29`.
