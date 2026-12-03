@@ -209,9 +209,7 @@ async def plan_task(
 
     agent_profile: UserAgentProfile | None = None
     if owner.user_id is not None:
-        agent_profile = get_ready_agent_profile(
-            session, user_id=owner.user_id, role="coding"
-        )
+        agent_profile = get_ready_agent_profile(session, user_id=owner.user_id, role="coding")
         if agent_profile is None:
             raise HTTPException(
                 status_code=409,
@@ -318,7 +316,11 @@ async def plan_task(
             remaining_wall = max(1, budget.max_wall_seconds - budget.used_seconds)
             user_router = FallbackModelProvider(
                 targets,
-                max_attempts=len(targets) if agent_profile and agent_profile.fallback_enabled else 1,
+                max_attempts=(
+                    len(targets)
+                    if agent_profile and agent_profile.fallback_enabled
+                    else 1
+                ),
                 max_total_seconds=min(
                     90.0,
                     float(remaining_wall),
@@ -634,9 +636,7 @@ async def execute_task(
     scope = TaskScopeControls.model_validate(task.scope_controls)
     budget = ExecutionBudget.model_validate(task.budget)
 
-    agent_context_chars = (
-        agent_profile.context_budget * 4 if agent_profile is not None else 64_000
-    )
+    agent_context_chars = agent_profile.context_budget * 4 if agent_profile is not None else 64_000
     problem_statement = plan.problem_statement[: max(256, agent_context_chars // 2)]
     if agent_profile is not None and agent_profile.instructions:
         problem_statement += (
