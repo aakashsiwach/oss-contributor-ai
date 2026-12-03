@@ -38,7 +38,6 @@ import {
   type SandboxQuotaSummary,
   normalizeTaskDetail,
   normalizeWorkflowDetail,
-  normalizeWorkflowDetail,
   normalizeTaskList,
   type PlanTaskPayload,
   type TaskDetail,
