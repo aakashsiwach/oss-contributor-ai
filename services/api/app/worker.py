@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import os
 import socket
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -259,8 +260,10 @@ async def run_worker_once(
     return await execute_claimed_job(session, job, settings=settings, github_client=github_client)
 
 
-async def worker_loop(poll_interval: float = 5.0) -> None:  # pragma: no cover
+async def worker_loop(poll_interval: float | None = None) -> None:  # pragma: no cover
     settings = load_settings()
+    if poll_interval is None:
+        poll_interval = float(os.getenv("WORKER_POLL_INTERVAL_SECONDS", "5"))
     if not settings.database_url:
         raise RuntimeError("DATABASE_URL must be configured to run the Stage 8 background worker.")
     engine = create_db_engine(settings.database_url)
