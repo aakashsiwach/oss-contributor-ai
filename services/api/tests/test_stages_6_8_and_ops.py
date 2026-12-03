@@ -3,6 +3,7 @@
 import ast
 import base64
 import json
+import uuid
 from dataclasses import replace
 from pathlib import Path
 
@@ -13,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app import auth as auth_core
 from app.config import AuthSettings, SandboxSettings
-from app.models import User
+from app.models import ContributionPullRequest, ContributionTask, TaskApproval, User
 from tests.conftest import FakeGitHub, FakeOSV
 from tests.test_coding_agent import VALID_DIFF, _create_planned_task
 
@@ -304,6 +305,59 @@ def test_stage_7_draft_pr_requires_approval_and_never_uses_global_pat(
 
     finally:
         api_client.app.state.settings = replace(current, github_token=prev_token)  # type: ignore[attr-defined]
+
+
+
+def test_replaying_single_pr_submission_returns_existing_pr_without_writes(
+    api_client: TestClient,
+    db_session: Session,
+    fake_github: FakeGitHub,
+    fake_osv: FakeOSV,
+) -> None:
+    task_id, patch_sha = _approve_ready_task(api_client, fake_github, fake_osv)
+    approved = api_client.post(
+        f"/api/v1/tasks/{task_id}/approve",
+        json={"patch_sha256": patch_sha, "comment": "Approved once."},
+    )
+    assert approved.status_code == 200
+
+    task_uuid = uuid.UUID(task_id)
+    task = db_session.get(ContributionTask, task_uuid)
+    approval = (
+        db_session.query(TaskApproval)
+        .filter_by(task_id=task_uuid, decision="approved")
+        .order_by(TaskApproval.created_at.desc())
+        .first()
+    )
+    assert task is not None and approval is not None
+    db_session.add(
+        ContributionPullRequest(
+            task_id=task_uuid,
+            user_id=task.user_id,
+            approval_id=approval.id,
+            repository_full_name=task.repository_full_name,
+            fork_full_name="octocat/demo",
+            branch_name="oss-ai/fix-42",
+            pr_number=88,
+            pr_url="https://github.com/example/demo/pull/88",
+            title="Fix empty filter crash",
+            body="",
+            patch_sha256=patch_sha,
+            draft=True,
+            pr_state="open",
+            ci_status="pending",
+            maintainer_outcome="pending",
+        )
+    )
+    db_session.commit()
+
+    replay = api_client.post(
+        f"/api/v1/tasks/{task_id}/pull-request",
+        json={"title": "Fix empty filter crash", "branch_name": "oss-ai/fix-42"},
+    )
+    assert replay.status_code == 200
+    assert replay.json()["pr_number"] == 88
+    assert replay.json()["pr_url"] == "https://github.com/example/demo/pull/88"
 
 
 def test_only_github_pr_service_invokes_github_write_methods() -> None:
