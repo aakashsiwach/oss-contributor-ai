@@ -14,7 +14,13 @@ from app.schemas import ExecutionBudget
 from tests.conftest import FakeGitHub, FakeOSV
 
 
-def _seed_context(api_client: TestClient, fake_github: FakeGitHub, fake_osv: FakeOSV) -> str:
+def _seed_context(
+    api_client: TestClient,
+    fake_github: FakeGitHub,
+    fake_osv: FakeOSV,
+    *,
+    opportunity_id: str | None = None,
+) -> str:
     pkg_json = json.dumps(
         {
             "name": "demo-app",
@@ -85,10 +91,10 @@ def _seed_context(api_client: TestClient, fake_github: FakeGitHub, fake_osv: Fak
     fake_github.handler = gh_handler
     fake_osv.handler = lambda req: httpx.Response(200, json={"results": []})
 
-    ctx_res = api_client.post(
-        "/api/v1/contexts",
-        json={"github_url": "https://github.com/example/demo"},
-    )
+    context_payload = {"github_url": "https://github.com/example/demo"}
+    if opportunity_id is not None:
+        context_payload["opportunity_id"] = opportunity_id
+    ctx_res = api_client.post("/api/v1/contexts", json=context_payload)
     assert ctx_res.status_code == 201
     return str(ctx_res.json()["id"])
 
@@ -108,6 +114,48 @@ def test_command_policy_and_path_sanitization() -> None:
     assert task_planner.sanitize_repo_paths(["src/a.py", "../secret", "/etc/passwd"]) == [
         "src/a.py"
     ]
+
+
+def test_task_inherits_issue_url_from_saved_opportunity(
+    api_client: TestClient,
+    fake_github: FakeGitHub,
+    fake_osv: FakeOSV,
+) -> None:
+    saved = api_client.post(
+        "/api/v1/opportunities",
+        json={
+            "opportunity_type": "issue",
+            "github_id": 501,
+            "github_url": "https://github.com/example/demo/issues/42",
+            "title": "Fix query parser crash",
+            "labels": ["good first issue"],
+            "state": "open",
+        },
+    )
+    assert saved.status_code == 201
+    opportunity_id = saved.json()["id"]
+    context_id = _seed_context(
+        api_client, fake_github, fake_osv, opportunity_id=opportunity_id
+    )
+
+    # The real task form submits context_id + opportunity_id; it does not need to
+    # duplicate the issue URL because the repository context itself is repo-scoped.
+    created = api_client.post(
+        "/api/v1/tasks",
+        json={
+            "context_id": context_id,
+            "opportunity_id": opportunity_id,
+            "title": "Fix query parser crash",
+            "task_description": "Handle empty query strings safely.",
+            "allowed_paths": ["src/index.ts"],
+        },
+    )
+    assert created.status_code == 201
+    task = created.json()
+    assert task["opportunity_id"] == opportunity_id
+    assert task["repository_full_name"] == "example/demo"
+    assert task["issue_number"] == 42
+    assert task["github_url"] == "https://github.com/example/demo/issues/42"
 
 
 def test_create_plan_and_cancel_task_persists_audit_events(
