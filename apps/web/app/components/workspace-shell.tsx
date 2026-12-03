@@ -53,7 +53,7 @@ export default function WorkspaceShell() {
   const [setupChecked, setSetupChecked] = useState(false);
   const [activeTab, setActiveTab] = useState<string>("#discover");
   const [activeGroup, setActiveGroup] = useState<string>("Discover");
-  const pendingTabScrollRef = useRef(false);
+  const pendingTabScrollRef = useRef<string | null>(null);
   const loginUrl = apiClient.getGitHubLoginUrl();
 
   const refreshSession = useCallback(async (signal?: AbortSignal) => {
@@ -171,14 +171,14 @@ export default function WorkspaceShell() {
     setSetupChecked(checked);
   }, []);
 
-  const activateTab = useCallback((href: string) => {
+  const activateTab = useCallback((href: string, scrollTarget: string = href) => {
     const tab = workspaceTabs.find((item) => item.href === href);
     if (!tab) return;
     setActiveTab(href);
     setActiveGroup(tab.group);
     window.localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, href);
     window.localStorage.setItem(ACTIVE_GROUP_STORAGE_KEY, tab.group);
-    pendingTabScrollRef.current = true;
+    pendingTabScrollRef.current = scrollTarget;
   }, []);
 
   const activateGroup = useCallback((groupId: string) => {
@@ -223,10 +223,11 @@ export default function WorkspaceShell() {
   const hasRestoredWorkspaceRef = useRef(false);
 
   useEffect(() => {
-    if (!pendingTabScrollRef.current) return;
-    pendingTabScrollRef.current = false;
+    const target = pendingTabScrollRef.current;
+    if (!target) return;
+    pendingTabScrollRef.current = null;
     window.requestAnimationFrame(() => {
-      document.querySelector<HTMLElement>(activeTab)?.scrollIntoView({
+      document.querySelector<HTMLElement>(target)?.scrollIntoView({
         behavior: "smooth",
         block: "start",
       });
@@ -307,7 +308,7 @@ export default function WorkspaceShell() {
             githubConnected={authState.status === "connected"}
             githubWriteAuthorized={authState.user?.scopes?.includes("public_repo") === true || authState.user?.scopes?.includes("repo") === true}
             onReauthorizeGitHub={() => window.location.assign(loginUrl)}
-            onConfigureAgent={() => activateTab("#ai-agents")}
+            onConfigureAgent={() => activateTab("#ai-agents", "#agent-profiles")}
             onSetupStatusChange={handleSetupStatusChange}
           />
 
