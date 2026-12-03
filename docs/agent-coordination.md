@@ -516,3 +516,13 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **Architecture impact:** Corrects middleware boundary only; no auth relaxation, endpoint contract change, data migration, or contribution submission/merge behavior change.
 - **Verification:** CI run #409 is in progress; API and web jobs were still running at the last check. Full-stack E2E has not yet started or passed.
 - **Branch / PR:** `fix/authenticated-cors-preflight`; [PR #45](https://github.com/aakashsiwach/oss-contributor-ai/pull/45), intentionally open and unmerged.
+
+
+### [2026-12-03] ChatGPT → Project — Discover stage issue-target handoff fix (IN PROGRESS)
+- **Evidence:** CI run #410 passed API and web jobs but failed the full-stack E2E workflow at Discover. The worker rejects tasks without an issue number; the E2E UI created a task from an inspected repository context while the form submitted only `context_id` and `opportunity_id`.
+- **Root cause:** `task_store.create_task` selected `context.github_url` (repository URL) before resolving the linked saved opportunity. It later persisted the opportunity relationship but never used the issue URL, leaving `ContributionTask.issue_number` null. Discover correctly refused to run an issue-less contribution workflow.
+- **Change:** Resolve the owner-scoped saved opportunity before parsing the task target. When the linked opportunity is an issue and no explicit task URL is supplied, derive the canonical task URL from that issue. Verify the opportunity belongs to the same repository as the pinned context. Existing explicit `github_url` behavior remains intact.
+- **Regression coverage:** Added an API test mirroring the frontend contract: save an issue, inspect its repository with that opportunity ID, create a task using only context/opportunity IDs, and assert the persisted issue number and canonical issue URL.
+- **Architecture impact:** Fixes provenance propagation at the task-store boundary; no schema/migration, workflow stage, submission policy, or GitHub write behavior change. No auto-merge.
+- **Verification:** Code and regression test committed to the existing PR branch; CI for the updated head is pending. CI run #410 remains a failed historical run; its API/web jobs passed and E2E failed at Discover.
+- **Branch / PR:** `fix/authenticated-cors-preflight`; [PR #45](https://github.com/aakashsiwach/oss-contributor-ai/pull/45), intentionally open and unmerged.
