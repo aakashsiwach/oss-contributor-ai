@@ -308,7 +308,7 @@ export default function OperationsPanel({
                       typeof job.result.handoff_issue_url === "string" &&
                       /^https:\/\/github\.com\/[^/]+\/[^/]+\/issues\/\d+$/.test(job.result.handoff_issue_url) ? (
                         <p className="field-hint">
-                          Workflow handoff queued for{" "}
+                          Workflow handoff {String(job.result.handoff_job_status ?? "queued")} for{" "}
                           <a href={job.result.handoff_issue_url} target="_blank" rel="noreferrer">
                             {job.result.handoff_issue_url}
                           </a>
