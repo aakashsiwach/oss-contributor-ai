@@ -53,3 +53,13 @@ This guide configures the Option A control-plane adapter ([ADR-0008](../architec
 2. Or manually verify:
    - `curl -H "Authorization: Bearer $SANDBOX_RUNNER_TOKEN" https://oss-contributor-ai.vercel.app/vercel-sandbox/health` — confirm HTTP `200`, `credentials_configured: true`.
    - `GET https://oss-contributor-ai-api-docker.onrender.com/ready` — confirm `database.status == "ok"`, `sandbox.status == "ok"`, `sandbox_provider == "vercel"`, `free_tier_mode == true`.
+
+
+## Repository source provenance
+
+Every sandbox Git source must use a credential-free HTTPS URL identifying exactly one
+GitHub owner/repository path and a full 40-character commit SHA. Branch names, tags,
+abbreviated SHAs, URL userinfo, query strings, fragments, encoded path separators,
+and extra path segments are rejected. This keeps the sandbox checkout tied to the
+commit inspected by the workflow and prevents credentials from being embedded in clone
+URLs. The source depth must be a finite integer and is clamped to the supported range.
