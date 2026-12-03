@@ -214,9 +214,7 @@ def test_agent_profile_test_run_records_metadata_without_persisting_output(
     assert research_profile["last_test_run_status"] == "completed"
     assert research_profile["last_test_run_at"] is not None
     with session_factory() as session:
-        assert get_ready_agent_profile(
-            session, user_id=user.id, role="research"
-        ) is not None
+        assert get_ready_agent_profile(session, user_id=user.id, role="research") is not None
 
     updated_profile = api_client.put(
         "/api/v1/ai/agents/research",
@@ -238,9 +236,7 @@ def test_agent_profile_test_run_records_metadata_without_persisting_output(
     assert updated_profile.json()["last_test_run_status"] is None
 
     with session_factory() as session:
-        assert get_ready_agent_profile(
-            session, user_id=user.id, role="research"
-        ) is None
+        assert get_ready_agent_profile(session, user_id=user.id, role="research") is None
         runs = session.query(UserAgentRun).filter_by(user_id=user.id, role="research").all()
         assert len(runs) == 1
         assert runs[0].status == "completed"
