@@ -86,6 +86,7 @@ export default function WorkspaceShell() {
             login: user.github_login,
             avatarUrl: user.avatar_url ?? undefined,
             isAdmin: user.is_admin,
+            scopes: user.github_write_authorized ? ["public_repo"] : [],
           },
           required: true,
           note:
@@ -93,7 +94,9 @@ export default function WorkspaceShell() {
               ? "Your GitHub account is connected. Workspace access is waiting for owner approval."
               : user.access_status === "rejected"
                 ? "Workspace access was not approved. Contact the platform owner."
-                : `Signed in as @${user.github_login}.`,
+                : user.github_write_authorized
+                ? `Signed in as @${user.github_login}.`
+                : `Signed in as @${user.github_login}, but public repository write permission is missing. Reauthorize GitHub to grant it.`,
         });
       } else {
         setAuthState({
@@ -302,6 +305,8 @@ export default function WorkspaceShell() {
           <SetupChecklist
             apiBaseUrl={apiClient.baseUrl}
             githubConnected={authState.status === "connected"}
+            githubWriteAuthorized={authState.user?.scopes?.includes("public_repo") === true || authState.user?.scopes?.includes("repo") === true}
+            onReauthorizeGitHub={() => window.location.assign(loginUrl)}
             onConfigureAgent={() => activateTab("#ai-agents")}
             onSetupStatusChange={handleSetupStatusChange}
           />
