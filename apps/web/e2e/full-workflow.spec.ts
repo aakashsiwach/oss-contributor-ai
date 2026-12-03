@@ -116,6 +116,9 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
   await expect(page.getByLabel("Saved opportunity").first()).toBeVisible();
   await page.getByRole("button", { name: "Inspect context" }).first().click();
   await expect(
+    page.getByRole("button", { name: "Repository contexts" }),
+  ).toHaveAttribute("aria-current", "page");
+  await expect(
     page.getByRole("heading", { name: "Repository inspection & security findings" }),
   ).toBeVisible();
   await expect(page.getByText("Untrusted content boundary:")).toBeVisible();
@@ -126,6 +129,13 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
   );
   assert.equal(xssState, false);
 
+  // Task creation lives in its own workspace section, not inside the context tabs.
+  await page.getByRole("button", { name: "Build", exact: true }).click();
+  await page.getByRole("button", { name: "Tasks & PRs", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Tasks & PRs", exact: true }),
+  ).toHaveAttribute("aria-current", "page");
+  await expect(page.locator("#task-title-input")).toBeVisible();
   await page.locator("#task-title-input").fill("Handle empty string edge case");
   await page.locator("#task-paths-input").fill("src/index.ts");
   await page.getByRole("button", { name: "Create bounded task" }).click();

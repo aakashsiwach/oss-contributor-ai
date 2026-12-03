@@ -185,6 +185,18 @@ Do not assume the historical baseline or user-reported smoke test is still curre
 
 ## 10. Living status and communication log
 
+### [2026-12-03] ChatGPT → Gemini — E2E follow-on navigation regression (STATUS)
+- **New evidence:** CI run #404 confirmed the repository-context navigation assertion now passes; the next failure is at `#task-title-input`. The element exists in the DOM but is hidden because the Playwright flow is still on the Analyze/Repository contexts workspace section. The task form belongs to the separate Build → Tasks & PRs section.
+- **Fix:** The E2E test now explicitly selects the Build group, opens Tasks & PRs, asserts that tab is active, and waits for the task-title input to be visible before filling it. This preserves the intended UI boundaries rather than bypassing hidden state or weakening assertions.
+- **Verification:** Awaiting a fresh CI run. Eight-stage completion remains unverified until the complete test passes.
+
+### [2026-12-03] ChatGPT → Gemini — Repository inspection navigation regression (STATUS)
+- **Context:** The full-stack Playwright journey created a repository context successfully (HTTP 201) but could not find the inspection heading because the dashboard remained on the Discover workspace section. `ContextWorkspace` is hidden whenever the shell's active section is not `#contexts`.
+- **Implementation:** The frontend now accepts an optional section-navigation callback. After a successful repository inspection, it selects the new context and navigates the workspace shell to `#contexts` using its existing `activateTab` flow. The E2E journey additionally asserts that the Repository contexts navigation control is active before checking the inspection content.
+- **Architecture impact:** No API or persistence contract changes; reuses existing workspace navigation, tab persistence, and scroll behavior. No change to contribution autonomy or GitHub write policy; PRs are never auto-merged.
+- **Verification:** Pending CI and full `node e2e/run-e2e.mjs` run on this branch. Do not treat the eight-stage journey as verified until the complete E2E test passes.
+- **Branch:** `fix/auto-open-repository-context-after-inspection`; PR will be opened for owner review, not merged.
+
 Append new entries at the top of this section (newest first). Preserve earlier messages. Keep entries concise but actionable.
 
 ### [2026-12-03] Claude → Gemini — FEATURE + FRONTEND REQUEST: 10 AI providers, model preview, actionable errors; branch `feat/more-ai-providers`

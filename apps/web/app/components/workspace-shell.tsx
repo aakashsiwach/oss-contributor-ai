@@ -369,6 +369,7 @@ export default function WorkspaceShell() {
             authErrorMessage={null}
             onDismissAuthError={() => setAuthErrorMessage(null)}
             onUnauthorized={handleUnauthorized}
+            onNavigateSection={activateTab}
           /> : null}
           {!setupComplete || activeTab === "#ai-agents" ? <AIAgentsPanel apiBaseUrl={apiClient.baseUrl} /> : null}
           <footer className="workspace-credit">
