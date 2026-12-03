@@ -959,7 +959,6 @@ async def cancel_task(
     return _to_detail(session, task)
 
 
-
 @router.post(
     "/{task_id}/workflow",
     status_code=status.HTTP_202_ACCEPTED,
@@ -976,7 +975,10 @@ def start_contribution_workflow(
     if task is None:
         raise HTTPException(status_code=404, detail=NOT_FOUND_DETAIL)
     if owner.user_id is None:
-        raise HTTPException(status_code=401, detail="Sign in with GitHub before starting a contribution workflow.")
+        raise HTTPException(
+            status_code=401,
+            detail="Sign in with GitHub before starting a contribution workflow.",
+        )
     autonomy_policy = "review_before_submit"
     if owner.user_id is not None:
         profile = get_ready_agent_profile(session, user_id=owner.user_id, role="coding")
