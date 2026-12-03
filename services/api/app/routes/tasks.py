@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
-from app import context_store, github_pr_service, review_service, task_store
+from app import context_store, github_pr_service, review_service, task_store, workflow_orchestrator
 from app.agent_profile_store import UserAgentProfile, get_ready_agent_profile
 from app.auth import (
     OpportunityOwner,
@@ -51,6 +51,9 @@ from app.schemas import (
     TaskResponse,
     TaskScopeControls,
     TaskState,
+    WorkflowDetailResponse,
+    WorkflowResponse,
+    WorkflowStageRunResponse,
 )
 from app.task_lifecycle import (
     InvalidStateTransitionError,
@@ -88,6 +91,17 @@ def _to_detail(session: Session, task) -> TaskDetailResponse:  # type: ignore[no
         audit_events=[TaskAuditEventResponse.model_validate(ev) for ev in events],
         approvals=[TaskApprovalResponse.model_validate(ap) for ap in approvals],
         pull_request=PullRequestResponse.model_validate(pr_row) if pr_row is not None else None,
+    )
+
+
+def _to_workflow_detail(session: Session, workflow) -> WorkflowDetailResponse:  # type: ignore[no-untyped-def]
+    base = WorkflowResponse.model_validate(workflow)
+    return WorkflowDetailResponse(
+        **base.model_dump(),
+        stage_runs=[
+            WorkflowStageRunResponse.model_validate(run)
+            for run in workflow_orchestrator.list_stage_runs(session, workflow.id)
+        ],
     )
 
 
@@ -936,4 +950,139 @@ async def cancel_task(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     if task is None:
         raise HTTPException(status_code=404, detail=NOT_FOUND_DETAIL)
+    workflow = workflow_orchestrator.get_workflow(session, task_id=task_id, owner_id=owner.user_id)
+    if workflow is not None and workflow.status not in {"completed", "failed", "cancelled"}:
+        try:
+            workflow_orchestrator.cancel_workflow(session, workflow)
+        except workflow_orchestrator.WorkflowConflictError:
+            pass
     return _to_detail(session, task)
+
+
+@router.post(
+    "/{task_id}/workflow",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=WorkflowDetailResponse,
+    responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}, **COMMON_RESPONSES},
+)
+def start_contribution_workflow(
+    task_id: uuid.UUID,
+    session: DbSession,
+    owner: Owner,
+    response: Response,
+) -> WorkflowDetailResponse:
+    task = task_store.get_task(session, task_id, owner_id=owner.user_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail=NOT_FOUND_DETAIL)
+    if owner.user_id is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Sign in with GitHub before starting a contribution workflow.",
+        )
+    autonomy_policy = "review_before_submit"
+    if owner.user_id is not None:
+        profile = get_ready_agent_profile(session, user_id=owner.user_id, role="coding")
+        if profile is None:
+            raise HTTPException(
+                status_code=409,
+                detail="Complete GitHub and Coding agent setup before starting a contribution workflow.",
+            )
+        autonomy_policy = profile.autonomy_policy
+    try:
+        workflow, created = workflow_orchestrator.start_workflow(
+            session,
+            task=task,
+            owner_id=owner.user_id,
+            autonomy_policy=autonomy_policy,
+        )
+    except workflow_orchestrator.WorkflowConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if not created:
+        response.status_code = status.HTTP_200_OK
+    return _to_workflow_detail(session, workflow)
+
+
+@router.get(
+    "/{task_id}/workflow",
+    response_model=WorkflowDetailResponse,
+    responses={404: {"model": ErrorResponse}, **COMMON_RESPONSES},
+)
+def get_contribution_workflow(
+    task_id: uuid.UUID,
+    session: DbSession,
+    owner: Owner,
+) -> WorkflowDetailResponse:
+    workflow = workflow_orchestrator.get_workflow(session, task_id=task_id, owner_id=owner.user_id)
+    if workflow is None:
+        raise HTTPException(status_code=404, detail="Contribution workflow not found.")
+    return _to_workflow_detail(session, workflow)
+
+
+@router.post(
+    "/{task_id}/workflow/pause",
+    response_model=WorkflowDetailResponse,
+    responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}, **COMMON_RESPONSES},
+)
+def pause_contribution_workflow(
+    task_id: uuid.UUID,
+    session: DbSession,
+    owner: Owner,
+) -> WorkflowDetailResponse:
+    workflow = workflow_orchestrator.get_workflow(session, task_id=task_id, owner_id=owner.user_id)
+    if workflow is None:
+        raise HTTPException(status_code=404, detail="Contribution workflow not found.")
+    try:
+        workflow_orchestrator.pause_workflow(session, workflow)
+    except workflow_orchestrator.WorkflowConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return _to_workflow_detail(session, workflow)
+
+
+@router.post(
+    "/{task_id}/workflow/resume",
+    response_model=WorkflowDetailResponse,
+    responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}, **COMMON_RESPONSES},
+)
+def resume_contribution_workflow(
+    task_id: uuid.UUID,
+    session: DbSession,
+    owner: Owner,
+) -> WorkflowDetailResponse:
+    workflow = workflow_orchestrator.get_workflow(session, task_id=task_id, owner_id=owner.user_id)
+    if workflow is None:
+        raise HTTPException(status_code=404, detail="Contribution workflow not found.")
+    task = task_store.get_task(session, task_id, owner_id=owner.user_id)
+    if (
+        workflow.current_stage == "Submit PR"
+        and workflow.autonomy_policy == "review_before_submit"
+        and (task is None or task.state != "approved")
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="Approve the validated patch before resuming the workflow to submit its PR.",
+        )
+    try:
+        workflow_orchestrator.resume_workflow(session, workflow)
+    except workflow_orchestrator.WorkflowConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return _to_workflow_detail(session, workflow)
+
+
+@router.post(
+    "/{task_id}/workflow/retry",
+    response_model=WorkflowDetailResponse,
+    responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}, **COMMON_RESPONSES},
+)
+def retry_contribution_workflow(
+    task_id: uuid.UUID,
+    session: DbSession,
+    owner: Owner,
+) -> WorkflowDetailResponse:
+    workflow = workflow_orchestrator.get_workflow(session, task_id=task_id, owner_id=owner.user_id)
+    if workflow is None:
+        raise HTTPException(status_code=404, detail="Contribution workflow not found.")
+    try:
+        workflow_orchestrator.retry_workflow(session, workflow)
+    except workflow_orchestrator.WorkflowConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return _to_workflow_detail(session, workflow)

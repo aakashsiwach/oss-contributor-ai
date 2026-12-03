@@ -10,7 +10,7 @@ from app.auth import require_user
 from app.crypto import TokenCipher
 from app.main import app
 from app.model_router import ModelTarget
-from app.models import User
+from app.models import GitHubCredential, User
 
 
 def _create_user(session_factory, github_id: int, login: str) -> User:
@@ -21,6 +21,14 @@ def _create_user(session_factory, github_id: int, login: str) -> User:
             access_status="approved",
         )
         session.add(user)
+        session.commit()
+        session.add(
+            GitHubCredential(
+                user_id=user.id,
+                access_token_encrypted="encrypted-test-token",
+                scopes="public_repo",
+            )
+        )
         session.commit()
         session.refresh(user)
         return user

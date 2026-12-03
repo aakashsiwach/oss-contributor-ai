@@ -26,14 +26,14 @@ For a source-backed stage-by-stage map of implemented capabilities, gaps, and ve
 
 The target architecture is the one in `docs/product-spec.md`: Next.js UI → FastAPI API → durable PostgreSQL workflow state/job queue → lifecycle orchestrator → provider-neutral model/agent adapters → isolated sandbox → independent validation → policy-controlled GitHub contribution → PR/CI/review tracking.
 
-The orchestrator is the missing/critical architectural center of gravity: it must coordinate the eight canonical stages and own state transitions, budgets, retries, idempotency, cancellation, policy enforcement, audit events, and safe resume.
+The orchestrator is the critical architectural center of gravity. PR #34 adds the first durable implementation with workflow/stage records, PostgreSQL job dispatch, checkpoints, retries, pause/resume/cancel controls, and worker-lease recovery. Full stage-by-stage integration, crash recovery, and production-like E2E still require verification.
 
 ## 3. Gaps and misalignment to resolve
 
 1. **Product lifecycle naming:** existing roadmap has a 12-step user journey and 10 numbered implementation stages. Preserve implementation stages as delivery milestones, but standardize the product lifecycle everywhere on the eight names in the product spec.
 2. **Human setup model:** docs currently describe preferences and repeated review/approval as user journey steps. Make only GitHub authorization and AI agent setup mandatory onboarding. Preferences/autonomy limits can be configured inside those setup steps. Monitoring and pause/review are optional controls, not mandatory gates for each run.
 3. **Agent strategy:** current ADR-0007 is single-agent oriented. Keep single-agent as the first reliable execution mode; define multi-agent as specialized role delegation behind the same orchestration contracts.
-4. **Submission autonomy:** current GitHub write gateway requires an explicit task approval bound to the exact patch digest. This conflicts with the two-setup-only journey when approval is mandatory for every task. ADR-0009 proposes moving the autonomy choice into agent setup while preserving server-side permission, patch-integrity, validation, and audit checks. This is a proposed change, not implemented behavior.
+4. **Submission autonomy:** ADR-0009 is accepted. The Coding profile stores either autonomous validated PR submission or review-before-submit. The workflow applies this policy server-side and records policy-attributed approvals. Patch integrity, validation, permissions, and audit checks remain mandatory. Automatic PR merging is permanently prohibited.
 5. **Queue strategy:** avoid introducing Redis/Celery from older generic diagrams. Current project decision is PostgreSQL-backed queue; revisit only with measured workload evidence and an ADR.
 6. **Sandbox strategy:** generic Docker-on-host diagrams are stale for current deployment. Preserve the provider abstraction and Vercel Sandbox control-plane integration; never execute untrusted code in Render API or host process.
 7. **Model framework:** do not add LangGraph solely because it was listed as an option in early docs. First evaluate the current explicit workflow/queue design; add a graph framework only if it solves a demonstrated complexity.
@@ -45,7 +45,7 @@ The orchestrator is the missing/critical architectural center of gravity: it mus
 - [ ] Update Claude/Gemini charters to require the canonical documents before work.
 - [ ] Reconcile README and roadmap wording with the eight-stage lifecycle and two setup activities.
 - [ ] Map existing API endpoints, database entities, jobs, agent adapters and sandbox operations to the eight stage contracts.
-- [ ] Identify missing orchestrator/state-transition contracts and implement incrementally.
+- [x] Add the initial durable workflow/state-transition contracts and worker dispatch in PR #34; complete integration and recovery verification remains open.
 - [ ] Verify single-agent end-to-end execution before enabling multi-agent delegation.
 - [ ] Add integration/e2e evidence for the full lifecycle and update status only after verification.
 

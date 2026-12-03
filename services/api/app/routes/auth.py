@@ -23,6 +23,7 @@ from app.github_oauth import (
     fetch_identity,
     new_pending_login,
 )
+from app.github_permissions import has_public_repository_write_scope
 from app.models import User
 from app.schemas import AuthConfigResponse, ErrorResponse, UserResponse
 from app.user_store import store_credentials, upsert_user
@@ -192,14 +193,20 @@ def github_callback(
     response_model=UserResponse,
     responses={401: {"model": ErrorResponse, "description": "Not signed in"}},
 )
-def me(user: Annotated[User, Depends(auth_core.require_user)], response: Response) -> UserResponse:
+def me(
+    user: Annotated[User, Depends(auth_core.require_user)],
+    response: Response,
+    session: DbSession,
+) -> UserResponse:
     response.headers["Cache-Control"] = "no-store"
+    write_authorized = has_public_repository_write_scope(session, user.id)
     return UserResponse(
         id=user.id,
         github_login=user.github_login,
         avatar_url=user.avatar_url,
         access_status=user.access_status,
         is_admin=user.is_admin,
+        github_write_authorized=write_authorized,
     )
 
 

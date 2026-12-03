@@ -565,3 +565,126 @@ class SandboxUsageLedger(Base):
         String(32), default="estimated", server_default="estimated"
     )
     created_at: Mapped[datetime] = _created_at()
+
+
+class ContributionWorkflow(Base):
+    """Durable orchestration record for one end-to-end contribution task."""
+
+    __tablename__ = "contribution_workflows"
+    __table_args__ = (
+        UniqueConstraint("task_id", name="uq_contribution_workflows_task_id"),
+        CheckConstraint(
+            "status IN ('queued', 'running', 'paused', 'completed', 'failed', 'cancelled')",
+            name="workflow_status",
+        ),
+        CheckConstraint(
+            "autonomy_policy IN ('review_before_submit', 'autonomous_pr_submission')",
+            name="workflow_autonomy_policy",
+        ),
+        Index(None, "user_id", "status"),
+        Index(None, "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    task_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("contribution_tasks.id", ondelete="CASCADE")
+    )
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=True
+    )
+    status: Mapped[str] = mapped_column(String(24), default="queued", server_default="queued")
+    current_stage: Mapped[str] = mapped_column(
+        String(32), default="Discover", server_default="Discover"
+    )
+    autonomy_policy: Mapped[str] = mapped_column(
+        String(40), default="review_before_submit", server_default="review_before_submit"
+    )
+    policy_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    correlation_id: Mapped[str] = mapped_column(String(64), unique=True)
+    pause_requested: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    cancel_requested: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    retry_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    max_retries: Mapped[int] = mapped_column(Integer, default=2, server_default="2")
+    last_error: Mapped[str | None] = mapped_column(Text)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _updated_at()
+
+
+class WorkflowStageRun(Base):
+    """Versioned, retryable execution record and evidence for one lifecycle stage attempt."""
+
+    __tablename__ = "workflow_stage_runs"
+    __table_args__ = (
+        CheckConstraint(
+            "stage_name IN ('Discover', 'Understand', 'Qualify', 'Plan', 'Develop', 'Test', 'Submit PR', 'Track contribution')",
+            name="workflow_stage_name",
+        ),
+        CheckConstraint(
+            "status IN ('queued', 'running', 'succeeded', 'failed', 'skipped', 'cancelled')",
+            name="workflow_stage_status",
+        ),
+        UniqueConstraint("workflow_id", "stage_name", "attempt", name="uq_workflow_stage_attempt"),
+        UniqueConstraint("idempotency_key", name="uq_workflow_stage_idempotency_key"),
+        Index(None, "workflow_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    workflow_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("contribution_workflows.id", ondelete="CASCADE")
+    )
+    stage_name: Mapped[str] = mapped_column(String(32))
+    stage_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    attempt: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    status: Mapped[str] = mapped_column(String(24), default="queued", server_default="queued")
+    idempotency_key: Mapped[str] = mapped_column(String(160))
+    input_data: Mapped[dict] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), default=dict, server_default=text("'{}'")
+    )
+    output_data: Mapped[dict | None] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), nullable=True
+    )
+    evidence: Mapped[dict] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), default=dict, server_default=text("'{}'")
+    )
+    error_detail: Mapped[str | None] = mapped_column(Text)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _updated_at()
+
+
+class ContributionSubmissionAttempt(Base):
+    """Durable claim and recovery checkpoint for a task's single GitHub submission."""
+
+    __tablename__ = "contribution_submission_attempts"
+    __table_args__ = (
+        UniqueConstraint("task_id", name="uq_contribution_submission_attempt_task"),
+        CheckConstraint(
+            "status IN ('in_progress', 'completed', 'failed')",
+            name="submission_attempt_status",
+        ),
+        Index(None, "status", "lease_until"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    task_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("contribution_tasks.id", ondelete="CASCADE")
+    )
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[str] = mapped_column(
+        String(24), default="in_progress", server_default="in_progress"
+    )
+    attempt_count: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    patch_sha256: Mapped[str] = mapped_column(String(64))
+    branch_name: Mapped[str] = mapped_column(String(160))
+    fork_full_name: Mapped[str | None] = mapped_column(String(200))
+    pr_number: Mapped[int | None] = mapped_column(Integer)
+    pr_url: Mapped[str | None] = mapped_column(String(500))
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _updated_at()

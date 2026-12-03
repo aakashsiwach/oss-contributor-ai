@@ -17,6 +17,11 @@ from app.schemas import (
     TaskDecisionRequest,
     TaskDetailResponse,
 )
+from app.workflow_orchestrator import (
+    WorkflowConflictError,
+    get_workflow,
+    resume_workflow,
+)
 
 router = APIRouter(prefix="/api/v1/tasks", tags=["reviews"])
 
@@ -69,6 +74,17 @@ def approve_task(
             owner_id=owner.user_id,
             payload=payload,
         )
+        workflow = get_workflow(session, task_id=task.id, owner_id=owner.user_id)
+        if (
+            workflow is not None
+            and workflow.status == "paused"
+            and workflow.current_stage == "Submit PR"
+            and workflow.autonomy_policy == "review_before_submit"
+        ):
+            try:
+                resume_workflow(session, workflow)
+            except WorkflowConflictError:
+                pass
     except review_service.ApprovalConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except review_service.ApprovalPolicyError as exc:

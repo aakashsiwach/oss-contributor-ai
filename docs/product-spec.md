@@ -211,6 +211,8 @@ A lifecycle stage is complete only when its acceptance criteria, tests, security
 
 The product is complete only when a production-like run can execute all eight stages from a connected GitHub account and configured agent system, with evidence persisted and the contribution accurately tracked through its outcome.
 
+The final end-to-end acceptance proof must include **5–10 genuine, independently reviewable upstream contribution PRs** created by the platform after implementation and automated verification are complete. Each must address a valid upstream issue or justified defect, contain a focused non-empty change, pass the configured validation policy, and retain complete stage evidence. This is a bounded acceptance exercise—not a PR-volume quota. Never lower quality gates or create duplicate/empty PRs to reach the count. The platform must never auto-merge any of these PRs.
+
 Do not describe mock screens, registered routes, placeholder adapters, or a successful agent response as a complete working feature.
 
 ## 10. Required implementation sequence
@@ -233,3 +235,7 @@ Do not describe mock screens, registered routes, placeholder adapters, or a succ
 - `CLAUDE.md` and `GEMINI.md`: tool/persona-specific instructions; they must not conflict with the canonical documents.
 
 If documents conflict, do not silently choose a convenient interpretation. Follow the hierarchy above, record the conflict, and update the lower-level document or propose an ADR.
+
+### GitHub write authorization
+
+GitHub sign-in alone is insufficient for contribution submission. The OAuth flow must request the `public_repo` scope for public open-source contributions, and setup must remain incomplete until the user grants it (the broader `repo` scope also satisfies this check). The backend must enforce the scope at the ready-profile gate and again at the GitHub write gateway. If a user connected before this scope was requested, show a reauthorization action. Do not infer write permission from an authenticated session.

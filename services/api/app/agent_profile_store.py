@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from sqlalchemy import (
     JSON,
     Boolean,
+    CheckConstraint,
     DateTime,
     Float,
     ForeignKey,
@@ -24,6 +25,7 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from app.ai_provider_store import UserAIProvider
 from app.db import Base
+from app.github_permissions import has_public_repository_write_scope
 
 
 class UserAgentProfile(Base):
@@ -32,6 +34,10 @@ class UserAgentProfile(Base):
     __tablename__ = "user_agent_profiles"
     __table_args__ = (
         UniqueConstraint("user_id", "role", name="uq_user_agent_profile_role"),
+        CheckConstraint(
+            "autonomy_policy IN ('review_before_submit', 'autonomous_pr_submission')",
+            name="agent_autonomy_policy",
+        ),
         Index(None, "user_id"),
     )
 
@@ -52,6 +58,9 @@ class UserAgentProfile(Base):
     max_wall_seconds: Mapped[int] = mapped_column(Integer, default=60, server_default="60")
     max_cost_usd: Mapped[float] = mapped_column(Float, default=1.0, server_default="1.0")
     fallback_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    autonomy_policy: Mapped[str] = mapped_column(
+        String(40), default="autonomous_pr_submission", server_default="autonomous_pr_submission"
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC), server_default=func.now()
     )
@@ -101,7 +110,9 @@ def get_ready_agent_profile(
     user_id: uuid.UUID,
     role: str,
 ) -> UserAgentProfile | None:
-    """Return a profile only when its provider and latest test run are current and valid."""
+    """Return a profile only when GitHub write scope, provider, and test run are current."""
+    if not has_public_repository_write_scope(session, user_id):
+        return None
     profile = session.scalar(
         select(UserAgentProfile).where(
             UserAgentProfile.user_id == user_id,

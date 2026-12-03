@@ -37,9 +37,11 @@ import {
   type ReadinessSummary,
   type SandboxQuotaSummary,
   normalizeTaskDetail,
+  normalizeWorkflowDetail,
   normalizeTaskList,
   type PlanTaskPayload,
   type TaskDetail,
+  type WorkflowDetail,
   type TaskListResponse,
   type UserPreferences,
   type UserPreferenceUpdatePayload,
@@ -148,6 +150,11 @@ export type ApiClient = {
     signal?: AbortSignal,
   ) => Promise<TaskListResponse>;
   getTask: (taskId: string, signal?: AbortSignal) => Promise<TaskDetail>;
+  startWorkflow: (taskId: string, signal?: AbortSignal) => Promise<WorkflowDetail>;
+  getWorkflow: (taskId: string, signal?: AbortSignal) => Promise<WorkflowDetail>;
+  pauseWorkflow: (taskId: string, signal?: AbortSignal) => Promise<WorkflowDetail>;
+  resumeWorkflow: (taskId: string, signal?: AbortSignal) => Promise<WorkflowDetail>;
+  retryWorkflow: (taskId: string, signal?: AbortSignal) => Promise<WorkflowDetail>;
   planTask: (
     taskId: string,
     payload?: PlanTaskPayload,
@@ -629,6 +636,7 @@ export function createApiClient(options?: ApiClientOptions): ApiClient {
         avatar_url: typeof data.avatar_url === "string" ? data.avatar_url : null,
         access_status: data.access_status === "pending" || data.access_status === "rejected" ? data.access_status : "approved",
         is_admin: data.is_admin === true,
+        github_write_authorized: data.github_write_authorized === true,
       };
     },
 
@@ -690,6 +698,61 @@ export function createApiClient(options?: ApiClientOptions): ApiClient {
         "Task detail",
       );
       return parseWith(normalizeTaskDetail, data, "Unexpected task detail response format.");
+    },
+
+    async startWorkflow(taskId, signal) {
+      const id = encodeURIComponent(requireNonEmptyId(taskId, "Task ID"));
+      const data = await requestJson(
+        fetchImpl,
+        `${baseUrl}/api/v1/tasks/${id}/workflow`,
+        { method: "POST", signal },
+        "Start contribution workflow",
+      );
+      return parseWith(normalizeWorkflowDetail, data, "Unexpected workflow start response format.");
+    },
+
+    async getWorkflow(taskId, signal) {
+      const id = encodeURIComponent(requireNonEmptyId(taskId, "Task ID"));
+      const data = await requestJson(
+        fetchImpl,
+        `${baseUrl}/api/v1/tasks/${id}/workflow`,
+        { method: "GET", signal },
+        "Contribution workflow",
+      );
+      return parseWith(normalizeWorkflowDetail, data, "Unexpected workflow response format.");
+    },
+
+    async pauseWorkflow(taskId, signal) {
+      const id = encodeURIComponent(requireNonEmptyId(taskId, "Task ID"));
+      const data = await requestJson(
+        fetchImpl,
+        `${baseUrl}/api/v1/tasks/${id}/workflow/pause`,
+        { method: "POST", signal },
+        "Pause contribution workflow",
+      );
+      return parseWith(normalizeWorkflowDetail, data, "Unexpected workflow pause response format.");
+    },
+
+    async resumeWorkflow(taskId, signal) {
+      const id = encodeURIComponent(requireNonEmptyId(taskId, "Task ID"));
+      const data = await requestJson(
+        fetchImpl,
+        `${baseUrl}/api/v1/tasks/${id}/workflow/resume`,
+        { method: "POST", signal },
+        "Resume contribution workflow",
+      );
+      return parseWith(normalizeWorkflowDetail, data, "Unexpected workflow resume response format.");
+    },
+
+    async retryWorkflow(taskId, signal) {
+      const id = encodeURIComponent(requireNonEmptyId(taskId, "Task ID"));
+      const data = await requestJson(
+        fetchImpl,
+        `${baseUrl}/api/v1/tasks/${id}/workflow/retry`,
+        { method: "POST", signal },
+        "Retry contribution workflow",
+      );
+      return parseWith(normalizeWorkflowDetail, data, "Unexpected workflow retry response format.");
     },
 
     async planTask(taskId, payload, signal) {

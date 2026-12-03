@@ -9,6 +9,7 @@ export type AuthenticatedUser = {
   avatar_url: string | null;
   access_status: "pending" | "approved" | "rejected";
   is_admin: boolean;
+  github_write_authorized: boolean;
 };
 
 export type GitHubAuthStatus =

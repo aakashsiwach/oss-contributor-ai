@@ -429,6 +429,7 @@ test("API client handles C-AUTH-1 config, session, CSRF header, credentials, 401
     avatar_url: "https://avatars.githubusercontent.com/u/1",
     access_status: "approved",
     is_admin: false,
+    github_write_authorized: false,
   });
 
   meStatus = 401;

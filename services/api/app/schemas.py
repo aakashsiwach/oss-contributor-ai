@@ -427,6 +427,7 @@ class UserResponse(BaseModel):
     avatar_url: str | None = None
     access_status: Literal["pending", "approved", "rejected"] = "approved"
     is_admin: bool = False
+    github_write_authorized: bool = False
 
 
 # --- Stage 4: AI Task Lifecycle & Bounded Planning ----------------------------------
@@ -888,3 +889,46 @@ class TaskListResponse(BaseModel):
     page: int = Field(default=1, ge=1)
     per_page: int = Field(default=20, ge=1, le=100)
     items: list[TaskResponse]
+
+
+# --- Durable contribution orchestration ---------------------------------------------
+class WorkflowResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    task_id: uuid.UUID
+    status: Literal["queued", "running", "paused", "completed", "failed", "cancelled"]
+    current_stage: str
+    autonomy_policy: Literal["review_before_submit", "autonomous_pr_submission"]
+    policy_version: int
+    correlation_id: str
+    retry_count: int
+    max_retries: int
+    last_error: str | None = None
+    started_at: datetime | None = None
+    ended_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class WorkflowStageRunResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    workflow_id: uuid.UUID
+    stage_name: str
+    stage_version: int
+    attempt: int
+    status: Literal["queued", "running", "succeeded", "failed", "skipped", "cancelled"]
+    input_data: dict = Field(default_factory=dict)
+    output_data: dict | None = None
+    evidence: dict = Field(default_factory=dict)
+    error_detail: str | None = None
+    started_at: datetime | None = None
+    ended_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class WorkflowDetailResponse(WorkflowResponse):
+    stage_runs: list[WorkflowStageRunResponse] = Field(default_factory=list)

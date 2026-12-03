@@ -57,6 +57,8 @@ export function hasReadyAgent(
 type SetupChecklistProps = {
   apiBaseUrl: string;
   githubConnected: boolean;
+  githubWriteAuthorized: boolean;
+  onReauthorizeGitHub: () => void;
   onConfigureAgent: () => void;
   onSetupStatusChange: (complete: boolean, checked: boolean) => void;
 };
@@ -64,6 +66,8 @@ type SetupChecklistProps = {
 export default function SetupChecklist({
   apiBaseUrl,
   githubConnected,
+  githubWriteAuthorized,
+  onReauthorizeGitHub,
   onConfigureAgent,
   onSetupStatusChange,
 }: SetupChecklistProps) {
@@ -98,7 +102,7 @@ export default function SetupChecklist({
       setProvidersReady(readyProviders.length > 0);
       setAgentsReady(agentsReady);
       setError("");
-      onSetupStatusChange(githubConnected && readyProviders.length > 0 && agentsReady, true);
+      onSetupStatusChange(githubConnected && githubWriteAuthorized && readyProviders.length > 0 && agentsReady, true);
     } catch (cause) {
       if (cause instanceof Error && cause.name === "AbortError") return;
       setError(cause instanceof Error ? cause.message : "Could not verify setup.");
@@ -106,7 +110,7 @@ export default function SetupChecklist({
     } finally {
       if (!signal?.aborted) setLoading(false);
     }
-  }, [apiBaseUrl, githubConnected, onSetupStatusChange]);
+  }, [apiBaseUrl, githubConnected, githubWriteAuthorized, onSetupStatusChange]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -122,7 +126,7 @@ export default function SetupChecklist({
   }, [refresh]);
 
   const aiSetupComplete = providersReady && agentsReady;
-  const complete = githubConnected && aiSetupComplete;
+  const complete = githubConnected && githubWriteAuthorized && aiSetupComplete;
 
   return (
     <section className="search-panel setup-checklist" aria-labelledby="setup-checklist-title">
@@ -141,14 +145,16 @@ export default function SetupChecklist({
       </div>
 
       <ol className="setup-checklist-steps">
-        <li className={githubConnected ? "setup-step complete" : "setup-step"}>
-          <span className="setup-step-number">{githubConnected ? "✓" : "1"}</span>
+        <li className={githubConnected && githubWriteAuthorized ? "setup-step complete" : "setup-step"}>
+          <span className="setup-step-number">{githubConnected && githubWriteAuthorized ? "✓" : "1"}</span>
           <div>
             <strong>Connect your GitHub account</strong>
             <p>
-              {githubConnected
-                ? "Connected. The platform uses your account and its granted permissions."
-                : "Authorize GitHub to discover repositories and create a contribution branch and PR."}
+              {!githubConnected
+                ? "Authorize GitHub to discover repositories and create a contribution branch and PR."
+                : githubWriteAuthorized
+                  ? "Connected with public repository write access. The platform can create contribution branches and PRs."
+                  : "Connected, but public repository write access is missing. Reauthorize with the public_repo permission."}
             </p>
           </div>
         </li>
@@ -166,6 +172,13 @@ export default function SetupChecklist({
       </ol>
 
       {error ? <p className="notice error" role="alert">{error}</p> : null}
+      {!githubWriteAuthorized ? (
+        <div className="actions">
+          <button className="primary" type="button" onClick={onReauthorizeGitHub}>
+            Grant GitHub write permission
+          </button>
+        </div>
+      ) : null}
       {!aiSetupComplete ? (
         <div className="actions">
           <button className="primary" type="button" onClick={onConfigureAgent}>
@@ -179,7 +192,7 @@ export default function SetupChecklist({
         <p className="hint" role="status">
           {complete
             ? "Both required setup activities are complete. You can now start a contribution."
-            : "Complete GitHub authorization to unlock your private workspace."}
+            : "Complete GitHub write authorization to unlock autonomous contribution submission."}
         </p>
       )}
     </section>

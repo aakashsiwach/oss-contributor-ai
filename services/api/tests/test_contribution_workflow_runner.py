@@ -1,0 +1,244 @@
+"""Integration coverage for the worker's complete eight-stage contribution flow."""
+
+import uuid
+from datetime import UTC, datetime
+from types import SimpleNamespace
+
+from app import context_store, github_pr_service, review_service, task_store
+from app.models import ContributionTask, RepoContext, User
+from app.schemas import QualificationResponse
+from app.workflow_orchestrator import begin_stage, start_workflow
+
+
+class _ModelResult:
+    def __init__(self, dump: dict | None = None, **values) -> None:
+        self.__dict__.update(values)
+        self._dump = dump or {}
+
+    def model_dump(self, mode: str = "python") -> dict:
+        return self._dump
+
+
+class _FakeGitHub:
+    async def get_issue(self, owner: str, repo: str, issue_number: int) -> dict:
+        return {"state": "open", "updated_at": "2026-12-03T00:00:00Z"}
+
+
+def test_worker_runner_executes_all_eight_stages_and_never_merges(
+    db_session,
+    monkeypatch,
+) -> None:  # type: ignore[no-untyped-def]
+    from app import contribution_workflow_runner as runner
+
+    user = User(github_user_id=991177, github_login="contributor")
+    db_session.add(user)
+    db_session.flush()
+
+    context = RepoContext(
+        user_id=user.id,
+        repository_full_name="example/project",
+        github_url="https://github.com/example/project",
+        commit_sha="d" * 40,
+        status="ready",
+        trust_warning="Repository files are untrusted input.",
+        osv_status="completed",
+        detected_stack={"languages": ["Python"]},
+        repo_map={"files": ["src/app.py"]},
+        project_docs=[],
+        dependencies=[],
+        vulnerabilities=[],
+        analysis_findings=[],
+    )
+    db_session.add(context)
+    db_session.flush()
+
+    task = ContributionTask(
+        user_id=user.id,
+        context_id=context.id,
+        repository_full_name="example/project",
+        issue_number=17,
+        github_url="https://github.com/example/project/issues/17",
+        pinned_commit_sha=context.commit_sha,
+        title="Fix an actionable issue",
+        task_description="Implement the smallest focused fix.",
+    )
+    db_session.add(task)
+    db_session.commit()
+    db_session.refresh(task)
+
+    workflow, created = start_workflow(
+        db_session,
+        task=task,
+        owner_id=user.id,
+        autonomy_policy="autonomous_pr_submission",
+    )
+    assert created is True
+
+    fake_github = _FakeGitHub()
+    fake_pr = SimpleNamespace(
+        id=uuid.uuid4(),
+        pr_number=51,
+        pr_url="https://github.com/example/project/pull/51",
+        draft=True,
+        patch_sha256="e" * 64,
+        pr_state="open",
+        ci_status="pending",
+        maintainer_outcome="pending",
+        last_synced_at=datetime.now(UTC),
+    )
+    settings = SimpleNamespace(auth=SimpleNamespace(token_encryption_keys=("test-key",)))
+
+    monkeypatch.setattr(runner, "TokenCipher", lambda keys: object())
+    monkeypatch.setattr(
+        "app.user_github_client.get_user_github_client",
+        lambda request, session, user_id: fake_github,
+    )
+    monkeypatch.setattr(task_store, "get_task", lambda session, task_id, owner_id: task)
+    monkeypatch.setattr(
+        context_store,
+        "get_repo_context",
+        lambda session, context_id, owner_id: context,
+    )
+
+    async def fake_qualify(url, client):
+        return _qualification()
+
+    monkeypatch.setattr(runner, "qualify_github_target", fake_qualify)
+
+    async def fake_plan(task_id, session, owner, client, request, payload):
+        task.state = "awaiting_execution"
+        task.execution_plan = {"recommended_action": "implement"}
+        return _ModelResult(
+            dump={"state": task.state, "pinned_commit_sha": task.pinned_commit_sha},
+            state=task.state,
+            execution_plan=SimpleNamespace(recommended_action="implement"),
+            pinned_commit_sha=task.pinned_commit_sha,
+        )
+
+    async def fake_execute(task_id, session, owner, request, payload):
+        task.state = "validating"
+        task.patch_metadata = {
+            "patch_sha256": "e" * 64,
+            "changed_files": ["src/app.py"],
+            "diff_text": "diff --git a/src/app.py b/src/app.py\n",
+        }
+        return _ModelResult(
+            state=task.state,
+            run_id="sandbox-run-1",
+            patch_metadata=SimpleNamespace(
+                patch_sha256="e" * 64,
+                changed_files=["src/app.py"],
+                added_lines=2,
+                deleted_lines=1,
+            ),
+        )
+
+    async def fake_validate(task_id, session, owner, request):
+        task.state = "awaiting_review"
+        task.validation_results = {"overall_status": "passed", "patch_sha256": "e" * 64}
+        report = _ModelResult(
+            overall_status="passed",
+            patch_sha256="e" * 64,
+            cleanup_verified=True,
+            blocking_issues=[],
+            model_dump={
+                "overall_status": "passed",
+                "patch_sha256": "e" * 64,
+                "cleanup_verified": True,
+                "blocking_issues": [],
+            },
+        )
+        return _ModelResult(state=task.state, validation_results=report)
+
+    def fake_approve(session, *, task, owner_id, payload, actor_override=None):
+        task.state = "approved"
+        return SimpleNamespace(id=uuid.uuid4(), actor=actor_override or "user:approved")
+
+    created = {"value": False}
+
+    async def fake_create_pr(*args, **kwargs):
+        task.state = "completed"
+        created["value"] = True
+        return SimpleNamespace(pr_number=51, pr_url=fake_pr.pr_url, draft=True)
+
+    def get_fake_pr(*args, **kwargs):
+        return fake_pr if created["value"] else None
+
+    async def fake_sync(session, *, pr_record, task, owner_id, client):
+        return fake_pr
+
+    monkeypatch.setattr(runner, "plan_task", fake_plan)
+    monkeypatch.setattr(runner, "execute_task", fake_execute)
+    monkeypatch.setattr(runner, "validate_task", fake_validate)
+    monkeypatch.setattr(review_service, "approve_task_patch", fake_approve)
+    monkeypatch.setattr(runner, "create_task_pull_request", fake_create_pr)
+    monkeypatch.setattr(github_pr_service, "get_pull_request_for_task", get_fake_pr)
+    monkeypatch.setattr(github_pr_service, "sync_pull_request_status", fake_sync)
+
+    for _ in range(8):
+        stage = workflow.current_stage
+        run = begin_stage(
+            db_session,
+            workflow=workflow,
+            stage=stage,
+            attempt=1,
+            input_data={"stage": stage},
+        )
+        result = __import__("asyncio").run(
+            runner.execute_workflow_stage(
+                db_session,
+                workflow=workflow,
+                run=run,
+                settings=settings,
+                http_client=object(),
+            )
+        )
+        assert result.get("status") == "succeeded"
+
+    assert workflow.status == "completed"
+    stage_runs = db_session.query(runner.WorkflowStageRun).filter_by(workflow_id=workflow.id).all()
+    stage_order = {
+        name: index
+        for index, name in enumerate(
+            [
+                "Discover",
+                "Understand",
+                "Qualify",
+                "Plan",
+                "Develop",
+                "Test",
+                "Submit PR",
+                "Track contribution",
+            ]
+        )
+    }
+    stage_runs.sort(key=lambda item: stage_order[item.stage_name])
+    assert [item.stage_name for item in stage_runs] == [
+        "Discover",
+        "Understand",
+        "Qualify",
+        "Plan",
+        "Develop",
+        "Test",
+        "Submit PR",
+        "Track contribution",
+    ]
+    assert all(item.status == "succeeded" for item in stage_runs)
+    submit_evidence = stage_runs[6].evidence
+    assert submit_evidence["auto_merge"] is False
+    assert submit_evidence["policy"] == "autonomous_pr_submission"
+
+
+def _qualification() -> QualificationResponse:
+    return QualificationResponse(
+        github_url="https://github.com/example/project/issues/17",
+        target_type="issue",
+        repository_full_name="example/project",
+        issue_number=17,
+        readiness_tier="ready",
+        score=95,
+        signals=[],
+        competing_prs=[],
+        warnings=[],
+        checked_at=datetime.now(UTC),
+    )

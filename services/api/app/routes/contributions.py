@@ -90,7 +90,7 @@ async def create_task_pull_request(
     if task.state != "approved":
         raise HTTPException(
             status_code=409,
-            detail=f"Explicit human approval is required before GitHub writes (state: '{task.state}').",
+            detail=f"A validated, policy-authorized approval is required before GitHub writes (state: '{task.state}').",
         )
 
     try:
@@ -112,6 +112,8 @@ async def create_task_pull_request(
             content={"detail": str(exc), "existing_id": str(exc.existing.id)},
         )
     except github_pr_service.ApprovalRequiredError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except github_pr_service.SubmissionInProgressError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except GitHubAPIError as exc:
         headers = {"Retry-After": str(exc.retry_after)} if exc.retry_after is not None else None

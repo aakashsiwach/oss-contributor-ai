@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import time
 from collections.abc import Callable
@@ -389,3 +390,57 @@ def test_cors_and_lifespan_behavior() -> None:
         )
         assert blocked_response.status_code == 200
         assert blocked_response.headers.get("access-control-allow-origin") is None
+
+
+def test_find_pull_request_by_head_reconciles_exact_fork_branch() -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.url.path == "/search/issues":
+            assert (
+                request.url.params["q"]
+                == "repo:upstream/project is:pr head:contributor:oss-ai/task-1234"
+            )
+            return httpx.Response(
+                200,
+                json={"total_count": 1, "items": [{"number": 42}]},
+            )
+        if request.url.path == "/repos/upstream/project/pulls/42":
+            return httpx.Response(
+                200,
+                json={
+                    "id": 4200,
+                    "number": 42,
+                    "html_url": "https://github.com/upstream/project/pull/42",
+                    "state": "open",
+                    "draft": True,
+                    "merged": False,
+                    "head": {
+                        "ref": "oss-ai/task-1234",
+                        "user": {"login": "contributor"},
+                        "repo": {"full_name": "contributor/project"},
+                    },
+                },
+            )
+        return httpx.Response(404, json={"message": "not found"})
+
+    transport = httpx.MockTransport(handler)
+    http_client = httpx.AsyncClient(transport=transport)
+    github = GitHubClient(http_client=http_client)
+
+    result = asyncio.run(
+        github.find_pull_request_by_head(
+            "upstream",
+            "project",
+            "contributor:oss-ai/task-1234",
+        )
+    )
+
+    assert result is not None
+    assert result["number"] == 42
+    assert result["draft"] is True
+    assert [request.url.path for request in requests] == [
+        "/search/issues",
+        "/repos/upstream/project/pulls/42",
+    ]

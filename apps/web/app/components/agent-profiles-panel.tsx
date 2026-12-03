@@ -26,6 +26,7 @@ type AgentProfile = {
   max_wall_seconds: number;
   max_cost_usd: number;
   fallback_enabled: boolean;
+  autonomy_policy: "review_before_submit" | "autonomous_pr_submission";
 };
 type AgentRun = {
   id: string;
@@ -49,6 +50,7 @@ type FormState = {
   max_wall_seconds: number;
   max_cost_usd: number;
   fallback_enabled: boolean;
+  autonomy_policy: "review_before_submit" | "autonomous_pr_submission";
 };
 
 const csrf = { "X-Requested-With": "oss-contributor-ai" };
@@ -63,6 +65,7 @@ const defaults: FormState = {
   max_wall_seconds: 60,
   max_cost_usd: 1,
   fallback_enabled: false,
+  autonomy_policy: "autonomous_pr_submission",
 };
 
 export default function AgentProfilesPanel({
@@ -112,6 +115,7 @@ export default function AgentProfilesPanel({
         max_wall_seconds: selected.max_wall_seconds,
         max_cost_usd: selected.max_cost_usd,
         fallback_enabled: selected.fallback_enabled,
+        autonomy_policy: selected.autonomy_policy,
       });
     }
   }, [apiBaseUrl, role]);
@@ -136,6 +140,7 @@ export default function AgentProfilesPanel({
         max_wall_seconds: profile.max_wall_seconds,
         max_cost_usd: profile.max_cost_usd,
         fallback_enabled: profile.fallback_enabled,
+        autonomy_policy: profile.autonomy_policy,
       });
     } else {
       setForm(defaults);
@@ -270,6 +275,28 @@ export default function AgentProfilesPanel({
             />
           </label>
         </div>
+        {role === "coding" && (
+          <label className="control-group">
+            Contribution submission policy
+            <select
+              value={form.autonomy_policy}
+              onChange={event => updateForm({
+                autonomy_policy: event.target.value as FormState["autonomy_policy"],
+              })}
+            >
+              <option value="autonomous_pr_submission">
+                Automatically submit validated PRs (never merge)
+              </option>
+              <option value="review_before_submit">
+                Wait for my review before submitting PRs
+              </option>
+            </select>
+            <span className="hint">
+              Automatic submission only occurs after qualification, isolated development,
+              successful validation, and server-side policy checks. Pull requests are never auto-merged.
+            </span>
+          </label>
+        )}
         <label className="control-group">
           Role instructions
           <textarea

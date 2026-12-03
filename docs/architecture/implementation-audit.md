@@ -8,13 +8,14 @@
 
 The repository has useful working foundations across the eight lifecycle stages, and it preserves the intended Next.js + FastAPI + PostgreSQL + isolated-sandbox architecture. It is **not yet a complete autonomous contribution product**.
 
-The largest missing pieces are:
+The largest remaining gaps are:
 
-1. A durable Contribution Orchestrator that owns the full eight-stage workflow, stage runs, checkpoints, retries, cancellation, policy checks, and safe resume.
-2. A setup-time autonomy policy wired through provider configuration, task state transitions, the GitHub write gateway, and audit records. ADR-0009 remains proposed.
-3. Full multi-agent orchestration of specialist profiles. The production default now uses the tested Coding profile as one single agent; specialist profiles remain configuration/test-run only until the multi-agent orchestrator is implemented.
-4. Verified idempotency/recovery for partial GitHub write failures, not only duplicate-request serialization.
-5. A full integration/E2E run against configured GitHub OAuth, provider credentials, sandbox service, database, and deployed worker.
+1. The initial durable Contribution Orchestrator is now implemented in PR #34: workflow/stage records, one-stage-per-job dispatch, checkpoint progression, retry attempts, pause/resume/cancel controls, and expired worker-lease reclamation. It still needs exhaustive stage-by-stage integration, concurrency, and crash-recovery verification before it can be considered complete.
+2. The setup-time submission policy is now stored on the Coding profile and consumed by the worker. Autonomous mode is intended to submit only validated PRs; review-before-submit pauses at the submission stage. This wiring still needs complete end-to-end verification and an accepted ADR-0009.
+3. Full multi-agent orchestration of specialist profiles remains unimplemented. The production default remains the tested single Coding agent.
+4. PR #34 adds a unique per-task submission claim with a lease, durable submission intent, exact fork-branch PR lookup, and clean recovery branches when a partial branch exists without a PR. The recovery implementation still needs failure-injection and PostgreSQL concurrency tests before it can be certified.
+5. A full integration/E2E run against configured GitHub OAuth, provider credentials, sandbox service, PostgreSQL, and deployed worker remains pending.
+6. The final live acceptance proof of 5–10 genuine, independently reviewable upstream PRs has not been run.
 
 Do not mark the product complete based on route registration or component rendering alone.
 
@@ -59,9 +60,11 @@ The product's setup requirement is not a request to create additional mandatory 
 
 ### Contribution Orchestration
 
-There is an agent-level DAG helper in `agent_orchestrator.py`, but repository search/source inspection does not show it being wired into the contribution task lifecycle. It is not a substitute for the product-level Contribution Orchestrator.
+There is an agent-level DAG helper in `agent_orchestrator.py`; it remains distinct from the product-level Contribution Orchestrator.
 
-The current task lifecycle is persisted on `ContributionTask` and its audit events. Its state machine supports cancellation and terminal failure, but has no durable `paused`/`resuming` state. The worker handles scheduled discovery, PR status sync, and retention cleanup. It does not yet drive Discover → Understand → Qualify → Plan → Develop → Test → Submit PR → Track contribution as one durable workflow.
+PR #34 introduces `ContributionWorkflow` and `WorkflowStageRun` persistence, typed response contracts, a stage-job dispatcher, stage evidence, correlation IDs, retry attempts, pause/resume/cancel state, and expired job-lease reclamation. The worker now has a `contribution_workflow` handler that calls the existing planning, coding, validation, approval, GitHub submission, and PR tracking services stage by stage. The dashboard exposes start/progress/pause/resume controls.
+
+This is an initial implementation slice, not yet a verified end-to-end claim. Specific risks still requiring tests include stage replay after process crashes, race-safe pause/cancel, retry reconciliation after each stage, and remote GitHub write recovery. The worker currently invokes route handlers as internal adapters; consider extracting application services once behavior is stabilized.
 
 Required target:
 
@@ -80,16 +83,16 @@ The GitHub write gateway now locks the contribution task row before checking for
 
 This is not yet proof of full external-side-effect idempotency. A failure after creating a fork/branch/PR but before the local database commit can leave remote state without a completed local record. The next hardening step must persist a submission claim/checkpoint before external writes and reconcile an existing branch/PR on retry.
 
-The current write path also requires a patch-hash-bound `TaskApproval` and always creates a draft PR. ADR-0009 proposes replacing mandatory per-task approval with a setup-time policy choice, but remains unaccepted/unimplemented. The canonical product spec continues to prohibit automatic merging; maintainers decide whether to merge.
+The current write path still requires a patch-hash-bound `TaskApproval` and always creates a draft PR. PR #34 adds a setup-time Coding profile policy: autonomous PR submission records a policy-attributed approval only after successful validation; review-before-submit pauses until the user approves the exact patch. PR #34 adds `ContributionSubmissionAttempt` as a unique per-task claim with an 840-second lease, durable audit intent, remote PR lookup by exact fork head, and deterministic recovery branches after partial writes. A worker lease is longer than the submission lease so a crashed worker can safely reclaim the same task after expiry. This still requires failure-injection and concurrent PostgreSQL verification. The canonical product spec permanently prohibits automatic merging; maintainers decide whether to merge.
 
 ## Priority implementation sequence
 
-1. Finish and verify the two-step setup gate, including provider validation and successful agent test-run status.
-2. Decide/accept the setup-time submission autonomy policy and confirm the exact GitHub permission model. Do not weaken the current approval gate until this is explicit and server-enforced.
-3. Build the durable Contribution Orchestrator on top of the existing PostgreSQL queue and task state, without introducing a new queue or orchestration framework by default.
-4. Wire the selected agent profile, instructions, provider/model, tool ceilings, and budgets into the actual planning/development workflow. Keep single-agent mode as the production default.
-5. Make GitHub submission idempotent across retries and partial remote failures, and test concurrent and replayed requests on PostgreSQL.
-6. Add full lifecycle integration/E2E tests using mocked GitHub/provider/sandbox boundaries, then a separately controlled production-like verification run.
+1. Complete CI and regression testing for PR #34, including the new migrations and SQLite/PostgreSQL behavior.
+2. Complete stage-by-stage worker integration tests for all eight stages, including retries, pause/resume/cancel races, expired leases, and process restarts.
+3. Failure-inject and verify GitHub submission reconciliation for existing forks, branches, and PRs after partial remote-write failures; prove one PR per task under concurrency on PostgreSQL.
+4. Verify the setup-time autonomy policy is immutable to agent instructions and is enforced at every GitHub write boundary. Keep automatic merging impossible.
+5. Run full lifecycle E2E with mocked GitHub/provider/sandbox boundaries, then a separately controlled live verification run.
+6. Produce the final 5–10 genuine upstream PR evidence report only after all automated checks and manual owner verification pass.
 7. Keep multi-agent execution gated until quality, safety, cost, and reliability benchmarks pass.
 
 ## Verification status

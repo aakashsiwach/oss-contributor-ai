@@ -830,6 +830,8 @@ test("SetupChecklist renders exactly the two required setup activities", () => {
     React.createElement(SetupChecklist, {
       apiBaseUrl: "http://localhost:8000",
       githubConnected: true,
+      githubWriteAuthorized: true,
+      onReauthorizeGitHub: () => {},
       onConfigureAgent: () => {},
       onSetupStatusChange: () => {},
     }),

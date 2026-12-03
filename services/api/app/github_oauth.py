@@ -62,6 +62,7 @@ def authorize_url(auth: AuthSettings, pending: PendingLogin) -> str:
         {
             "client_id": auth.client_id,
             "redirect_uri": auth.redirect_uri,
+            "scope": "public_repo",
             "state": pending.state,
             "code_challenge": code_challenge(pending.code_verifier),
             "code_challenge_method": "S256",

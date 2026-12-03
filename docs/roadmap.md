@@ -2,10 +2,11 @@
 
 > This document is the implementation roadmap: it tracks delivery stages, acceptance criteria, current status, and verification evidence. Canonical product requirements and target architecture live in [docs/product-spec.md](product-spec.md); repository-wide AI instructions live in [AGENTS.md](../AGENTS.md).
 
-**Current status (3 December 2026 — source audit and setup/single-PR implementation in progress):**
+**Current status (3 December 2026 — durable workflow implementation in PR #34):**
 - PR #32 added the two-step workspace checklist and task-row locking for one-PR submission; GitHub reports it merged into `main`.
-- PR #33 is the active follow-up for provider validation, agent test-run gating, idempotent PR replay, regression tests, and the source-backed architecture audit. It remains a draft and is not yet verified green on its latest commit.
-- The repository has foundations across all eight lifecycle stages, but the durable Contribution Orchestrator, setup-time autonomy policy, role-profile integration into task execution, and full production-like E2E remain incomplete. See [Implementation Audit](architecture/implementation-audit.md).
+- PR #33 completed the setup/provider validation and single-PR hardening baseline.
+- PR #34 adds durable workflow/stage persistence, worker dispatch, checkpoint controls, setup-time submission policy, and dashboard progress. It is a draft and must pass CI and full integration verification.
+- The first durable Contribution Orchestrator implementation slice is now under review. The complete live lifecycle, remote GitHub write recovery, PostgreSQL concurrency verification, and production-like E2E remain pending. See [Implementation Audit](architecture/implementation-audit.md).
 - **Note on live deployments:** Production Render (`https://oss-contributor-ai-api-docker.onrender.com`) currently still serves the older baseline until `main` (plus this PR once reviewed/merged) is redeployed with `AUTH_REQUIRED=true`, GitHub App secrets, and `SANDBOX_RUNNER_TOKEN`. See **[docs/production-readiness.md](production-readiness.md)** and **[docs/deployment/free-tier-architecture.md](deployment/free-tier-architecture.md)**.
 
 
@@ -182,3 +183,7 @@ Start Stage 1 with the smallest vertical slice: a FastAPI health endpoint, GitHu
 ---
 
 **Last updated:** 3 December 2026.
+
+## Final acceptance proof: 5–10 genuine PRs
+
+After the implementation and automated verification are complete, manually verify the live product by running 5–10 independently qualified contributions and confirming that the platform creates 5–10 genuine upstream PRs. Each PR must be focused, non-empty, linked to a valid issue or justified defect, and backed by the complete eight-stage evidence bundle in [the acceptance checklist](acceptance/5-10-genuine-pr-proof.md). This is a bounded validation exercise, not a volume target. Stop if quality gates fail. The platform never auto-merges.

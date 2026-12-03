@@ -551,6 +551,28 @@ class GitHubClient:
     async def get_pull_request(self, owner: str, repo: str, number: int) -> dict[str, Any]:
         return await self._get_json(f"/repos/{owner}/{repo}/pulls/{number}", {})
 
+    async def find_pull_request_by_head(
+        self,
+        owner: str,
+        repo: str,
+        head: str,
+    ) -> dict[str, Any] | None:
+        """Find an upstream PR for an exact fork-owner:branch head."""
+        payload = await self._get_json(
+            "/search/issues",
+            {"q": f"repo:{owner}/{repo} is:pr head:{head}", "per_page": 10},
+        )
+        items = payload.get("items")
+        if not isinstance(items, list):
+            return None
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            number = item.get("number")
+            if isinstance(number, int):
+                return await self.get_pull_request(owner, repo, number)
+        return None
+
     async def get_combined_commit_status(self, owner: str, repo: str, ref: str) -> dict[str, Any]:
         encoded_ref = quote(ref, safe="")
         return await self._get_json(f"/repos/{owner}/{repo}/commits/{encoded_ref}/status", {})

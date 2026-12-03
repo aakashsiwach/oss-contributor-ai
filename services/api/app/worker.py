@@ -2,17 +2,23 @@
 
 import asyncio
 import logging
+import os
 import socket
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
+import httpx
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app import github_pr_service, preferences_store
 from app.auth import owned_by
 from app.config import Settings, load_settings
+from app.contribution_workflow_runner import (
+    execute_workflow_stage,
+    record_workflow_stage_failure,
+)
 from app.crypto import TokenCipher
 from app.db import create_db_engine, create_session_factory
 from app.github_client import GitHubAPIError, GitHubClient
@@ -21,12 +27,14 @@ from app.models import (
     BackgroundJob,
     ContributionPullRequest,
     ContributionTask,
+    ContributionWorkflow,
     RepoContext,
     TaskApproval,
 )
 from app.search_filters import build_issue_query
 from app.task_lifecycle import TERMINAL_STATES
 from app.user_github_client import get_user_github_client
+from app.workflow_orchestrator import begin_stage
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +67,8 @@ async def execute_claimed_job(
             result = await _run_pr_status_sync(session, job, github_client=github_client)
         elif job.job_type == "retention_cleanup":
             result = _run_retention_cleanup(session, job)
+        elif job.job_type == "contribution_workflow":
+            result = await _run_contribution_workflow(session, job, settings=settings)
         else:
             raise ValueError(f"Unsupported background job type '{job.job_type}'.")
     except (GitHubAPIError, ValueError) as exc:
@@ -129,6 +139,68 @@ async def _run_pr_status_sync(
     return {"synced_count": synced}
 
 
+async def _run_contribution_workflow(
+    session: Session,
+    job: BackgroundJob,
+    *,
+    settings: Settings,
+) -> dict[str, Any]:
+    """Run one durable lifecycle stage and enqueue the next checkpoint."""
+    from uuid import UUID
+
+    workflow_id = UUID(str(job.payload.get("workflow_id", "")))
+    workflow = session.get(ContributionWorkflow, workflow_id)
+    if workflow is None or workflow.user_id != job.user_id:
+        raise ValueError("Contribution workflow was not found for this job.")
+    if workflow.status in {"paused", "cancelled", "completed", "failed"}:
+        return {"workflow_id": str(workflow.id), "status": workflow.status}
+    if job.cancel_requested or workflow.cancel_requested:
+        workflow.status = "cancelled"
+        workflow.ended_at = datetime.now(UTC)
+        session.commit()
+        return {"workflow_id": str(workflow.id), "status": "cancelled"}
+
+    stage = str(job.payload.get("stage") or "")
+    attempt = int(job.payload.get("attempt") or 1)
+    run = begin_stage(
+        session,
+        workflow=workflow,
+        stage=stage,
+        attempt=attempt,
+        input_data={"task_id": str(workflow.task_id), "correlation_id": workflow.correlation_id},
+    )
+    try:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(3600.0), follow_redirects=False
+        ) as http_client:
+            result = await execute_workflow_stage(
+                session,
+                workflow=workflow,
+                run=run,
+                settings=settings,
+                http_client=http_client,
+            )
+    except Exception as exc:  # noqa: BLE001
+        session.rollback()
+        session.refresh(workflow)
+        session.refresh(run)
+        record_workflow_stage_failure(
+            session,
+            workflow=workflow,
+            run=run,
+            error=exc,
+        )
+        logger.warning(
+            "Contribution workflow %s stage %s failed (%s)",
+            workflow.id,
+            stage,
+            type(exc).__name__,
+        )
+        return {"workflow_id": str(workflow.id), "stage": stage, "status": "failed"}
+
+    return result
+
+
 def _run_retention_cleanup(session: Session, job: BackgroundJob) -> dict[str, Any]:
     pref = preferences_store.get_or_create_preferences(session, owner_id=job.user_id)
     cutoff = datetime.now(UTC) - timedelta(days=pref.retention_days)
@@ -188,8 +260,10 @@ async def run_worker_once(
     return await execute_claimed_job(session, job, settings=settings, github_client=github_client)
 
 
-async def worker_loop(poll_interval: float = 5.0) -> None:  # pragma: no cover
+async def worker_loop(poll_interval: float | None = None) -> None:  # pragma: no cover
     settings = load_settings()
+    if poll_interval is None:
+        poll_interval = float(os.getenv("WORKER_POLL_INTERVAL_SECONDS", "5"))
     if not settings.database_url:
         raise RuntimeError("DATABASE_URL must be configured to run the Stage 8 background worker.")
     engine = create_db_engine(settings.database_url)
