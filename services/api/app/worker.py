@@ -457,7 +457,7 @@ async def _run_autonomous_public_discovery(
     *,
     github_client: GitHubClient,
 ) -> dict[str, Any]:
-    """Search public repositories/issues and persist candidates without starting tasks."""
+    """Persist ranked public opportunities and queue one safe workflow handoff."""
     if job.user_id is None:
         raise ValueError("Autonomous public discovery jobs must belong to a signed-in user.")
 
@@ -601,6 +601,7 @@ async def _run_autonomous_public_discovery(
         "handoff_queued": handoff_job_id is not None,
         "handoff_job_id": handoff_job_id,
         "handoff_issue_url": handoff_issue_url,
+        "handoff_job_status": handoff_job.status if handoff_job_id is not None else None,
         "handoff_created": handoff_created,
         "created_task_count": 0,
         "created_workflow_count": 0,
