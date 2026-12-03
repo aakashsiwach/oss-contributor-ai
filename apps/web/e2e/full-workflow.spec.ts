@@ -129,6 +129,13 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
   );
   assert.equal(xssState, false);
 
+  // Task creation lives in its own workspace section, not inside the context tabs.
+  await page.getByRole("button", { name: "Build", exact: true }).click();
+  await page.getByRole("button", { name: "Tasks & PRs", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Tasks & PRs", exact: true }),
+  ).toHaveAttribute("aria-current", "page");
+  await expect(page.locator("#task-title-input")).toBeVisible();
   await page.locator("#task-title-input").fill("Handle empty string edge case");
   await page.locator("#task-paths-input").fill("src/index.ts");
   await page.getByRole("button", { name: "Create bounded task" }).click();
