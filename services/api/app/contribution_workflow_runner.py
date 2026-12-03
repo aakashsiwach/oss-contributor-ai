@@ -1,6 +1,5 @@
 """Worker-side adapter that drives the canonical eight-stage contribution lifecycle."""
 
-import uuid
 from types import SimpleNamespace
 from typing import Any
 
@@ -14,7 +13,6 @@ from app.github_client import GitHubAPIError, GitHubClient
 from app.models import (
     ContributionTask,
     ContributionWorkflow,
-    TaskApproval,
     WorkflowStageRun,
 )
 from app.qualifier import qualify_github_target
@@ -28,10 +26,8 @@ from app.schemas import (
 )
 from app.task_lifecycle import record_audit_event
 from app.workflow_orchestrator import (
-    LIFECYCLE_STAGES,
     complete_stage,
     fail_stage,
-    pause_workflow,
 )
 
 
@@ -304,9 +300,10 @@ def record_workflow_stage_failure(
     run: WorkflowStageRun,
     error: Exception,
 ) -> None:
-    retryable = isinstance(error, GitHubAPIError) and (
-        error.status_code == 429 or error.status_code >= 500
-    )
+    status_code = getattr(error, "status_code", None)
+    retryable = (
+        isinstance(error, GitHubAPIError) and (error.status_code == 429 or error.status_code >= 500)
+    ) or (status_code is not None and (status_code == 429 or status_code >= 500))
     fail_stage(
         session,
         workflow=workflow,
