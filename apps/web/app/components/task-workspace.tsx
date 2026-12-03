@@ -490,7 +490,7 @@ export default function TaskWorkspace({
 
           {activeTask.state === "approved" && !activeTask.pull_request && onCreatePullRequest && (
             <div className="context-box" role="region" aria-label="Stage 7 draft PR confirmation">
-              <h4>Stage 7 · Submit this task's single draft pull request</h4>
+              <h4>Stage 7 · Submit this task&apos;s single draft pull request</h4>
               <p className="doc-meta">
                 This write action forks <strong>{activeTask.repository_full_name}</strong>, commits
                 the approved patch to branch <code>{prBranch}</code>, and opens a{" "}
