@@ -23,6 +23,7 @@ from app.auth import require_user
 from app.crypto import TokenCipher
 from app.main import app
 from app.model_router import (
+    ModelTarget,
     is_retryable_provider_error,
     load_user_model_targets,
     prioritize_agent_model_targets,
