@@ -159,6 +159,12 @@ class RateLimitMiddleware:
                         type(exc).__name__,
                     )
                     self._redis_warning_logged = True
+                if app_state is not None:
+                    app_state.redis_client = None
+                try:
+                    await redis_client.aclose()
+                except Exception:  # noqa: BLE001
+                    pass
 
         if decision is None:
             windows = self._windows

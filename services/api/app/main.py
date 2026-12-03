@@ -90,7 +90,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             app.state.redis_client = redis_client
             logger.info("Redis connected; distributed rate limiting is enabled.")
         except Exception as exc:  # noqa: BLE001
-            logger.warning("Redis unavailable at startup (%s); using local rate-limit fallback.", type(exc).__name__)
+            logger.warning(
+                "Redis unavailable at startup (%s); using local rate-limit fallback.",
+                type(exc).__name__,
+            )
             await redis_client.aclose()
             redis_client = None
     else:
