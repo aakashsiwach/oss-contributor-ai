@@ -76,7 +76,7 @@ Required target:
 
 ### GitHub submission and one-PR guarantee
 
-The GitHub write gateway now locks the contribution task row before checking for an existing PR, and the database has a unique constraint on `pull_requests.task_id`. This protects against concurrent submissions for the same task.
+The GitHub write gateway now locks the contribution task row before checking for an existing PR, the API returns the already-created PR on a replay, and the database has a unique constraint on `pull_requests.task_id`. This protects against concurrent submissions and ordinary client retries for the same task.
 
 This is not yet proof of full external-side-effect idempotency. A failure after creating a fork/branch/PR but before the local database commit can leave remote state without a completed local record. The next hardening step must persist a submission claim/checkpoint before external writes and reconcile an existing branch/PR on retry.
 
