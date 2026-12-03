@@ -29,10 +29,11 @@ The orchestrator is the missing/critical architectural center of gravity: it mus
 1. **Product lifecycle naming:** existing roadmap has a 12-step user journey and 10 numbered implementation stages. Preserve implementation stages as delivery milestones, but standardize the product lifecycle everywhere on the eight names in the product spec.
 2. **Human setup model:** docs currently describe preferences and repeated review/approval as user journey steps. Make only GitHub authorization and AI agent setup mandatory onboarding. Preferences/autonomy limits can be configured inside those setup steps. Monitoring and pause/review are optional controls, not mandatory gates for each run.
 3. **Agent strategy:** current ADR-0007 is single-agent oriented. Keep single-agent as the first reliable execution mode; define multi-agent as specialized role delegation behind the same orchestration contracts.
-4. **Queue strategy:** avoid introducing Redis/Celery from older generic diagrams. Current project decision is PostgreSQL-backed queue; revisit only with measured workload evidence and an ADR.
-5. **Sandbox strategy:** generic Docker-on-host diagrams are stale for current deployment. Preserve the provider abstraction and Vercel Sandbox control-plane integration; never execute untrusted code in Render API or host process.
-6. **Model framework:** do not add LangGraph solely because it was listed as an option in early docs. First evaluate the current explicit workflow/queue design; add a graph framework only if it solves a demonstrated complexity.
-7. **Status accuracy:** route registration, dependencies, and docs do not prove that a full workflow works. Audit each stage against implementation, tests, configuration, CI, and deployed behavior before marking it complete.
+4. **Submission autonomy:** current GitHub write gateway requires an explicit task approval bound to the exact patch digest. This conflicts with the two-setup-only journey when approval is mandatory for every task. ADR-0009 proposes moving the autonomy choice into agent setup while preserving server-side permission, patch-integrity, validation, and audit checks. This is a proposed change, not implemented behavior.
+5. **Queue strategy:** avoid introducing Redis/Celery from older generic diagrams. Current project decision is PostgreSQL-backed queue; revisit only with measured workload evidence and an ADR.
+6. **Sandbox strategy:** generic Docker-on-host diagrams are stale for current deployment. Preserve the provider abstraction and Vercel Sandbox control-plane integration; never execute untrusted code in Render API or host process.
+7. **Model framework:** do not add LangGraph solely because it was listed as an option in early docs. First evaluate the current explicit workflow/queue design; add a graph framework only if it solves a demonstrated complexity.
+8. **Status accuracy:** route registration, dependencies, and docs do not prove that a full workflow works. Audit each stage against implementation, tests, configuration, CI, and deployed behavior before marking it complete.
 
 ## 4. Alignment sequence
 
