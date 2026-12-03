@@ -69,6 +69,7 @@ from app.task_planner import (
 from app.validation_engine import validate_task_patch
 from app.workflow_orchestrator import (
     WorkflowConflictError,
+    cancel_workflow as cancel_durable_workflow,
     get_workflow,
     list_stage_runs,
     pause_workflow as pause_durable_workflow,
@@ -190,6 +191,12 @@ def get_task(task_id: uuid.UUID, session: DbSession, owner: Owner) -> TaskDetail
     task = task_store.get_task(session, task_id, owner_id=owner.user_id)
     if task is None:
         raise HTTPException(status_code=404, detail=NOT_FOUND_DETAIL)
+    workflow = get_workflow(session, task_id=task_id, owner_id=owner.user_id)
+    if workflow is not None and workflow.status not in {"completed", "failed", "cancelled"}:
+        try:
+            cancel_durable_workflow(session, workflow)
+        except WorkflowConflictError:
+            pass
     return _to_detail(session, task)
 
 
@@ -966,6 +973,8 @@ def start_contribution_workflow(
     task = task_store.get_task(session, task_id, owner_id=owner.user_id)
     if task is None:
         raise HTTPException(status_code=404, detail=NOT_FOUND_DETAIL)
+    if owner.user_id is None:
+        raise HTTPException(status_code=401, detail="Sign in with GitHub before starting a contribution workflow.")
     autonomy_policy = "review_before_submit"
     if owner.user_id is not None:
         profile = get_ready_agent_profile(session, user_id=owner.user_id, role="coding")
