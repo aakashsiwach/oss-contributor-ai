@@ -184,6 +184,10 @@ Start Stage 1 with the smallest vertical slice: a FastAPI health endpoint, GitHu
 
 **Last updated:** 3 December 2026.
 
+### Current discovery implementation update
+
+The `feat/autonomous-public-discovery` PR adds a bounded public-issue scan at `POST /api/v1/github/discover`, backed by the existing GitHub client and qualification service. It ranks up to 10 open, unassigned issues, limits qualification concurrency, and fails closed when repository/duplicate checks cannot be completed. The Discover workspace exposes the scan and save-to-opportunities UX. This is an interactive discovery enhancement, not recurring autonomous discovery or proof that contributions are being started automatically. See [Autonomous Public Issue Discovery](autonomous-discovery.md).
+
 ## Final acceptance proof: 5–10 genuine PRs
 
 After the implementation and automated verification are complete, manually verify the live product by running 5–10 independently qualified contributions and confirming that the platform creates 5–10 genuine upstream PRs. Each PR must be focused, non-empty, linked to a valid issue or justified defect, and backed by the complete eight-stage evidence bundle in [the acceptance checklist](acceptance/5-10-genuine-pr-proof.md). This is a bounded validation exercise, not a volume target. Stop if quality gates fail. The platform never auto-merges.

@@ -455,3 +455,12 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **Integration:** Agree contracts before cross-boundary implementation; use separate branches and PRs; no direct main pushes, self-merge, or unapproved production changes.
 - **First action:** Audit actual repository/production state and correct stale roadmap status only with evidence.
 - **Status:** Charter established. Agent acknowledgement and execution have not yet been verified.
+
+
+### [2026-12-03] ChatGPT → Project — STATUS
+- **Context:** Implemented the first product-facing public issue discovery vertical slice on `feat/autonomous-public-discovery`.
+- **Files:** `services/api/app/discovery_engine.py`, `services/api/app/routes/github.py`, `services/api/tests/test_discovery_engine.py`, `apps/web/app/components/autonomous-discovery-panel.tsx`, its CSS module, `apps/web/app/discovery-dashboard.tsx`, and discovery documentation/roadmap.
+- **Contract:** `POST /api/v1/github/discover`; bounded request (1–10 results, max 365-day update window), open/unassigned issue search, max three concurrent qualifications, ranked candidates with evidence and fail-closed review recommendation.
+- **Safety:** Discovery is read-only. It does not clone/run untrusted code, create branches, or submit PRs. Existing eight-stage workflow and submission policy remain authoritative.
+- **Verification:** Automated unit tests added. CI, local test execution, and deployed behavior have not yet been verified.
+- **Next:** Review CI and code quality; then implement durable recurring discovery and the context/task/workflow handoff using the existing PostgreSQL queue. Do not claim autonomous contributions until that end-to-end path is verified.
