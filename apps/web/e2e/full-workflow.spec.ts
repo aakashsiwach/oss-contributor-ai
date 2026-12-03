@@ -74,7 +74,7 @@ test("full OSS Contributor AI end-to-end journey with live Next.js + FastAPI + m
       }),
     });
     if (!agent.ok) return { provider: provider.status, validated: validated.status, agent: agent.status, detail: await agent.text() };
-    const tested = await fetch(baseUrl + "/api/v1/ai/agents/research/test-run", {
+    const tested = await fetch(baseUrl + "/api/v1/ai/agents/coding/test-run", {
       method: "POST",
       credentials: "include",
       headers,
