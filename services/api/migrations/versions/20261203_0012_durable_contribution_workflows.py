@@ -138,7 +138,10 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_index(op.f("ix_workflow_stage_runs_workflow_id"), table_name="workflow_stage_runs")
+    op.drop_index(
+        op.f("ix_workflow_stage_runs_workflow_id_created_at"),
+        table_name="workflow_stage_runs",
+    )
     op.drop_table("workflow_stage_runs")
     op.drop_index(op.f("ix_contribution_workflows_created_at"), table_name="contribution_workflows")
     op.drop_index(op.f("ix_contribution_workflows_user_id"), table_name="contribution_workflows")

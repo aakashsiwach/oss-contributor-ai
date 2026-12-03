@@ -191,3 +191,8 @@ The `feat/autonomous-public-discovery` PR adds a bounded public-issue scan at `P
 ## Final acceptance proof: 5–10 genuine PRs
 
 After the implementation and automated verification are complete, manually verify the live product by running 5–10 independently qualified contributions and confirming that the platform creates 5–10 genuine upstream PRs. Each PR must be focused, non-empty, linked to a valid issue or justified defect, and backed by the complete eight-stage evidence bundle in [the acceptance checklist](acceptance/5-10-genuine-pr-proof.md). This is a bounded validation exercise, not a volume target. Stop if quality gates fail. The platform never auto-merges.
+
+
+### Public discovery → workflow handoff (3 December 2026)
+
+The Discover panel can now queue a bounded, user-scoped handoff through `POST /api/v1/jobs/discovery`. The PostgreSQL worker re-qualifies selected candidates, rechecks issue state/assignment, applies repository exclusions and task quotas, persists the opportunity and commit-pinned repository context, creates one deduplicated task, and starts the existing eight-stage workflow under the user's Coding-agent submission policy. This remains a user-triggered bounded queue action; recurring schedule dispatch and production end-to-end proof remain open.

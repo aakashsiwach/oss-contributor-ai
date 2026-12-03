@@ -3,7 +3,7 @@
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app import preferences_store
@@ -70,6 +70,14 @@ def create_task(
         )
 
     if issue_number is not None:
+        # Serialize task creation for the same owner/issue across PostgreSQL workers.
+        # The lock is transaction-scoped and the duplicate check below runs after it.
+        if session.get_bind().dialect.name == "postgresql":
+            lock_key = f"{owner_id}:{context.repository_full_name.casefold()}:{issue_number}"
+            session.execute(
+                text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"),
+                {"lock_key": lock_key},
+            )
         existing_active = session.scalars(
             select(ContributionTask).where(
                 owned_by(ContributionTask, owner_id),

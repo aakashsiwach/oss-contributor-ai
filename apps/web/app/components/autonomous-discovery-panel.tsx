@@ -46,6 +46,8 @@ export default function AutonomousDiscoveryPanel({ onSaved }: { onSaved?: () => 
   const [savingIds, setSavingIds] = useState<Set<number>>(() => new Set());
   const [savedIds, setSavedIds] = useState<Set<number>>(() => new Set());
   const [saveError, setSaveError] = useState<Record<number, string>>({});
+  const [queueing, setQueueing] = useState(false);
+  const [queueMessage, setQueueMessage] = useState("");
 
   async function scan(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -73,6 +75,38 @@ export default function AutonomousDiscoveryPanel({ onSaved }: { onSaved?: () => 
       setError(err instanceof Error ? err.message : "Unable to discover public issues.");
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function queueTopCandidate() {
+    const candidate = result?.candidates.find((item) => item.recommendation === "contribute");
+    if (!candidate) return;
+    setQueueing(true);
+    setQueueMessage("");
+    setError("");
+    try {
+      const response = await fetch(`${resolveApiBaseUrl()}/api/v1/jobs/discovery`, {
+        method: "POST",
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
+          [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+        },
+        body: JSON.stringify({
+          query,
+          language: language || null,
+          limit: 8,
+          max_tasks: 1,
+          selected_issue_urls: [candidate.html_url],
+        }),
+      });
+      if (!response.ok) throw new Error(await readError(response));
+      const job = (await response.json()) as { id: string; status: string };
+      setQueueMessage(`Queued job ${job.id.slice(0, 8)}. The worker will re-check the issue before creating a task.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to queue this contribution.");
+    } finally {
+      setQueueing(false);
     }
   }
 
@@ -151,6 +185,14 @@ export default function AutonomousDiscoveryPanel({ onSaved }: { onSaved?: () => 
             <strong>{result.candidates.length} opportunities found</strong>
             <span>{result.qualified_count} contribute-ready · {result.searched_count} searched</span>
           </div>
+          {result.candidates.some((candidate) => candidate.recommendation === "contribute") && (
+            <div className={styles.queueActions}>
+              <button type="button" onClick={() => void queueTopCandidate()} disabled={queueing}>
+                {queueing ? "Queueing contribution…" : "Queue top issue for contribution"}
+              </button>
+              {queueMessage && <span role="status">{queueMessage}</span>}
+            </div>
+          )}
           {result.candidates.map((candidate) => (
             <article className={styles.candidate} key={candidate.github_id}>
               <div className={styles.candidateTop}>
