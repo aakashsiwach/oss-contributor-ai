@@ -108,9 +108,7 @@ async def _run_scheduled_discovery(
             pref.preferred_languages[0] if pref.preferred_languages else None
         )
         built = build_issue_query(queue_request.query, language=language, no_assignee=True)
-        result = await github_client.search_issues(
-            built, per_page=queue_request.limit, page=1
-        )
+        result = await github_client.search_issues(built, per_page=queue_request.limit, page=1)
         excluded = {name.casefold() for name in pref.excluded_repositories}
         filtered = [
             item
