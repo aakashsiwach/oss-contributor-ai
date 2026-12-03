@@ -66,6 +66,7 @@ export type DiscoveryDashboardProps = {
   authErrorMessage?: string | null;
   onDismissAuthError?: () => void;
   onUnauthorized?: () => void;
+  activeSection?: string;
 };
 
 export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
@@ -77,6 +78,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
     authErrorMessage,
     onDismissAuthError,
     onUnauthorized,
+    activeSection = "#discover",
   } = props;
   const apiClient = useMemo(
     () => apiClientOverride ?? createApiClient(),
@@ -1298,7 +1300,13 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
   const isCheckingInitialSaved = savedLoading && !savedHydrated && !savedError;
 
   return (
-    <section id="discover" className="discovery" aria-labelledby="discovery-title">
+    <section
+      id="discover"
+      className="discovery"
+      aria-labelledby="discovery-title"
+      data-active-section={activeSection}
+      hidden={!["#discover", "#saved", "#contexts", "#tasks", "#operations"].includes(activeSection)}
+    >
       <ToastRegion toasts={toasts} onDismiss={dismissToast} />
 
       {authErrorMessage && (
