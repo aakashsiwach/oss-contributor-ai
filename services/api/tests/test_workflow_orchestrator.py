@@ -187,8 +187,17 @@ def test_workflow_rejects_invalid_policy_and_cancels_active_stage(db_session) ->
         attempt=1,
     )
     cancel_workflow(db_session, workflow)
+    assert workflow.status == "running"
+    assert workflow.cancel_requested is True
+    assert run.status == "running"
+    complete_stage(
+        db_session,
+        workflow=workflow,
+        run=run,
+        output_data={"completed_before_cancel_boundary": True},
+    )
     assert workflow.status == "cancelled"
-    assert run.status == "cancelled"
+    assert run.status == "succeeded"
     assert get_workflow(db_session, task_id=task.id, owner_id=None) is workflow
 
 
