@@ -69,9 +69,7 @@ def create_task(
         if opportunity is None:
             raise MissingOpportunityError(f"Saved opportunity {opportunity_id} was not found.")
         if opportunity.repository_full_name != context.repository_full_name:
-            raise ValueError(
-                "Task opportunity repository must match inspected context repository."
-            )
+            raise ValueError("Task opportunity repository must match inspected context repository.")
 
     target_url = payload.github_url or (
         opportunity.github_url
