@@ -86,6 +86,19 @@ def test_agent_profile_is_user_scoped_and_tools_are_role_bounded(
         "fallback_enabled": False,
     }
 
+    unvalidated_provider = api_client.put(
+        "/api/v1/ai/agents/research",
+        headers=csrf,
+        json=payload,
+    )
+    assert unvalidated_provider.status_code == 422
+    assert "Validate this provider" in unvalidated_provider.json()["detail"]
+
+    with session_factory() as session:
+        provider_row = session.query(UserAIProvider).filter_by(user_id=alice.id).one()
+        provider_row.last_validation_status = "valid"
+        session.commit()
+
     saved = api_client.put(
         "/api/v1/ai/agents/research",
         headers=csrf,
@@ -136,6 +149,7 @@ def test_agent_profile_test_run_records_metadata_without_persisting_output(
                 selected_model="provider/base-model",
                 enabled=True,
                 key_hint="test",
+                last_validation_status="valid",
             )
         )
         profile = UserAgentProfile(
