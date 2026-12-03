@@ -343,6 +343,7 @@ async def plan_task(
             requested_provider=payload.provider if payload and owner.user_id is None else None,
             provider_override=user_router,
             agent_instructions=agent_profile.instructions if agent_profile else "",
+            max_context_tokens=agent_profile.context_budget if agent_profile else 16_000,
         )
     except PlannerConfigError as exc:
         transition_task_state(
