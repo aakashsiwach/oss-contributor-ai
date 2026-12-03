@@ -38,9 +38,7 @@ def _worker_model_http_transport(settings: Any) -> Any:
         return None
     database_url = str(getattr(settings, "database_url", "") or "")
     if not database_url.startswith("sqlite:///"):
-        raise RuntimeError(
-            "E2E model-provider mocking is restricted to SQLite test databases."
-        )
+        raise RuntimeError("E2E model-provider mocking is restricted to SQLite test databases.")
     from app.e2e_model_transport import create_e2e_model_transport
 
     return create_e2e_model_transport()

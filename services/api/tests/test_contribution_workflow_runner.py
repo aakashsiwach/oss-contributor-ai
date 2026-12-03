@@ -243,6 +243,7 @@ def _qualification() -> QualificationResponse:
         checked_at=datetime.now(UTC),
     )
 
+
 def test_worker_request_uses_mock_model_transport_only_for_sqlite_e2e(monkeypatch) -> None:
     import asyncio
     import json
@@ -292,4 +293,3 @@ def test_worker_request_uses_mock_model_transport_only_for_sqlite_e2e(monkeypatc
     )
     with pytest.raises(RuntimeError, match="restricted to SQLite"):
         runner._worker_request(production_settings, object())
-
