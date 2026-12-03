@@ -69,6 +69,7 @@ def enqueue_job(
         response.status_code = status.HTTP_200_OK
     return BackgroundJobResponse.model_validate(job)
 
+
 @router.post(
     "/discovery",
     status_code=status.HTTP_202_ACCEPTED,

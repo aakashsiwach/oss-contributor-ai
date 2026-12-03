@@ -126,6 +126,7 @@ async def test_scheduled_discovery_creates_one_task_and_workflow_then_deduplicat
         "get_ready_agent_profile",
         lambda session, user_id, role: profile,
     )
+
     async def fake_scan(client, request):
         return _scan_result()
 
@@ -169,7 +170,9 @@ async def test_scheduled_discovery_creates_one_task_and_workflow_then_deduplicat
         db_session.scalars(select(ContributionTask).where(ContributionTask.user_id == user.id))
     )
     workflows = list(
-        db_session.scalars(select(ContributionWorkflow).where(ContributionWorkflow.user_id == user.id))
+        db_session.scalars(
+            select(ContributionWorkflow).where(ContributionWorkflow.user_id == user.id)
+        )
     )
     assert len(tasks) == 1
     assert len(workflows) == 1
