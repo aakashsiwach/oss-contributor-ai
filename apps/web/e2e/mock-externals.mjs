@@ -28,6 +28,10 @@ export async function startMockExternalsServer() {
     const path = urlObj.pathname;
 
     res.setHeader("content-type", "application/json");
+    if (req.method === "GET" && path === "/__e2e__/recorded") {
+      res.end(JSON.stringify(recorded));
+      return;
+    }
 
     // Minimal GitHub OAuth flow for the browser E2E suite.
     if (req.method === "GET" && path === "/login/oauth/authorize") {
