@@ -146,6 +146,7 @@ class AgentProfileItem(BaseModel):
     max_cost_usd: float
     fallback_enabled: bool
     updated_at: datetime | None = None
+    last_test_run_status: str | None = None
 
 
 class AgentProfileList(BaseModel):
@@ -194,6 +195,8 @@ def _definition(role: str) -> dict[str, object]:
 def _profile_response(
     definition: dict[str, object],
     row: UserAgentProfile | None,
+    *,
+    last_test_run_status: str | None = None,
 ) -> AgentProfileItem:
     return AgentProfileItem(
         role=definition["role"],  # type: ignore[arg-type]
@@ -212,6 +215,7 @@ def _profile_response(
         max_cost_usd=row.max_cost_usd if row else 1.0,
         fallback_enabled=row.fallback_enabled if row else False,
         updated_at=row.updated_at if row else None,
+        last_test_run_status=last_test_run_status,
     )
 
 
@@ -226,9 +230,22 @@ def list_agent_profiles(session: DbSession, user: CurrentUser) -> AgentProfileLi
         select(UserAgentProfile).where(UserAgentProfile.user_id == user.id)
     ).all()
     by_role = {row.role: row for row in rows}
+    recent_runs = session.scalars(
+        select(UserAgentRun)
+        .where(UserAgentRun.user_id == user.id)
+        .order_by(UserAgentRun.created_at.desc())
+        .limit(20 * len(AGENT_REGISTRY))
+    ).all()
+    latest_run_by_role: dict[str, str] = {}
+    for run in recent_runs:
+        latest_run_by_role.setdefault(run.role, run.status)
     return AgentProfileList(
         items=[
-            _profile_response(definition, by_role.get(str(definition["role"])))
+            _profile_response(
+                definition,
+                by_role.get(str(definition["role"])),
+                last_test_run_status=latest_run_by_role.get(str(definition["role"])),
+            )
             for definition in AGENT_REGISTRY
         ]
     )
@@ -284,7 +301,13 @@ def save_agent_profile(
         setattr(row, field_name, value)
     session.commit()
     session.refresh(row)
-    return _profile_response(definition, row)
+    last_run_status = session.scalar(
+        select(UserAgentRun.status)
+        .where(UserAgentRun.user_id == user.id, UserAgentRun.role == role)
+        .order_by(UserAgentRun.created_at.desc())
+        .limit(1)
+    )
+    return _profile_response(definition, row, last_test_run_status=last_run_status)
 
 
 @router.delete("/{role}", status_code=status.HTTP_204_NO_CONTENT)
