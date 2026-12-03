@@ -81,7 +81,10 @@ def approve_task(
             and workflow.current_stage == "Submit PR"
             and workflow.autonomy_policy == "review_before_submit"
         ):
-            resume_workflow(session, workflow)
+            try:
+                resume_workflow(session, workflow)
+            except WorkflowConflictError:
+                pass
     except review_service.ApprovalConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except review_service.ApprovalPolicyError as exc:
