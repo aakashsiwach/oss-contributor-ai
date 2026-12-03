@@ -23,7 +23,8 @@ from app.github_oauth import (
     fetch_identity,
     new_pending_login,
 )
-from app.models import GitHubCredential, User
+from app.github_permissions import has_public_repository_write_scope
+from app.models import User
 from app.schemas import AuthConfigResponse, ErrorResponse, UserResponse
 from app.user_store import store_credentials, upsert_user
 
@@ -198,12 +199,7 @@ def me(
     session: DbSession,
 ) -> UserResponse:
     response.headers["Cache-Control"] = "no-store"
-    credential = session.get(GitHubCredential, user.id)
-    granted_scopes = {
-        scope.strip()
-        for scope in (credential.scopes if credential is not None else "").replace(",", " ").split()
-    }
-    write_authorized = bool({"public_repo", "repo"} & granted_scopes)
+    write_authorized = has_public_repository_write_scope(session, user.id)
     return UserResponse(
         id=user.id,
         github_login=user.github_login,
