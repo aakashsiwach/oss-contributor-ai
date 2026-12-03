@@ -339,9 +339,7 @@ async def execute_workflow_stage(
             "maintainer_outcome": synced.maintainer_outcome,
         }
         evidence = {
-            "last_synced_at": synced.last_synced_at.isoformat()
-            if synced.last_synced_at
-            else None
+            "last_synced_at": synced.last_synced_at.isoformat() if synced.last_synced_at else None
         }
 
     else:
