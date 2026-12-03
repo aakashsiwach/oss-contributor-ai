@@ -10,7 +10,11 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
   assert.ok(mockBase, "E2E_MOCK_URL must be configured by run-e2e.mjs");
 
   page.on("console", (msg) => {
-    if (msg.type() === "error") consoleErrors.push(msg.text());
+    if (msg.type() !== "error") return;
+    // The dashboard probes /auth/me before sign-in; that anonymous 401 is expected.
+    const isAnonymousSessionProbe =
+      msg.location().url.endsWith("/api/v1/auth/me") && msg.text().includes("401");
+    if (!isAnonymousSessionProbe) consoleErrors.push(msg.text());
   });
   page.on("pageerror", (err) => pageErrors.push(err.message));
 
@@ -225,6 +229,12 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
   await expect(page.getByText(/End-to-end workflow · completed/i)).toBeVisible();
   await expect(page.getByText(/All eight stages completed/i)).toBeVisible();
 
+  // Metrics and sandbox quota live in their own workspace section.
+  await page.getByRole("button", { name: "Manage", exact: true }).click();
+  await page.getByRole("button", { name: "Operations & Settings", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Operations & Settings", exact: true }),
+  ).toHaveAttribute("aria-current", "page");
   await page.getByRole("button", { name: "Refresh metrics & jobs" }).click();
   await expect(page.getByLabel("Sandbox provider and free-tier quota")).toBeVisible();
   await expect(page.getByText(/Isolated sandbox \(vercel\)/i)).toBeVisible();
