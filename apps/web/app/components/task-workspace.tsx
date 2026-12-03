@@ -7,6 +7,7 @@ import {
   type ContributionTask,
   TERMINAL_TASK_STATES,
   type TaskDetail,
+  type WorkflowDetail,
 } from "../lib/tasks";
 
 export type TaskWorkspaceProps = {
@@ -24,6 +25,8 @@ export type TaskWorkspaceProps = {
   deletingTaskId?: string | null;
   retryingTaskId?: string | null;
   cancellingTaskId: string | null;
+  workflow: WorkflowDetail | null;
+  workflowBusy: boolean;
   error: string;
   onSelectTask: (taskId: string) => void;
   onCreateTask: (input: {
@@ -57,6 +60,10 @@ export type TaskWorkspaceProps = {
   onDeleteTask?: (taskId: string) => void;
   onRetryTask?: (taskId: string) => void;
   onCancelTask: (taskId: string) => void;
+  onStartWorkflow: (taskId: string) => void;
+  onRefreshWorkflow: (taskId: string) => void;
+  onPauseWorkflow: (taskId: string) => void;
+  onResumeWorkflow: (taskId: string) => void;
   onRefreshTasks: () => void;
 };
 
@@ -75,6 +82,8 @@ export default function TaskWorkspace({
   deletingTaskId,
   retryingTaskId,
   cancellingTaskId,
+  workflow,
+  workflowBusy,
   error,
   onSelectTask,
   onCreateTask,
@@ -89,6 +98,10 @@ export default function TaskWorkspace({
   onDeleteTask,
   onRetryTask,
   onCancelTask,
+  onStartWorkflow,
+  onRefreshWorkflow,
+  onPauseWorkflow,
+  onResumeWorkflow,
   onRefreshTasks,
 }: TaskWorkspaceProps) {
   const [title, setTitle] = useState("");
@@ -311,7 +324,48 @@ export default function TaskWorkspace({
               </span>
             </div>
             <div className="card-actions">
-              {!isTerminal && (
+              {!workflow && activeTask.state === "created" && (
+                <button
+                  type="button"
+                  className="search-button"
+                  disabled={workflowBusy}
+                  onClick={() => onStartWorkflow(activeTask.id)}
+                >
+                  {workflowBusy ? "Starting workflow…" : "Start end-to-end contribution"}
+                </button>
+              )}
+              {workflow && (
+                <>
+                  <button
+                    type="button"
+                    className="apply-filter-button"
+                    disabled={workflowBusy}
+                    onClick={() => onRefreshWorkflow(activeTask.id)}
+                  >
+                    Refresh workflow
+                  </button>
+                  {workflow.status === "paused" ? (
+                    <button
+                      type="button"
+                      className="save-button"
+                      disabled={workflowBusy}
+                      onClick={() => onResumeWorkflow(activeTask.id)}
+                    >
+                      {workflowBusy ? "Resuming…" : "Resume workflow"}
+                    </button>
+                  ) : workflow.status === "queued" || workflow.status === "running" ? (
+                    <button
+                      type="button"
+                      className="apply-filter-button"
+                      disabled={workflowBusy}
+                      onClick={() => onPauseWorkflow(activeTask.id)}
+                    >
+                      {workflowBusy ? "Pausing…" : "Pause workflow"}
+                    </button>
+                  ) : null}
+                </>
+              )}
+              {!workflow && !isTerminal && (
                 <button
                   type="button"
                   className="save-button"
@@ -373,6 +427,37 @@ export default function TaskWorkspace({
               )}
             </div>
           </div>
+
+          {workflow && (
+            <div className="context-box" role="region" aria-label="Durable contribution workflow">
+              <h4>
+                End-to-end workflow · <strong>{workflow.status}</strong> · {workflow.current_stage}
+              </h4>
+              <p className="doc-meta">
+                Policy: <strong>{workflow.autonomy_policy === "autonomous_pr_submission"
+                  ? "Autonomous PR submission (never merge)"
+                  : "Review before PR submission"}</strong>
+                {" "}· Correlation ID <code>{workflow.correlation_id.slice(0, 12)}</code>
+                {" "}· Retries {workflow.retry_count}/{workflow.max_retries}
+              </p>
+              <ol className="workflow-stage-list">
+                {["Discover", "Understand", "Qualify", "Plan", "Develop", "Test", "Submit PR", "Track contribution"].map((stage) => {
+                  const latest = [...workflow.stage_runs].reverse().find((run) => run.stage_name === stage);
+                  const stageState = latest?.status ?? (workflow.current_stage === stage ? workflow.status : "pending");
+                  return (
+                    <li key={stage}>
+                      <strong>{stage}</strong> — {stageState}
+                      {latest?.error_detail ? <p className="hint">{latest.error_detail}</p> : null}
+                    </li>
+                  );
+                })}
+              </ol>
+              {workflow.last_error ? <p className="state-banner warning" role="status">{workflow.last_error}</p> : null}
+              {workflow.status === "completed" ? (
+                <p className="hint">All eight stages completed. The pull request remains under maintainer control and was not merged by the platform.</p>
+              ) : null}
+            </div>
+          )}
 
           {activeTask.patch_metadata && (
             <div className="context-box">
