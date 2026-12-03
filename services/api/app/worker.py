@@ -553,7 +553,7 @@ async def _run_autonomous_public_discovery(
     handoff_job_id: str | None = None
     handoff_issue_url: str | None = None
     handoff_created = False
-    if handoff_candidate is not None:
+    if handoff_candidate is not None and pref.autonomous_workflow_enabled:
         recognized_labels = ("good first issue", "help wanted", "bug")
         candidate_labels = {label.casefold() for label in handoff_candidate.labels}
         handoff_label = next(
@@ -599,6 +599,7 @@ async def _run_autonomous_public_discovery(
         "duplicate_count": duplicates,
         "skipped_count": skipped,
         "candidate_results": candidate_results,
+        "workflow_handoff_enabled": pref.autonomous_workflow_enabled,
         "handoff_queued": handoff_job_id is not None,
         "handoff_job_id": handoff_job_id,
         "handoff_issue_url": handoff_issue_url,
