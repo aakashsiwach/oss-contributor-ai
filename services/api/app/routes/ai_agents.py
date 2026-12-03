@@ -245,9 +245,7 @@ def list_agent_profiles(session: DbSession, user: CurrentUser) -> AgentProfileLi
         if profile is None:
             continue
         run_created = (
-            run.created_at
-            if run.created_at.tzinfo
-            else run.created_at.replace(tzinfo=UTC)
+            run.created_at if run.created_at.tzinfo else run.created_at.replace(tzinfo=UTC)
         )
         profile_updated = (
             profile.updated_at
@@ -343,9 +341,7 @@ def save_agent_profile(
             else last_run.created_at.replace(tzinfo=UTC)
         )
         profile_updated = (
-            row.updated_at
-            if row.updated_at.tzinfo
-            else row.updated_at.replace(tzinfo=UTC)
+            row.updated_at if row.updated_at.tzinfo else row.updated_at.replace(tzinfo=UTC)
         )
         if run_created < profile_updated:
             last_run = None
