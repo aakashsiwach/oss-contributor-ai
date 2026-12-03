@@ -25,6 +25,8 @@ test("full OSS Contributor AI end-to-end journey with live Next.js + FastAPI + m
   await expect(page.getByRole("heading", { name: "Connect your GitHub account" })).toBeVisible();
   await page.getByRole("link", { name: "Continue with GitHub" }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page.getByRole("heading", { name: "Workspace setup" })).toBeVisible();
+  await expect(page.getByText("Setup complete")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Find your next contribution" })).toBeVisible();
   await expect(page.getByText("@e2e-user")).toBeVisible();
 
