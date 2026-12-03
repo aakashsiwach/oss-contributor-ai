@@ -86,10 +86,12 @@ async function main() {
     SANDBOX_PROVIDER: "vercel",
     SANDBOX_POLL_INTERVAL_SECONDS: "0.1",
     E2E_MOCK_MODEL_PROVIDER: "true",
+    WORKER_POLL_INTERVAL_SECONDS: "0.2",
     CORS_ORIGINS: `${webBase},http://localhost:${webPort}`,
   };
 
   let apiProc = null;
+  let workerProc = null;
   let webProc = null;
   try {
     await runCommandSync(pythonBin, ["-m", "alembic", "upgrade", "head"], {
@@ -110,6 +112,12 @@ async function main() {
     );
     await waitForHttp(`${apiBase}/ready`);
 
+    workerProc = spawn(pythonBin, ["-m", "app.worker"], {
+      cwd: apiDir,
+      env: envApi,
+      stdio: "inherit",
+    });
+
     const npxBin = process.platform === "win32" ? "npx.cmd" : "npx";
     const shellOpt = process.platform === "win32";
     const nextStartArgs = ["next", "dev", "--hostname", "127.0.0.1", "--port", String(webPort)];
@@ -127,11 +135,17 @@ async function main() {
 
     await runCommandSync(npxBin, ["playwright", "test"], {
       cwd: webDir,
-      env: { ...process.env, E2E_WEB_URL: webBase, E2E_API_URL: apiBase },
+      env: {
+        ...process.env,
+        E2E_WEB_URL: webBase,
+        E2E_API_URL: apiBase,
+        E2E_MOCK_URL: mock.url,
+      },
       shell: shellOpt,
     });
   } finally {
     if (webProc) webProc.kill();
+    if (workerProc) workerProc.kill();
     if (apiProc) apiProc.kill();
     await mock.close();
     await new Promise((r) => setTimeout(r, 400));
