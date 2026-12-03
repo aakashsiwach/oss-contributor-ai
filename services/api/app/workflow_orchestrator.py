@@ -332,9 +332,15 @@ def fail_stage(
     error_detail: str,
     retryable: bool,
 ) -> None:
-    run.status = "failed"
     run.error_detail = error_detail[:2000]
     run.ended_at = datetime.now(UTC)
+    if workflow.cancel_requested:
+        run.status = "cancelled"
+        workflow.status = "cancelled"
+        workflow.ended_at = datetime.now(UTC)
+        session.commit()
+        return
+    run.status = "failed"
     workflow.last_error = error_detail[:2000]
     if retryable and run.attempt <= workflow.max_retries:
         workflow.retry_count += 1
