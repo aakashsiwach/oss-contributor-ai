@@ -139,8 +139,12 @@ the workflow waits at its review gate; with `autonomous_pr_submission`, the
 existing guarded submission gateway may create a PR after validation. The
 discovery worker itself does not create branches, commits, or PRs.
 
-The schedule toggle is opt-in and now enables both recurring discovery and this
-single-candidate workflow handoff. The user's setup-time submission policy
+Recurring discovery and workflow handoff have separate opt-ins. The existing
+schedule toggle controls discovery only. A second preference,
+`autonomous_workflow_enabled`, defaults to false and must be enabled explicitly
+before a scheduled scan may enqueue a contribution workflow. This prevents users
+who previously enabled discovery-only scheduling from unexpectedly starting
+coding workflows after an upgrade. The user's setup-time submission policy
 continues to determine whether a contribution PR can be submitted autonomously.
 No workflow or PR is automatically merged.
 
