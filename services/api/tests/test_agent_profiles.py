@@ -140,6 +140,7 @@ def test_agent_profile_test_run_records_metadata_without_persisting_output(
     session_factory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    csrf = {"X-Requested-With": "oss-contributor-ai"}
     user = _create_user(session_factory, 92004, "agent-test-run")
     with session_factory() as session:
         session.add(
