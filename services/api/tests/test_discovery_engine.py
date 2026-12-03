@@ -4,7 +4,12 @@ import pytest
 
 from app.discovery_engine import DiscoveryScanRequest, run_discovery_scan
 from app.github_client import GitHubUpstreamError
-from app.schemas import (\n    IssueItem,\n    IssueSearchResponse,\n    QualificationResponse,\n    QualificationSignal,\n)
+from app.schemas import (
+    IssueItem,
+    IssueSearchResponse,
+    QualificationResponse,
+    QualificationSignal,
+)
 
 
 class FakeGitHubClient:
