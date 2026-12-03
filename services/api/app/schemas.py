@@ -891,7 +891,6 @@ class TaskListResponse(BaseModel):
 
 
 # --- Durable contribution orchestration ---------------------------------------------
-
 class WorkflowResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
