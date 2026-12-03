@@ -186,14 +186,20 @@ def complete_stage(
     run.evidence = evidence or {}
     run.ended_at = datetime.now(UTC)
     next_index = LIFECYCLE_STAGES.index(run.stage_name) + 1
-    if next_index == len(LIFECYCLE_STAGES):
+    if workflow.cancel_requested:
+        workflow.status = "cancelled"
+        workflow.ended_at = datetime.now(UTC)
+    elif next_index == len(LIFECYCLE_STAGES):
         workflow.status = "completed"
         workflow.ended_at = datetime.now(UTC)
     else:
         workflow.current_stage = LIFECYCLE_STAGES[next_index]
-        workflow.status = "queued"
-        session.flush()
-        enqueue_current_stage(session, workflow)
+        if workflow.pause_requested:
+            workflow.status = "paused"
+        else:
+            workflow.status = "queued"
+            session.flush()
+            enqueue_current_stage(session, workflow)
     session.commit()
 
 
