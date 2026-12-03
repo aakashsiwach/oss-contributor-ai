@@ -74,7 +74,7 @@ class User(Base):
     github_login: Mapped[str] = mapped_column(String(100))
     avatar_url: Mapped[str | None] = mapped_column(String(500))
     access_status: Mapped[str] = mapped_column(
-        String(20), default="approved", server_default="pending"
+        String(20), default="pending", server_default="pending"
     )
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[datetime] = _created_at()
@@ -315,6 +315,34 @@ class TaskAuditEvent(Base):
     from_state: Mapped[str | None] = mapped_column(String(32))
     to_state: Mapped[str | None] = mapped_column(String(32))
     actor: Mapped[str] = mapped_column(String(120))
+    details: Mapped[dict] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"),
+        default=dict,
+        server_default=text("'{}'"),
+    )
+    created_at: Mapped[datetime] = _created_at()
+
+
+class UserAuditEvent(Base):
+    """Append-only audit trail for user-initiated external writes not bound to a task.
+
+    ``details`` holds metadata only (target repository, resulting ids/URLs); never
+    request bodies, tokens, or other secrets.
+    """
+
+    __tablename__ = "user_audit_events"
+    __table_args__ = (
+        Index(None, "user_id"),
+        Index(None, "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    action: Mapped[str] = mapped_column(String(64))
+    outcome: Mapped[str] = mapped_column(String(16))
+    target: Mapped[str] = mapped_column(String(300))
     details: Mapped[dict] = mapped_column(
         JSON().with_variant(JSONB(), "postgresql"),
         default=dict,

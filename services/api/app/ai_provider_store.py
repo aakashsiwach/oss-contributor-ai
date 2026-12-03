@@ -1,4 +1,5 @@
 """Per-user AI provider credential persistence. Secrets are encrypted at rest."""
+
 import uuid
 from datetime import UTC, datetime
 

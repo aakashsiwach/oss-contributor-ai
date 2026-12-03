@@ -208,8 +208,8 @@ def test_tasks_enforce_auth_csrf_and_user_isolation(
 ) -> None:
     current = api_client.app.state.settings  # type: ignore[attr-defined]
     try:
-        alice = User(github_user_id=2001, github_login="alice")
-        bob = User(github_user_id=2002, github_login="bob")
+        alice = User(github_user_id=2001, github_login="alice", access_status="approved")
+        bob = User(github_user_id=2002, github_login="bob", access_status="approved")
         db_session.add_all([alice, bob])
         db_session.flush()
         alice_tok = auth_core.create_session(db_session, alice, 3600)

@@ -64,7 +64,7 @@ def get_github_client(request: Request) -> GitHubClient:
         with session_factory() as session:
             user = resolve_session_user(session, session_token)
             if user is not None:
-                should_be_admin = user.github_login.lower() in settings.auth.admin_github_logins
+                should_be_admin = user.github_user_id in settings.auth.admin_github_user_ids
                 if user.is_admin != should_be_admin:
                     user.is_admin = should_be_admin
                     session.commit()

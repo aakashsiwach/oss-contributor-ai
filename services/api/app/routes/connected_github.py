@@ -19,7 +19,7 @@ from app import auth as auth_core
 from app.config import Settings
 from app.crypto import DecryptionError, TokenCipher
 from app.db import get_db_session
-from app.models import GitHubCredential, User
+from app.models import GitHubCredential, User, UserAuditEvent
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/github/connected", tags=["github-connector"])
@@ -434,12 +434,43 @@ def create_repository_issue(
     if not isinstance(body, str) or len(body) > 65536:
         raise HTTPException(status_code=422, detail="Issue body must be at most 65,536 characters.")
     token = _access_token(request, user, session)
-    result = _github_request(
-        request,
-        token,
-        "POST",
-        _repo_path(owner, repo) + "/issues",
-        body={"title": title.strip(), "body": body},
+    repo_path = _repo_path(owner, repo)
+    # Fail closed: the audit row is committed before the external write, so a write
+    # can never happen without a durable record. Metadata only; never the body.
+    audit = UserAuditEvent(
+        user_id=user.id,
+        action="github.issue.create",
+        outcome="requested",
+        target=repo_path[:300],
+        details={"title_length": len(title.strip()), "body_length": len(body)},
+    )
+    session.add(audit)
+    session.commit()
+    try:
+        result = _github_request(
+            request,
+            token,
+            "POST",
+            repo_path + "/issues",
+            body={"title": title.strip(), "body": body},
+        )
+    except HTTPException as exc:
+        audit.outcome = "failed"
+        audit.details = {**audit.details, "status_code": exc.status_code}
+        session.commit()
+        raise
+    audit.outcome = "succeeded"
+    audit.details = {
+        **audit.details,
+        "issue_number": result.get("number"),
+        "html_url": str(result.get("html_url") or "")[:300],
+    }
+    session.commit()
+    logger.info(
+        "audit action=github.issue.create user_id=%s target=%s issue=%s",
+        user.id,
+        repo_path,
+        result.get("number"),
     )
     return {
         "number": result.get("number"),

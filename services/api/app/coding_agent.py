@@ -160,7 +160,6 @@ class HttpSandboxCodingAgent:
 
     async def collect_result(self, run_id: str) -> AgentPatchResult:
         data = await self._client.request("GET", f"/api/v1/sandbox/agent-runs/{run_id}/result")
-        model_latency_seconds = ((route.latency_ms + 999) // 1000) if route else 0
         events = [
             AgentEvent(
                 kind=str(ev.get("kind", "log")),
@@ -259,6 +258,7 @@ class VercelSandboxCodingAgent:
 
         usage = dict(check_out.get("resource_usage") or {})
         route = getattr(self._model_provider, "last_route", None)
+        model_latency_seconds = ((route.latency_ms + 999) // 1000) if route else 0
         events = [
             AgentEvent(
                 kind="patch_verified",
@@ -337,8 +337,7 @@ def select_coding_agent(
         and not has_external_openhands
         and model_settings is not None
         and (
-            model_provider is not None
-            or model_settings.active_provider != "deterministic-evidence"
+            model_provider is not None or model_settings.active_provider != "deterministic-evidence"
         )
     ):
         return VercelSandboxCodingAgent(

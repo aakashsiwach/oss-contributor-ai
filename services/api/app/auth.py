@@ -171,8 +171,8 @@ def get_optional_user(
     user = resolve_session_user(session, request.cookies.get(SESSION_COOKIE))
     if user is None:
         return None
-    # Keep persisted admin flags aligned with the single configured owner allowlist.
-    should_be_admin = user.github_login.lower() in get_settings(request).auth.admin_github_logins
+    # Keep persisted admin flags aligned with the configured owner allowlist (by immutable id).
+    should_be_admin = user.github_user_id in get_settings(request).auth.admin_github_user_ids
     if user.is_admin != should_be_admin:
         user.is_admin = should_be_admin
         session.commit()

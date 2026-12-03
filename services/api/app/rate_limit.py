@@ -1,17 +1,25 @@
 """Sliding-window rate-limiting middleware per Threat T6.
 
 Applies separate per-minute budgets for read, write, and heavy/expensive
-endpoints, keyed by authenticated session fingerprint or client IP, returning
-HTTP 429 with ``Retry-After`` and ``X-RateLimit-*`` headers. Health probes
-(``/health``, ``/ready``) are exempt so uptime monitors never get throttled.
+endpoints, keyed by client IP, returning HTTP 429 with ``Retry-After`` and
+``X-RateLimit-*`` headers. Health probes (``/health``, ``/ready``) are exempt so
+uptime monitors never get throttled.
+
+Keying rules (security-relevant):
+- Client-controlled values never choose the bucket. The session cookie is not used
+  (an unvalidated cookie value would give every request a fresh budget), and
+  ``X-Forwarded-For`` is only read when ``trusted_proxy_hops`` > 0, taking the entry
+  appended by the outermost trusted proxy rather than the client-supplied first hop.
+- Bucket storage is bounded: idle buckets are dropped and, past
+  ``max_tracked_clients``, the least-recently-used buckets are evicted.
 """
 
 from __future__ import annotations
 
-import hashlib
+import ipaddress
 import math
 import time
-from collections import defaultdict, deque
+from collections import OrderedDict, deque
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
@@ -21,20 +29,28 @@ from app.config import RateLimitSettings
 
 _EXEMPT_PATHS = frozenset({"/health", "/ready"})
 _HEAVY_SUFFIXES = ("/plan", "/execute", "/validate", "/inspect", "/pull-request")
+_WINDOW_SECONDS = 60.0
 
 
-def _client_key(request: Request) -> str:
-    session_cookie = request.cookies.get("oss_session")
-    if session_cookie:
-        digest = hashlib.sha256(session_cookie.encode("utf-8")).hexdigest()[:16]
-        return f"sess:{digest}"
-    forwarded = request.headers.get("X-Forwarded-For", "").strip()
-    if forwarded:
-        first_hop = forwarded.split(",", 1)[0].strip()
-        if first_hop:
-            return f"ip:{first_hop}"
-    client = request.client
-    return f"ip:{client.host if client else 'unknown'}"
+def _normalize_ip(raw: str) -> str | None:
+    try:
+        return str(ipaddress.ip_address(raw.strip()))
+    except ValueError:
+        return None
+
+
+def _client_key(request: Request, trusted_proxy_hops: int = 0) -> str:
+    peer = request.client.host if request.client else "unknown"
+    if trusted_proxy_hops > 0:
+        hops = [h for h in request.headers.get("X-Forwarded-For", "").split(",") if h.strip()]
+        # Each trusted proxy appends the address it received the request from, so the
+        # Nth entry from the right was written by our outermost trusted proxy. Anything
+        # further left is client-controlled and ignored.
+        if len(hops) >= trusted_proxy_hops:
+            candidate = _normalize_ip(hops[-trusted_proxy_hops])
+            if candidate is not None:
+                return f"ip:{candidate}"
+    return f"ip:{peer}"
 
 
 def _bucket_limit(method: str, path: str, settings: RateLimitSettings) -> tuple[str, int]:
@@ -46,13 +62,32 @@ def _bucket_limit(method: str, path: str, settings: RateLimitSettings) -> tuple[
     return "read", settings.read_per_minute
 
 
+def _evict(
+    windows: OrderedDict[tuple[str, str], deque[float]], window_start: float, max_keys: int
+) -> None:
+    """Keep bucket storage bounded before inserting a new key.
+
+    Least-recently-used buckets sit at the front. Idle ones (no hits inside the
+    window) are dropped first; if the table is still full, the oldest are evicted.
+    """
+    if len(windows) < max_keys:
+        return
+    while windows:
+        _, oldest = next(iter(windows.items()))
+        if oldest and oldest[-1] > window_start:
+            break
+        windows.popitem(last=False)
+    while len(windows) >= max_keys:
+        windows.popitem(last=False)
+
+
 class RateLimitMiddleware:
     """In-memory per-instance sliding window rate limiter (60s window)."""
 
     def __init__(self, app: ASGIApp, settings: RateLimitSettings | None = None) -> None:
         self.app = app
         self.settings = settings or RateLimitSettings()
-        self._windows: dict[tuple[str, str], deque[float]] = defaultdict(deque)
+        self._windows: OrderedDict[tuple[str, str], deque[float]] = OrderedDict()
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -76,21 +111,27 @@ class RateLimitMiddleware:
         if app_state is not None:
             shared = getattr(app_state, "_rate_limit_windows", None)
             if shared is None:
-                shared = defaultdict(deque)
+                shared = OrderedDict()
                 app_state._rate_limit_windows = shared
             windows = shared
 
         bucket_name, limit = _bucket_limit(request.method, request.url.path, runtime_cfg)
-        key = (_client_key(request), bucket_name)
+        key = (_client_key(request, runtime_cfg.trusted_proxy_hops), bucket_name)
         now = time.monotonic()
-        window_start = now - 60.0
+        window_start = now - _WINDOW_SECONDS
 
-        dq = windows[key]
+        dq = windows.get(key)
+        if dq is None:
+            _evict(windows, window_start, runtime_cfg.max_tracked_clients)
+            dq = deque()
+            windows[key] = dq
+        else:
+            windows.move_to_end(key)
         while dq and dq[0] <= window_start:
             dq.popleft()
 
         if len(dq) >= limit:
-            retry_after = max(1, math.ceil(60.0 - (now - dq[0])))
+            retry_after = max(1, math.ceil(_WINDOW_SECONDS - (now - dq[0])))
             response = JSONResponse(
                 status_code=429,
                 content={"detail": "Rate limit exceeded. Try again later."},

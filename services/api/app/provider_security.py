@@ -3,6 +3,7 @@
 Application checks reject non-public DNS answers and are repeated before each call.
 A production egress firewall/proxy is still required to prevent DNS TOCTOU attacks.
 """
+
 import ipaddress
 import socket
 from urllib.parse import urlparse
@@ -18,13 +19,7 @@ def validate_ollama_base_url(raw: str | None) -> str:
     parsed = urlparse(raw)
     if parsed.scheme != "https":
         raise UnsafeProviderEndpoint("Cloud-hosted Ollama connections must use HTTPS.")
-    if (
-        not parsed.hostname
-        or parsed.username
-        or parsed.password
-        or parsed.query
-        or parsed.fragment
-    ):
+    if not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
         raise UnsafeProviderEndpoint("Ollama URL is invalid.")
     try:
         port = parsed.port or 443
@@ -52,7 +47,5 @@ def validate_ollama_base_url(raw: str | None) -> str:
                     "Ollama hostname returned an invalid address."
                 ) from exc
             if not resolved_address.is_global:
-                raise UnsafeProviderEndpoint(
-                    "Ollama hostname resolves to a prohibited IP address."
-                )
+                raise UnsafeProviderEndpoint("Ollama hostname resolves to a prohibited IP address.")
     return raw.rstrip("/")

@@ -73,6 +73,12 @@ class RateLimitSettings:
     read_per_minute: int = 180
     write_per_minute: int = 60
     heavy_per_minute: int = 20
+    # Number of reverse proxies in front of the API that append to X-Forwarded-For.
+    # 0 (default) ignores the header entirely and keys on the socket peer address, so
+    # clients cannot pick their own bucket. Render's edge proxy counts as 1.
+    trusted_proxy_hops: int = 0
+    # Upper bound on tracked client buckets; least-recently-used buckets are evicted.
+    max_tracked_clients: int = 50_000
 
 
 @dataclass(frozen=True)
@@ -90,7 +96,9 @@ class AuthSettings:
     cookie_samesite: str = "lax"
     auth_required: bool = False
     require_user_approval: bool = False
-    admin_github_logins: tuple[str, ...] = ()
+    # Numeric GitHub user ids are immutable; logins can be renamed and re-registered,
+    # so admin rights must never be keyed on a login.
+    admin_github_user_ids: frozenset[int] = frozenset()
 
     @property
     def configured(self) -> bool:
@@ -148,6 +156,16 @@ def _parse_session_ttl(raw_value: str | None) -> int:
     return min(max(parsed, MIN_SESSION_TTL_SECONDS), MAX_SESSION_TTL_SECONDS)
 
 
+def _parse_id_set(raw_value: str | None) -> frozenset[int]:
+    """Parse a comma-separated list of positive integer ids, ignoring invalid entries."""
+    ids: set[int] = set()
+    for part in (raw_value or "").split(","):
+        part = part.strip()
+        if part.isdigit() and int(part) > 0:
+            ids.add(int(part))
+    return frozenset(ids)
+
+
 def _optional(name: str) -> str | None:
     value = os.getenv(name, "").strip()
     return value or None
@@ -173,8 +191,7 @@ def load_auth_settings() -> AuthSettings:
         cookie_samesite=samesite,
         auth_required=_parse_bool(os.getenv("AUTH_REQUIRED"), False),
         require_user_approval=_parse_bool(os.getenv("REQUIRE_USER_APPROVAL"), True),
-        # This deployment has one platform administrator: the repository owner.
-        admin_github_logins=("aakashsiwach",),
+        admin_github_user_ids=_parse_id_set(os.getenv("ADMIN_GITHUB_USER_IDS")),
     )
 
 
@@ -277,6 +294,12 @@ def load_rate_limit_settings() -> RateLimitSettings:
         ),
         heavy_per_minute=_parse_int(
             os.getenv("RATE_LIMIT_HEAVY_PER_MIN"), 20, minimum=2, maximum=1000
+        ),
+        trusted_proxy_hops=_parse_int(
+            os.getenv("RATE_LIMIT_TRUSTED_PROXY_HOPS"), 0, minimum=0, maximum=5
+        ),
+        max_tracked_clients=_parse_int(
+            os.getenv("RATE_LIMIT_MAX_TRACKED_CLIENTS"), 50_000, minimum=1_000, maximum=1_000_000
         ),
     )
 

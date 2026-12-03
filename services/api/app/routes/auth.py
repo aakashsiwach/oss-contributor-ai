@@ -172,7 +172,7 @@ def github_callback(
     user = upsert_user(session, identity)
     if existing_user is None:
         user.access_status = "pending" if settings.auth.require_user_approval else "approved"
-    is_bootstrap_admin = identity.login.lower() in settings.auth.admin_github_logins
+    is_bootstrap_admin = identity.github_user_id in settings.auth.admin_github_user_ids
     if is_bootstrap_admin:
         user.is_admin = True
         user.access_status = "approved"

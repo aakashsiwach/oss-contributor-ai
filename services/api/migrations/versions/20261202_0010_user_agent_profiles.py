@@ -1,4 +1,5 @@
 """Create user-owned agent profiles and metadata-only test run history."""
+
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB
