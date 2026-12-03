@@ -53,7 +53,7 @@ The workspace now has a two-step checklist:
 1. GitHub authentication/authorization.
 2. AI provider/model and agent-profile configuration.
 
-The follow-up implementation must ensure that setup completion means more than fields being present: the provider must have a successful validation result, and the selected agent profile must have a successful test run. The authenticated workspace must remain gated until both checks pass.
+The follow-up implementation must ensure that setup completion means more than fields being present: the provider must have a successful validation result, and the selected agent profile must have a successful test run. The authenticated workspace must remain gated until both checks pass. The follow-up E2E fixture now creates only the GitHub identity, then exercises provider save/validation and agent save/test-run APIs against an explicitly enabled deterministic mock model transport before entering discovery.
 
 The product's setup requirement is not a request to create additional mandatory per-contribution human steps.
 
