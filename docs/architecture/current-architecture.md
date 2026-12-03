@@ -3,6 +3,10 @@
 **Last reviewed:** 3 December 2026  
 **Baseline:** `main` branch source inspection. This is an evidence-based architecture snapshot, not a claim that all user journeys are production-complete.
 
+## Implementation audit
+
+For a source-backed stage-by-stage map of implemented capabilities, gaps, and verification status, see [Implementation Audit](./implementation-audit.md). The audit is not a production-readiness certification.
+
 ## 1. Verified implementation baseline
 
 | Area | Current evidence | Alignment |
