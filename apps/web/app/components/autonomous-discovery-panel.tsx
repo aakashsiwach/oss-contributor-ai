@@ -37,7 +37,7 @@ async function readError(response: Response): Promise<string> {
     : "The discovery request could not be completed.";
 }
 
-export default function AutonomousDiscoveryPanel() {
+export default function AutonomousDiscoveryPanel({ onSaved }: { onSaved?: () => void }) {
   const [query, setQuery] = useState("good first issue");
   const [language, setLanguage] = useState("");
   const [result, setResult] = useState<ScanResult | null>(null);
@@ -98,6 +98,7 @@ export default function AutonomousDiscoveryPanel() {
       });
       if (!response.ok && response.status !== 409) throw new Error(await readError(response));
       setSavedIds((current) => new Set(current).add(candidate.github_id));
+      onSaved?.();
     } catch (err) {
       setSaveError((current) => ({
         ...current,

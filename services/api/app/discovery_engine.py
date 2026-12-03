@@ -3,13 +3,14 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
 from typing import Literal
+from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.github_client import GitHubAPIError, GitHubClient
+from app.github_client import GitHubAPIError, GitHubClient, GitHubRateLimitError
 from app.qualifier import qualify_github_target
-from app.schemas import QualificationResponse
-from app.search_filters import build_issue_query
+from app.schemas import QualificationResponse, parse_opportunity_url
+from app.search_filters import LANGUAGE_PATTERN, build_issue_query
 
 
 class DiscoveryScanRequest(BaseModel):
@@ -18,9 +19,18 @@ class DiscoveryScanRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     query: str = Field(default="good first issue", min_length=2, max_length=120)
-    language: str | None = Field(default=None, min_length=1, max_length=40)
+    language: str | None = Field(
+        default=None, min_length=1, max_length=40, pattern=LANGUAGE_PATTERN
+    )
     limit: int = Field(default=8, ge=1, le=10)
     updated_within_days: int = Field(default=180, ge=1, le=365)
+
+    @field_validator("query")
+    @classmethod
+    def validate_query(cls, value: str) -> str:
+        if len(value.strip()) < 2 or any(ord(char) < 32 or ord(char) == 127 for char in value):
+            raise ValueError("Query must contain at least two visible characters and no control characters.")
+        return value.strip()
 
 
 class DiscoveryCandidate(BaseModel):
@@ -45,6 +55,20 @@ class DiscoveryScanResponse(BaseModel):
     qualified_count: int
     candidates: list[DiscoveryCandidate]
     checked_at: datetime
+
+
+def _issue_target(repository_url: str, issue_number: int) -> tuple[str, str]:
+    parsed_url = urlsplit(repository_url)
+    if parsed_url.scheme != "https" or parsed_url.netloc != "api.github.com":
+        raise ValueError("Unexpected GitHub repository URL.")
+    parts = parsed_url.path.strip("/").split("/")
+    if len(parts) != 3 or parts[0] != "repos":
+        raise ValueError("Unexpected GitHub repository URL.")
+    repository_full_name = f"{parts[1]}/{parts[2]}"
+    parse_opportunity_url("repository", f"https://github.com/{repository_full_name}")
+    issue_url = f"https://github.com/{repository_full_name}/issues/{issue_number}"
+    parse_opportunity_url("issue", issue_url)
+    return repository_full_name, issue_url
 
 
 def _candidate_score(
@@ -100,10 +124,12 @@ async def run_discovery_scan(
     semaphore = asyncio.Semaphore(3)
 
     async def qualify(issue):
-        repository_full_name = issue.repository_url.rsplit("/repos/", 1)[-1]
-        issue_url = f"https://github.com/{repository_full_name}/issues/{issue.number}"
+        repository_full_name = "Unknown repository"
         async with semaphore:
             try:
+                repository_full_name, issue_url = _issue_target(
+                    issue.repository_url, issue.number
+                )
                 result = await qualify_github_target(issue_url, client, now=checked_at)
                 score, recommendation, reasons = _candidate_score(issue, result)
                 return DiscoveryCandidate(
@@ -120,6 +146,8 @@ async def run_discovery_scan(
                     recommendation=recommendation,
                     reasons=reasons,
                 )
+            except GitHubRateLimitError:
+                raise
             except (GitHubAPIError, ValueError):
                 return DiscoveryCandidate(
                     github_id=issue.id,
