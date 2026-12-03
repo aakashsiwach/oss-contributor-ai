@@ -215,6 +215,10 @@ def test_agent_profile_test_run_records_metadata_without_persisting_output(
     assert research_profile["last_test_run_at"] is not None
     with session_factory() as session:
         assert get_ready_agent_profile(session, user_id=user.id, role="research") is not None
+        provider_row = session.query(UserAIProvider).filter_by(user_id=user.id).one()
+        provider_row.last_validated_at = datetime.now(UTC)
+        session.commit()
+        assert get_ready_agent_profile(session, user_id=user.id, role="research") is None
 
     updated_profile = api_client.put(
         "/api/v1/ai/agents/research",
