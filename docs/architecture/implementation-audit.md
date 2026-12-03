@@ -12,7 +12,7 @@ The largest missing pieces are:
 
 1. A durable Contribution Orchestrator that owns the full eight-stage workflow, stage runs, checkpoints, retries, cancellation, policy checks, and safe resume.
 2. A setup-time autonomy policy wired through provider configuration, task state transitions, the GitHub write gateway, and audit records. ADR-0009 remains proposed.
-3. End-to-end use of the configured agent profiles in the actual contribution workflow. Profiles can be saved and test-run, but the current task routes independently build model routes and do not consume the role profile instructions/tool policy.
+3. Full multi-agent orchestration of specialist profiles. The production default now uses the tested Coding profile as one single agent; specialist profiles remain configuration/test-run only until the multi-agent orchestrator is implemented.
 4. Verified idempotency/recovery for partial GitHub write failures, not only duplicate-request serialization.
 5. A full integration/E2E run against configured GitHub OAuth, provider credentials, sandbox service, database, and deployed worker.
 
@@ -26,7 +26,7 @@ Do not mark the product complete based on route registration or component render
 | Understand | `routes/contexts.py`, `repo_inspector.py`, `context_store.py` | GitHub API-based pinned-commit inspection and context bundles exist. Verify bounded coverage, provenance, and failure behavior on real repositories. |
 | Qualify | `qualifier.py`, called from task planning in `routes/tasks.py` | Issue status/ownership/duplicate qualification exists. It is not yet an independently persisted orchestrator stage with a resumable stage-run record. |
 | Plan | `routes/tasks.py::plan_task`, `task_planner.py` | Structured bounded planning and budget accounting exist. The route performs the work synchronously; no durable stage checkpoint is created. |
-| Develop | `routes/tasks.py::execute_task`, `coding_agent.py`, sandbox provider/client modules | Coding-agent adapter and isolated sandbox execution exist. The route waits for result collection synchronously. Actual task execution does not yet consume the saved role-specific agent profile configuration. |
+| Develop | `routes/tasks.py::execute_task`, `coding_agent.py`, sandbox provider/client modules | Coding-agent adapter and isolated sandbox execution exist. The route waits for result collection synchronously. The active single-agent path now consumes the tested Coding profile for provider/model selection, fallback policy, instructions, tool ceilings, output-token/time/cost limits, and bounded planner context. Specialist profiles are not yet orchestrated as separate agents. |
 | Test | `validation_engine.py`, `sandbox_manager.py`, sandbox runner/provider | Patch scope/secret checks and isolated validation exist. Independent review and complete evidence propagation still need end-to-end verification. |
 | Submit PR | `github_pr_service.py`, `routes/contributions.py` | Single audited GitHub write gateway creates draft PRs. It still requires explicit per-task approval and does not yet implement ADR-0009 setup-time autonomous submission. Never auto-merge under the current product spec. |
 | Track contribution | `github_pr_service.py::sync_pull_request_status`, `worker.py::_run_pr_status_sync`, contribution routes and metrics | PR/CI/maintainer state synchronization exists. Review-comment ingestion and a complete autonomous follow-up loop are not yet demonstrated. |
