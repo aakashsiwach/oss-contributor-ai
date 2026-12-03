@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, timedelta
 
 from app.job_queue import claim_next_job
-from app.models import BackgroundJob, ContributionTask, WorkflowStageRun
+from app.models import BackgroundJob, ContributionTask
 from app.workflow_orchestrator import (
     LIFECYCLE_STAGES,
     begin_stage,
