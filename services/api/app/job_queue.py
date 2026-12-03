@@ -92,6 +92,35 @@ def claim_next_job(
 ) -> BackgroundJob | None:
     """Claim one eligible queued job (uses SKIP LOCKED when running on PostgreSQL)."""
     now = datetime.now(UTC)
+    # Recover jobs whose worker lease expired. Stage handlers reconcile persisted
+    # side effects before retrying the same idempotency key.
+    expired_jobs = list(
+        session.scalars(
+            select(BackgroundJob)
+            .where(
+                BackgroundJob.status == "running",
+                BackgroundJob.leased_until.is_not(None),
+                BackgroundJob.leased_until <= now,
+            )
+            .with_for_update(skip_locked=True)
+        )
+    )
+    for expired in expired_jobs:
+        expired.worker_id = None
+        expired.leased_until = None
+        if expired.cancel_requested:
+            expired.status = "cancelled"
+            expired.completed_at = now
+        elif expired.attempts >= expired.max_attempts:
+            expired.status = "dead_letter"
+            expired.completed_at = now
+            expired.error_detail = "Worker lease expired after the maximum number of attempts."
+        else:
+            expired.status = "queued"
+            expired.run_after = now
+    if expired_jobs:
+        session.flush()
+
     filters = [
         BackgroundJob.status == "queued",
         BackgroundJob.cancel_requested.is_(False),
@@ -110,6 +139,8 @@ def claim_next_job(
 
     job = session.scalars(stmt).first()
     if job is None:
+        if expired_jobs:
+            session.commit()
         return None
 
     job.status = "running"
