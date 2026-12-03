@@ -317,9 +317,7 @@ async def plan_task(
             user_router = FallbackModelProvider(
                 targets,
                 max_attempts=(
-                    len(targets)
-                    if agent_profile and agent_profile.fallback_enabled
-                    else 1
+                    len(targets) if agent_profile and agent_profile.fallback_enabled else 1
                 ),
                 max_total_seconds=min(
                     90.0,
@@ -502,9 +500,7 @@ async def execute_task(
 
     agent_profile: UserAgentProfile | None = None
     if owner.user_id is not None:
-        agent_profile = get_ready_agent_profile(
-            session, user_id=owner.user_id, role="coding"
-        )
+        agent_profile = get_ready_agent_profile(session, user_id=owner.user_id, role="coding")
         if agent_profile is None:
             raise HTTPException(
                 status_code=409,
