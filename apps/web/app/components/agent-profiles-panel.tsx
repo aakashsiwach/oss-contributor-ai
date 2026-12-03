@@ -8,6 +8,7 @@ type ProviderStatus = {
   configured: boolean;
   enabled: boolean;
   selected_model: string;
+  last_validation_status: string;
 };
 type AgentProfile = {
   role: string;
@@ -210,7 +211,7 @@ export default function AgentProfilesPanel({
     }
   }
 
-  const readyProviders = providers.filter(item => item.enabled && item.configured);
+  const readyProviders = providers.filter(item => item.enabled && item.configured && item.last_validation_status === "valid");
 
   return (
     <section className="discovery" aria-labelledby="agent-profiles-title">
