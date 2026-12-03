@@ -1,9 +1,10 @@
+from datetime import UTC, datetime
 from typing import ClassVar
 
 import pytest
 from cryptography.fernet import Fernet
 
-from app.agent_profile_store import UserAgentProfile, UserAgentRun
+from app.agent_profile_store import UserAgentProfile, UserAgentRun, get_ready_agent_profile
 from app.ai_provider_store import UserAIProvider
 from app.auth import require_user
 from app.crypto import TokenCipher
@@ -150,6 +151,7 @@ def test_agent_profile_test_run_records_metadata_without_persisting_output(
                 enabled=True,
                 key_hint="test",
                 last_validation_status="valid",
+                last_validated_at=datetime.now(UTC),
             )
         )
         profile = UserAgentProfile(
@@ -210,6 +212,10 @@ def test_agent_profile_test_run_records_metadata_without_persisting_output(
     research_profile = next(item for item in profiles if item["role"] == "research")
     assert research_profile["last_test_run_status"] == "completed"
     assert research_profile["last_test_run_at"] is not None
+    with session_factory() as session:
+        assert get_ready_agent_profile(
+            session, user_id=user.id, role="research"
+        ) is not None
 
     updated_profile = api_client.put(
         "/api/v1/ai/agents/research",
@@ -231,6 +237,9 @@ def test_agent_profile_test_run_records_metadata_without_persisting_output(
     assert updated_profile.json()["last_test_run_status"] is None
 
     with session_factory() as session:
+        assert get_ready_agent_profile(
+            session, user_id=user.id, role="research"
+        ) is None
         runs = session.query(UserAgentRun).filter_by(user_id=user.id, role="research").all()
         assert len(runs) == 1
         assert runs[0].status == "completed"
