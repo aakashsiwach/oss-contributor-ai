@@ -1,3 +1,4 @@
+import asyncio
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
@@ -107,8 +108,7 @@ def test_discovery_queue_endpoint_requires_ready_user_agent(
         assert len(jobs) == 1
 
 
-@pytest.mark.asyncio
-async def test_scheduled_discovery_creates_one_task_and_workflow_then_deduplicates(
+def test_scheduled_discovery_creates_one_task_and_workflow_then_deduplicates(
     db_session, monkeypatch
 ):
     user = User(github_user_id=887767, github_login="worker-handoff")
@@ -161,7 +161,9 @@ async def test_scheduled_discovery_creates_one_task_and_workflow_then_deduplicat
     )
     client = _DiscoveryGitHub()
 
-    first = await worker._run_scheduled_discovery(db_session, job, github_client=client)
+    first = asyncio.run(
+        worker._run_scheduled_discovery(db_session, job, github_client=client)
+    )
     assert first["created_task_count"] == 1
     assert first["auto_merge"] is False
     assert len(first["created_workflows"]) == 1
@@ -179,7 +181,9 @@ async def test_scheduled_discovery_creates_one_task_and_workflow_then_deduplicat
     assert workflows[0].status == "queued"
     assert workflows[0].autonomy_policy == "review_before_submit"
 
-    second = await worker._run_scheduled_discovery(db_session, job, github_client=client)
+    second = asyncio.run(
+        worker._run_scheduled_discovery(db_session, job, github_client=client)
+    )
     assert second["created_task_count"] == 0
     assert second["skipped"][0]["reason"] == "already_has_workflow"
 
