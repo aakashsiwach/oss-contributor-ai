@@ -354,6 +354,49 @@ _SYSTEM_PROMPT = (
 )
 
 
+def _bound_prompt_context(
+    payload: dict[str, Any],
+    *,
+    max_context_tokens: int,
+) -> dict[str, Any]:
+    """Trim repository maps and docs to a conservative four-characters-per-token budget."""
+    max_chars = max_context_tokens * 4
+
+    def size() -> int:
+        return len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
+
+    if size() <= max_chars:
+        return payload
+
+    issue_data = payload["untrusted_issue_data"]
+    docs = issue_data.get("project_docs", [])
+    per_doc_chars = max(128, max_chars // max(1, len(docs) * 10))
+    for document in docs:
+        document["excerpt"] = document.get("excerpt", "")[:per_doc_chars]
+
+    repo_map = payload["repo_map"]
+    directory_limit = max(1, min(len(repo_map.get("directories", [])), max_context_tokens // 512))
+    repo_map["directories"] = repo_map.get("directories", [])[:directory_limit]
+    for directory in repo_map["directories"]:
+        directory["sample_files"] = directory.get("sample_files", [])[:3]
+    entry_limit = max(3, min(20, max_context_tokens // 512))
+    repo_map["entrypoints"] = repo_map.get("entrypoints", [])[:entry_limit]
+    repo_map["manifests"] = repo_map.get("manifests", [])[:entry_limit]
+
+    if size() > max_chars:
+        issue_data["project_docs"] = []
+        repo_map["directories"] = []
+        repo_map["entrypoints"] = repo_map.get("entrypoints", [])[:5]
+        repo_map["manifests"] = repo_map.get("manifests", [])[:5]
+        issue_data["description"] = issue_data.get("description", "")[:1000]
+
+    if size() > max_chars:
+        raise PlannerConfigError(
+            "The configured agent context budget is too small for the minimum repository and issue context."
+        )
+    return payload
+
+
 async def generate_bounded_task_plan(
     *,
     title: str,
@@ -366,6 +409,7 @@ async def generate_bounded_task_plan(
     requested_provider: str | None = None,
     provider_override: ModelProvider | None = None,
     agent_instructions: str = "",
+    max_context_tokens: int = 16_000,
 ) -> StructuredTaskPlan:
     """Build and validate a bounded task plan using the configured provider or evidence fallback."""
     provider = provider_override or select_model_provider(model_settings, requested_provider)
@@ -389,6 +433,7 @@ async def generate_bounded_task_plan(
         "allowed_paths": allowed_paths,
         "budget": budget.model_dump(mode="json"),
         "untrusted_agent_instructions": agent_instructions[:4000],
+        "context_budget_tokens": max_context_tokens,
         "untrusted_issue_data": {
             "title": title,
             "description": description[:2000],
@@ -398,6 +443,9 @@ async def generate_bounded_task_plan(
             ],
         },
     }
+    prompt_payload = _bound_prompt_context(
+        prompt_payload, max_context_tokens=max_context_tokens
+    )
     raw_plan = await provider.generate_plan_json(
         system_prompt=_SYSTEM_PROMPT,
         user_payload=prompt_payload,
