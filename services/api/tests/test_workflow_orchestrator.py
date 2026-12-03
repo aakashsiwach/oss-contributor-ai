@@ -14,6 +14,7 @@ from app.workflow_orchestrator import (
     list_stage_runs,
     pause_workflow,
     resume_workflow,
+    retry_workflow,
     start_workflow,
 )
 
@@ -223,3 +224,40 @@ def test_expired_worker_lease_is_reclaimed(db_session) -> None:  # type: ignore[
     assert claimed.worker_id == "replacement-worker"
     assert claimed.attempts == 2
     assert claimed.leased_until is not None
+
+
+
+def test_failed_workflow_can_be_explicitly_retried(db_session) -> None:  # type: ignore[no-untyped-def]
+    task = _task(db_session)
+    workflow, _ = start_workflow(
+        db_session,
+        task=task,
+        owner_id=None,
+        autonomy_policy="autonomous_pr_submission",
+    )
+    initial_job = db_session.query(BackgroundJob).one()
+    initial_job.status = "succeeded"
+    db_session.commit()
+    run = begin_stage(
+        db_session,
+        workflow=workflow,
+        stage="Discover",
+        attempt=1,
+    )
+    fail_stage(
+        db_session,
+        workflow=workflow,
+        run=run,
+        error_detail="Repository temporarily unavailable",
+        retryable=False,
+    )
+    assert workflow.status == "failed"
+
+    retry_workflow(db_session, workflow)
+
+    assert workflow.status == "queued"
+    assert workflow.retry_count == 0
+    jobs = list(db_session.query(BackgroundJob).all())
+    assert len(jobs) == 2
+    assert jobs[1].status == "queued"
+    assert jobs[1].payload["attempt"] == 2
