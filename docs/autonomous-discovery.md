@@ -117,10 +117,29 @@ multiple worker processes from enqueueing the same scheduled run. The worker mus
 be online for scheduled dispatch and execution; queued jobs remain durable while
 it is offline.
 
-**Scope of this milestone:** discovery and persistence only. It does not create
-contribution tasks, workflows, branches, commits, or pull requests. The existing
-manual contribution handoff remains separate until the next milestone.
+**Automatic workflow handoff:** after a scheduled scan saves its ranked
+candidates, the worker selects at most one highest-scoring candidate whose
+recommendation is `contribute`. It enqueues a separate durable
+`scheduled_discovery` job with an exact issue URL, repository scope, and one of
+the supported contributor-friendly labels. The follow-up job re-runs issue
+qualification, verifies the issue is still open and unassigned, checks repository
+exclusions and duplicate tasks, inspects the repository at a pinned commit, and
+starts the existing eight-stage workflow. If no candidate passes qualification,
+no handoff job is created.
+
+The handoff is idempotent per user and GitHub issue ID. Existing task/workflow
+reconciliation, daily task quotas, bounded execution budgets, and the configured
+Coding-agent autonomy policy remain authoritative. With `review_before_submit`,
+the workflow waits at its review gate; with `autonomous_pr_submission`, the
+existing guarded submission gateway may create a PR after validation. The
+discovery worker itself does not create branches, commits, or PRs.
+
+The schedule toggle is opt-in and now enables both recurring discovery and this
+single-candidate workflow handoff. The user's setup-time submission policy
+continues to determine whether a contribution PR can be submitted autonomously.
+No workflow or PR is automatically merged.
 
 The scan is bounded to at most six repository search queries, five repositories,
-and three issue candidates per repository. GitHub rate limits are respected through
-the existing per-user OAuth client and retry/backoff behavior.
+and three issue candidates per repository. At most one workflow handoff is
+queued per scan. GitHub rate limits are respected through the existing per-user
+OAuth client and retry/backoff behavior.
