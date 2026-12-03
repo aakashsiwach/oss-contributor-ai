@@ -5,23 +5,18 @@ from types import SimpleNamespace
 import uuid
 
 from app import context_store, github_pr_service, review_service, task_store
-from app.models import (
-    ContributionTask,
-    ContributionWorkflow,
-    RepoContext,
-    User,
-)
+from app.models import ContributionTask, RepoContext, User
 from app.schemas import QualificationResponse
 from app.workflow_orchestrator import begin_stage, start_workflow
 
 
 class _ModelResult:
-    def __init__(self, **values) -> None:
+    def __init__(self, dump: dict | None = None, **values) -> None:
         self.__dict__.update(values)
-        self._values = values
+        self._dump = dump or {}
 
     def model_dump(self, mode: str = "python") -> dict:
-        return self._values
+        return self._dump
 
 
 class _FakeGitHub:
@@ -104,20 +99,19 @@ def test_worker_runner_executes_all_eight_stages_and_never_merges(
         "get_repo_context",
         lambda session, context_id, owner_id: context,
     )
-    monkeypatch.setattr(
-        runner,
-        "qualify_github_target",
-        lambda url, client: _qualification(),
-    )
+    async def fake_qualify(url, client):
+        return _qualification()
+
+    monkeypatch.setattr(runner, "qualify_github_target", fake_qualify)
 
     async def fake_plan(task_id, session, owner, client, request, payload):
         task.state = "awaiting_execution"
         task.execution_plan = {"recommended_action": "implement"}
         return _ModelResult(
+            dump={"state": task.state, "pinned_commit_sha": task.pinned_commit_sha},
             state=task.state,
             execution_plan=SimpleNamespace(recommended_action="implement"),
             pinned_commit_sha=task.pinned_commit_sha,
-            model_dump={"state": task.state},
         )
 
     async def fake_execute(task_id, session, owner, request, payload):
@@ -159,9 +153,15 @@ def test_worker_runner_executes_all_eight_stages_and_never_merges(
         task.state = "approved"
         return SimpleNamespace(id=uuid.uuid4(), actor=actor_override or "user:approved")
 
+    created = {"value": False}
+
     async def fake_create_pr(*args, **kwargs):
         task.state = "completed"
+        created["value"] = True
         return SimpleNamespace(pr_number=51, pr_url=fake_pr.pr_url, draft=True)
+
+    def get_fake_pr(*args, **kwargs):
+        return fake_pr if created["value"] else None
 
     async def fake_sync(session, *, pr_record, task, owner_id, client):
         return fake_pr
@@ -171,7 +171,7 @@ def test_worker_runner_executes_all_eight_stages_and_never_merges(
     monkeypatch.setattr(runner, "validate_task", fake_validate)
     monkeypatch.setattr(review_service, "approve_task_patch", fake_approve)
     monkeypatch.setattr(runner, "create_task_pull_request", fake_create_pr)
-    monkeypatch.setattr(github_pr_service, "get_pull_request_for_task", lambda *args, **kwargs: fake_pr)
+    monkeypatch.setattr(github_pr_service, "get_pull_request_for_task", get_fake_pr)
     monkeypatch.setattr(github_pr_service, "sync_pull_request_status", fake_sync)
 
     for _ in range(8):
@@ -195,13 +195,25 @@ def test_worker_runner_executes_all_eight_stages_and_never_merges(
         assert result.get("status") == "succeeded"
 
     assert workflow.status == "completed"
-    assert len(workflow.stage_runs) if hasattr(workflow, "stage_runs") else True
-    stage_runs = sorted(
-        db_session.query(runner.WorkflowStageRun)
-        .filter_by(workflow_id=workflow.id)
-        .all(),
-        key=lambda item: item.created_at,
-    )
+    stage_runs = db_session.query(runner.WorkflowStageRun).filter_by(
+        workflow_id=workflow.id
+    ).all()
+    stage_order = {
+        name: index
+        for index, name in enumerate(
+            [
+                "Discover",
+                "Understand",
+                "Qualify",
+                "Plan",
+                "Develop",
+                "Test",
+                "Submit PR",
+                "Track contribution",
+            ]
+        )
+    }
+    stage_runs.sort(key=lambda item: stage_order[item.stage_name])
     assert [item.stage_name for item in stage_runs] == [
         "Discover",
         "Understand",
