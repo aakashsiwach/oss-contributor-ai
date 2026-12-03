@@ -36,7 +36,7 @@ from app.discovery_engine import (
 )
 from app.discovery_scheduler import enqueue_due_discovery_jobs
 from app.github_client import GitHubAPIError, GitHubClient, GitHubRateLimitError
-from app.job_queue import claim_next_job, mark_job_failed, mark_job_succeeded
+from app.job_queue import claim_next_job, enqueue_job, mark_job_failed, mark_job_succeeded
 from app.models import (
     BackgroundJob,
     ContributionPullRequest,
@@ -154,6 +154,8 @@ async def _run_scheduled_discovery(
         DiscoveryScanRequest(
             query=queue_request.query,
             language=language,
+            repository=queue_request.repository,
+            label=queue_request.label,
             limit=queue_request.limit,
             updated_within_days=180,
         ),
@@ -540,6 +542,50 @@ async def _run_autonomous_public_discovery(
         except ValueError:
             skipped += 1
 
+    # Hand off only the single highest-scoring candidate that passed every
+    # qualification gate. The second durable job re-fetches and re-qualifies the
+    # issue before creating a task or starting the contribution workflow.
+    handoff_candidate = max(
+        (candidate for candidate in scan.candidates if candidate.recommendation == "contribute"),
+        key=lambda candidate: (candidate.score, candidate.updated_at or ""),
+        default=None,
+    )
+    handoff_job_id: str | None = None
+    handoff_issue_url: str | None = None
+    handoff_created = False
+    if handoff_candidate is not None:
+        recognized_labels = {"good first issue", "help wanted", "bug"}
+        handoff_label = next(
+            (label for label in handoff_candidate.labels if label.casefold() in recognized_labels),
+            None,
+        )
+        # The source scan only includes these labels. Fail closed if that contract
+        # changes instead of broadening the follow-up GitHub query unexpectedly.
+        if handoff_label is not None:
+            idempotency_key = (
+                f"autonomous-handoff:{job.user_id}:{handoff_candidate.github_id}"
+            )
+            handoff_job, handoff_created = enqueue_job(
+                session,
+                owner_id=job.user_id,
+                job_type="scheduled_discovery",
+                payload={
+                    "query": "is:issue",
+                    "language": language_by_repository.get(
+                        handoff_candidate.repository_full_name.casefold()
+                    ),
+                    "repository": handoff_candidate.repository_full_name,
+                    "label": handoff_label,
+                    "limit": 10,
+                    "max_tasks": 1,
+                    "selected_issue_urls": [handoff_candidate.html_url],
+                },
+                idempotency_key=idempotency_key,
+                max_attempts=3,
+            )
+            handoff_job_id = str(handoff_job.id)
+            handoff_issue_url = handoff_candidate.html_url
+
     return {
         "status": "completed",
         "checked_at": scan.checked_at.isoformat(),
@@ -552,6 +598,10 @@ async def _run_autonomous_public_discovery(
         "duplicate_count": duplicates,
         "skipped_count": skipped,
         "candidate_results": candidate_results,
+        "handoff_queued": handoff_job_id is not None,
+        "handoff_job_id": handoff_job_id,
+        "handoff_issue_url": handoff_issue_url,
+        "handoff_created": handoff_created,
         "created_task_count": 0,
         "created_workflow_count": 0,
         "created_branch_count": 0,
