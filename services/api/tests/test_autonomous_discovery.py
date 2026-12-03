@@ -164,6 +164,7 @@ def test_schedule_cron_is_valid_and_rate_limited():
     with pytest.raises(ValueError):
         UserPreferenceUpdate(schedule_cron="*/30 * * * *")
 
+
 def test_discovery_handoff_request_is_scoped_to_repository_and_supported_label():
     request = DiscoveryQueueRequest(
         query="is:issue",
