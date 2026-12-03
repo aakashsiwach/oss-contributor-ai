@@ -211,6 +211,8 @@ A lifecycle stage is complete only when its acceptance criteria, tests, security
 
 The product is complete only when a production-like run can execute all eight stages from a connected GitHub account and configured agent system, with evidence persisted and the contribution accurately tracked through its outcome.
 
+The final end-to-end acceptance proof must include **5–10 genuine, independently reviewable upstream contribution PRs** created by the platform after implementation and automated verification are complete. Each must address a valid upstream issue or justified defect, contain a focused non-empty change, pass the configured validation policy, and retain complete stage evidence. This is a bounded acceptance exercise—not a PR-volume quota. Never lower quality gates or create duplicate/empty PRs to reach the count. The platform must never auto-merge any of these PRs.
+
 Do not describe mock screens, registered routes, placeholder adapters, or a successful agent response as a complete working feature.
 
 ## 10. Required implementation sequence
