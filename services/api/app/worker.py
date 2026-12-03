@@ -10,6 +10,7 @@ from typing import Any
 
 import httpx
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import (
@@ -36,7 +37,7 @@ from app.discovery_engine import (
 )
 from app.discovery_scheduler import enqueue_due_discovery_jobs
 from app.github_client import GitHubAPIError, GitHubClient, GitHubRateLimitError
-from app.job_queue import claim_next_job, mark_job_failed, mark_job_succeeded
+from app.job_queue import claim_next_job, enqueue_job, mark_job_failed, mark_job_succeeded
 from app.models import (
     BackgroundJob,
     ContributionPullRequest,
@@ -154,6 +155,8 @@ async def _run_scheduled_discovery(
         DiscoveryScanRequest(
             query=queue_request.query,
             language=language,
+            repository=queue_request.repository,
+            label=queue_request.label,
             limit=queue_request.limit,
             updated_within_days=180,
         ),
@@ -455,7 +458,7 @@ async def _run_autonomous_public_discovery(
     *,
     github_client: GitHubClient,
 ) -> dict[str, Any]:
-    """Search public repositories/issues and persist candidates without starting tasks."""
+    """Persist ranked public opportunities and queue one safe workflow handoff."""
     if job.user_id is None:
         raise ValueError("Autonomous public discovery jobs must belong to a signed-in user.")
 
@@ -540,6 +543,62 @@ async def _run_autonomous_public_discovery(
         except ValueError:
             skipped += 1
 
+    # Hand off only the single highest-scoring candidate that passed every
+    # qualification gate. The second durable job re-fetches and re-qualifies the
+    # issue before creating a task or starting the contribution workflow.
+    handoff_candidate = max(
+        (candidate for candidate in scan.candidates if candidate.recommendation == "contribute"),
+        key=lambda candidate: (candidate.score, candidate.updated_at or ""),
+        default=None,
+    )
+    handoff_job_id: str | None = None
+    handoff_issue_url: str | None = None
+    handoff_created = False
+    if handoff_candidate is not None and pref.autonomous_workflow_enabled:
+        recognized_labels = ("good first issue", "help wanted", "bug")
+        candidate_labels = {label.casefold() for label in handoff_candidate.labels}
+        handoff_label = next(
+            (label for label in recognized_labels if label in candidate_labels),
+            None,
+        )
+        # The source scan only includes these labels. Fail closed if that contract
+        # changes instead of broadening the follow-up GitHub query unexpectedly.
+        if handoff_label is not None:
+            idempotency_key = f"autonomous-handoff:{job.user_id}:{handoff_candidate.github_id}"
+            try:
+                handoff_job, handoff_created = enqueue_job(
+                    session,
+                    owner_id=job.user_id,
+                    job_type="scheduled_discovery",
+                    payload={
+                        "query": "is:issue",
+                        "language": language_by_repository.get(
+                            handoff_candidate.repository_full_name.casefold()
+                        ),
+                        "repository": handoff_candidate.repository_full_name,
+                        "label": handoff_label,
+                        "limit": 10,
+                        "max_tasks": 1,
+                        "selected_issue_urls": [handoff_candidate.html_url],
+                    },
+                    idempotency_key=idempotency_key,
+                    max_attempts=3,
+                )
+            except IntegrityError:
+                # Concurrent scans may race on the per-user/issue idempotency key.
+                session.rollback()
+                handoff_job = session.scalars(
+                    select(BackgroundJob).where(
+                        BackgroundJob.idempotency_key == idempotency_key,
+                        owned_by(BackgroundJob, job.user_id),
+                    )
+                ).one_or_none()
+                if handoff_job is None:
+                    raise
+                handoff_created = False
+            handoff_job_id = str(handoff_job.id)
+            handoff_issue_url = handoff_candidate.html_url
+
     return {
         "status": "completed",
         "checked_at": scan.checked_at.isoformat(),
@@ -552,6 +611,12 @@ async def _run_autonomous_public_discovery(
         "duplicate_count": duplicates,
         "skipped_count": skipped,
         "candidate_results": candidate_results,
+        "workflow_handoff_enabled": pref.autonomous_workflow_enabled,
+        "handoff_queued": handoff_job_id is not None,
+        "handoff_job_id": handoff_job_id,
+        "handoff_issue_url": handoff_issue_url,
+        "handoff_job_status": handoff_job.status if handoff_job_id is not None else None,
+        "handoff_created": handoff_created,
         "created_task_count": 0,
         "created_workflow_count": 0,
         "created_branch_count": 0,

@@ -46,6 +46,8 @@ Once both setup steps are complete, the workflow should run end-to-end without r
 
 The user-selected autonomy policy is configured as part of Setup 2. It governs whether the system may create a branch and pull request automatically after validation or should wait for optional review. The platform must never merge a pull request automatically. Repository maintainers retain merge authority.
 
+Recurring public discovery and automatic contribution-workflow handoff are optional preferences, not additional required setup steps. They are separate controls: enabling a discovery schedule does not enable coding workflows. The workflow-handoff preference defaults to off and must be explicitly enabled. Existing discovery-only schedules must not be treated as consent to start coding workflows. Even after workflow handoff is enabled, the Setup 2 submission policy remains authoritative for PR creation.
+
 ## 3. Canonical lifecycle
 
 The product lifecycle has exactly these eight stages. Keep these names and order consistent across UI, APIs, workflow state, logs, documentation, tests, and analytics.

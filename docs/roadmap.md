@@ -2,12 +2,13 @@
 
 > This document is the implementation roadmap: it tracks delivery stages, acceptance criteria, current status, and verification evidence. Canonical product requirements and target architecture live in [docs/product-spec.md](product-spec.md); repository-wide AI instructions live in [AGENTS.md](../AGENTS.md).
 
-**Current status (3 December 2026 — PR #34 and PR #37 merged):**
-- PR #32 added the two-step workspace checklist and task-row locking for one-PR submission; GitHub reports it merged into `main`.
-- PR #33 completed the setup/provider validation and single-PR hardening baseline.
-- PR #34 merged durable workflow/stage persistence, worker dispatch, checkpoint controls, setup-time submission policy, and dashboard progress. Full integration verification remains pending.
-- The first durable Contribution Orchestrator implementation slice is now under review. The complete live lifecycle, remote GitHub write recovery, PostgreSQL concurrency verification, and production-like E2E remain pending. See [Implementation Audit](architecture/implementation-audit.md).
-- **Note on live deployments:** Production Render (`https://oss-contributor-ai-api-docker.onrender.com`) currently still serves the older baseline until `main` (plus this PR once reviewed/merged) is redeployed with `AUTH_REQUIRED=true`, GitHub App secrets, and `SANDBOX_RUNNER_TOKEN`. See **[docs/production-readiness.md](production-readiness.md)** and **[docs/deployment/free-tier-architecture.md](deployment/free-tier-architecture.md)**.
+**Current status (3 December 2026 — PR #40 merged; PRs #41 and #42 open):**
+- PR #39 merged the user-triggered, bounded discovery-to-workflow handoff through the existing PostgreSQL queue and eight-stage orchestrator.
+- PR #40 merged autonomous public-repository discovery, UTC cron dispatch, bounded candidate qualification, and saved-opportunity persistence (merge commit `31fd274c8ab3a669adda3bf3a1766943bbb11adf`).
+- PR #41 fixes the initial Discover dashboard selection and its setup-to-PR E2E assertions; its full-stack E2E verification is in progress.
+- PR #42 adds a separate default-off opt-in to hand the best qualified scheduled-discovery candidate into the existing workflow. It revalidates the issue and preserves quotas, duplicate checks, and the configured submission policy.
+- Live PostgreSQL worker verification, production deployment verification, and the final 5–10 genuine upstream PR acceptance proof remain pending. See [Implementation Audit](architecture/implementation-audit.md).
+- **Note on live deployments:** Production Render (`https://oss-contributor-ai-api-docker.onrender.com`) still requires redeployment of merged `main` with `AUTH_REQUIRED=true`, GitHub App secrets, and `SANDBOX_RUNNER_TOKEN`. See **[docs/production-readiness.md](production-readiness.md)** and **[docs/deployment/free-tier-architecture.md](deployment/free-tier-architecture.md)**.
 
 
 ## 1. What we are building
@@ -204,6 +205,4 @@ The first autonomous discovery slice uses the existing PostgreSQL worker and sav
 opportunity store. A user's enabled UTC cron schedule queues a bounded
 autonomous_discovery job. The worker searches public repositories by configured
 languages/topics, samples open unassigned issues, reuses qualification and competing
-PR checks, and saves ranked candidate summaries. This milestone deliberately stops
-before task creation or contribution workflows. CI and live worker verification
-must pass before this item is marked complete.
+PR checks, and saves ranked candidate summaries. When the separate `autonomous_workflow_enabled` preference is explicitly enabled (default: off), the worker selects at most one highest-scoring `contribute` candidate and enqueues a separate idempotent `scheduled_discovery` handoff job. That job re-qualifies the exact issue, applies repository exclusions and daily quotas, persists commit-pinned context, creates one deduplicated task, and starts the existing eight-stage workflow using the user's configured submission policy. Existing discovery schedules do not implicitly opt users into coding workflows. The Operations panel reports the queued handoff. The discovery job itself does not create branches, commits, or PRs, and the platform never auto-merges. Keep Stage 8 verification in progress until API/web/E2E CI and a live PostgreSQL worker smoke test pass.

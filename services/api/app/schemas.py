@@ -800,6 +800,7 @@ class UserPreferenceUpdate(BaseModel):
     default_max_tokens: int = Field(default=40_000, ge=1_000, le=500_000)
     default_max_wall_seconds: int = Field(default=600, ge=30, le=3600)
     schedule_enabled: bool = False
+    autonomous_workflow_enabled: bool = False
     schedule_cron: str = Field(default="0 9 * * *", min_length=5, max_length=64)
     retention_days: int = Field(default=90, ge=7, le=365)
 
@@ -829,6 +830,7 @@ class UserPreferenceResponse(BaseModel):
     default_max_tokens: int
     default_max_wall_seconds: int
     schedule_enabled: bool
+    autonomous_workflow_enabled: bool
     schedule_cron: str
     retention_days: int
     created_at: datetime
@@ -852,6 +854,11 @@ class DiscoveryQueueRequest(BaseModel):
         max_length=40,
         pattern=r"^[A-Za-z0-9][A-Za-z0-9+#. -]{0,49}$",
     )
+    repository: str | None = Field(
+        default=None,
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$",
+    )
+    label: Literal["good first issue", "help wanted", "bug"] | None = None
     limit: int = Field(default=8, ge=1, le=10)
     max_tasks: int = Field(default=1, ge=1, le=2)
     selected_issue_urls: list[str] = Field(default_factory=list, max_length=2)

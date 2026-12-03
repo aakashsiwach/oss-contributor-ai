@@ -48,6 +48,7 @@ export default function OperationsPanel({
   const [defaultTokens, setDefaultTokens] = useState(40000);
   const [defaultSeconds, setDefaultSeconds] = useState(600);
   const [scheduleEnabled, setScheduleEnabled] = useState(false);
+  const [autonomousWorkflowEnabled, setAutonomousWorkflowEnabled] = useState(false);
   const [scheduleCron, setScheduleCron] = useState("0 9 * * *");
   const [retentionDays, setRetentionDays] = useState(90);
 
@@ -62,6 +63,7 @@ export default function OperationsPanel({
     setDefaultTokens(preferences.default_max_tokens);
     setDefaultSeconds(preferences.default_max_wall_seconds);
     setScheduleEnabled(preferences.schedule_enabled);
+    setAutonomousWorkflowEnabled(preferences.autonomous_workflow_enabled);
     setScheduleCron(preferences.schedule_cron);
     setRetentionDays(preferences.retention_days);
   }, [preferences]);
@@ -81,6 +83,7 @@ export default function OperationsPanel({
       default_max_tokens: defaultTokens,
       default_max_wall_seconds: defaultSeconds,
       schedule_enabled: scheduleEnabled,
+      autonomous_workflow_enabled: autonomousWorkflowEnabled,
       schedule_cron: scheduleCron.trim() || "0 9 * * *",
       retention_days: retentionDays,
     });
@@ -243,7 +246,21 @@ export default function OperationsPanel({
                 checked={scheduleEnabled}
                 onChange={(e) => setScheduleEnabled(e.target.checked)}
               />{" "}
-              Enable schedule ({scheduleCron})
+              Enable scheduled public discovery ({scheduleCron})
+              <span className="field-hint">
+                Search and save ranked public-repository opportunities on this UTC schedule.
+              </span>
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={autonomousWorkflowEnabled}
+                onChange={(e) => setAutonomousWorkflowEnabled(e.target.checked)}
+              />{" "}
+              Automatically start one workflow for the best qualified issue
+              <span className="field-hint">
+                Separate opt-in, disabled by default. PR submission still follows your Coding-agent policy.
+              </span>
             </label>
             <button type="submit" className="save-button" disabled={savingPrefs}>
               {savingPrefs ? "Saving…" : "Save preferences"}
@@ -301,6 +318,22 @@ export default function OperationsPanel({
                         {String(job.result.saved_issue_count ?? 0)} issues ·{" "}
                         {String(job.result.qualified_count ?? 0)} contribution-ready
                       </p>
+                      {job.result.workflow_handoff_enabled === false ? (
+                        <p className="field-hint">Automatic workflow handoff is disabled in Preferences.</p>
+                      ) : null}
+                      {job.result.workflow_handoff_enabled === true && job.result.handoff_queued === false ? (
+                        <p className="field-hint">No candidate passed the automatic handoff qualification gate.</p>
+                      ) : null}
+                      {job.result.handoff_queued === true &&
+                      typeof job.result.handoff_issue_url === "string" &&
+                      /^https:\/\/github\.com\/[^/]+\/[^/]+\/issues\/\d+$/.test(job.result.handoff_issue_url) ? (
+                        <p className="field-hint">
+                          Workflow handoff {String(job.result.handoff_job_status ?? "queued")} for{" "}
+                          <a href={job.result.handoff_issue_url} target="_blank" rel="noreferrer">
+                            {job.result.handoff_issue_url}
+                          </a>
+                        </p>
+                      ) : null}
                       {Array.isArray(job.result.candidate_results) &&
                         job.result.candidate_results.slice(0, 3).map((rawCandidate, index) => {
                           const candidate = rawCandidate as Record<string, unknown>;

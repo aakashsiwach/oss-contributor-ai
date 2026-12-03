@@ -21,6 +21,7 @@ from app.models import (
     UserPreference,
 )
 from app.schemas import (
+    DiscoveryQueueRequest,
     IssueItem,
     IssueSearchResponse,
     QualificationResponse,
@@ -146,11 +147,14 @@ async def test_discovery_scan_can_be_scoped_to_one_public_repository(monkeypatch
     monkeypatch.setattr("app.discovery_engine.qualify_github_target", fake_qualify)
     result = await run_discovery_scan(
         client,
-        DiscoveryScanRequest(query="good first issue", repository="example/parser", limit=1),
+        DiscoveryScanRequest(
+            query="good first issue", repository="example/parser", label="bug", limit=1
+        ),
         now=datetime(2026, 12, 3, tzinfo=UTC),
     )
     assert result.searched_count == 1
     assert "repo:example/parser" in client.issue_queries[0]
+    assert "label:bug" in client.issue_queries[0]
 
 
 def test_schedule_cron_is_valid_and_rate_limited():
@@ -159,6 +163,19 @@ def test_schedule_cron_is_valid_and_rate_limited():
         UserPreferenceUpdate(schedule_cron="not a cron")
     with pytest.raises(ValueError):
         UserPreferenceUpdate(schedule_cron="*/30 * * * *")
+
+
+def test_discovery_handoff_request_is_scoped_to_repository_and_supported_label():
+    request = DiscoveryQueueRequest(
+        query="is:issue",
+        repository="example/parser",
+        label="bug",
+        selected_issue_urls=["https://github.com/example/parser/issues/7"],
+    )
+    assert request.repository == "example/parser"
+    assert request.label == "bug"
+    with pytest.raises(ValueError):
+        DiscoveryQueueRequest(query="is:issue", repository="example/parser", label="security")
 
 
 def test_scheduler_enqueues_one_due_job_per_user_and_cron_slot(db_session, monkeypatch):
@@ -226,7 +243,63 @@ def test_scheduler_waits_for_next_slot_after_schedule_is_edited(db_session, monk
     assert enqueue_due_discovery_jobs(db_session, now=due_at + timedelta(minutes=5)) == []
 
 
-def test_autonomous_discovery_persists_candidates_without_creating_tasks_or_workflows(
+def test_autonomous_discovery_does_not_handoff_without_explicit_opt_in(db_session, monkeypatch):
+    user = User(github_user_id=123459, github_login="discovery-opt-out", access_status="approved")
+    db_session.add(user)
+    db_session.commit()
+    db_session.refresh(user)
+    db_session.add(UserPreference(user_id=user.id, preferred_languages=["Python"]))
+    db_session.commit()
+    monkeypatch.setattr(
+        worker,
+        "get_ready_agent_profile",
+        lambda session, user_id, role: SimpleNamespace(allowed_tools=["repository.read"]),
+    )
+    scan = SimpleNamespace(
+        repository_queries=1,
+        searched_repositories=1,
+        searched_issues=1,
+        qualified_count=1,
+        checked_at=datetime(2026, 12, 4, 9, 0, tzinfo=UTC),
+        repositories=[],
+        candidates=[
+            SimpleNamespace(
+                github_id=656,
+                repository_full_name="example/parser",
+                title="Handle empty parser input",
+                html_url="https://github.com/example/parser/issues/9",
+                score=95,
+                updated_at=None,
+                recommendation="contribute",
+                reasons=["Repository and issue checks passed."],
+                labels=["good first issue"],
+            )
+        ],
+    )
+
+    async def fake_discovery(*args, **kwargs):
+        return scan
+
+    monkeypatch.setattr(worker, "run_public_repository_discovery", fake_discovery)
+    result = asyncio.run(
+        worker._run_autonomous_public_discovery(
+            db_session, SimpleNamespace(user_id=user.id), github_client=DiscoveryGitHub()
+        )
+    )
+    handoff_jobs = list(
+        db_session.scalars(
+            select(BackgroundJob).where(
+                BackgroundJob.user_id == user.id,
+                BackgroundJob.job_type == "scheduled_discovery",
+            )
+        )
+    )
+    assert handoff_jobs == []
+    assert result["workflow_handoff_enabled"] is False
+    assert result["handoff_queued"] is False
+
+
+def test_autonomous_discovery_persists_candidates_and_queues_only_the_best_handoff(
     db_session, monkeypatch
 ):
     user = User(github_user_id=123458, github_login="discovery-only", access_status="approved")
@@ -239,6 +312,7 @@ def test_autonomous_discovery_persists_candidates_without_creating_tasks_or_work
             preferred_languages=["Python"],
             preferred_topics=["cli"],
             excluded_repositories=[],
+            autonomous_workflow_enabled=True,
         )
     )
     db_session.commit()
@@ -270,10 +344,22 @@ def test_autonomous_discovery_persists_candidates_without_creating_tasks_or_work
                 title="Handle empty parser input",
                 html_url="https://github.com/example/parser/issues/7",
                 score=98,
+                updated_at=None,
                 recommendation="contribute",
                 reasons=["Repository and issue checks passed."],
-                labels=["good first issue"],
-            )
+                labels=["Good First Issue"],
+            ),
+            SimpleNamespace(
+                github_id=655,
+                repository_full_name="example/parser",
+                title="Improve parser error message",
+                html_url="https://github.com/example/parser/issues/8",
+                score=76,
+                updated_at=None,
+                recommendation="contribute",
+                reasons=["Repository and issue checks passed."],
+                labels=["bug"],
+            ),
         ],
     )
 
@@ -301,8 +387,43 @@ def test_autonomous_discovery_persists_candidates_without_creating_tasks_or_work
     assert {item.opportunity_type for item in saved} == {"repository", "issue"}
     assert len(tasks) == 0
     assert len(workflows) == 0
+    handoff_jobs = list(
+        db_session.scalars(
+            select(BackgroundJob).where(
+                BackgroundJob.user_id == user.id,
+                BackgroundJob.job_type == "scheduled_discovery",
+            )
+        )
+    )
+    assert len(handoff_jobs) == 1
+    assert handoff_jobs[0].payload["selected_issue_urls"] == [
+        "https://github.com/example/parser/issues/7"
+    ]
+    assert handoff_jobs[0].payload["repository"] == "example/parser"
+    assert handoff_jobs[0].payload["label"] == "good first issue"
     assert result["saved_repository_count"] == 1
-    assert result["saved_issue_count"] == 1
+    assert result["saved_issue_count"] == 2
     assert result["candidate_results"][0]["score"] == 98
+    assert result["handoff_queued"] is True
+    assert result["handoff_issue_url"] == "https://github.com/example/parser/issues/7"
+    assert result["created_task_count"] == 0
+    assert result["created_workflow_count"] == 0
     assert result["created_pull_request_count"] == 0
     assert result["auto_merge"] is False
+
+    repeated = asyncio.run(
+        worker._run_autonomous_public_discovery(
+            db_session, SimpleNamespace(user_id=user.id), github_client=DiscoveryGitHub()
+        )
+    )
+    repeated_handoffs = list(
+        db_session.scalars(
+            select(BackgroundJob).where(
+                BackgroundJob.user_id == user.id,
+                BackgroundJob.job_type == "scheduled_discovery",
+            )
+        )
+    )
+    assert len(repeated_handoffs) == 1
+    assert repeated["handoff_created"] is False
+    assert repeated["handoff_job_id"] == result["handoff_job_id"]

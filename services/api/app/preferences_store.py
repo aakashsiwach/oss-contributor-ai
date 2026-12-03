@@ -48,6 +48,7 @@ def update_preferences(
     pref.default_max_tokens = payload.default_max_tokens
     pref.default_max_wall_seconds = payload.default_max_wall_seconds
     pref.schedule_enabled = payload.schedule_enabled
+    pref.autonomous_workflow_enabled = payload.autonomous_workflow_enabled
     pref.schedule_cron = payload.schedule_cron
     pref.retention_days = payload.retention_days
     session.commit()
