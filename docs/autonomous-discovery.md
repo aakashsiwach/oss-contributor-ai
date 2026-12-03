@@ -90,3 +90,37 @@ The worker then:
 The handoff reconciles an already-created task after a worker retry and skips issues that already have a task/workflow. The workflow remains responsible for planning, sandbox development, validation, submission, and tracking. `review_before_submit` still pauses for user approval; `autonomous_pr_submission` uses the existing guarded PR gateway. Neither policy auto-merges.
 
 This is a bounded user-triggered handoff (maximum two tasks per job), not yet a recurring cron scheduler. A worker must be running to process queued jobs. The dashboard action queues the selected top-ranked candidate; the worker re-qualifies it before doing anything.
+
+
+## Autonomous public-repository discovery
+
+The PostgreSQL worker can dispatch read-only discovery automatically for users
+who enable the schedule in Operations and have completed GitHub authorization and
+Coding-agent validation.
+
+Each scheduled run:
+
+1. Searches active, non-archived public repositories using up to three preferred
+   languages and three preferred topics (or a broad active-repository query when
+   no preferences are set).
+2. Excludes repositories configured by the user.
+3. Samples up to three open, unassigned "good first issue" candidates from each of
+   at most five repositories.
+4. Reuses the existing qualification checks, including repository health, license,
+   contribution guidance, issue assignment, and competing pull requests.
+5. Saves repository and non-skipped issue opportunities to the user's saved
+   opportunity list. The job result retains scores, recommendations, and reasons.
+
+The schedule is a five-field cron expression interpreted in UTC and is limited to
+one run per six-hour period. A unique user/cron-slot idempotency key prevents
+multiple worker processes from enqueueing the same scheduled run. The worker must
+be online for scheduled dispatch and execution; queued jobs remain durable while
+it is offline.
+
+**Scope of this milestone:** discovery and persistence only. It does not create
+contribution tasks, workflows, branches, commits, or pull requests. The existing
+manual contribution handoff remains separate until the next milestone.
+
+The scan is bounded to at most six repository search queries, five repositories,
+and three issue candidates per repository. GitHub rate limits are respected through
+the existing per-user OAuth client and retry/backoff behavior.

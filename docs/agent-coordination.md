@@ -474,3 +474,13 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **UI:** Discover panel can queue the selected top-ranked contribution candidate and show the job acknowledgement.
 - **Verification:** Tests added for queue validation, profile gating, worker handoff, and duplicate replay. CI and live worker behavior remain to be verified.
 - **Next:** Add durable recurring schedule dispatch, per-user discovery cadence/quotas, and full deployed end-to-end validation. 
+
+
+### [2026-12-03] ChatGPT → Project — IMPLEMENTATION UNIT: autonomous public-repository discovery
+
+- **Goal:** deliver the first autonomous product stage, not another manual issue-queue action.
+- **Scope:** worker-driven UTC cron dispatch using existing user preferences; search active public repositories by preferred languages/topics; search and qualify open unassigned issues per repository; persist repositories and non-skipped issue opportunities; retain scores/recommendations/reasons in the durable job result.
+- **Safety boundary:** read-only GitHub discovery. This unit creates no contribution tasks/workflows, branches, commits, or pull requests. No auto-merge path.
+- **Architecture:** reuse PostgreSQL queue/worker, per-user GitHub OAuth client, discovery scan, qualification service, preferences, and saved-opportunity store. No new service or queue.
+- **Bounds:** up to six repository queries, five repositories, three issue candidates per repository, and one scheduled run per six-hour interval. Cron is UTC. A unique user/slot idempotency key protects multiple workers.
+- **Verification required:** cron validation and due-slot tests, repository/issue search tests, persisted-result/no-workflow tests, full API CI, and deployed worker smoke test. Do not mark production scheduling verified until the worker is deployed and observed processing a scheduled job.

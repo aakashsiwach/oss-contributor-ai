@@ -183,7 +183,7 @@ export default function OperationsPanel({
 
       <div className="stack-grid">
         <form className="context-box" onSubmit={handleSavePrefs}>
-          <h4>Contribution preferences, quotas & data retention</h4>
+          <h4>Discovery preferences, schedule & contribution limits</h4>
           <div className="task-form-grid">
             <div className="task-field">
               <label htmlFor="pref-languages">Preferred languages (CSV)</label>
@@ -243,8 +243,23 @@ export default function OperationsPanel({
                 checked={scheduleEnabled}
                 onChange={(e) => setScheduleEnabled(e.target.checked)}
               />{" "}
-              Enable schedule ({scheduleCron})
+              Enable autonomous public discovery
             </label>
+            <label className="task-field" htmlFor="pref-discovery-cron">
+              Discovery schedule (five-field cron, UTC)
+              <input
+                id="pref-discovery-cron"
+                type="text"
+                value={scheduleCron}
+                onChange={(e) => setScheduleCron(e.target.value)}
+                placeholder="0 9 * * *"
+                maxLength={64}
+              />
+            </label>
+            <p className="field-hint">
+              Runs automatically when the worker is online. Minimum interval: six hours.
+              Discovery saves ranked public repositories and issues; it does not start coding tasks.
+            </p>
             <button type="submit" className="save-button" disabled={savingPrefs}>
               {savingPrefs ? "Saving…" : "Save preferences"}
             </button>
