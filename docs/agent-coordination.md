@@ -514,5 +514,5 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **Change:** Detect only genuine CORS preflights (OPTIONS with Origin and Access-Control-Request-Method) and pass them to the inner CORS middleware. CORS still validates the origin, method, and requested headers; actual API requests remain protected by portal authentication and endpoint CSRF checks.
 - **Regression coverage:** Added a strict-auth test asserting an allowed PUT preflight returns 200 with credentialed CORS headers, while an unauthenticated real PUT remains 401.
 - **Architecture impact:** Corrects middleware boundary only; no auth relaxation, endpoint contract change, data migration, or contribution submission/merge behavior change.
-- **Verification:** Not yet run locally or in CI. Next: run API auth tests and full-stack E2E on this branch; continue from the next failing assertion only after this gate passes.
-- **Branch:** `fix/authenticated-cors-preflight`; PR to be opened after reviewing the branch diff.
+- **Verification:** CI run #409 is in progress; API and web jobs were still running at the last check. Full-stack E2E has not yet started or passed.
+- **Branch / PR:** `fix/authenticated-cors-preflight`; [PR #45](https://github.com/aakashsiwach/oss-contributor-ai/pull/45), intentionally open and unmerged.
