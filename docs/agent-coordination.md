@@ -562,3 +562,12 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **Files:** `apps/web/app/components/workspace-shell.tsx`.
 - **Commit:** `d815be6943526b57503f7629c8071c4294fbe2a6` on PR #47 branch.
 - **Verification:** rerun CI pending. Prior CI: web/API passed; E2E failed at the post-setup navigation assertion. No passing full-flow claim.
+
+### [2026-12-03 17:30 UTC] ChatGPT → Project — Vercel sandbox build context and main-only deployment (IN PROGRESS)
+- **Incident:** Vercel container build for `vercel-sandbox-default-project` failed at `COPY pyproject.toml ./` with `ENOENT`. Deployment metadata showed source branch `fix/sandbox-pin-github-source`, and Vercel treated a feature-branch commit as a production-target deployment.
+- **Root cause:** The container project built from repository root, while its Dockerfile and Python project files are under `services/api`. The Vercel project also lacked an enforced main-only branch gate.
+- **Vercel project settings changed:** Root directory set to `services/api`; Ignored Build Step set to continue only when `VERCEL_GIT_COMMIT_REF=main` (Vercel skips the build when this command exits 0). Preview deployments remain enabled so the explicit branch guard, rather than a broad preview shutdown, controls branch eligibility.
+- **Repository policy:** Added `services/api/vercel.json` with wildcard branches disabled and `main` explicitly enabled. This file is scoped to the Vercel project's configured root directory.
+- **Files:** `services/api/vercel.json`, `docs/deployment/vercel-sandbox.md`, `docs/agent-coordination.md`.
+- **Verification:** The main branch is the GitHub repository default branch. The failing deployment was confirmed on `fix/sandbox-pin-github-source`. A new main-only config PR is pending review; CI/deployment proof from main is pending merge and a main-branch build. No feature-branch build should proceed after the project-level Ignored Build Step setting is active.
+- **Safety:** No secrets, sandbox instances, GitHub write permissions, merges, or deployments were changed/created by this work. No auto-merge.
