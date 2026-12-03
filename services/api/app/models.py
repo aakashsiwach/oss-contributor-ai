@@ -593,7 +593,9 @@ class ContributionWorkflow(Base):
         Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=True
     )
     status: Mapped[str] = mapped_column(String(24), default="queued", server_default="queued")
-    current_stage: Mapped[str] = mapped_column(String(32), default="Discover", server_default="Discover")
+    current_stage: Mapped[str] = mapped_column(
+        String(32), default="Discover", server_default="Discover"
+    )
     autonomy_policy: Mapped[str] = mapped_column(
         String(40), default="review_before_submit", server_default="review_before_submit"
     )
@@ -673,7 +675,9 @@ class ContributionSubmissionAttempt(Base):
     user_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
-    status: Mapped[str] = mapped_column(String(24), default="in_progress", server_default="in_progress")
+    status: Mapped[str] = mapped_column(
+        String(24), default="in_progress", server_default="in_progress"
+    )
     attempt_count: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     patch_sha256: Mapped[str] = mapped_column(String(64))
     branch_name: Mapped[str] = mapped_column(String(160))
