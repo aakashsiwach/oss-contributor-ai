@@ -113,6 +113,7 @@ def load_user_model_targets(
     cipher: TokenCipher | None,
     timeout_seconds: float = 30.0,
     max_output_tokens: int | None = None,
+    model_overrides: dict[str, str] | None = None,
 ) -> list[ModelTarget]:
     """Resolve enabled provider adapters using only the signed-in user's rows."""
     rows = session.scalars(
@@ -122,8 +123,12 @@ def load_user_model_targets(
         )
     ).all()
     targets: list[ModelTarget] = []
+    overrides = model_overrides or {}
     # Resolve primary and fallback providers in the authenticated user's configured order.
     for row in sorted(rows, key=lambda item: (item.priority, item.provider)):
+        model_name = overrides.get(row.provider, row.selected_model)
+        if not model_name or len(model_name) > 200 or any(ord(char) < 32 for char in model_name):
+            continue
         if row.provider == "openrouter":
             if cipher is None or not row.encrypted_api_key:
                 continue
@@ -133,7 +138,7 @@ def load_user_model_targets(
                 continue
             adapter = OpenRouterModelProvider(
                 api_key=key,
-                model_name=row.selected_model,
+                model_name=model_name,
                 timeout_seconds=timeout_seconds,
                 max_output_tokens=max_output_tokens,
             )
@@ -145,13 +150,13 @@ def load_user_model_targets(
                 continue
             adapter = OllamaModelProvider(
                 base_url=safe_base_url,
-                model_name=row.selected_model,
+                model_name=model_name,
                 timeout_seconds=timeout_seconds,
                 max_output_tokens=max_output_tokens,
             )
         else:
             continue
-        targets.append(ModelTarget(row.provider, row.selected_model, adapter))
+        targets.append(ModelTarget(row.provider, model_name, adapter))
     return targets
 
 

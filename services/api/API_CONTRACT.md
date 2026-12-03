@@ -409,6 +409,24 @@ Example safe connection status:
 
 ---
 
+## 14. Per-user AI Agent Profiles (`/api/v1/ai/agents`)
+
+All agent-profile routes require an authenticated, approved user. Writes require `X-Requested-With: oss-contributor-ai`. Every profile and run-history query is scoped by the signed-in user's ID.
+
+The registry is fixed to seven role types: `research`, `issue_qualification`, `repository_analysis`, `planning`, `coding`, `testing`, and `code_review`.
+
+- `GET /api/v1/ai/agents` — Returns the role registry and the current user's saved profile settings. Roles without a saved profile are returned as disabled and unconfigured.
+- `PUT /api/v1/ai/agents/{role}` — Creates or replaces the current user's profile. Fields include `enabled`, `provider`, `model`, `instructions`, `allowed_tools`, `context_budget`, `max_output_tokens`, `max_wall_seconds`, `max_cost_usd`, and `fallback_enabled`. The provider must be connected and enabled by the same user. Tool selections must be a subset of the fixed role-specific allowlist.
+- `DELETE /api/v1/ai/agents/{role}` — Deletes only the current user's profile; run history retains its metadata with a null profile reference.
+- `POST /api/v1/ai/agents/{role}/test-run` — Performs a short model-only connectivity and instruction-isolation test. It executes no tools, repository code, or GitHub writes. The selected model is tried first; other user-owned providers are used only when the profile enables fallback. A provider-reported cost above the profile budget marks the run failed with `429` after the provider response is received.
+- `GET /api/v1/ai/agents/{role}/runs` — Returns the latest 20 test-run metadata records for the current user and role.
+
+Test-run history stores status, provider/model, latency, token counts, reported cost, an error code, and timestamps only. Prompts and model outputs are not persisted. A short output preview is returned only in the immediate test-run response.
+
+Profile instructions are treated as untrusted configuration and cannot override platform safety rules. The allowlisted tool names are configuration for subsequent orchestration; this milestone's test-run does not invoke them. Agent profiles are not yet wired into multi-agent task orchestration; that is the next orchestration milestone.
+
+---
+
 ## Error Format
 
 Every error response is JSON with a `detail` field, including unexpected server errors. `detail` is a string, except for request validation errors, where it is FastAPI's array of `{type, loc, msg, input, ...}` objects. Error responses carry CORS headers, so browsers can read them.

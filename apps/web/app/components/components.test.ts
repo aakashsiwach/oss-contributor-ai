@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import AgentProfilesPanel from "./agent-profiles-panel";
 import GitHubConnectionStatus from "./github-connection-status";
 import OpportunityCard from "./opportunity-card";
 import SavedOpportunitiesPanel from "./saved-opportunities-panel";
@@ -774,4 +775,18 @@ test("TaskWorkspace renders Stage 4 bounded plan, scope controls, and audit trai
   assert.match(opsHtml, /FREE_TIER_MODE active/);
   assert.match(opsHtml, /scheduled_discovery/);
   assert.match(opsHtml, /Save preferences/);
+});
+
+
+test("AgentProfilesPanel renders the per-user agent profile editor shell", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(AgentProfilesPanel, {
+      apiBaseUrl: "http://localhost:8000",
+    }),
+  );
+
+  assert.match(html, /Agent Profiles/);
+  assert.match(html, /Role instructions/);
+  assert.match(html, /Test agent/);
+  assert.match(html, /These are permissions for future orchestration/);
 });

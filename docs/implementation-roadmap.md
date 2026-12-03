@@ -108,13 +108,15 @@ Build a safe, multi-user autonomous open-source contribution workspace. Every us
 
 ### M2 — AI Agents dashboard and agent profiles
 
-- [~] Add dedicated **AI Agents** dashboard tab with per-user OpenRouter/Ollama connection form, safe provider status, model catalog selector and priority control; agent profile controls pending.
-- [ ] Add agent registry: Research, Issue Qualification, Repository Analysis/Security, Planning, Coding, Testing, Code Review.
-- [ ] Allow users to enable/disable agents and select provider/model per agent.
-- [ ] Configure role instructions, allowed tools, context budget, token/time/cost limits, and fallback policy.
-- [ ] Provide test-run/preview action and safe execution history.
-- [ ] Keep user-level configuration isolated and auditable.
-- [ ] Add API, UI, accessibility, and cross-user tests.
+**Goal:** Give each user a fixed registry of specialized roles and an independently configurable provider/model, instructions, tool allowlist, execution budgets, fallback policy, and test history.
+
+- [x] Add a fixed role registry: Research, Issue Qualification, Repository Analysis/Security, Planning, Coding, Testing, and Code Review.
+- [~] Add user-scoped profile CRUD for enable/disable, connected provider/model selection, role instructions and role-specific tool allowlists.
+- [~] Configure context/output-token/time/cost limits and per-profile fallback policy. Test runs enforce output, prompt-context, wall-clock and provider-reported cost limits; a future orchestrator must enforce these on every real agent action.
+- [~] Provide a model-only test-run action and metadata-only execution history. Test runs do not execute tools, repository code, or GitHub writes.
+- [x] Keep profile and test-run records isolated by user ID; history stores metadata only, never prompts or model outputs.
+- [~] Add API, UI, accessibility, and cross-user tests (API isolation/test-run tests and a static UI render test added; CI execution and accessibility review pending).
+- [ ] Wire profiles into the multi-agent task orchestrator and enforce per-agent budgets/tool permissions at each execution boundary (M3 dependency).
 
 ### M3 — Multi-agent orchestration
 
@@ -164,7 +166,7 @@ Build a safe, multi-user autonomous open-source contribution workspace. Every us
 | Per-user AI provider storage/API | In progress | `ai_provider_store.py`, `routes/ai_providers.py`, migration `0009`; integration tests pending |
 | Model catalog and provider validation | In progress | Authenticated model catalog, selected-model verification and priority selector added; automated catalog/API tests pending |
 | Per-user model router/fallback | In progress | `model_router.py`; user-defined priority, bounded latency/output tokens, usage audit metadata and task planner/coding-agent integration added; tests/CI and production egress review pending |
-| AI Agents dashboard tab | In progress | Provider connection panel, catalog selector and primary/fallback priority control added; agent profile management pending |
+| AI Agents dashboard tab | In progress | Per-user provider panel plus role-profile editor, provider/model assignment, bounded instructions/tool allowlists, profile test-run and metadata history; orchestration integration pending |
 | Multi-agent orchestration | Pending | M3 |
 | End-to-end autonomous workflow proof | Pending | M4 |
 | Production deployment verification | Deferred | Deployment capacity unavailable |
@@ -195,3 +197,5 @@ Build a safe, multi-user autonomous open-source contribution workspace. Every us
 
 
 | 2026-12-02 | Added bounded routing, per-user priority, output-token caps, task usage budgets/audit telemetry, user-specific coding-agent routing, model catalog/selected-model validation, DNS revalidation and per-user provider CRUD/isolation tests. CI execution, catalog integration coverage, and production egress firewall review remain pending. |
+| 2026-12-02 | Started M2 on `feat/per-user-agent-profiles`: added seven-role registry, user-scoped agent profile/test-run tables (migration `0010`), profile CRUD, role-bounded tool allowlists, model-only test-run endpoint, metadata-only run history, and Agent Profiles UI. Orchestrator integration, CI execution, and accessibility review remain pending. |
+| 2026-12-02 | Started M2 on `feat/per-user-agent-profiles`: added seven-role agent registry, user-scoped agent profile and test-run history tables (migration `0010`), profile CRUD, tool allowlist validation, model-only test-run endpoint, metadata-only run history, and Agent Profiles UI. Profile-to-orchestrator wiring, CI and accessibility validation remain pending. |
