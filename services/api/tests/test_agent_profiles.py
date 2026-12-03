@@ -206,6 +206,9 @@ def test_agent_profile_test_run_records_metadata_without_persisting_output(
     assert body["run"]["model"] == "provider/research-model"
     assert body["run"]["total_tokens"] == 60
     assert "Connectivity verified" in body["output_preview"]
+    profiles = api_client.get("/api/v1/ai/agents").json()["items"]
+    research_profile = next(item for item in profiles if item["role"] == "research")
+    assert research_profile["last_test_run_status"] == "completed"
 
     with session_factory() as session:
         runs = session.query(UserAgentRun).filter_by(user_id=user.id, role="research").all()
