@@ -26,17 +26,19 @@ def upgrade() -> None:
             nullable=False,
         ),
     )
-    op.create_check_constraint(
-        op.f("ck_user_agent_profiles_agent_autonomy_policy"),
-        "user_agent_profiles",
-        "autonomy_policy IN ('review_before_submit', 'autonomous_pr_submission')",
-    )
+    # SQLite cannot ALTER TABLE to add a CHECK constraint directly. Batch mode
+    # uses Alembic's copy-and-move strategy on SQLite and native ALTER elsewhere.
+    with op.batch_alter_table("user_agent_profiles") as batch_op:
+        batch_op.create_check_constraint(
+            op.f("ck_user_agent_profiles_agent_autonomy_policy"),
+            "autonomy_policy IN ('review_before_submit', 'autonomous_pr_submission')",
+        )
 
 
 def downgrade() -> None:
-    op.drop_constraint(
-        op.f("ck_user_agent_profiles_agent_autonomy_policy"),
-        "user_agent_profiles",
-        type_="check",
-    )
+    with op.batch_alter_table("user_agent_profiles") as batch_op:
+        batch_op.drop_constraint(
+            op.f("ck_user_agent_profiles_agent_autonomy_policy"),
+            type_="check",
+        )
     op.drop_column("user_agent_profiles", "autonomy_policy")
