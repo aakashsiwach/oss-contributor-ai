@@ -25,8 +25,8 @@ export type TaskWorkspaceProps = {
   deletingTaskId?: string | null;
   retryingTaskId?: string | null;
   cancellingTaskId: string | null;
-  workflow: WorkflowDetail | null;
-  workflowBusy: boolean;
+  workflow?: WorkflowDetail | null;
+  workflowBusy?: boolean;
   error: string;
   onSelectTask: (taskId: string) => void;
   onCreateTask: (input: {
@@ -60,10 +60,10 @@ export type TaskWorkspaceProps = {
   onDeleteTask?: (taskId: string) => void;
   onRetryTask?: (taskId: string) => void;
   onCancelTask: (taskId: string) => void;
-  onStartWorkflow: (taskId: string) => void;
-  onRefreshWorkflow: (taskId: string) => void;
-  onPauseWorkflow: (taskId: string) => void;
-  onResumeWorkflow: (taskId: string) => void;
+  onStartWorkflow?: (taskId: string) => void;
+  onRefreshWorkflow?: (taskId: string) => void;
+  onPauseWorkflow?: (taskId: string) => void;
+  onResumeWorkflow?: (taskId: string) => void;
   onRefreshTasks: () => void;
 };
 
@@ -83,7 +83,7 @@ export default function TaskWorkspace({
   retryingTaskId,
   cancellingTaskId,
   workflow,
-  workflowBusy,
+  workflowBusy = false,
   error,
   onSelectTask,
   onCreateTask,
@@ -330,8 +330,8 @@ export default function TaskWorkspace({
                 <button
                   type="button"
                   className="search-button"
-                  disabled={workflowBusy}
-                  onClick={() => onStartWorkflow(activeTask.id)}
+                  disabled={workflowBusy || !onStartWorkflow}
+                  onClick={() => onStartWorkflow?.(activeTask.id)}
                 >
                   {workflowBusy ? "Starting workflow…" : "Start end-to-end contribution"}
                 </button>
@@ -341,8 +341,8 @@ export default function TaskWorkspace({
                   <button
                     type="button"
                     className="apply-filter-button"
-                    disabled={workflowBusy}
-                    onClick={() => onRefreshWorkflow(activeTask.id)}
+                    disabled={workflowBusy || !onRefreshWorkflow}
+                    onClick={() => onRefreshWorkflow?.(activeTask.id)}
                   >
                     Refresh workflow
                   </button>
@@ -350,8 +350,8 @@ export default function TaskWorkspace({
                     <button
                       type="button"
                       className="save-button"
-                      disabled={workflowBusy}
-                      onClick={() => onResumeWorkflow(activeTask.id)}
+                      disabled={workflowBusy || !onResumeWorkflow}
+                      onClick={() => onResumeWorkflow?.(activeTask.id)}
                     >
                       {workflowBusy ? "Resuming…" : "Resume workflow"}
                     </button>
@@ -359,8 +359,8 @@ export default function TaskWorkspace({
                     <button
                       type="button"
                       className="apply-filter-button"
-                      disabled={workflowBusy}
-                      onClick={() => onPauseWorkflow(activeTask.id)}
+                      disabled={workflowBusy || !onPauseWorkflow}
+                      onClick={() => onPauseWorkflow?.(activeTask.id)}
                     >
                       {workflowBusy ? "Pausing…" : "Pause workflow"}
                     </button>
