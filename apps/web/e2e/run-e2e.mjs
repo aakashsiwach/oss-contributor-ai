@@ -96,8 +96,8 @@ async function main() {
       cwd: apiDir,
       env: envApi,
     });
-    // The lifecycle E2E uses a preconfigured account. Provider validation and
-    // agent test-run behavior are exercised separately by the API suite.
+    // Seed only the GitHub identity. The browser journey configures and validates
+    // the provider and Coding agent through the real API before discovery.
     await runCommandSync(pythonBin, [path.join(__dirname, "seed_e2e_user.py")], {
       cwd: apiDir,
       env: envApi,
