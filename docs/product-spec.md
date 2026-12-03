@@ -235,3 +235,7 @@ Do not describe mock screens, registered routes, placeholder adapters, or a succ
 - `CLAUDE.md` and `GEMINI.md`: tool/persona-specific instructions; they must not conflict with the canonical documents.
 
 If documents conflict, do not silently choose a convenient interpretation. Follow the hierarchy above, record the conflict, and update the lower-level document or propose an ADR.
+
+### GitHub write authorization
+
+GitHub sign-in alone is insufficient for contribution submission. The OAuth flow must request the `public_repo` scope for public open-source contributions, and setup must remain incomplete until the user grants it (the broader `repo` scope also satisfies this check). The backend must enforce the scope at the ready-profile gate and again at the GitHub write gateway. If a user connected before this scope was requested, show a reauthorization action. Do not infer write permission from an authenticated session.
