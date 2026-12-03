@@ -92,6 +92,7 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
       setApiKey("");
       await load();
       setMessage("Provider connected and validated.");
+      window.dispatchEvent(new Event("oss-contributor-ai:setup-updated"));
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Provider setup failed.");
     } finally { setBusy(false); }
@@ -115,6 +116,7 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
       if (!response.ok) throw new Error("Could not update provider state.");
       await load();
       setMessage(`${item.provider} connection ${enabled ? "enabled" : "disabled"}.`);
+      window.dispatchEvent(new Event("oss-contributor-ai:setup-updated"));
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Provider update failed.");
     } finally {
@@ -128,6 +130,7 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
       const response = await fetch(apiBaseUrl + "/api/v1/ai/providers/" + target, { method: "DELETE", credentials: "include", headers: csrf });
       if (!response.ok) throw new Error("Could not remove provider.");
       await load(); setMessage(`${target} connection removed.`);
+      window.dispatchEvent(new Event("oss-contributor-ai:setup-updated"));
     } catch (error) { setMessage(error instanceof Error ? error.message : "Remove failed."); }
     finally { setBusy(false); }
   }
