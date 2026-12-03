@@ -159,6 +159,8 @@ export default function WorkspaceShell() {
     });
   }, []);
 
+  const canEnterWorkspace = authState.status === "connected";
+
   const activateTab = useCallback((href: string) => {
     const tab = workspaceTabs.find((item) => item.href === href);
     if (!tab) return;
@@ -208,7 +210,6 @@ export default function WorkspaceShell() {
     onDisconnect: () => void handleLogout(),
   };
 
-  const canEnterWorkspace = authState.status === "connected";
   const hasRestoredWorkspaceRef = useRef(false);
 
   useEffect(() => {
