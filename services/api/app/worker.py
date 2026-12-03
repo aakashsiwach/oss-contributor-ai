@@ -15,6 +15,10 @@ from sqlalchemy.orm import Session
 from app import github_pr_service, preferences_store
 from app.auth import owned_by
 from app.config import Settings, load_settings
+from app.contribution_workflow_runner import (
+    execute_workflow_stage,
+    record_workflow_stage_failure,
+)
 from app.crypto import TokenCipher
 from app.db import create_db_engine, create_session_factory
 from app.github_client import GitHubAPIError, GitHubClient
@@ -31,10 +35,6 @@ from app.search_filters import build_issue_query
 from app.task_lifecycle import TERMINAL_STATES
 from app.user_github_client import get_user_github_client
 from app.workflow_orchestrator import begin_stage
-from app.contribution_workflow_runner import (
-    execute_workflow_stage,
-    record_workflow_stage_failure,
-)
 
 logger = logging.getLogger(__name__)
 
