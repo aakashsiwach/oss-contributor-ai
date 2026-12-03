@@ -73,9 +73,7 @@ async def execute_workflow_stage(
             raise ValueError("Contribution workflows must target a specific GitHub issue.")
         if client is None:
             raise ValueError("Sign in with GitHub before starting a contribution workflow.")
-        issue = await client.get_issue(
-            *task.repository_full_name.split("/", 1), task.issue_number
-        )
+        issue = await client.get_issue(*task.repository_full_name.split("/", 1), task.issue_number)
         if issue.get("state") != "open" or issue.get("pull_request"):
             raise ValueError("The selected issue is not an open, actionable GitHub issue.")
         output = {
@@ -130,14 +128,17 @@ async def execute_workflow_stage(
         if client is None:
             raise ValueError("GitHub authentication is required for contribution planning.")
         if task.execution_plan is not None and task.state in {
-            "awaiting_execution", "executing", "validating", "awaiting_review", "approved", "completed"
+            "awaiting_execution",
+            "executing",
+            "validating",
+            "awaiting_review",
+            "approved",
+            "completed",
         }:
             output = {"execution_plan": task.execution_plan, "recovered": True}
             evidence = {"pinned_commit_sha": task.pinned_commit_sha, "reconciled": True}
         else:
-            result = await plan_task(
-                task.id, session, owner, client, request, TaskPlanRequest()
-            )
+            result = await plan_task(task.id, session, owner, client, request, TaskPlanRequest())
             if result.state != "awaiting_execution":
                 raise ValueError(
                     f"Contribution plan did not pass policy checks (task state: '{result.state}')."
@@ -152,7 +153,10 @@ async def execute_workflow_stage(
 
     elif stage == "Develop":
         if task.patch_metadata is not None and task.state in {
-            "validating", "awaiting_review", "approved", "completed"
+            "validating",
+            "awaiting_review",
+            "approved",
+            "completed",
         }:
             patch = task.patch_metadata
             output = {
@@ -165,19 +169,23 @@ async def execute_workflow_stage(
             }
             evidence = {"sandbox_execution": True, "reconciled": True}
         else:
-            result = await execute_task(
-                task.id, session, owner, request, TaskExecuteRequest()
-            )
+            result = await execute_task(task.id, session, owner, request, TaskExecuteRequest())
             if result.state != "validating":
                 raise ValueError(
                     f"Coding stage did not produce a patch for validation (task state: '{result.state}')."
                 )
             output = {
                 "run_id": result.run_id,
-                "patch_sha256": result.patch_metadata.patch_sha256 if result.patch_metadata else None,
-                "changed_files": result.patch_metadata.changed_files if result.patch_metadata else [],
+                "patch_sha256": result.patch_metadata.patch_sha256
+                if result.patch_metadata
+                else None,
+                "changed_files": result.patch_metadata.changed_files
+                if result.patch_metadata
+                else [],
                 "added_lines": result.patch_metadata.added_lines if result.patch_metadata else 0,
-                "deleted_lines": result.patch_metadata.deleted_lines if result.patch_metadata else 0,
+                "deleted_lines": result.patch_metadata.deleted_lines
+                if result.patch_metadata
+                else 0,
             }
             evidence = {
                 "sandbox_execution": True,
@@ -186,7 +194,9 @@ async def execute_workflow_stage(
 
     elif stage == "Test":
         if task.validation_results is not None and task.state in {
-            "awaiting_review", "approved", "completed"
+            "awaiting_review",
+            "approved",
+            "completed",
         }:
             report_data = task.validation_results
             if report_data.get("overall_status") != "passed":
@@ -237,7 +247,9 @@ async def execute_workflow_stage(
                 workflow.status = "paused"
                 workflow.pause_requested = True
                 run.status = "queued"
-                run.error_detail = "Waiting for the user's explicit review before GitHub submission."
+                run.error_detail = (
+                    "Waiting for the user's explicit review before GitHub submission."
+                )
                 session.commit()
                 return {"_paused": True, "reason": "review_before_submit"}
 
@@ -326,7 +338,11 @@ async def execute_workflow_stage(
             "ci_status": synced.ci_status,
             "maintainer_outcome": synced.maintainer_outcome,
         }
-        evidence = {"last_synced_at": synced.last_synced_at.isoformat() if synced.last_synced_at else None}
+        evidence = {
+            "last_synced_at": synced.last_synced_at.isoformat()
+            if synced.last_synced_at
+            else None
+        }
 
     else:
         raise ValueError(f"Unsupported workflow stage '{stage}'.")
