@@ -226,7 +226,6 @@ def test_expired_worker_lease_is_reclaimed(db_session) -> None:  # type: ignore[
     assert claimed.leased_until is not None
 
 
-
 def test_failed_workflow_can_be_explicitly_retried(db_session) -> None:  # type: ignore[no-untyped-def]
     task = _task(db_session)
     workflow, _ = start_workflow(
