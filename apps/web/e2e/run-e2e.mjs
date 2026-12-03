@@ -127,7 +127,7 @@ async function main() {
 
     await runCommandSync(npxBin, ["playwright", "test"], {
       cwd: webDir,
-      env: { ...process.env, E2E_WEB_URL: webBase },
+      env: { ...process.env, E2E_WEB_URL: webBase, E2E_API_URL: apiBase },
       shell: shellOpt,
     });
   } finally {
