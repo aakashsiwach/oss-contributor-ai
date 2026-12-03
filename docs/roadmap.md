@@ -2,10 +2,10 @@
 
 > This document is the implementation roadmap: it tracks delivery stages, acceptance criteria, current status, and verification evidence. Canonical product requirements and target architecture live in [docs/product-spec.md](product-spec.md); repository-wide AI instructions live in [AGENTS.md](../AGENTS.md).
 
-**Current status (3 December 2026 — durable workflow implementation in PR #34):**
+**Current status (3 December 2026 — PR #34 and PR #37 merged):**
 - PR #32 added the two-step workspace checklist and task-row locking for one-PR submission; GitHub reports it merged into `main`.
 - PR #33 completed the setup/provider validation and single-PR hardening baseline.
-- PR #34 adds durable workflow/stage persistence, worker dispatch, checkpoint controls, setup-time submission policy, and dashboard progress. It is a draft and must pass CI and full integration verification.
+- PR #34 merged durable workflow/stage persistence, worker dispatch, checkpoint controls, setup-time submission policy, and dashboard progress. Full integration verification remains pending.
 - The first durable Contribution Orchestrator implementation slice is now under review. The complete live lifecycle, remote GitHub write recovery, PostgreSQL concurrency verification, and production-like E2E remain pending. See [Implementation Audit](architecture/implementation-audit.md).
 - **Note on live deployments:** Production Render (`https://oss-contributor-ai-api-docker.onrender.com`) currently still serves the older baseline until `main` (plus this PR once reviewed/merged) is redeployed with `AUTH_REQUIRED=true`, GitHub App secrets, and `SANDBOX_RUNNER_TOKEN`. See **[docs/production-readiness.md](production-readiness.md)** and **[docs/deployment/free-tier-architecture.md](deployment/free-tier-architecture.md)**.
 
@@ -183,6 +183,10 @@ Start Stage 1 with the smallest vertical slice: a FastAPI health endpoint, GitHu
 ---
 
 **Last updated:** 3 December 2026.
+
+### Current discovery implementation update
+
+The `feat/autonomous-public-discovery` PR adds a bounded public-issue scan at `POST /api/v1/github/discover`, backed by the existing GitHub client and qualification service. It ranks up to 10 open, unassigned issues, limits qualification concurrency, and fails closed when repository/duplicate checks cannot be completed. The Discover workspace exposes the scan and save-to-opportunities UX. This is an interactive discovery enhancement, not recurring autonomous discovery or proof that contributions are being started automatically. See [Autonomous Public Issue Discovery](autonomous-discovery.md).
 
 ## Final acceptance proof: 5–10 genuine PRs
 

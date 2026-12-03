@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import AfterValidator
 
 from app.auth import SESSION_COOKIE, get_settings, resolve_session_user
+from app.discovery_engine import DiscoveryScanRequest, DiscoveryScanResponse, run_discovery_scan
 from app.github_client import GitHubAPIError, GitHubClient
 from app.models import GitHubCredential
 from app.qualifier import qualify_github_target
@@ -258,5 +259,26 @@ async def qualify(
         return await qualify_github_target(github_url, client)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except GitHubAPIError as exc:
+        raise _to_http_exception(exc) from exc
+
+
+@router.post(
+    "/discover",
+    response_model=DiscoveryScanResponse,
+    responses={
+        422: {"model": ErrorResponse, "description": "Invalid discovery request"},
+        429: {"model": ErrorResponse, "description": "GitHub API rate limit exceeded"},
+        502: {"model": ErrorResponse, "description": "GitHub API upstream failure"},
+        504: {"model": ErrorResponse, "description": "GitHub API timeout"},
+    },
+)
+async def discover_opportunities(
+    payload: DiscoveryScanRequest,
+    client: Annotated[GitHubClient, Depends(get_github_client)],
+) -> DiscoveryScanResponse:
+    """Find and rank a bounded batch of open, unassigned public contribution issues."""
+    try:
+        return await run_discovery_scan(client, payload)
     except GitHubAPIError as exc:
         raise _to_http_exception(exc) from exc

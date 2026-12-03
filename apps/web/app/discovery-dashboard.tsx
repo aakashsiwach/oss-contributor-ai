@@ -2,6 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ContextWorkspace from "./components/context-workspace";
+import AutonomousDiscoveryPanel from "./components/autonomous-discovery-panel";
 import OperationsPanel from "./components/operations-panel";
 import OpportunityCard from "./components/opportunity-card";
 import SavedOpportunitiesPanel from "./components/saved-opportunities-panel";
@@ -1417,6 +1418,9 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
       data-active-section={activeSection}
       hidden={!["#discover", "#saved", "#contexts", "#tasks", "#operations"].includes(activeSection)}
     >
+      {activeSection === "#discover" && (
+        <AutonomousDiscoveryPanel onSaved={() => void loadSavedOpportunities()} />
+      )}
       <ToastRegion toasts={toasts} onDismiss={dismissToast} />
 
       {authErrorMessage && (
