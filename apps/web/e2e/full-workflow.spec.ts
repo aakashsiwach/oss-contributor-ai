@@ -32,7 +32,7 @@ test("full OSS Contributor AI end-to-end journey with live Next.js + FastAPI + m
   // deterministic and local to this E2E process; no external model is contacted.
   const apiBase = process.env.E2E_API_URL;
   assert.ok(apiBase, "E2E_API_URL must be configured by run-e2e.mjs");
-  const setupStatuses = await page.evaluate(async (baseUrl) => {
+  const setupStatuses = await page.evaluate(async (baseUrl: string) => {
     const headers = {
       "Content-Type": "application/json",
       "X-Requested-With": "oss-contributor-ai",
