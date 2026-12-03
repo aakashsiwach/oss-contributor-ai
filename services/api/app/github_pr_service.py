@@ -195,7 +195,25 @@ async def create_draft_pull_request(
     payload: CreatePullRequestRequest,
     client: GitHubClient,
 ) -> ContributionPullRequest:
-    """Create a fork branch commit + draft PR strictly gated by a verified Stage 6 approval."""
+    """Create the task's single fork branch commit + draft PR.
+
+    Lock the task row before checking the unique PR record. On PostgreSQL this serializes
+    concurrent submit attempts for the same task, so two requests cannot both pass the
+    duplicate check and publish separate upstream PRs. The unique task_id constraint remains
+    the final database-level invariant.
+    """
+    locked_task = session.scalars(
+        select(ContributionTask)
+        .where(
+            ContributionTask.id == task.id,
+            owned_by(ContributionTask, owner_id),
+        )
+        .with_for_update()
+    ).one_or_none()
+    if locked_task is None:
+        raise ApprovalRequiredError("Contribution task is no longer available to this user.")
+    task = locked_task
+
     existing = get_pull_request_for_task(session, task.id, owner_id=owner_id)
     if existing is not None:
         raise DuplicatePullRequestError(existing)

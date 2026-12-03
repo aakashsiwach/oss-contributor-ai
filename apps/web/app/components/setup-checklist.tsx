@@ -1,0 +1,157 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+
+type ProviderStatus = {
+  provider: string;
+  configured: boolean;
+  enabled: boolean;
+};
+
+type AgentProfile = {
+  role: string;
+  name: string;
+  configured: boolean;
+  enabled: boolean;
+  provider: string | null;
+  model: string | null;
+};
+
+type SetupChecklistProps = {
+  apiBaseUrl: string;
+  githubConnected: boolean;
+  onConfigureAgent: () => void;
+  onSetupStatusChange: (complete: boolean, checked: boolean) => void;
+};
+
+export default function SetupChecklist({
+  apiBaseUrl,
+  githubConnected,
+  onConfigureAgent,
+  onSetupStatusChange,
+}: SetupChecklistProps) {
+  const [loading, setLoading] = useState(true);
+  const [providersReady, setProvidersReady] = useState(false);
+  const [agentsReady, setAgentsReady] = useState(false);
+  const [error, setError] = useState("");
+
+  const refresh = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const [providerResponse, agentResponse] = await Promise.all([
+        fetch(apiBaseUrl + "/api/v1/ai/providers", {
+          credentials: "include",
+          cache: "no-store",
+          signal,
+        }),
+        fetch(apiBaseUrl + "/api/v1/ai/agents", {
+          credentials: "include",
+          cache: "no-store",
+          signal,
+        }),
+      ]);
+      if (!providerResponse.ok || !agentResponse.ok) {
+        throw new Error("Could not verify AI setup. Open AI Agents & Models to retry.");
+      }
+      const providerData = await providerResponse.json() as { items: ProviderStatus[] };
+      const agentData = await agentResponse.json() as { items: AgentProfile[] };
+      if (signal?.aborted) return;
+
+      const readyProviders = providerData.items.filter(
+        (item) => item.configured && item.enabled,
+      );
+      const readyAgents = agentData.items.filter(
+        (item) =>
+          item.enabled &&
+          item.configured &&
+          Boolean(item.provider) &&
+          Boolean(item.model) &&
+          readyProviders.some((provider) => provider.provider === item.provider),
+      );
+      setProvidersReady(readyProviders.length > 0);
+      setAgentsReady(readyAgents.length > 0);
+      setError("");
+      onSetupStatusChange(githubConnected && readyProviders.length > 0 && readyAgents.length > 0, true);
+    } catch (cause) {
+      if (cause instanceof Error && cause.name === "AbortError") return;
+      setError(cause instanceof Error ? cause.message : "Could not verify setup.");
+      onSetupStatusChange(false, true);
+    } finally {
+      if (!signal?.aborted) setLoading(false);
+    }
+  }, [apiBaseUrl, githubConnected, onSetupStatusChange]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void refresh(controller.signal);
+    const refreshOnReturn = () => void refresh();
+    window.addEventListener("focus", refreshOnReturn);
+    return () => {
+      controller.abort();
+      window.removeEventListener("focus", refreshOnReturn);
+    };
+  }, [refresh]);
+
+  const aiSetupComplete = providersReady && agentsReady;
+  const complete = githubConnected && aiSetupComplete;
+
+  return (
+    <section className="search-panel setup-checklist" aria-labelledby="setup-checklist-title">
+      <div className="section-heading">
+        <div>
+          <p className="eyebrow">GET STARTED · TWO REQUIRED STEPS</p>
+          <h2 id="setup-checklist-title">Workspace setup</h2>
+          <p>
+            Connect GitHub, then configure at least one AI agent. After setup, the contribution
+            workflow can run through discovery, implementation, validation, and one draft PR.
+          </p>
+        </div>
+        <span className={complete ? "status-pill status-success" : "status-pill"}>
+          {loading ? "Checking setup…" : complete ? "Setup complete" : "Setup incomplete"}
+        </span>
+      </div>
+
+      <ol className="setup-checklist-steps">
+        <li className={githubConnected ? "setup-step complete" : "setup-step"}>
+          <span className="setup-step-number">{githubConnected ? "✓" : "1"}</span>
+          <div>
+            <strong>Connect your GitHub account</strong>
+            <p>
+              {githubConnected
+                ? "Connected. The platform uses your account and its granted permissions."
+                : "Authorize GitHub to discover repositories and create a contribution branch and PR."}
+            </p>
+          </div>
+        </li>
+        <li className={aiSetupComplete ? "setup-step complete" : "setup-step"}>
+          <span className="setup-step-number">{aiSetupComplete ? "✓" : "2"}</span>
+          <div>
+            <strong>Set up your AI agent</strong>
+            <p>
+              {aiSetupComplete
+                ? "A provider is connected and at least one enabled agent has a model assigned."
+                : "Connect a model provider, choose a model, and enable one or more role-based agents."}
+            </p>
+          </div>
+        </li>
+      </ol>
+
+      {error ? <p className="notice error" role="alert">{error}</p> : null}
+      {!aiSetupComplete ? (
+        <div className="actions">
+          <button className="primary" type="button" onClick={onConfigureAgent}>
+            Configure AI agent
+          </button>
+          <button className="secondary" type="button" onClick={() => void refresh()}>
+            Check setup again
+          </button>
+        </div>
+      ) : (
+        <p className="hint" role="status">
+          {complete
+            ? "Both required setup activities are complete. You can now start a contribution."
+            : "Complete GitHub authorization to unlock your private workspace."}
+        </p>
+      )}
+    </section>
+  );
+}
