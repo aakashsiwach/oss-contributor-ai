@@ -282,7 +282,7 @@ export default function AgentProfilesPanel({
         </label>
         <div>
           <strong>Allowed capabilities</strong>
-          <p className="hint">These are permissions for future orchestration. This profile test does not execute tools.</p>
+          <p className="hint">For the active Coding profile, repository.read and sandbox.write gate the single-agent workflow. Other specialist roles are reserved for future multi-agent orchestration. This profile test does not execute tools.</p>
           <div className="search-controls">
             {(current?.supported_tools || []).map(tool => (
               <label className="control-group" key={tool}>
