@@ -461,3 +461,21 @@ footer { padding: 42px 0; font-size: 13px; }
 #discover[data-active-section="#operations"] > :not(#operations) {
   display: none !important;
 }
+
+
+/* Two-step onboarding checklist */
+.setup-checklist { margin: 10px 0 22px; }
+.setup-checklist .section-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
+.setup-checklist-steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; list-style: none; margin: 18px 0; padding: 0; }
+.setup-step { display: flex; align-items: flex-start; gap: 12px; min-width: 0; padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: #0e1628; }
+.setup-step-number { display: grid; place-items: center; flex: 0 0 28px; width: 28px; height: 28px; border: 1px solid var(--control-border); border-radius: 50%; color: var(--muted); font-size: 12px; font-weight: 800; }
+.setup-step.complete .setup-step-number { border-color: #315744; color: var(--accent); background: #143126; }
+.setup-step strong { display: block; margin: 3px 0 5px; }
+.setup-step p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.55; }
+.setup-checklist .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.setup-checklist .status-pill { flex-shrink: 0; padding: 7px 10px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); font-size: 11px; }
+.setup-checklist .status-pill.status-success { border-color: #315744; color: var(--accent); }
+@media (max-width: 700px) {
+  .setup-checklist-steps { grid-template-columns: 1fr; }
+  .setup-checklist .section-heading { flex-direction: column; }
+}
