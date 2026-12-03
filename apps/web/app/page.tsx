@@ -165,10 +165,11 @@ export default function MarketingHome() {
       <footer className="marketing-footer shell">
         <Link className="brand" href="/">OSS Contributor AI</Link>
         <span>Human-reviewed contributions. Respect for maintainers. Built for open source.</span>
+        <span>© {new Date().getFullYear()} Aakash Siwach · MIT License</span>
         <span>Developed by <a href="https://github.com/aakashsiwach" target="_blank" rel="noreferrer">Aakash Siwach</a> · Powered by open-source technologies</span>
         <span className="marketing-footer-links">
           <a href="https://github.com/aakashsiwach" target="_blank" rel="noreferrer">GitHub profile ↗</a>
-          <a href="https://www.linkedin.com/in/aakashsiwach/" target="_blank" rel="noreferrer">LinkedIn ↗</a>
+          <a href="https://www.linkedin.com/search/results/people/?keywords=Aakash%20Siwach" target="_blank" rel="noreferrer">LinkedIn ↗</a>
           <a href="https://github.com/aakashsiwach/oss-contributor-ai" target="_blank" rel="noreferrer">Source ↗</a>
         </span>
       </footer>
