@@ -736,6 +736,7 @@ test("TaskWorkspace renders Stage 4 bounded plan, scope controls, and audit trai
         default_max_tokens: 40000,
         default_max_wall_seconds: 600,
         schedule_enabled: true,
+        autonomous_workflow_enabled: false,
         schedule_cron: "0 9 * * *",
         retention_days: 90,
         created_at: "2026-12-02T00:00:00Z",
