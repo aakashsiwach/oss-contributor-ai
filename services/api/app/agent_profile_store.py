@@ -5,7 +5,6 @@ from datetime import UTC, datetime
 
 from sqlalchemy import (
     JSON,
-    select,
     Boolean,
     DateTime,
     Float,
@@ -18,12 +17,12 @@ from sqlalchemy import (
     Uuid,
     false,
     func,
+    select,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from app.ai_provider_store import UserAIProvider
-
 from app.db import Base
 
 
