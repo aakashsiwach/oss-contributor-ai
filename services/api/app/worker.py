@@ -169,7 +169,9 @@ async def _run_contribution_workflow(
         input_data={"task_id": str(workflow.task_id), "correlation_id": workflow.correlation_id},
     )
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(3600.0), follow_redirects=False) as http_client:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(3600.0), follow_redirects=False
+        ) as http_client:
             result = await execute_workflow_stage(
                 session,
                 workflow=workflow,
