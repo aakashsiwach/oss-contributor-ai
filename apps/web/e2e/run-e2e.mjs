@@ -127,6 +127,8 @@ async function main() {
         ...process.env,
         NEXT_PUBLIC_API_BASE_URL: apiBase,
         NEXT_PUBLIC_USE_API_PROXY: "false",
+        SANDBOX_RUNNER_URL: mock.url + "/vercel-sandbox",
+        SANDBOX_RUNNER_TOKEN: "e2e-sandbox-token",
       },
       shell: shellOpt,
       stdio: "inherit",
