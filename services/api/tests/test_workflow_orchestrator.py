@@ -69,6 +69,9 @@ def test_stage_checkpoints_advance_and_pause_resume_safely(db_session) -> None: 
         owner_id=None,
         autonomy_policy="review_before_submit",
     )
+    initial_job = db_session.query(BackgroundJob).one()
+    initial_job.status = "succeeded"
+    db_session.commit()
     run = begin_stage(
         db_session,
         workflow=workflow,
