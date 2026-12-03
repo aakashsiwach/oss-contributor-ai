@@ -432,7 +432,7 @@ async def generate_bounded_task_plan(
         "repo_map": context.repo_map.model_dump(mode="json"),
         "allowed_paths": allowed_paths,
         "budget": budget.model_dump(mode="json"),
-        "untrusted_agent_instructions": agent_instructions[:4000],
+        "untrusted_agent_instructions": agent_instructions[: min(4000, max_context_tokens)],
         "context_budget_tokens": max_context_tokens,
         "untrusted_issue_data": {
             "title": title,
