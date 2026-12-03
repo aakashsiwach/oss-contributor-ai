@@ -2,14 +2,16 @@
 
 > This document is the implementation roadmap: it tracks delivery stages, acceptance criteria, current status, and verification evidence. Canonical product requirements and target architecture live in [docs/product-spec.md](product-spec.md); repository-wide AI instructions live in [AGENTS.md](../AGENTS.md).
 
-**Current status (2 December 2026 — Integrated through `main` + Vercel Sandbox Readiness Branch):**
-- PRs `#14`–`#20` have been merged into `main`, and this integration branch adds **Vercel Sandbox** control-plane integration (`ADR-0008`, `@vercel/sandbox@5.1.0`), provider abstraction (`VercelSandboxProvider` / `LegacySandboxProvider`), Hobby usage quota ledger (migration `0007`), `/ready` readiness endpoint, sliding-window rate limiting (`Threat T6`), `pip-audit` security upgrades, Playwright Chromium E2E testing, and operational runbooks.
+**Current status (3 December 2026 — source audit and setup/single-PR implementation in progress):**
+- PR #32 added the two-step workspace checklist and task-row locking for one-PR submission; GitHub reports it merged into `main`.
+- PR #33 is the active follow-up for provider validation, agent test-run gating, idempotent PR replay, regression tests, and the source-backed architecture audit. It remains a draft and is not yet verified green on its latest commit.
+- The repository has foundations across all eight lifecycle stages, but the durable Contribution Orchestrator, setup-time autonomy policy, role-profile integration into task execution, and full production-like E2E remain incomplete. See [Implementation Audit](architecture/implementation-audit.md).
 - **Note on live deployments:** Production Render (`https://oss-contributor-ai-api-docker.onrender.com`) currently still serves the older baseline until `main` (plus this PR once reviewed/merged) is redeployed with `AUTH_REQUIRED=true`, GitHub App secrets, and `SANDBOX_RUNNER_TOKEN`. See **[docs/production-readiness.md](production-readiness.md)** and **[docs/deployment/free-tier-architecture.md](deployment/free-tier-architecture.md)**.
 
 
 ## 1. What we are building
 
-OSS Contributor AI is a human-supervised autonomous open-source contribution platform. It will discover public GitHub repositories and suitable contribution opportunities, understand the selected codebase, identify actionable bugs or improvements, use an AI coding agent to prepare a focused change, validate that change in an isolated environment, and—with the user's explicit approval—create a draft pull request.
+OSS Contributor AI is a setup-configured autonomous open-source contribution platform. After the user completes GitHub authorization and AI agent configuration, it should discover opportunities, understand and qualify a repository/issue, plan and implement a focused change, validate it in isolation, submit one PR according to the user's setup-time autonomy policy, and track the maintainer outcome.
 
 **Product promise:** one dashboard to discover, investigate, implement, validate, review, and track meaningful open-source contributions.
 
@@ -103,12 +105,13 @@ Do not introduce Redis/Celery, LangGraph, Kafka, Kubernetes, a second backend, o
 - [ ] Reject patches with unrelated changes or failed mandatory checks unless explicitly waived by the reviewer.
 **Exit criteria:** untrusted code runs in constrained isolation and each proposed patch has an auditable validation report.
 
-### Stage 6 — Human review and approval
-- [ ] Add side-by-side diff and changed-file review.
-- [ ] Show issue context, agent plan, evidence, commands, test results, and unresolved risks.
-- [ ] Allow approve, reject, or request-revision decisions.
-- [ ] Record who approved what and when.
-**Exit criteria:** no external write action can occur without a recorded user approval.
+### Stage 6 — Validation evidence and submission authorization
+- [ ] Persist independent validation evidence, changed-file scope, security findings, test results, and unresolved risks.
+- [ ] Offer optional side-by-side human review with approve, reject, and request-revision decisions.
+- [ ] Enforce the selected setup-time autonomy policy on the server: review-before-submit or autonomous PR submission after all policy gates pass.
+- [ ] Bind authorization to user, repository, task, pinned base commit, patch digest, target branch, and policy version.
+- [ ] Record whether authorization came from a human decision or the setup-time policy.
+**Exit criteria:** no external GitHub write can occur without a valid, auditable authorization source and fresh validation evidence; a per-task human approval is not mandatory in autonomous mode.
 
 ### Stage 7 — GitHub contribution workflow
 - [ ] Support authorized fork/branch creation and narrowly scoped write permissions.
@@ -116,7 +119,7 @@ Do not introduce Redis/Celery, LangGraph, Kafka, Kubernetes, a second backend, o
 - [ ] Create draft PRs with issue references, summary, implementation details, tests, and limitations.
 - [ ] Handle existing PRs, branch conflicts, API errors, and rate limits safely.
 - [ ] Synchronize PR and CI status.
-**Exit criteria:** after approval, the platform can open one accurate draft PR from a validated patch and track its status.
+**Exit criteria:** according to the selected setup-time policy, the platform can create exactly one accurate draft PR from a validated patch, return the existing PR on retries, and track its status. The platform never auto-merges.
 
 ### Stage 8 — Scheduling, scale, and feedback
 - [ ] Add scheduled discovery with configurable daily quotas.
@@ -137,7 +140,7 @@ Do not introduce Redis/Celery, LangGraph, Kafka, Kubernetes, a second backend, o
 
 The MVP is Stage 1: GitHub connection and opportunity discovery. It must work end-to-end before we add coding agents. Stages 2–7 progressively turn a discovered issue into a reviewed draft PR. Stages 8–9 make the system recurring, measurable, and production-ready.
 
-Not in the initial MVP: autonomous mass PR submission, automatic merging, unrestricted multi-agent operation, or autonomous vulnerability disclosure.
+Not in the initial MVP: mass autonomous PR campaigns, automatic merging, unrestricted multi-agent operation, or autonomous vulnerability disclosure. Single-task autonomous PR submission is allowed only when explicitly selected during setup and all server-side policy gates pass.
 
 ## 6. Safety requirements (apply to every stage)
 
@@ -145,8 +148,8 @@ Not in the initial MVP: autonomous mass PR submission, automatic merging, unrest
 - Use least-privilege GitHub access. Discovery should be read-only wherever possible.
 - Never expose credentials to models, logs, repository processes, or sandbox containers.
 - Do not run repository code on the host. Use disposable, constrained isolation.
-- Require explicit human approval before pushing branches or opening PRs.
-- Never auto-merge by default.
+- Enforce the selected server-side GitHub write/autonomy policy before pushing branches or opening PRs; review-before-submit mode requires a human decision.
+- Never auto-merge. Repository maintainers decide whether a contribution is accepted and merged.
 - Follow each project's contribution and security disclosure policies.
 - A scanner alert is not proof of exploitability; report evidence and uncertainty.
 - Record important actions for auditability and support cancellation.
