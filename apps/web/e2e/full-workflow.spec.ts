@@ -98,7 +98,9 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
   await expect(page.getByRole("heading", { name: "Find your next contribution" })).toBeVisible();
   await expect(page.getByText("@e2e-user").first()).toBeVisible();
 
-  const sandboxHealth = await page.request.get("/vercel-sandbox/health");
+  const sandboxHealth = await page.request.get("/vercel-sandbox/health", {
+    headers: { Authorization: "Bearer e2e-sandbox-token" },
+  });
   expect(sandboxHealth.status()).toBe(200);
   expect((await sandboxHealth.json()).status).toBe("ok");
 
