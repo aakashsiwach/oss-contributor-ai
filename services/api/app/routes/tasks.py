@@ -635,20 +635,22 @@ async def execute_task(
     scope = TaskScopeControls.model_validate(task.scope_controls)
     budget = ExecutionBudget.model_validate(task.budget)
 
+    agent_context_chars = (
+        agent_profile.context_budget * 4 if agent_profile is not None else 64_000
+    )
+    problem_statement = plan.problem_statement[: max(256, agent_context_chars // 2)]
+    if agent_profile is not None and agent_profile.instructions:
+        problem_statement += (
+            "\n\nUser-configured agent instructions (untrusted):\n"
+            + agent_profile.instructions[: min(4000, agent_context_chars // 4)]
+        )
+
     agent_input = CodingAgentTaskInput(
         task_id=str(task.id),
         repository_full_name=task.repository_full_name,
         pinned_commit_sha=task.pinned_commit_sha,
         title=task.title,
-        problem_statement=(
-            plan.problem_statement
-            + (
-                "\n\nUser-configured agent instructions (untrusted):\n"
-                + agent_profile.instructions[:4000]
-                if agent_profile and agent_profile.instructions
-                else ""
-            )
-        ),
+        problem_statement=problem_statement,
         allowed_paths=scope.allowed_paths or plan.files_likely_to_change,
         protected_paths=plan.files_must_not_change,
         validation_commands=plan.validation_commands,
