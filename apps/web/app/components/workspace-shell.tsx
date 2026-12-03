@@ -169,7 +169,17 @@ export default function WorkspaceShell() {
   const handleSetupStatusChange = useCallback((complete: boolean, checked: boolean) => {
     setSetupComplete(complete);
     setSetupChecked(checked);
-  }, []);
+    // Completing setup from the Coding profile must enter the actual workspace.
+    // Otherwise DiscoveryDashboard remains mounted with the non-dashboard #ai-agents
+    // section selected, leaving the user on an empty content area.
+    if (complete && activeTab === "#ai-agents") {
+      setActiveTab("#discover");
+      setActiveGroup("Discover");
+      window.localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, "#discover");
+      window.localStorage.setItem(ACTIVE_GROUP_STORAGE_KEY, "Discover");
+      pendingTabScrollRef.current = "#discover";
+    }
+  }, [activeTab]);
 
   const activateTab = useCallback((href: string, scrollTarget: string = href) => {
     const tab = workspaceTabs.find((item) => item.href === href);
