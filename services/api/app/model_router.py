@@ -17,8 +17,15 @@ from sqlalchemy.orm import Session
 
 from app.ai_provider_store import UserAIProvider
 from app.crypto import DecryptionError, TokenCipher
+from app.provider_adapters import (
+    AnthropicModelProvider,
+    OpenAICompatibleModelProvider,
+    ProviderConnectionError,
+    ProviderHTTPError,
+    get_spec,
+)
 from app.provider_security import UnsafeProviderEndpoint, validate_ollama_base_url
-from app.task_planner import OllamaModelProvider, OpenRouterModelProvider
+from app.task_planner import OllamaModelProvider
 
 
 class CompletionProvider(Protocol):
@@ -52,6 +59,10 @@ class ModelRouteExhausted(RuntimeError):
 
 def is_retryable_provider_error(error: BaseException) -> bool:
     """Retry only transient transport, throttling, and upstream server failures."""
+    if isinstance(error, ProviderConnectionError):
+        return True
+    if isinstance(error, ProviderHTTPError):
+        return error.retryable
     if isinstance(error, (httpx.TimeoutException, httpx.ConnectError, httpx.NetworkError)):
         return True
     if isinstance(error, httpx.HTTPStatusError):
@@ -130,33 +141,46 @@ def load_user_model_targets(
         model_name = overrides.get(row.provider, row.selected_model)
         if not model_name or len(model_name) > 200 or any(ord(char) < 32 for char in model_name):
             continue
-        if row.provider == "openrouter":
-            if cipher is None or not row.encrypted_api_key:
+        try:
+            spec = get_spec(row.provider)
+        except ValueError:
+            continue  # a provider removed from the registry
+        if spec.kind == "ollama":
+            if not row.base_url:
                 continue
-            try:
-                key = cipher.decrypt(row.encrypted_api_key)
-            except DecryptionError:
-                continue
-            adapter = OpenRouterModelProvider(
-                api_key=key,
-                model_name=model_name,
-                timeout_seconds=timeout_seconds,
-                max_output_tokens=max_output_tokens,
-            )
-        elif row.provider == "ollama" and row.base_url:
             try:
                 safe_base_url = validate_ollama_base_url(row.base_url)
             except UnsafeProviderEndpoint:
                 # Skip any endpoint that no longer passes the egress policy.
                 continue
-            adapter = OllamaModelProvider(
+            adapter: CompletionProvider = OllamaModelProvider(
                 base_url=safe_base_url,
                 model_name=model_name,
                 timeout_seconds=timeout_seconds,
                 max_output_tokens=max_output_tokens,
             )
         else:
-            continue
+            if cipher is None or not row.encrypted_api_key:
+                continue
+            try:
+                key = cipher.decrypt(row.encrypted_api_key)
+            except DecryptionError:
+                continue
+            if spec.kind == "anthropic":
+                adapter = AnthropicModelProvider(
+                    api_key=key,
+                    model_name=model_name,
+                    timeout_seconds=timeout_seconds,
+                    max_output_tokens=max_output_tokens,
+                )
+            else:
+                adapter = OpenAICompatibleModelProvider(
+                    provider=row.provider,
+                    api_key=key,
+                    model_name=model_name,
+                    timeout_seconds=timeout_seconds,
+                    max_output_tokens=max_output_tokens,
+                )
         targets.append(ModelTarget(row.provider, model_name, adapter))
     return targets
 

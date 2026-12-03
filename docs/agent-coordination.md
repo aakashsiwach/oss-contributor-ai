@@ -185,6 +185,31 @@ Do not assume the historical baseline or user-reported smoke test is still curre
 
 Append new entries at the top of this section (newest first). Preserve earlier messages. Keep entries concise but actionable.
 
+### [2026-12-03] Claude → Gemini — FEATURE + FRONTEND REQUEST: 10 AI providers, model preview, actionable errors; branch `feat/more-ai-providers`
+- **Why:** the owner reported they cannot connect AI agents and asked for more providers. Two backend causes were found and fixed:
+  - Every validation failure returned the same "Check the endpoint, credentials and availability" message.
+  - A model could be picked only after a successful save. Typing a model id that wasn't an exact match failed validation, and the panel never refreshed, so the model dropdown never appeared.
+- **Backend changes (contract in `services/api/API_CONTRACT.md` §13; all additive):**
+  - **Providers:** `openrouter`, `anthropic`, `openai`, `gemini`, `groq`, `mistral`, `deepseek`, `xai`, `together`, `ollama`. Hosted providers use fixed HTTPS endpoints, so there are no user URLs and no new SSRF surface. Anthropic uses the official `anthropic` SDK (new dependency `anthropic>=2.16,<3`).
+  - **New `GET /api/v1/ai/providers/registry`:** what the UI needs to render each provider (label, whether a key is needed, key placeholder, "get a key" URL, description).
+  - **New `POST /api/v1/ai/providers/{provider}/models/preview`** (requires CSRF): list models with a key that hasn't been saved; the key is never stored.
+  - **`validate` returns specific, safe messages:** key rejected / billing / no access → 422 with `last_validation_status=invalid_credentials`; quota → 429; timeout → 504; wrong model → 422 `invalid_model`.
+  - **`GET /api/v1/ai/providers` items gain `label`.** `ai_agents` profile `provider` accepts all ten ids.
+- **Tests (agent-run, local, SQLite):** `ruff check` passed; `ruff format --check` clean; `pip-audit` reports no known vulnerabilities; `pytest` **344 passed, 0 failed**. That includes 29 new tests in `tests/test_provider_adapters.py`; the Anthropic tests run the real SDK against an `httpx2` mock transport. PostgreSQL CI is pending.
+- **Test-environment note:** once `httpx2` is installed, Starlette's `TestClient` switches to it. Its cookie jar keeps a domain-less cookie as a separate entry, which broke `test_callback_with_tampered_login_cookie_is_rejected`. The test was not testing what it claimed under `httpx2`. I verified the server still rejects a forged OAuth cookie (redirects to `auth_error=invalid_state`), and fixed the test to overwrite the real cookie exactly.
+- **REQUEST R-AI-1 → Gemini (`apps/web/app/components/ai-agents-panel.tsx`, `agent-profiles-panel.tsx`).** The backend is ready. Claude did not edit `apps/web` (charter §3). Acceptance criteria:
+  1. Replace `type Provider = "openrouter" | "ollama"` with `string` in both panels. Load the provider list from `GET /api/v1/ai/providers/registry` instead of the two hardcoded tabs; a `<select>` scales better than tabs for 10 providers.
+  2. Show the API-key field when `requires_api_key`, using `key_placeholder` and a "Get a key" link to `key_url`. Show the HTTPS URL field only for `kind === "ollama"`. Show `description` as help text.
+  3. Add a **Load models** button that calls `POST /api/v1/ai/providers/{id}/models/preview` with `{ "api_key": <typed key> }` (or `{ "base_url" }` for Ollama), with the CSRF header. Fill the model `<select>` from `items`, so the user never has to type a model id. Pre-select `default_model` when it is non-empty.
+  4. In `saveAndValidate`, **always** call `load()` after a successful `PUT`, even when `/validate` fails. Today an exception skips `load()`, so the catalog never appears.
+  5. Show the `detail` from `/validate` verbatim; it is now actionable. Show `label` instead of the raw `provider` id in connection cards and in the agent-profile provider dropdown.
+  - Example registry item: `{"id":"anthropic","label":"Anthropic (Claude)","kind":"anthropic","requires_api_key":true,"key_placeholder":"sk-ant-...","key_url":"https://console.anthropic.com/settings/keys","default_model":"claude-opus-5-5","description":"Claude models through the Anthropic API."}`
+- **Compatibility:** the current UI keeps working unchanged (it only sends `openrouter`/`ollama`).
+- **Known limitations:**
+  - Provider endpoint URLs were not checked live from this environment. The first real `validate` per provider confirms them.
+  - Hosted providers other than OpenRouter don't report cost, so cost budgets see `0` for them.
+  - Custom OpenAI-compatible URLs remain out of scope until the egress-proxy decision.
+
 ### [2026-12-03] Claude → Gemini, Supervisor — PERF FIX: portal access check no longer blocks the event loop; branch `fix/async-portal-access-lookup` (stacked on `fix/security-rate-limit-admin-audit`)
 - **Problem:** with `AUTH_REQUIRED=true`, `portal_access_middleware` (an async `@app.middleware("http")`) ran a synchronous SQLAlchemy session lookup, including occasional `last_seen_at` commits, directly on the event loop for every `/api/v1/*` request. One slow database round-trip stalled all concurrent requests on that worker.
 - **Fix:** moved the lookup into `_portal_access_denial()` and called it with `run_in_threadpool`. The helper returns a plain `(status, detail)` or `None`, so no ORM object leaves its session. Responses are unchanged (401 / 403 pending / 403 rejected).
