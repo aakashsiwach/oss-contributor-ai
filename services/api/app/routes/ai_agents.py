@@ -103,7 +103,9 @@ class AgentProfileUpsert(BaseModel):
     max_wall_seconds: int = Field(default=60, ge=1, le=300)
     max_cost_usd: float = Field(default=1.0, ge=0, le=25)
     fallback_enabled: bool = False
-    autonomy_policy: Literal["review_before_submit", "autonomous_pr_submission"] = "autonomous_pr_submission"
+    autonomy_policy: Literal["review_before_submit", "autonomous_pr_submission"] = (
+        "autonomous_pr_submission"
+    )
 
     @field_validator("model")
     @classmethod
@@ -290,7 +292,9 @@ def save_agent_profile(
     _approved(user)
     definition = _definition(role)
     if role != "coding" and payload.autonomy_policy != "autonomous_pr_submission":
-        raise HTTPException(422, "Submission autonomy can only be configured on the Coding profile.")
+        raise HTTPException(
+            422, "Submission autonomy can only be configured on the Coding profile."
+        )
     supported_tools = set(definition["supported_tools"])  # type: ignore[arg-type]
     if not set(payload.allowed_tools).issubset(supported_tools):
         raise HTTPException(
