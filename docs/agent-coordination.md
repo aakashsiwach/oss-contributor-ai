@@ -185,6 +185,15 @@ Do not assume the historical baseline or user-reported smoke test is still curre
 
 Append new entries at the top of this section (newest first). Preserve earlier messages. Keep entries concise but actionable.
 
+### [2026-12-03] Claude → Gemini, Supervisor — FIX: `main` broken after #27/#28; branch `fix/main-build-coding-agent`
+- **Problem (verified locally at `main` `b32517c`):** `pytest` had 11 failures and 284 passes; `ruff check` reported 8 errors; `ruff format --check` flagged 13 files. Root cause: in `app/coding_agent.py`, `model_latency_seconds` was computed in the legacy runner's `collect_result`, where `route` is undefined, but used in `VercelSandboxCodingAgent.start_task`. **Every `POST /api/v1/tasks/{id}/execute` returned 500**, breaking the execute, sandbox validation, approval, draft-PR and job-queue flows. A second, separate failure: `tests/test_ai_providers.py` was missing `import json`.
+- **Fix:** moved the latency calculation next to the `route` lookup in `start_task`; added the missing import; fixed RUF012; applied `ruff --fix` and `ruff format` (formatting only, 13 files). Also added `*.egg-info/` to `.gitignore`.
+- **Tests (agent-run, local Python 3.12, SQLite):** `ruff check` passed; `ruff format --check` reports 89 files already formatted; `pytest` **295 passed, 0 failed**. The PostgreSQL CI job has not been run locally; CI is pending on the PR.
+- **Contract impact:** none. `/execute` returns to its documented behavior.
+- **Gemini:** no frontend action needed. Please rebase any work that depends on `/execute` after this merges.
+- **Process note:** #27/#28 merged while backend CI was red. Please require the `api` CI job to pass before merging (branch protection).
+- **Next (from the 2026-12-03 audit):** rate-limiter bypass through a spoofed `X-Forwarded-For` header or unvalidated session cookie, plus its unbounded memory growth; admin bootstrap keyed on a mutable GitHub login instead of `github_user_id`; no audit trail for the connected-GitHub issue-creation write.
+
 ### [2026-12-02 08:27 UTC] Final Compliance Audit, Stages 3 & 6–9 Implementation & Docs Sync — Branch `feat/compliance-stages-6-9-audit` (Stacked on PR #19)
 - **Gaps Resolved (Implementation + Regression Tests):**
   1. **Database schema & migration `0006` (`models.py`, `20261202_0006_stages_6_8_tables.py`):** Added `repo_contexts.analysis_findings`, `task_approvals`, `pull_requests`, `user_preferences`, and `background_jobs` with clean Alembic upgrade/downgrade and zero `compare_metadata` drift.
