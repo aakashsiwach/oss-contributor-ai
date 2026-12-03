@@ -13,7 +13,7 @@ The largest remaining gaps are:
 1. The initial durable Contribution Orchestrator is now implemented in PR #34: workflow/stage records, one-stage-per-job dispatch, checkpoint progression, retry attempts, pause/resume/cancel controls, and expired worker-lease reclamation. It still needs exhaustive stage-by-stage integration, concurrency, and crash-recovery verification before it can be considered complete.
 2. The setup-time submission policy is now stored on the Coding profile and consumed by the worker. Autonomous mode is intended to submit only validated PRs; review-before-submit pauses at the submission stage. This wiring still needs complete end-to-end verification and an accepted ADR-0009.
 3. Full multi-agent orchestration of specialist profiles remains unimplemented. The production default remains the tested single Coding agent.
-4. Full idempotency/recovery for partial GitHub remote writes remains incomplete. A fork/branch/PR can exist remotely before the local transaction commits; reconciliation must be verified and hardened.
+4. PR #34 adds a unique per-task submission claim with a lease, durable submission intent, exact fork-branch PR lookup, and clean recovery branches when a partial branch exists without a PR. The recovery implementation still needs failure-injection and PostgreSQL concurrency tests before it can be certified.
 5. A full integration/E2E run against configured GitHub OAuth, provider credentials, sandbox service, PostgreSQL, and deployed worker remains pending.
 6. The final live acceptance proof of 5–10 genuine, independently reviewable upstream PRs has not been run.
 
@@ -83,13 +83,13 @@ The GitHub write gateway now locks the contribution task row before checking for
 
 This is not yet proof of full external-side-effect idempotency. A failure after creating a fork/branch/PR but before the local database commit can leave remote state without a completed local record. The next hardening step must persist a submission claim/checkpoint before external writes and reconcile an existing branch/PR on retry.
 
-The current write path still requires a patch-hash-bound `TaskApproval` and always creates a draft PR. PR #34 adds a setup-time Coding profile policy: autonomous PR submission records a policy-attributed approval only after successful validation; review-before-submit pauses until the user approves the exact patch. The remote write path still needs reconciliation when GitHub succeeds but the local DB transaction fails. The canonical product spec permanently prohibits automatic merging; maintainers decide whether to merge.
+The current write path still requires a patch-hash-bound `TaskApproval` and always creates a draft PR. PR #34 adds a setup-time Coding profile policy: autonomous PR submission records a policy-attributed approval only after successful validation; review-before-submit pauses until the user approves the exact patch. PR #34 adds `ContributionSubmissionAttempt` as a unique per-task claim with an 840-second lease, durable audit intent, remote PR lookup by exact fork head, and deterministic recovery branches after partial writes. A worker lease is longer than the submission lease so a crashed worker can safely reclaim the same task after expiry. This still requires failure-injection and concurrent PostgreSQL verification. The canonical product spec permanently prohibits automatic merging; maintainers decide whether to merge.
 
 ## Priority implementation sequence
 
 1. Complete CI and regression testing for PR #34, including the new migrations and SQLite/PostgreSQL behavior.
 2. Complete stage-by-stage worker integration tests for all eight stages, including retries, pause/resume/cancel races, expired leases, and process restarts.
-3. Harden GitHub submission reconciliation for existing forks, branches, and PRs after partial remote-write failures; verify one PR per task under concurrency on PostgreSQL.
+3. Failure-inject and verify GitHub submission reconciliation for existing forks, branches, and PRs after partial remote-write failures; prove one PR per task under concurrency on PostgreSQL.
 4. Verify the setup-time autonomy policy is immutable to agent instructions and is enforced at every GitHub write boundary. Keep automatic merging impossible.
 5. Run full lifecycle E2E with mocked GitHub/provider/sandbox boundaries, then a separately controlled live verification run.
 6. Produce the final 5–10 genuine upstream PR evidence report only after all automated checks and manual owner verification pass.
