@@ -192,7 +192,7 @@ export default function WorkspaceShell() {
   useEffect(() => {
     if (!canEnterWorkspace) return;
     const sections = workspaceTabs
-      .filter((tab) => tab.href !== "#discover")
+      .filter((tab) => tab.href !== "#discover" && tab.href !== "#overview")
       .map((tab) => document.querySelector<HTMLElement>(tab.href))
       .filter((section): section is HTMLElement => Boolean(section));
     if (sections.length === 0) return;

@@ -96,11 +96,16 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
   await page.getByRole("button", { name: "Check setup again" }).click();
   await expect(page.getByText("Setup complete")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Find your next contribution" })).toBeVisible();
-  await expect(page.getByText("@e2e-user")).toBeVisible();
+  await expect(page.getByText("@e2e-user").first()).toBeVisible();
 
-  const sandboxHealth = await page.request.get("/vercel-sandbox/health");
+  const sandboxHealth = await page.request.get("/vercel-sandbox/health", {
+    headers: { Authorization: "Bearer e2e-sandbox-token" },
+  });
   expect(sandboxHealth.status()).toBe(200);
-  expect((await sandboxHealth.json()).status).toBe("ok");
+  const sandboxHealthBody = await sandboxHealth.json();
+  expect(sandboxHealthBody.provider).toBe("vercel-sandbox");
+  expect(sandboxHealthBody.status).toBe("degraded");
+  expect(sandboxHealthBody.credentials_configured).toBe(false);
 
   // Discover and inspect an issue, then create one bounded contribution task.
   await page.getByRole("tab", { name: "Open issues" }).click();
