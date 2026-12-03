@@ -1,3 +1,5 @@
+import json
+
 import pytest
 from cryptography.fernet import Fernet
 from fastapi import HTTPException
@@ -62,8 +64,7 @@ def test_ollama_dns_rebinding_is_rechecked_before_each_provider_call(
 
     # Save-time validation passes, but the second resolution before use must fail.
     assert (
-        _validate_base_url("ollama", "https://ollama.example.com")
-        == "https://ollama.example.com"
+        _validate_base_url("ollama", "https://ollama.example.com") == "https://ollama.example.com"
     )
     with pytest.raises(HTTPException) as exc:
         _validate_base_url("ollama", "https://ollama.example.com")
@@ -119,9 +120,7 @@ def test_provider_crud_is_user_scoped_and_secrets_are_never_returned(
     assert saved.json()["priority"] == 5
 
     with session_factory() as session:
-        alice_row = session.scalar(
-            select(UserAIProvider).where(UserAIProvider.user_id == alice.id)
-        )
+        alice_row = session.scalar(select(UserAIProvider).where(UserAIProvider.user_id == alice.id))
         assert alice_row is not None
         assert alice_row.encrypted_api_key != alice_key
         assert cipher.decrypt(alice_row.encrypted_api_key) == alice_key
@@ -154,13 +153,11 @@ def test_provider_crud_is_user_scoped_and_secrets_are_never_returned(
     assert bob_key not in str(alice_items)
 
 
-
 def test_openrouter_catalog_and_selected_model_validation_are_provider_scoped(
     api_client,
     session_factory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import json
 
     from app.routes import ai_providers as provider_routes
 

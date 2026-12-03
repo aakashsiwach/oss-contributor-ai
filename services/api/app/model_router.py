@@ -3,6 +3,7 @@
 The caller must load credentials from rows owned by the authenticated user. This
 module deliberately accepts resolved provider adapters and never reads global keys.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -101,9 +102,9 @@ async def generate_with_fallback(
                     failures.append(exc)
                     if not is_retryable_provider_error(exc):
                         raise
-    raise ModelRouteExhausted(
-        "All configured model targets are temporarily unavailable."
-    ) from (failures[-1] if failures else None)
+    raise ModelRouteExhausted("All configured model targets are temporarily unavailable.") from (
+        failures[-1] if failures else None
+    )
 
 
 def load_user_model_targets(

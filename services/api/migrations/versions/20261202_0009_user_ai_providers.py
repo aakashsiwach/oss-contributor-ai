@@ -1,4 +1,5 @@
 """Create per-user encrypted AI provider connections."""
+
 import sqlalchemy as sa
 from alembic import op
 

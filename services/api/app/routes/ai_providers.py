@@ -1,4 +1,5 @@
 """Authenticated per-user AI provider connection management."""
+
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
@@ -72,9 +73,7 @@ def _safe_status(row: UserAIProvider) -> ProviderStatus:
     return ProviderStatus(
         provider=row.provider,
         configured=(
-            bool(row.encrypted_api_key)
-            if row.provider == "openrouter"
-            else bool(row.base_url)
+            bool(row.encrypted_api_key) if row.provider == "openrouter" else bool(row.base_url)
         ),
         enabled=row.enabled,
         selected_model=row.selected_model,
@@ -293,7 +292,9 @@ async def list_provider_models(
                 try:
                     key = cipher.decrypt(row.encrypted_api_key)
                 except DecryptionError as exc:
-                    raise HTTPException(503, "Stored provider credential could not be decrypted.") from exc
+                    raise HTTPException(
+                        503, "Stored provider credential could not be decrypted."
+                    ) from exc
                 response = await client.get(
                     "https://openrouter.ai/api/v1/models",
                     headers={"Authorization": f"Bearer {key}"},
@@ -317,12 +318,14 @@ async def list_provider_models(
                     if prompt_price is not None and completion_price is not None
                     else None
                 )
-                items.append(ModelCatalogItem(
-                    id=str(item.get("id", "")),
-                    name=str(item.get("name") or item.get("id", "")),
-                    free=free,
-                    context_length=item.get("context_length"),
-                ))
+                items.append(
+                    ModelCatalogItem(
+                        id=str(item.get("id", "")),
+                        name=str(item.get("name") or item.get("id", "")),
+                        free=free,
+                        context_length=item.get("context_length"),
+                    )
+                )
         else:
             for item in payload.get("models", [])[:500]:
                 model_id = str(item.get("name", ""))

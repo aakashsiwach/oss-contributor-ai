@@ -19,9 +19,9 @@ from app.db import create_db_engine, create_session_factory
 from app.errors import MaxBodySizeMiddleware, UnhandledErrorMiddleware, database_error_handler
 from app.github_client import build_timeout
 from app.rate_limit import RateLimitMiddleware
+from app.routes.admin_access import router as admin_access_router
 from app.routes.ai_agents import router as ai_agents_router
 from app.routes.ai_providers import router as ai_providers_router
-from app.routes.admin_access import router as admin_access_router
 from app.routes.auth import router as auth_router
 from app.routes.connected_github import router as connected_github_router
 from app.routes.contexts import router as contexts_router

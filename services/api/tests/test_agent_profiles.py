@@ -1,3 +1,5 @@
+from typing import ClassVar
+
 import pytest
 from cryptography.fernet import Fernet
 
@@ -155,7 +157,7 @@ def test_agent_profile_test_run_records_metadata_without_persisting_output(
 
     class StubModel:
         name = "openrouter"
-        last_usage = {
+        last_usage: ClassVar[dict[str, float]] = {
             "prompt_tokens": 40,
             "completion_tokens": 20,
             "total_tokens": 60,
@@ -173,9 +175,7 @@ def test_agent_profile_test_run_records_metadata_without_persisting_output(
     monkeypatch.setitem(app.dependency_overrides, require_user, lambda: user)
     monkeypatch.setattr(
         "app.routes.ai_agents.load_user_model_targets",
-        lambda *args, **kwargs: [
-            ModelTarget("openrouter", "provider/research-model", StubModel())
-        ],
+        lambda *args, **kwargs: [ModelTarget("openrouter", "provider/research-model", StubModel())],
     )
     cipher = TokenCipher((Fernet.generate_key().decode(),))
     monkeypatch.setattr(app.state, "token_cipher", cipher, raising=False)
