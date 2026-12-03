@@ -3,6 +3,8 @@
 import asyncio
 import logging
 import socket
+
+import httpx
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -21,12 +23,19 @@ from app.models import (
     BackgroundJob,
     ContributionPullRequest,
     ContributionTask,
+    ContributionWorkflow,
     RepoContext,
     TaskApproval,
+    WorkflowStageRun,
 )
 from app.search_filters import build_issue_query
 from app.task_lifecycle import TERMINAL_STATES
 from app.user_github_client import get_user_github_client
+from app.workflow_orchestrator import begin_stage
+from app.contribution_workflow_runner import (
+    execute_workflow_stage,
+    record_workflow_stage_failure,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +49,7 @@ async def execute_claimed_job(
 ) -> BackgroundJob:
     """Execute one claimed job and record structured result or backoff failure."""
     try:
-        if job.job_type in {"scheduled_discovery", "pr_status_sync"} and github_client is None:
+        if job.job_type in {"scheduled_discovery", "pr_status_sync", "contribution_workflow"} and github_client is None:
             if job.user_id is None:
                 raise ValueError("GitHub background jobs must belong to a signed-in user.")
             worker_request = SimpleNamespace(
@@ -59,6 +68,8 @@ async def execute_claimed_job(
             result = await _run_pr_status_sync(session, job, github_client=github_client)
         elif job.job_type == "retention_cleanup":
             result = _run_retention_cleanup(session, job)
+        elif job.job_type == "contribution_workflow":
+            result = await _run_contribution_workflow(session, job, settings=settings)
         else:
             raise ValueError(f"Unsupported background job type '{job.job_type}'.")
     except (GitHubAPIError, ValueError) as exc:
@@ -127,6 +138,65 @@ async def _run_pr_status_sync(
         )
         synced += 1
     return {"synced_count": synced}
+
+
+async def _run_contribution_workflow(
+    session: Session,
+    job: BackgroundJob,
+    *,
+    settings: Settings,
+) -> dict[str, Any]:
+    """Run one durable lifecycle stage and enqueue the next checkpoint."""
+    from uuid import UUID
+
+    workflow_id = UUID(str(job.payload.get("workflow_id", "")))
+    workflow = session.get(ContributionWorkflow, workflow_id)
+    if workflow is None or workflow.user_id != job.user_id:
+        raise ValueError("Contribution workflow was not found for this job.")
+    if workflow.status in {"paused", "cancelled", "completed", "failed"}:
+        return {"workflow_id": str(workflow.id), "status": workflow.status}
+    if job.cancel_requested or workflow.cancel_requested:
+        workflow.status = "cancelled"
+        workflow.ended_at = datetime.now(UTC)
+        session.commit()
+        return {"workflow_id": str(workflow.id), "status": "cancelled"}
+
+    stage = str(job.payload.get("stage") or "")
+    attempt = int(job.payload.get("attempt") or 1)
+    run = begin_stage(
+        session,
+        workflow=workflow,
+        stage=stage,
+        attempt=attempt,
+        input_data={"task_id": str(workflow.task_id), "correlation_id": workflow.correlation_id},
+    )
+    try:
+        async with httpx.AsyncClient(follow_redirects=False) as http_client:
+            result = await execute_workflow_stage(
+                session,
+                workflow=workflow,
+                run=run,
+                settings=settings,
+                http_client=http_client,
+            )
+    except Exception as exc:  # noqa: BLE001
+        session.refresh(workflow)
+        session.refresh(run)
+        record_workflow_stage_failure(
+            session,
+            workflow=workflow,
+            run=run,
+            error=exc,
+        )
+        logger.warning(
+            "Contribution workflow %s stage %s failed (%s)",
+            workflow.id,
+            stage,
+            type(exc).__name__,
+        )
+        return {"workflow_id": str(workflow.id), "stage": stage, "status": "failed"}
+
+    return result
 
 
 def _run_retention_cleanup(session: Session, job: BackgroundJob) -> dict[str, Any]:
