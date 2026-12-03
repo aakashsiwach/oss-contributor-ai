@@ -365,6 +365,7 @@ async def generate_bounded_task_plan(
     model_settings: ModelSettings,
     requested_provider: str | None = None,
     provider_override: ModelProvider | None = None,
+    agent_instructions: str = "",
 ) -> StructuredTaskPlan:
     """Build and validate a bounded task plan using the configured provider or evidence fallback."""
     provider = provider_override or select_model_provider(model_settings, requested_provider)
@@ -387,6 +388,7 @@ async def generate_bounded_task_plan(
         "repo_map": context.repo_map.model_dump(mode="json"),
         "allowed_paths": allowed_paths,
         "budget": budget.model_dump(mode="json"),
+        "untrusted_agent_instructions": agent_instructions[:4000],
         "untrusted_issue_data": {
             "title": title,
             "description": description[:2000],
