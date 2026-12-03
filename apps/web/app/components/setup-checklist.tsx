@@ -19,6 +19,7 @@ type AgentProfile = {
   model: string | null;
   last_test_run_status: string | null;
   last_test_run_at: string | null;
+  allowed_tools: string[];
 };
 
 export function isProviderReady(provider: ProviderStatus): boolean {
@@ -41,6 +42,8 @@ export function hasReadyAgent(
       agent.last_test_run_status !== "completed" ||
       !agent.provider ||
       !agent.model ||
+      !agent.allowed_tools.includes("repository.read") ||
+      !agent.allowed_tools.includes("sandbox.write") ||
       !agent.last_test_run_at
     ) {
       return false;
@@ -156,7 +159,7 @@ export default function SetupChecklist({
             <p>
               {aiSetupComplete
                 ? "A provider is validated and the Coding agent has passed its configuration test."
-                : "Connect and validate a model provider, configure the Coding agent, and run its test successfully."}
+                : "Connect and validate a model provider, configure the Coding agent with repository.read and sandbox.write, then run its test successfully."}
             </p>
           </div>
         </li>
