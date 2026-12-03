@@ -10,6 +10,7 @@ from typing import Any
 
 import httpx
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import (
@@ -566,24 +567,37 @@ async def _run_autonomous_public_discovery(
             idempotency_key = (
                 f"autonomous-handoff:{job.user_id}:{handoff_candidate.github_id}"
             )
-            handoff_job, handoff_created = enqueue_job(
-                session,
-                owner_id=job.user_id,
-                job_type="scheduled_discovery",
-                payload={
-                    "query": "is:issue",
-                    "language": language_by_repository.get(
-                        handoff_candidate.repository_full_name.casefold()
-                    ),
-                    "repository": handoff_candidate.repository_full_name,
-                    "label": handoff_label,
-                    "limit": 10,
-                    "max_tasks": 1,
-                    "selected_issue_urls": [handoff_candidate.html_url],
-                },
-                idempotency_key=idempotency_key,
-                max_attempts=3,
-            )
+            try:
+                handoff_job, handoff_created = enqueue_job(
+                    session,
+                    owner_id=job.user_id,
+                    job_type="scheduled_discovery",
+                    payload={
+                        "query": "is:issue",
+                        "language": language_by_repository.get(
+                            handoff_candidate.repository_full_name.casefold()
+                        ),
+                        "repository": handoff_candidate.repository_full_name,
+                        "label": handoff_label,
+                        "limit": 10,
+                        "max_tasks": 1,
+                        "selected_issue_urls": [handoff_candidate.html_url],
+                    },
+                    idempotency_key=idempotency_key,
+                    max_attempts=3,
+                )
+            except IntegrityError:
+                # Concurrent scans may race on the per-user/issue idempotency key.
+                session.rollback()
+                handoff_job = session.scalars(
+                    select(BackgroundJob).where(
+                        BackgroundJob.idempotency_key == idempotency_key,
+                        owned_by(BackgroundJob, job.user_id),
+                    )
+                ).one_or_none()
+                if handoff_job is None:
+                    raise
+                handoff_created = False
             handoff_job_id = str(handoff_job.id)
             handoff_issue_url = handoff_candidate.html_url
 
