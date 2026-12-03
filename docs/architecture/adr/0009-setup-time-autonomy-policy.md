@@ -1,6 +1,6 @@
 # ADR-0009: Setup-Time Autonomy Policy for Contribution Submission
 
-- **Status:** Proposed — requires owner acceptance before implementation.
+- **Status:** Accepted — requires owner acceptance before implementation.
 - **Date:** 2026-12-03
 - **Related:** Product specification §2, §6; ADR-0003; ADR-0007; ADR-0008.
 
