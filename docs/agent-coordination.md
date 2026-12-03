@@ -562,3 +562,12 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **Files:** `apps/web/app/components/workspace-shell.tsx`.
 - **Commit:** `d815be6943526b57503f7629c8071c4294fbe2a6` on PR #47 branch.
 - **Verification:** rerun CI pending. Prior CI: web/API passed; E2E failed at the post-setup navigation assertion. No passing full-flow claim.
+
+### [2026-12-03 17:20 UTC] ChatGPT → Project — require immutable sandbox source provenance (IN PROGRESS)
+- **Lifecycle mapping:** Understand / Develop / Test. This unit hardens the source checkout boundary used by the existing Vercel Sandbox provider; it does not introduce a second sandbox architecture or reuse the manual my-sandbox-815568 smoke sandbox for user tasks.
+- **Finding:** validateSourceRepo accepted missing or non-SHA revisions and silently omitted malformed revisions, allowing a sandbox checkout to follow the repository moving default branch instead of the commit pinned by the workflow. It also accepted URL userinfo/query/fragment and ambiguous extra/encoded path segments.
+- **Change:** Require a full 40-character Git commit SHA; validate a canonical credential-free HTTPS GitHub owner/repository source URL; reject encoded/escaped paths, credentials, query strings, fragments, ports, and extra path segments; validate finite integer depth before clamping to 1–5.
+- **Files:** apps/web/app/vercel-sandbox/_lib/adapter.ts, apps/web/app/vercel-sandbox/_lib/adapter.test.ts, docs/deployment/vercel-sandbox.md.
+- **Tests:** Added positive and negative source-validation regression cases and updated the detached lifecycle fixture to include a pinned commit. npm test passed locally in the Vercel desktop environment (38 tests); npx tsc --noEmit passed; npm run lint exited 0 with 4 pre-existing warnings in workspace-shell.tsx and discovery-dashboard.tsx. npm run build passed locally. git diff --check passed.
+- **Security / compatibility:** This is intentionally fail-closed. Existing workflow code already supplies pinned_commit_sha; any caller relying on branch/tag refs must be corrected to pass the verified commit SHA. No API schema, database migration, GitHub write, merge, or deployment is changed. The manual named sandbox remains a separate smoke-test resource; task work continues to use isolated per-task sandboxes.
+- **Next:** Publish focused PR and verify CI. Live Vercel/Render credential provisioning and production microVM smoke remain owner-controlled actions.
