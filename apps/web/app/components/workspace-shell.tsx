@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import DiscoveryDashboard from "../discovery-dashboard";
 import { createApiClient } from "../lib/api-client";
 import {
@@ -111,8 +111,8 @@ export default function WorkspaceShell() {
   }, [apiClient]);
 
   useEffect(() => {
-    const storedTab = window.sessionStorage.getItem(ACTIVE_TAB_STORAGE_KEY);
-    const storedGroup = window.sessionStorage.getItem(ACTIVE_GROUP_STORAGE_KEY);
+    const storedTab = window.localStorage.getItem(ACTIVE_TAB_STORAGE_KEY);
+    const storedGroup = window.localStorage.getItem(ACTIVE_GROUP_STORAGE_KEY);
     if (storedTab && workspaceTabs.some((tab) => tab.href === storedTab)) {
       setActiveTab(storedTab);
       const group = workspaceTabs.find((tab) => tab.href === storedTab)?.group;
@@ -163,15 +163,15 @@ export default function WorkspaceShell() {
     if (!tab) return;
     setActiveTab(href);
     setActiveGroup(tab.group);
-    window.sessionStorage.setItem(ACTIVE_TAB_STORAGE_KEY, href);
-    window.sessionStorage.setItem(ACTIVE_GROUP_STORAGE_KEY, tab.group);
+    window.localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, href);
+    window.localStorage.setItem(ACTIVE_GROUP_STORAGE_KEY, tab.group);
     const target = document.querySelector<HTMLElement>(href);
     target?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, []);
 
   const activateGroup = useCallback((groupId: string) => {
     setActiveGroup(groupId);
-    window.sessionStorage.setItem(ACTIVE_GROUP_STORAGE_KEY, groupId);
+    window.localStorage.setItem(ACTIVE_GROUP_STORAGE_KEY, groupId);
     const group = workspaceGroups.find((item) => item.id === groupId);
     const firstTab = group?.tabs[0];
     if (firstTab) activateTab(firstTab);
@@ -193,8 +193,8 @@ export default function WorkspaceShell() {
       if (!tab) return;
       setActiveTab(href);
       setActiveGroup(tab.group);
-      window.sessionStorage.setItem(ACTIVE_TAB_STORAGE_KEY, href);
-      window.sessionStorage.setItem(ACTIVE_GROUP_STORAGE_KEY, tab.group);
+      window.localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, href);
+      window.localStorage.setItem(ACTIVE_GROUP_STORAGE_KEY, tab.group);
     }, { rootMargin: "-110px 0px -68% 0px", threshold: [0, 0.15, 0.4, 0.7] });
     sections.forEach((section) => observer.observe(section));
     return () => observer.disconnect();
@@ -208,6 +208,18 @@ export default function WorkspaceShell() {
   };
 
   const canEnterWorkspace = authState.status === "connected";
+  const hasRestoredWorkspaceRef = useRef(false);
+
+  useEffect(() => {
+    if (!canEnterWorkspace || hasRestoredWorkspaceRef.current) return;
+    hasRestoredWorkspaceRef.current = true;
+    window.requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>(activeTab)?.scrollIntoView({
+        behavior: "auto",
+        block: "start",
+      });
+    });
+  }, [activeTab, canEnterWorkspace]);
 
   return (
     <>
@@ -321,12 +333,12 @@ export default function WorkspaceShell() {
           />
           <AIAgentsPanel apiBaseUrl={apiClient.baseUrl} />
           <footer className="workspace-credit">
-            <span>© {new Date().getFullYear()} OSS Contributor AI</span>
+            <span>© {new Date().getFullYear()} Aakash Siwach. MIT License.</span>
             <span>Developed by <a href="https://github.com/aakashsiwach" target="_blank" rel="noreferrer">Aakash Siwach</a></span>
             <span>Powered by open-source technologies and GitHub APIs</span>
             <span className="workspace-credit-links">
               <a href="https://github.com/aakashsiwach" target="_blank" rel="noreferrer">GitHub profile</a>
-              <a href="https://www.linkedin.com/in/aakashsiwach/" target="_blank" rel="noreferrer">LinkedIn</a>
+              <a href="https://www.linkedin.com/search/results/people/?keywords=Aakash%20Siwach" target="_blank" rel="noreferrer">LinkedIn</a>
               <a href="https://github.com/aakashsiwach/oss-contributor-ai" target="_blank" rel="noreferrer">Project repository</a>
             </span>
           </footer>
