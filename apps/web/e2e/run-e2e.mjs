@@ -85,6 +85,7 @@ async function main() {
     SANDBOX_RUNNER_TOKEN: "e2e-sandbox-token",
     SANDBOX_PROVIDER: "vercel",
     SANDBOX_POLL_INTERVAL_SECONDS: "0.1",
+    E2E_MOCK_MODEL_PROVIDER: "true",
     CORS_ORIGINS: `${webBase},http://localhost:${webPort}`,
   };
 
