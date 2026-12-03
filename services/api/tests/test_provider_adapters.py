@@ -385,6 +385,7 @@ def test_router_builds_adapters_for_every_hosted_provider(
                     selected_model=f"{provider}-model",
                     priority=priority,
                     encrypted_api_key=cipher.encrypt(f"{provider}-secret-key"),
+                    last_validation_status="valid",
                 )
             )
         session.commit()
