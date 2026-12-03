@@ -174,10 +174,12 @@ export default function TaskWorkspace({
   const validationPassed = activeTask?.validation_results?.overall_status === "passed";
   const canExecute =
     Boolean(onExecuteTask) &&
+    !workflow &&
     activeTask?.state === "awaiting_execution" &&
     plan?.recommended_action !== "reject";
   const canValidate =
     Boolean(onValidateTask) &&
+    !workflow &&
     activeTask?.state === "validating";
   const canRetry =
     Boolean(onRetryTask) &&
