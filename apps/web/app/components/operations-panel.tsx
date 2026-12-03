@@ -295,11 +295,36 @@ export default function OperationsPanel({
                     {job.attempts}/{job.max_attempts})
                   </span>
                   {job.job_type === "autonomous_discovery" && job.result && (
-                    <p className="field-hint">
-                      Saved {String(job.result.saved_repository_count ?? 0)} repositories ·{" "}
-                      {String(job.result.saved_issue_count ?? 0)} issues ·{" "}
-                      {String(job.result.qualified_count ?? 0)} contribution-ready
-                    </p>
+                    <>
+                      <p className="field-hint">
+                        Saved {String(job.result.saved_repository_count ?? 0)} repositories ·{" "}
+                        {String(job.result.saved_issue_count ?? 0)} issues ·{" "}
+                        {String(job.result.qualified_count ?? 0)} contribution-ready
+                      </p>
+                      {Array.isArray(job.result.candidate_results) &&
+                        job.result.candidate_results.slice(0, 3).map((rawCandidate, index) => {
+                          const candidate = rawCandidate as Record<string, unknown>;
+                          const url =
+                            typeof candidate.url === "string" &&
+                            /^https:\/\/github\.com\/[^/]+\/[^/]+\/issues\/\d+$/.test(candidate.url)
+                              ? candidate.url
+                              : null;
+                          return (
+                            <p className="field-hint" key={String(candidate.github_id ?? index)}>
+                              {url ? (
+                                <a href={url} target="_blank" rel="noreferrer">
+                                  {String(candidate.title ?? "Open issue")}
+                                </a>
+                              ) : (
+                                String(candidate.title ?? "Open issue")
+                              )}{" "}
+                              · {String(candidate.repository ?? "Repository unavailable")} · score{" "}
+                              {String(candidate.score ?? 0)} ·{" "}
+                              {String(candidate.recommendation ?? "review")}
+                            </p>
+                          );
+                        })}
+                    </>
                   )}
                   {(job.status === "queued" || job.status === "running") && !job.cancel_requested && (
                     <button
