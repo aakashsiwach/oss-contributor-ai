@@ -48,8 +48,8 @@ export default function WorkspaceShell() {
   const [authEpoch, setAuthEpoch] = useState(0);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [authErrorMessage, setAuthErrorMessage] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<string>("#overview");
-  const [activeGroup, setActiveGroup] = useState<string>("Workspace");
+  const [activeTab, setActiveTab] = useState<string>("#discover");
+  const [activeGroup, setActiveGroup] = useState<string>("Discover");
   const loginUrl = apiClient.getGitHubLoginUrl();
 
   const refreshSession = useCallback(async (signal?: AbortSignal) => {
@@ -180,6 +180,7 @@ export default function WorkspaceShell() {
   useEffect(() => {
     if (!canEnterWorkspace) return;
     const sections = workspaceTabs
+      .filter((tab) => tab.href !== "#discover")
       .map((tab) => document.querySelector<HTMLElement>(tab.href))
       .filter((section): section is HTMLElement => Boolean(section));
     if (sections.length === 0) return;
@@ -198,7 +199,7 @@ export default function WorkspaceShell() {
     }, { rootMargin: "-110px 0px -68% 0px", threshold: [0, 0.15, 0.4, 0.7] });
     sections.forEach((section) => observer.observe(section));
     return () => observer.disconnect();
-  }, [canEnterWorkspace]);
+  }, [activeTab, canEnterWorkspace]);
 
   const authIntegration: GitHubAuthIntegration = {
     state: authState,
@@ -318,11 +319,16 @@ export default function WorkspaceShell() {
             </div>
           ) : null}
 
-          <div id="repositories" className="dashboard-anchor">
-            <ConnectedGitHubRepositories />
-          </div>
-          {authState.user?.isAdmin ? <AdminAccessRequests /> : null}
+          {activeTab === "#repositories" ? (
+            <>
+              <div id="repositories" className="dashboard-anchor">
+                <ConnectedGitHubRepositories />
+              </div>
+              {authState.user?.isAdmin ? <AdminAccessRequests /> : null}
+            </>
+          ) : null}
           <DiscoveryDashboard
+            activeSection={activeTab}
             apiClientOverride={apiClient}
             authState={authState}
             loginUrl={loginUrl}
@@ -331,7 +337,7 @@ export default function WorkspaceShell() {
             onDismissAuthError={() => setAuthErrorMessage(null)}
             onUnauthorized={handleUnauthorized}
           />
-          <AIAgentsPanel apiBaseUrl={apiClient.baseUrl} />
+          {activeTab === "#ai-agents" ? <AIAgentsPanel apiBaseUrl={apiClient.baseUrl} /> : null}
           <footer className="workspace-credit">
             <span>© {new Date().getFullYear()} Aakash Siwach. MIT License.</span>
             <span>Developed by <a href="https://github.com/aakashsiwach" target="_blank" rel="noreferrer">Aakash Siwach</a></span>
