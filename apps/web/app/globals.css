@@ -446,3 +446,18 @@ footer { padding: 42px 0; font-size: 13px; }
   .workspace-subtab { font-size: 11px; }
   .workspace-credit { flex-direction: column; align-items: center; }
 }
+
+
+/* Show only the active workspace section. Parent dashboard state remains mounted. */
+#discover[data-active-section="#discover"] > #saved,
+#discover[data-active-section="#discover"] > #contexts,
+#discover[data-active-section="#discover"] > #tasks,
+#discover[data-active-section="#discover"] > #operations {
+  display: none !important;
+}
+#discover[data-active-section="#saved"] > :not(#saved),
+#discover[data-active-section="#contexts"] > :not(#contexts),
+#discover[data-active-section="#tasks"] > :not(#tasks),
+#discover[data-active-section="#operations"] > :not(#operations) {
+  display: none !important;
+}
