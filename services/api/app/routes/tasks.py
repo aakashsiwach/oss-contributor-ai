@@ -994,7 +994,7 @@ def start_contribution_workflow(
             owner_id=owner.user_id,
             autonomy_policy=autonomy_policy,
         )
-    except WorkflowConflictError as exc:
+    except workflow_orchestrator.WorkflowConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     if not created:
         response.status_code = status.HTTP_200_OK
@@ -1011,7 +1011,7 @@ def get_contribution_workflow(
     session: DbSession,
     owner: Owner,
 ) -> WorkflowDetailResponse:
-    workflow = get_workflow(session, task_id=task_id, owner_id=owner.user_id)
+    workflow = workflow_orchestrator.get_workflow(session, task_id=task_id, owner_id=owner.user_id)
     if workflow is None:
         raise HTTPException(status_code=404, detail="Contribution workflow not found.")
     return _to_workflow_detail(session, workflow)
@@ -1027,7 +1027,7 @@ def pause_contribution_workflow(
     session: DbSession,
     owner: Owner,
 ) -> WorkflowDetailResponse:
-    workflow = get_workflow(session, task_id=task_id, owner_id=owner.user_id)
+    workflow = workflow_orchestrator.get_workflow(session, task_id=task_id, owner_id=owner.user_id)
     if workflow is None:
         raise HTTPException(status_code=404, detail="Contribution workflow not found.")
     try:
@@ -1047,7 +1047,7 @@ def resume_contribution_workflow(
     session: DbSession,
     owner: Owner,
 ) -> WorkflowDetailResponse:
-    workflow = get_workflow(session, task_id=task_id, owner_id=owner.user_id)
+    workflow = workflow_orchestrator.get_workflow(session, task_id=task_id, owner_id=owner.user_id)
     if workflow is None:
         raise HTTPException(status_code=404, detail="Contribution workflow not found.")
     task = task_store.get_task(session, task_id, owner_id=owner.user_id)
