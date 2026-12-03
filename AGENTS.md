@@ -26,7 +26,7 @@ Do not begin implementation until the relevant files and current code have been 
 - Do not add mandatory per-stage human tasks. Pause/review controls may be available, and the user's autonomy policy is selected during agent setup.
 - Never auto-merge a PR. Repository maintainers retain merge authority.
 - Preserve the existing architecture unless verified requirements demonstrate a need to change it.
-- Prefer single-agent execution first; multi-agent mode must use the same orchestrator and stage contracts.
+- Prefer single-agent execution first; multi-agent mode must use the same orchestrator and stage contracts, and must not be exposed as production-ready until comparative quality, safety, cost, and reliability benchmarks pass.
 - Do not introduce Redis/Celery, LangGraph, Kafka, Kubernetes, or extra services without a measured need and an accepted ADR.
 
 ## Before every implementation unit
