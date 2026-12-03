@@ -126,6 +126,7 @@ class Settings:
     sandbox: SandboxSettings = field(default_factory=SandboxSettings)
     rate_limit: RateLimitSettings = field(default_factory=RateLimitSettings)
     free_tier_mode: bool = True
+    redis_url: str | None = field(default=None, repr=False)
 
 
 def _parse_timeout(raw_value: str | None, default: float) -> float:
@@ -329,6 +330,7 @@ def load_settings() -> Settings:
         github_token=github_token,
         github_timeout_seconds=timeout,
         database_url=raw_database_url or None,
+        redis_url=_optional("REDIS_URL"),
         auth=load_auth_settings(),
         model=load_model_settings(),
         sandbox=load_sandbox_settings(),

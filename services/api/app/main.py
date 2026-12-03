@@ -71,6 +71,33 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if engine is None:
         logger.warning("DATABASE_URL is not set; saved-opportunity endpoints will return 503.")
     app.state.session_factory = create_session_factory(engine) if engine is not None else None
+    redis_client = None
+    app.state.redis_client = None
+    if settings.redis_url:
+        # Redis is an optional shared backend. If it is temporarily unavailable,
+        # the API stays online and the rate limiter falls back to per-process memory.
+        from redis.asyncio import Redis
+
+        redis_client = Redis.from_url(
+            settings.redis_url,
+            decode_responses=True,
+            socket_connect_timeout=2,
+            socket_timeout=2,
+            health_check_interval=30,
+        )
+        try:
+            await redis_client.ping()
+            app.state.redis_client = redis_client
+            logger.info("Redis connected; distributed rate limiting is enabled.")
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(
+                "Redis unavailable at startup (%s); using local rate-limit fallback.",
+                type(exc).__name__,
+            )
+            await redis_client.aclose()
+            redis_client = None
+    else:
+        logger.info("REDIS_URL is not set; using per-process rate-limit storage.")
     try:
         async with httpx.AsyncClient(
             timeout=build_timeout(settings.github_timeout_seconds),
@@ -79,6 +106,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             app.state.http_client = client
             yield
     finally:
+        if redis_client is not None:
+            await redis_client.aclose()
         if engine is not None:
             engine.dispose()
 
