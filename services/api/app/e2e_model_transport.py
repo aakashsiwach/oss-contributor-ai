@@ -8,6 +8,8 @@ import json
 
 import httpx
 
+_DIFF = """--- a/src/index.ts\n+++ b/src/index.ts\n@@ -1,2 +1,3 @@\n export function parse(q: string) {\n+  if (!q) return \"\";\n   return q.trim();\n }\n"""
+
 _PLAN = {
     "problem_statement": "Handle empty query strings safely.",
     "confirmed_facts": ["The issue concerns empty query strings in src/index.ts."],
@@ -49,6 +51,7 @@ def create_e2e_model_transport() -> httpx.MockTransport:
         if request.url.path.endswith("/chat/completions"):
             body = json.loads(request.content)
             user_payload = json.loads(body["messages"][1]["content"])
+            system_prompt = str(body["messages"][0]["content"])
             output = (
                 {
                     "status": "ok",
@@ -56,7 +59,11 @@ def create_e2e_model_transport() -> httpx.MockTransport:
                     "summary": "Connectivity verified",
                 }
                 if "test_request" in user_payload
-                else _PLAN
+                else (
+                    {"diff_text": _DIFF, "summary": "Guard empty query input."}
+                    if "strictly scoped unified diffs" in system_prompt
+                    else _PLAN
+                )
             )
             content = json.dumps(output, separators=(",", ":"))
             return httpx.Response(
