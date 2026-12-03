@@ -280,6 +280,7 @@ async def plan_task(
             cipher=cipher if isinstance(cipher, TokenCipher) else None,
             timeout_seconds=settings.model.llm_timeout_seconds,
             max_output_tokens=max_output_tokens,
+            transport=getattr(request.app.state, "model_http_transport", None),
         )
         if targets:
             user_router = FallbackModelProvider(
@@ -489,6 +490,7 @@ async def execute_task(
                 ),
                 timeout_seconds=settings.model.llm_timeout_seconds,
                 max_output_tokens=min(8192, remaining_tokens),
+                transport=getattr(request.app.state, "model_http_transport", None),
             )
             if not targets:
                 raise HTTPException(
