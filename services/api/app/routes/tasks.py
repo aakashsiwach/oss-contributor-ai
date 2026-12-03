@@ -1066,3 +1066,26 @@ def resume_contribution_workflow(
     except workflow_orchestrator.WorkflowConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return _to_workflow_detail(session, workflow)
+
+
+
+@router.post(
+    "/{task_id}/workflow/retry",
+    response_model=WorkflowDetailResponse,
+    responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}, **COMMON_RESPONSES},
+)
+def retry_contribution_workflow(
+    task_id: uuid.UUID,
+    session: DbSession,
+    owner: Owner,
+) -> WorkflowDetailResponse:
+    workflow = workflow_orchestrator.get_workflow(
+        session, task_id=task_id, owner_id=owner.user_id
+    )
+    if workflow is None:
+        raise HTTPException(status_code=404, detail="Contribution workflow not found.")
+    try:
+        workflow_orchestrator.retry_workflow(session, workflow)
+    except workflow_orchestrator.WorkflowConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return _to_workflow_detail(session, workflow)
