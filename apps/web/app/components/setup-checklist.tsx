@@ -6,6 +6,7 @@ type ProviderStatus = {
   provider: string;
   configured: boolean;
   enabled: boolean;
+  last_validation_status: string;
 };
 
 type AgentProfile = {
@@ -16,6 +17,28 @@ type AgentProfile = {
   provider: string | null;
   model: string | null;
 };
+
+export function isProviderReady(provider: ProviderStatus): boolean {
+  return (
+    provider.configured &&
+    provider.enabled &&
+    provider.last_validation_status === "valid"
+  );
+}
+
+export function hasReadyAgent(
+  agents: AgentProfile[],
+  readyProviders: ProviderStatus[],
+): boolean {
+  return agents.some(
+    (agent) =>
+      agent.enabled &&
+      agent.configured &&
+      Boolean(agent.provider) &&
+      Boolean(agent.model) &&
+      readyProviders.some((provider) => provider.provider === agent.provider),
+  );
+}
 
 type SetupChecklistProps = {
   apiBaseUrl: string;
@@ -56,21 +79,12 @@ export default function SetupChecklist({
       const agentData = await agentResponse.json() as { items: AgentProfile[] };
       if (signal?.aborted) return;
 
-      const readyProviders = providerData.items.filter(
-        (item) => item.configured && item.enabled,
-      );
-      const readyAgents = agentData.items.filter(
-        (item) =>
-          item.enabled &&
-          item.configured &&
-          Boolean(item.provider) &&
-          Boolean(item.model) &&
-          readyProviders.some((provider) => provider.provider === item.provider),
-      );
+      const readyProviders = providerData.items.filter(isProviderReady);
+      const agentsReady = hasReadyAgent(agentData.items, readyProviders);
       setProvidersReady(readyProviders.length > 0);
-      setAgentsReady(readyAgents.length > 0);
+      setAgentsReady(agentsReady);
       setError("");
-      onSetupStatusChange(githubConnected && readyProviders.length > 0 && readyAgents.length > 0, true);
+      onSetupStatusChange(githubConnected && readyProviders.length > 0 && agentsReady, true);
     } catch (cause) {
       if (cause instanceof Error && cause.name === "AbortError") return;
       setError(cause instanceof Error ? cause.message : "Could not verify setup.");
@@ -85,9 +99,11 @@ export default function SetupChecklist({
     void refresh(controller.signal);
     const refreshOnReturn = () => void refresh();
     window.addEventListener("focus", refreshOnReturn);
+    window.addEventListener("oss-contributor-ai:setup-updated", refreshOnReturn);
     return () => {
       controller.abort();
       window.removeEventListener("focus", refreshOnReturn);
+      window.removeEventListener("oss-contributor-ai:setup-updated", refreshOnReturn);
     };
   }, [refresh]);
 
