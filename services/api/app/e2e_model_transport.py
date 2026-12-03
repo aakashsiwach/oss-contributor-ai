@@ -47,7 +47,18 @@ def create_e2e_model_transport() -> httpx.MockTransport:
                 json={"data": [{"id": "e2e/mock-model", "name": "E2E Mock Model"}]},
             )
         if request.url.path.endswith("/chat/completions"):
-            content = json.dumps(_PLAN, separators=(",", ":"))
+            body = json.loads(request.content)
+            user_payload = json.loads(body["messages"][1]["content"])
+            output = (
+                {
+                    "status": "ok",
+                    "role": user_payload.get("agent_role", "E2E Agent"),
+                    "summary": "Connectivity verified",
+                }
+                if "test_request" in user_payload
+                else _PLAN
+            )
+            content = json.dumps(output, separators=(",", ":"))
             return httpx.Response(
                 200,
                 json={
