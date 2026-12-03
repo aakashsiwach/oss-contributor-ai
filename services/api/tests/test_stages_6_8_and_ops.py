@@ -330,6 +330,7 @@ def test_replaying_single_pr_submission_returns_existing_pr_without_writes(
         .first()
     )
     assert task is not None and approval is not None
+    task.state = "completed"
     db_session.add(
         ContributionPullRequest(
             task_id=task_uuid,
