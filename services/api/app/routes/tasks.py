@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app import context_store, github_pr_service, review_service, task_store
+from app.agent_profile_store import UserAgentProfile, get_ready_agent_profile
 from app.auth import (
     OpportunityOwner,
     auth_common_responses,
@@ -30,6 +31,7 @@ from app.model_router import (
     FallbackModelProvider,
     ModelRouteExhausted,
     load_user_model_targets,
+    prioritize_agent_model_targets,
 )
 from app.qualifier import qualify_github_target
 from app.routes.github import get_github_client
@@ -206,6 +208,22 @@ async def plan_task(
     if task is None:
         raise HTTPException(status_code=404, detail=NOT_FOUND_DETAIL)
 
+    agent_profile: UserAgentProfile | None = None
+    if owner.user_id is not None:
+        agent_profile = get_ready_agent_profile(
+            session, user_id=owner.user_id, role="coding"
+        )
+        if agent_profile is None:
+            raise HTTPException(
+                status_code=409,
+                detail="Configure and successfully test the Coding agent before planning a contribution.",
+            )
+        if "repository.read" not in agent_profile.allowed_tools:
+            raise HTTPException(
+                status_code=403,
+                detail="The Coding agent profile does not allow repository.read.",
+            )
+
     actor = actor_label(owner.user_id)
     try:
         transition_task_state(
@@ -273,25 +291,46 @@ async def plan_task(
     planner_settings = settings.model
     if owner.user_id is not None:
         cipher = getattr(request.app.state, "token_cipher", None)
-        max_output_tokens = min(8192, max(1, budget.max_tokens - budget.used_tokens))
+        max_output_tokens = min(
+            8192,
+            max(1, budget.max_tokens - budget.used_tokens),
+            agent_profile.max_output_tokens if agent_profile else 8192,
+        )
         targets = load_user_model_targets(
             session,
             user_id=owner.user_id,
             cipher=cipher if isinstance(cipher, TokenCipher) else None,
             timeout_seconds=settings.model.llm_timeout_seconds,
             max_output_tokens=max_output_tokens,
+            model_overrides=(
+                {agent_profile.provider: agent_profile.model}
+                if agent_profile and agent_profile.provider and agent_profile.model
+                else None
+            ),
             transport=getattr(request.app.state, "model_http_transport", None),
         )
+        if agent_profile is not None and agent_profile.provider:
+            targets = prioritize_agent_model_targets(
+                targets,
+                primary_provider=agent_profile.provider,
+                fallback_enabled=agent_profile.fallback_enabled,
+            )
         if targets:
+            remaining_wall = max(1, budget.max_wall_seconds - budget.used_seconds)
             user_router = FallbackModelProvider(
                 targets,
-                max_attempts=1,
+                max_attempts=len(targets) if agent_profile and agent_profile.fallback_enabled else 1,
                 max_total_seconds=min(
-                    90.0, float(max(1, budget.max_wall_seconds - budget.used_seconds))
+                    90.0,
+                    float(remaining_wall),
+                    float(agent_profile.max_wall_seconds if agent_profile else 90),
                 ),
             )
         else:
-            planner_settings = ModelSettings(model_name="deterministic-evidence")
+            raise HTTPException(
+                status_code=409,
+                detail="The configured Coding agent provider is unavailable. Revalidate its provider and model.",
+            )
     try:
         plan = await generate_bounded_task_plan(
             title=task.title,
@@ -303,6 +342,7 @@ async def plan_task(
             model_settings=planner_settings,
             requested_provider=payload.provider if payload and owner.user_id is None else None,
             provider_override=user_router,
+            agent_instructions=agent_profile.instructions if agent_profile else "",
         )
     except PlannerConfigError as exc:
         transition_task_state(
@@ -346,6 +386,7 @@ async def plan_task(
             budget.used_tokens > budget.max_tokens
             or budget.used_cost_usd > budget.max_cost_usd
             or budget.used_seconds > budget.max_wall_seconds
+            or (agent_profile is not None and used_cost > agent_profile.max_cost_usd)
         ):
             record_audit_event(
                 session,
