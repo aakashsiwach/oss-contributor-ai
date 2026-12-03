@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
-from app import context_store, github_pr_service, review_service, task_store
+from app import context_store, github_pr_service, review_service, task_store, workflow_orchestrator
 from app.agent_profile_store import UserAgentProfile, get_ready_agent_profile
 from app.auth import (
     OpportunityOwner,
@@ -67,7 +67,6 @@ from app.task_planner import (
     sanitize_repo_paths,
 )
 from app.validation_engine import validate_task_patch
-from app import workflow_orchestrator
 
 router = APIRouter(prefix="/api/v1/tasks", tags=["tasks"])
 
@@ -1062,6 +1061,6 @@ def resume_contribution_workflow(
         )
     try:
         workflow_orchestrator.resume_workflow(session, workflow)
-    except WorkflowConflictError as exc:
+    except workflow_orchestrator.WorkflowConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return _to_workflow_detail(session, workflow)
