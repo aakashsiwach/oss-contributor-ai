@@ -8,6 +8,7 @@ the public-HTTPS egress check. Keys are encrypted at rest and never returned.
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
