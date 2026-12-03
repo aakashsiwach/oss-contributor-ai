@@ -8,6 +8,7 @@ the public-HTTPS egress check. Keys are encrypted at rest and never returned.
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
@@ -166,11 +167,17 @@ def _stored_api_key(request: Request, row: UserAIProvider, spec: ProviderSpec) -
 
 
 async def _catalog(
-    spec: ProviderSpec, *, api_key: str | None, base_url: str | None
+    spec: ProviderSpec,
+    *,
+    api_key: str | None,
+    base_url: str | None,
+    transport: httpx.AsyncBaseTransport | None = None,
 ) -> list[dict[str, Any]]:
     """Fetch a live catalog, translating provider failures into actionable HTTP errors."""
     try:
-        return await fetch_model_catalog(spec.id, api_key=api_key, base_url=base_url)
+        return await fetch_model_catalog(
+            spec.id, api_key=api_key, base_url=base_url, transport=transport
+        )
     except (ProviderHTTPError, ProviderConnectionError) as exc:
         status_code, detail, _ = describe_provider_error(exc, spec.label)
         raise HTTPException(status_code, detail) from exc
@@ -258,7 +265,12 @@ async def validate_provider(
     # production egress firewalling is still required to close DNS TOCTOU.
     base_url = _validate_base_url(provider, row.base_url) if spec.kind == "ollama" else None
     try:
-        catalog = await fetch_model_catalog(provider, api_key=api_key, base_url=base_url)
+        catalog = await fetch_model_catalog(
+            provider,
+            api_key=api_key,
+            base_url=base_url,
+            transport=getattr(request.app.state, "model_http_transport", None),
+        )
     except (ProviderHTTPError, ProviderConnectionError) as exc:
         status_code, detail, validation_status = describe_provider_error(exc, spec.label)
         row.last_validation_status = validation_status
@@ -318,7 +330,12 @@ async def list_provider_models(
         raise HTTPException(404, "Enabled provider configuration was not found.")
     api_key = _stored_api_key(request, row, spec)
     base_url = _validate_base_url(provider, row.base_url) if spec.kind == "ollama" else None
-    items = await _catalog(spec, api_key=api_key, base_url=base_url)
+    items = await _catalog(
+        spec,
+        api_key=api_key,
+        base_url=base_url,
+        transport=getattr(request.app.state, "model_http_transport", None),
+    )
     return ModelCatalogResponse(
         provider=provider,
         retrieved_at=datetime.now(UTC),
@@ -352,7 +369,12 @@ async def preview_provider_models(
     if not spec.requires_api_key and payload.api_key:
         raise HTTPException(422, f"{spec.label} does not use an API key.")
     base_url = _validate_base_url(provider, payload.base_url)
-    items = await _catalog(spec, api_key=api_key, base_url=base_url)
+    items = await _catalog(
+        spec,
+        api_key=api_key,
+        base_url=base_url,
+        transport=getattr(request.app.state, "model_http_transport", None),
+    )
     return ModelCatalogResponse(
         provider=provider,
         retrieved_at=datetime.now(UTC),

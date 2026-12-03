@@ -146,6 +146,8 @@ class AgentProfileItem(BaseModel):
     max_cost_usd: float
     fallback_enabled: bool
     updated_at: datetime | None = None
+    last_test_run_status: str | None = None
+    last_test_run_at: datetime | None = None
 
 
 class AgentProfileList(BaseModel):
@@ -194,6 +196,9 @@ def _definition(role: str) -> dict[str, object]:
 def _profile_response(
     definition: dict[str, object],
     row: UserAgentProfile | None,
+    *,
+    last_test_run_status: str | None = None,
+    last_test_run_at: datetime | None = None,
 ) -> AgentProfileItem:
     return AgentProfileItem(
         role=definition["role"],  # type: ignore[arg-type]
@@ -212,6 +217,8 @@ def _profile_response(
         max_cost_usd=row.max_cost_usd if row else 1.0,
         fallback_enabled=row.fallback_enabled if row else False,
         updated_at=row.updated_at if row else None,
+        last_test_run_status=last_test_run_status,
+        last_test_run_at=last_test_run_at,
     )
 
 
@@ -226,9 +233,43 @@ def list_agent_profiles(session: DbSession, user: CurrentUser) -> AgentProfileLi
         select(UserAgentProfile).where(UserAgentProfile.user_id == user.id)
     ).all()
     by_role = {row.role: row for row in rows}
+    recent_runs = session.scalars(
+        select(UserAgentRun)
+        .where(UserAgentRun.user_id == user.id)
+        .order_by(UserAgentRun.created_at.desc())
+        .limit(20 * len(AGENT_REGISTRY))
+    ).all()
+    latest_run_by_role: dict[str, UserAgentRun] = {}
+    for run in recent_runs:
+        profile = by_role.get(run.role)
+        if profile is None:
+            continue
+        run_created = (
+            run.created_at if run.created_at.tzinfo else run.created_at.replace(tzinfo=UTC)
+        )
+        profile_updated = (
+            profile.updated_at
+            if profile.updated_at.tzinfo
+            else profile.updated_at.replace(tzinfo=UTC)
+        )
+        if run_created >= profile_updated:
+            latest_run_by_role.setdefault(run.role, run)
     return AgentProfileList(
         items=[
-            _profile_response(definition, by_role.get(str(definition["role"])))
+            _profile_response(
+                definition,
+                by_role.get(str(definition["role"])),
+                last_test_run_status=(
+                    latest_run_by_role[str(definition["role"])].status
+                    if str(definition["role"]) in latest_run_by_role
+                    else None
+                ),
+                last_test_run_at=(
+                    latest_run_by_role[str(definition["role"])].created_at
+                    if str(definition["role"]) in latest_run_by_role
+                    else None
+                ),
+            )
             for definition in AGENT_REGISTRY
         ]
     )
@@ -265,6 +306,11 @@ def save_agent_profile(
                 422,
                 "Connect and enable this provider before assigning it to an agent.",
             )
+        if provider_row.last_validation_status != "valid":
+            raise HTTPException(
+                422,
+                "Validate this provider successfully before assigning it to an agent.",
+            )
 
     row = session.scalar(
         select(UserAgentProfile).where(
@@ -277,9 +323,34 @@ def save_agent_profile(
         session.add(row)
     for field_name, value in payload.model_dump().items():
         setattr(row, field_name, value)
+    # Keep sub-second ordering on SQLite too: an old test run must never
+    # remain current after profile instructions/model/permissions are changed.
+    row.updated_at = datetime.now(UTC)
     session.commit()
     session.refresh(row)
-    return _profile_response(definition, row)
+    last_run = session.scalars(
+        select(UserAgentRun)
+        .where(UserAgentRun.user_id == user.id, UserAgentRun.role == role)
+        .order_by(UserAgentRun.created_at.desc())
+        .limit(1)
+    ).first()
+    if last_run is not None:
+        run_created = (
+            last_run.created_at
+            if last_run.created_at.tzinfo
+            else last_run.created_at.replace(tzinfo=UTC)
+        )
+        profile_updated = (
+            row.updated_at if row.updated_at.tzinfo else row.updated_at.replace(tzinfo=UTC)
+        )
+        if run_created < profile_updated:
+            last_run = None
+    return _profile_response(
+        definition,
+        row,
+        last_test_run_status=last_run.status if last_run else None,
+        last_test_run_at=last_run.created_at if last_run else None,
+    )
 
 
 @router.delete("/{role}", status_code=status.HTTP_204_NO_CONTENT)
@@ -362,6 +433,7 @@ async def test_agent_profile(
             timeout_seconds=settings.model.llm_timeout_seconds,
             max_output_tokens=profile.max_output_tokens,
             model_overrides={profile.provider: profile.model},
+            transport=getattr(request.app.state, "model_http_transport", None),
         )
         selected = next(
             (target for target in targets if target.provider == profile.provider),

@@ -306,37 +306,39 @@ export default function WorkspaceShell() {
             onSetupStatusChange={handleSetupStatusChange}
           />
 
-          <div className="workspace-navigation">
-            <nav className="workspace-nav" aria-label="Workspace categories">
-              {workspaceGroups.map((group) => (
-                <button
-                  className={activeGroup === group.id ? "workspace-nav-group active" : "workspace-nav-group"}
-                  type="button"
-                  key={group.id}
-                  aria-pressed={activeGroup === group.id}
-                  onClick={() => activateGroup(group.id)}
-                >
-                  {group.label}
-                  <span aria-hidden="true">{group.tabs.length > 1 ? "⌄" : "·"}</span>
-                </button>
-              ))}
-            </nav>
-            <div className="workspace-subnav" aria-label="Workspace sections">
-              {workspaceTabs
-                .filter((tab) => tab.group === activeGroup)
-                .map((tab) => (
+          {setupComplete ? (
+            <div className="workspace-navigation">
+              <nav className="workspace-nav" aria-label="Workspace categories">
+                {workspaceGroups.map((group) => (
                   <button
+                    className={activeGroup === group.id ? "workspace-nav-group active" : "workspace-nav-group"}
                     type="button"
-                    key={tab.href}
-                    className={activeTab === tab.href ? "workspace-subtab active" : "workspace-subtab"}
-                    aria-current={activeTab === tab.href ? "page" : undefined}
-                    onClick={() => activateTab(tab.href)}
+                    key={group.id}
+                    aria-pressed={activeGroup === group.id}
+                    onClick={() => activateGroup(group.id)}
                   >
-                    {tab.label}
+                    {group.label}
+                    <span aria-hidden="true">{group.tabs.length > 1 ? "⌄" : "·"}</span>
                   </button>
                 ))}
+              </nav>
+              <div className="workspace-subnav" aria-label="Workspace sections">
+                {workspaceTabs
+                  .filter((tab) => tab.group === activeGroup)
+                  .map((tab) => (
+                    <button
+                      type="button"
+                      key={tab.href}
+                      className={activeTab === tab.href ? "workspace-subtab active" : "workspace-subtab"}
+                      aria-current={activeTab === tab.href ? "page" : undefined}
+                      onClick={() => activateTab(tab.href)}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+              </div>
             </div>
-          </div>
+          ) : null}
 
           {authErrorMessage ? (
             <div className="auth-banner" role="alert">

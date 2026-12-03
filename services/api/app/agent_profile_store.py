@@ -17,10 +17,12 @@ from sqlalchemy import (
     Uuid,
     false,
     func,
+    select,
 )
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, Session, mapped_column
 
+from app.ai_provider_store import UserAIProvider
 from app.db import Base
 
 
@@ -91,3 +93,54 @@ class UserAgentRun(Base):
         DateTime(timezone=True), default=lambda: datetime.now(UTC), server_default=func.now()
     )
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+def get_ready_agent_profile(
+    session: Session,
+    *,
+    user_id: uuid.UUID,
+    role: str,
+) -> UserAgentProfile | None:
+    """Return a profile only when its provider and latest test run are current and valid."""
+    profile = session.scalar(
+        select(UserAgentProfile).where(
+            UserAgentProfile.user_id == user_id,
+            UserAgentProfile.role == role,
+            UserAgentProfile.enabled.is_(True),
+        )
+    )
+    if profile is None or not profile.provider or not profile.model:
+        return None
+
+    provider = session.scalar(
+        select(UserAIProvider).where(
+            UserAIProvider.user_id == user_id,
+            UserAIProvider.provider == profile.provider,
+            UserAIProvider.enabled.is_(True),
+            UserAIProvider.last_validation_status == "valid",
+        )
+    )
+    if provider is None or provider.last_validated_at is None:
+        return None
+
+    latest_run = session.scalars(
+        select(UserAgentRun)
+        .where(
+            UserAgentRun.user_id == user_id,
+            UserAgentRun.profile_id == profile.id,
+            UserAgentRun.role == role,
+        )
+        .order_by(UserAgentRun.created_at.desc())
+        .limit(1)
+    ).first()
+    if latest_run is None or latest_run.status != "completed":
+        return None
+
+    def as_utc(value: datetime) -> datetime:
+        return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+    if as_utc(latest_run.created_at) < as_utc(profile.updated_at):
+        return None
+    if as_utc(latest_run.created_at) < as_utc(provider.last_validated_at):
+        return None
+    return profile

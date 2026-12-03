@@ -8,6 +8,7 @@ type ProviderStatus = {
   configured: boolean;
   enabled: boolean;
   selected_model: string;
+  last_validation_status: string;
 };
 type AgentProfile = {
   role: string;
@@ -72,7 +73,7 @@ export default function AgentProfilesPanel({
   const [profiles, setProfiles] = useState<AgentProfile[]>([]);
   const [providers, setProviders] = useState<ProviderStatus[]>([]);
   const [runs, setRuns] = useState<AgentRun[]>([]);
-  const [role, setRole] = useState("research");
+  const [role, setRole] = useState("coding");
   const [form, setForm] = useState<FormState>(defaults);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -179,6 +180,7 @@ export default function AgentProfilesPanel({
       if (!response.ok) throw new Error(data.detail || "Could not save this agent profile.");
       await load();
       setMessage("Agent profile saved.");
+      window.dispatchEvent(new Event("oss-contributor-ai:setup-updated"));
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Profile save failed.");
     } finally {
@@ -201,6 +203,7 @@ export default function AgentProfilesPanel({
       setOutputPreview(data.output_preview || "");
       setMessage("Test run completed. No tools or repository writes were executed.");
       await load();
+      window.dispatchEvent(new Event("oss-contributor-ai:setup-updated"));
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Agent test run failed.");
       await load().catch(() => undefined);
@@ -209,7 +212,7 @@ export default function AgentProfilesPanel({
     }
   }
 
-  const readyProviders = providers.filter(item => item.enabled && item.configured);
+  const readyProviders = providers.filter(item => item.enabled && item.configured && item.last_validation_status === "valid");
 
   return (
     <section className="discovery" aria-labelledby="agent-profiles-title">
@@ -279,7 +282,7 @@ export default function AgentProfilesPanel({
         </label>
         <div>
           <strong>Allowed capabilities</strong>
-          <p className="hint">These are permissions for future orchestration. This profile test does not execute tools.</p>
+          <p className="hint">For the active Coding profile, repository.read and sandbox.write gate the single-agent workflow. Other specialist roles are reserved for future multi-agent orchestration. This profile test does not execute tools.</p>
           <div className="search-controls">
             {(current?.supported_tools || []).map(tool => (
               <label className="control-group" key={tool}>

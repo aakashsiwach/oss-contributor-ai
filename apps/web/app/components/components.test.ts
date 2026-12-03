@@ -3,6 +3,7 @@ import test from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import AgentProfilesPanel from "./agent-profiles-panel";
+import SetupChecklist, { hasReadyAgent, isProviderReady } from "./setup-checklist";
 import GitHubConnectionStatus from "./github-connection-status";
 import OpportunityCard from "./opportunity-card";
 import SavedOpportunitiesPanel from "./saved-opportunities-panel";
@@ -680,8 +681,8 @@ test("TaskWorkspace renders Stage 4 bounded plan, scope controls, and audit trai
     onDeleteTask: () => {},
     }),
   );
-  assert.match(approvedPrHtml, /Stage 7 · Confirm GitHub fork, branch &amp; draft pull request/);
-  assert.match(approvedPrHtml, /Open draft pull request/);
+  assert.match(approvedPrHtml, /Stage 7 · Submit this task&#x27;s single draft pull request/);
+  assert.match(approvedPrHtml, /Create single draft PR/);
   assert.match(approvedPrHtml, /Human approval history \(1\)/);
 
   const opsHtml = renderToStaticMarkup(
@@ -788,5 +789,55 @@ test("AgentProfilesPanel renders the per-user agent profile editor shell", () =>
   assert.match(html, /Agent Profiles/);
   assert.match(html, /Role instructions/);
   assert.match(html, /Test agent/);
-  assert.match(html, /These are permissions for future orchestration/);
+  assert.match(html, /For the active Coding profile, repository.read and sandbox.write gate the single-agent workflow/);
+});
+
+
+test("setup readiness requires a validated enabled provider and an enabled matching agent", () => {
+  const provider = {
+    provider: "openrouter",
+    configured: true,
+    enabled: true,
+    last_validation_status: "valid",
+    last_validated_at: "2026-12-03T10:00:00Z",
+  };
+  const agent = {
+    role: "coding",
+    name: "Coding",
+    configured: true,
+    enabled: true,
+    provider: "openrouter",
+    model: "openai/gpt-4.1",
+    last_test_run_status: "completed",
+    last_test_run_at: "2026-12-03T10:01:00Z",
+    allowed_tools: ["repository.read", "sandbox.write"],
+  };
+
+  assert.equal(isProviderReady(provider), true);
+  assert.equal(isProviderReady({ ...provider, last_validation_status: "not_tested" }), false);
+  assert.equal(isProviderReady({ ...provider, last_validation_status: "invalid_model" }), false);
+  assert.equal(hasReadyAgent([agent], [provider]), true);
+  assert.equal(hasReadyAgent([agent], []), false);
+  assert.equal(hasReadyAgent([{ ...agent, enabled: false }], [provider]), false);
+  assert.equal(hasReadyAgent([{ ...agent, last_test_run_status: "failed" }], [provider]), false);
+  assert.equal(hasReadyAgent([{ ...agent, last_test_run_status: null }], [provider]), false);
+  assert.equal(hasReadyAgent([{ ...agent, last_test_run_at: "2026-12-03T09:59:00Z" }], [provider]), false);
+  assert.equal(hasReadyAgent([{ ...agent, allowed_tools: ["repository.read"] }], [provider]), false);
+});
+
+test("SetupChecklist renders exactly the two required setup activities", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(SetupChecklist, {
+      apiBaseUrl: "http://localhost:8000",
+      githubConnected: true,
+      onConfigureAgent: () => {},
+      onSetupStatusChange: () => {},
+    }),
+  );
+
+  assert.match(html, /TWO REQUIRED STEPS/);
+  assert.match(html, /Connect your GitHub account/);
+  assert.match(html, /Set up your AI agent/);
+  assert.match(html, /Configure AI agent/);
+  assert.equal((html.match(/class="setup-step(?: complete)?"/g) || []).length, 2);
 });

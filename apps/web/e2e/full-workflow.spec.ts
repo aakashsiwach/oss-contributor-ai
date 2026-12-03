@@ -25,6 +25,71 @@ test("full OSS Contributor AI end-to-end journey with live Next.js + FastAPI + m
   await expect(page.getByRole("heading", { name: "Connect your GitHub account" })).toBeVisible();
   await page.getByRole("link", { name: "Continue with GitHub" }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page.getByRole("heading", { name: "Workspace setup" })).toBeVisible();
+  await expect(page.getByText("Setup incomplete")).toBeVisible();
+
+  // Complete setup step 2 through the real API. The provider HTTP transport is
+  // deterministic and local to this E2E process; no external model is contacted.
+  const apiBase = process.env.E2E_API_URL;
+  assert.ok(apiBase, "E2E_API_URL must be configured by run-e2e.mjs");
+  const setupStatuses = await page.evaluate(async (baseUrl: string) => {
+    const headers = {
+      "Content-Type": "application/json",
+      "X-Requested-With": "oss-contributor-ai",
+    };
+    const provider = await fetch(baseUrl + "/api/v1/ai/providers/openrouter", {
+      method: "PUT",
+      credentials: "include",
+      headers,
+      body: JSON.stringify({
+        provider: "openrouter",
+        api_key: "e2e-openrouter-key",
+        selected_model: "e2e/mock-model",
+        priority: 1,
+        enabled: true,
+      }),
+    });
+    if (!provider.ok) return { provider: provider.status, detail: await provider.text() };
+    const validated = await fetch(baseUrl + "/api/v1/ai/providers/openrouter/validate", {
+      method: "POST",
+      credentials: "include",
+      headers,
+    });
+    if (!validated.ok) return { provider: provider.status, validated: validated.status, detail: await validated.text() };
+    const agent = await fetch(baseUrl + "/api/v1/ai/agents/coding", {
+      method: "PUT",
+      credentials: "include",
+      headers,
+      body: JSON.stringify({
+        enabled: true,
+        provider: "openrouter",
+        model: "e2e/mock-model",
+        instructions: "Use only supplied E2E context.",
+        allowed_tools: ["repository.read", "sandbox.write"],
+        context_budget: 16000,
+        max_output_tokens: 2048,
+        max_wall_seconds: 60,
+        max_cost_usd: 1,
+        fallback_enabled: false,
+      }),
+    });
+    if (!agent.ok) return { provider: provider.status, validated: validated.status, agent: agent.status, detail: await agent.text() };
+    const tested = await fetch(baseUrl + "/api/v1/ai/agents/research/test-run", {
+      method: "POST",
+      credentials: "include",
+      headers,
+    });
+    return { provider: provider.status, validated: validated.status, agent: agent.status, tested: tested.status, detail: tested.ok ? "" : await tested.text() };
+  }, apiBase);
+  assert.deepEqual(setupStatuses, {
+    provider: 200,
+    validated: 200,
+    agent: 200,
+    tested: 200,
+    detail: "",
+  });
+  await page.getByRole("button", { name: "Check setup again" }).click();
+  await expect(page.getByText("Setup complete")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Find your next contribution" })).toBeVisible();
   await expect(page.getByText("@e2e-user")).toBeVisible();
 

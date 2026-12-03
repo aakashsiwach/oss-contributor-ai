@@ -6,6 +6,8 @@ type ProviderStatus = {
   provider: string;
   configured: boolean;
   enabled: boolean;
+  last_validation_status: string;
+  last_validated_at: string | null;
 };
 
 type AgentProfile = {
@@ -15,7 +17,42 @@ type AgentProfile = {
   enabled: boolean;
   provider: string | null;
   model: string | null;
+  last_test_run_status: string | null;
+  last_test_run_at: string | null;
+  allowed_tools: string[];
 };
+
+export function isProviderReady(provider: ProviderStatus): boolean {
+  return (
+    provider.configured &&
+    provider.enabled &&
+    provider.last_validation_status === "valid"
+  );
+}
+
+export function hasReadyAgent(
+  agents: AgentProfile[],
+  readyProviders: ProviderStatus[],
+): boolean {
+  return agents.some((agent) => {
+    if (
+      agent.role !== "coding" ||
+      !agent.enabled ||
+      !agent.configured ||
+      agent.last_test_run_status !== "completed" ||
+      !agent.provider ||
+      !agent.model ||
+      !agent.allowed_tools.includes("repository.read") ||
+      !agent.allowed_tools.includes("sandbox.write") ||
+      !agent.last_test_run_at
+    ) {
+      return false;
+    }
+    const provider = readyProviders.find((item) => item.provider === agent.provider);
+    if (!provider?.last_validated_at) return false;
+    return Date.parse(agent.last_test_run_at) >= Date.parse(provider.last_validated_at);
+  });
+}
 
 type SetupChecklistProps = {
   apiBaseUrl: string;
@@ -56,21 +93,12 @@ export default function SetupChecklist({
       const agentData = await agentResponse.json() as { items: AgentProfile[] };
       if (signal?.aborted) return;
 
-      const readyProviders = providerData.items.filter(
-        (item) => item.configured && item.enabled,
-      );
-      const readyAgents = agentData.items.filter(
-        (item) =>
-          item.enabled &&
-          item.configured &&
-          Boolean(item.provider) &&
-          Boolean(item.model) &&
-          readyProviders.some((provider) => provider.provider === item.provider),
-      );
+      const readyProviders = providerData.items.filter(isProviderReady);
+      const agentsReady = hasReadyAgent(agentData.items, readyProviders);
       setProvidersReady(readyProviders.length > 0);
-      setAgentsReady(readyAgents.length > 0);
+      setAgentsReady(agentsReady);
       setError("");
-      onSetupStatusChange(githubConnected && readyProviders.length > 0 && readyAgents.length > 0, true);
+      onSetupStatusChange(githubConnected && readyProviders.length > 0 && agentsReady, true);
     } catch (cause) {
       if (cause instanceof Error && cause.name === "AbortError") return;
       setError(cause instanceof Error ? cause.message : "Could not verify setup.");
@@ -85,9 +113,11 @@ export default function SetupChecklist({
     void refresh(controller.signal);
     const refreshOnReturn = () => void refresh();
     window.addEventListener("focus", refreshOnReturn);
+    window.addEventListener("oss-contributor-ai:setup-updated", refreshOnReturn);
     return () => {
       controller.abort();
       window.removeEventListener("focus", refreshOnReturn);
+      window.removeEventListener("oss-contributor-ai:setup-updated", refreshOnReturn);
     };
   }, [refresh]);
 
@@ -128,8 +158,8 @@ export default function SetupChecklist({
             <strong>Set up your AI agent</strong>
             <p>
               {aiSetupComplete
-                ? "A provider is connected and at least one enabled agent has a model assigned."
-                : "Connect a model provider, choose a model, and enable one or more role-based agents."}
+                ? "A provider is validated and the Coding agent has passed its configuration test."
+                : "Connect and validate a model provider, configure the Coding agent with repository.read and sandbox.write, then run its test successfully."}
             </p>
           </div>
         </li>

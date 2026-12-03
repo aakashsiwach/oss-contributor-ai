@@ -1,9 +1,10 @@
+from datetime import UTC, datetime
 from typing import ClassVar
 
 import pytest
 from cryptography.fernet import Fernet
 
-from app.agent_profile_store import UserAgentProfile, UserAgentRun
+from app.agent_profile_store import UserAgentProfile, UserAgentRun, get_ready_agent_profile
 from app.ai_provider_store import UserAIProvider
 from app.auth import require_user
 from app.crypto import TokenCipher
@@ -86,6 +87,19 @@ def test_agent_profile_is_user_scoped_and_tools_are_role_bounded(
         "fallback_enabled": False,
     }
 
+    unvalidated_provider = api_client.put(
+        "/api/v1/ai/agents/research",
+        headers=csrf,
+        json=payload,
+    )
+    assert unvalidated_provider.status_code == 422
+    assert "Validate this provider" in unvalidated_provider.json()["detail"]
+
+    with session_factory() as session:
+        provider_row = session.query(UserAIProvider).filter_by(user_id=alice.id).one()
+        provider_row.last_validation_status = "valid"
+        session.commit()
+
     saved = api_client.put(
         "/api/v1/ai/agents/research",
         headers=csrf,
@@ -126,6 +140,7 @@ def test_agent_profile_test_run_records_metadata_without_persisting_output(
     session_factory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    csrf = {"X-Requested-With": "oss-contributor-ai"}
     user = _create_user(session_factory, 92004, "agent-test-run")
     with session_factory() as session:
         session.add(
@@ -136,6 +151,8 @@ def test_agent_profile_test_run_records_metadata_without_persisting_output(
                 selected_model="provider/base-model",
                 enabled=True,
                 key_hint="test",
+                last_validation_status="valid",
+                last_validated_at=datetime.now(UTC),
             )
         )
         profile = UserAgentProfile(
@@ -192,8 +209,38 @@ def test_agent_profile_test_run_records_metadata_without_persisting_output(
     assert body["run"]["model"] == "provider/research-model"
     assert body["run"]["total_tokens"] == 60
     assert "Connectivity verified" in body["output_preview"]
+    profiles = api_client.get("/api/v1/ai/agents").json()["items"]
+    research_profile = next(item for item in profiles if item["role"] == "research")
+    assert research_profile["last_test_run_status"] == "completed"
+    assert research_profile["last_test_run_at"] is not None
+    with session_factory() as session:
+        assert get_ready_agent_profile(session, user_id=user.id, role="research") is not None
+        provider_row = session.query(UserAIProvider).filter_by(user_id=user.id).one()
+        provider_row.last_validated_at = datetime.now(UTC)
+        session.commit()
+        assert get_ready_agent_profile(session, user_id=user.id, role="research") is None
+
+    updated_profile = api_client.put(
+        "/api/v1/ai/agents/research",
+        headers=csrf,
+        json={
+            "enabled": True,
+            "provider": "openrouter",
+            "model": "provider/base-model",
+            "instructions": "Updated instructions must be tested again.",
+            "allowed_tools": ["github.read", "issue.search"],
+            "context_budget": 16000,
+            "max_output_tokens": 2048,
+            "max_wall_seconds": 60,
+            "max_cost_usd": 1,
+            "fallback_enabled": False,
+        },
+    )
+    assert updated_profile.status_code == 200
+    assert updated_profile.json()["last_test_run_status"] is None
 
     with session_factory() as session:
+        assert get_ready_agent_profile(session, user_id=user.id, role="research") is None
         runs = session.query(UserAgentRun).filter_by(user_id=user.id, role="research").all()
         assert len(runs) == 1
         assert runs[0].status == "completed"

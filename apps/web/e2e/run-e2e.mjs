@@ -85,6 +85,7 @@ async function main() {
     SANDBOX_RUNNER_TOKEN: "e2e-sandbox-token",
     SANDBOX_PROVIDER: "vercel",
     SANDBOX_POLL_INTERVAL_SECONDS: "0.1",
+    E2E_MOCK_MODEL_PROVIDER: "true",
     CORS_ORIGINS: `${webBase},http://localhost:${webPort}`,
   };
 
@@ -92,6 +93,12 @@ async function main() {
   let webProc = null;
   try {
     await runCommandSync(pythonBin, ["-m", "alembic", "upgrade", "head"], {
+      cwd: apiDir,
+      env: envApi,
+    });
+    // Seed only the GitHub identity. The browser journey configures and validates
+    // the provider and Coding agent through the real API before discovery.
+    await runCommandSync(pythonBin, [path.join(__dirname, "seed_e2e_user.py")], {
       cwd: apiDir,
       env: envApi,
     });
@@ -120,7 +127,7 @@ async function main() {
 
     await runCommandSync(npxBin, ["playwright", "test"], {
       cwd: webDir,
-      env: { ...process.env, E2E_WEB_URL: webBase },
+      env: { ...process.env, E2E_WEB_URL: webBase, E2E_API_URL: apiBase },
       shell: shellOpt,
     });
   } finally {

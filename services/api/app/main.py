@@ -1,4 +1,5 @@
 import logging
+import os
 import time
 import uuid
 from collections.abc import AsyncIterator
@@ -18,6 +19,7 @@ from app.ai_provider_store import UserAIProvider  # noqa: F401 (registers provid
 from app.config import Settings, load_settings
 from app.crypto import TokenCipher
 from app.db import create_db_engine, create_session_factory
+from app.e2e_model_transport import create_e2e_model_transport
 from app.errors import MaxBodySizeMiddleware, UnhandledErrorMiddleware, database_error_handler
 from app.github_client import build_timeout
 from app.rate_limit import RateLimitMiddleware
@@ -273,3 +275,7 @@ def create_app() -> FastAPI:
 
 
 app = create_app()
+if os.getenv("E2E_MOCK_MODEL_PROVIDER", "").lower() == "true":
+    if not str(app.state.settings.database_url).startswith("sqlite:///"):
+        raise RuntimeError("E2E mock model transport is restricted to SQLite test databases.")
+    app.state.model_http_transport = create_e2e_model_transport()

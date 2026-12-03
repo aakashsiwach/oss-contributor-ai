@@ -3,7 +3,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
@@ -72,10 +72,20 @@ async def create_task_pull_request(
     session: DbSession,
     owner: Owner,
     request: Request,
+    response: Response,
 ) -> PullRequestResponse | JSONResponse:
     task = task_store.get_task(session, task_id, owner_id=owner.user_id)
     if task is None:
         raise HTTPException(status_code=404, detail=NOT_FOUND_TASK)
+
+    existing_pr = github_pr_service.get_pull_request_for_task(
+        session, task.id, owner_id=owner.user_id
+    )
+    if existing_pr is not None:
+        # Idempotent replay: return the one already-created PR instead of asking
+        # for approval again or attempting another fork/branch/PR write.
+        response.status_code = status.HTTP_200_OK
+        return PullRequestResponse.model_validate(existing_pr)
 
     if task.state != "approved":
         raise HTTPException(

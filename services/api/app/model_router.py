@@ -126,12 +126,14 @@ def load_user_model_targets(
     timeout_seconds: float = 30.0,
     max_output_tokens: int | None = None,
     model_overrides: dict[str, str] | None = None,
+    transport: httpx.AsyncBaseTransport | None = None,
 ) -> list[ModelTarget]:
     """Resolve enabled provider adapters using only the signed-in user's rows."""
     rows = session.scalars(
         select(UserAIProvider).where(
             UserAIProvider.user_id == user_id,
             UserAIProvider.enabled.is_(True),
+            UserAIProvider.last_validation_status == "valid",
         )
     ).all()
     targets: list[ModelTarget] = []
@@ -180,6 +182,7 @@ def load_user_model_targets(
                     model_name=model_name,
                     timeout_seconds=timeout_seconds,
                     max_output_tokens=max_output_tokens,
+                    transport=transport,
                 )
         targets.append(ModelTarget(row.provider, model_name, adapter))
     return targets
@@ -229,3 +232,18 @@ class FallbackModelProvider:
         self.last_usage = dict(usage or {})
         self.last_route = result
         return result.output
+
+
+def prioritize_agent_model_targets(
+    targets: list[ModelTarget],
+    *,
+    primary_provider: str,
+    fallback_enabled: bool,
+) -> list[ModelTarget]:
+    """Put the profile-selected provider first and honor its fallback policy."""
+    primary = next((target for target in targets if target.provider == primary_provider), None)
+    if primary is None:
+        return []
+    if not fallback_enabled:
+        return [primary]
+    return [primary, *(target for target in targets if target.provider != primary_provider)]
