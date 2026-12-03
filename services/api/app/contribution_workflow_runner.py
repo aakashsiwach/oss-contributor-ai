@@ -1,5 +1,6 @@
 """Worker-side adapter that drives the canonical eight-stage contribution lifecycle."""
 
+import os
 from types import SimpleNamespace
 from typing import Any
 
@@ -31,13 +32,27 @@ from app.workflow_orchestrator import (
 )
 
 
+def _worker_model_http_transport(settings: Any) -> Any:
+    """Install the deterministic model transport only in explicitly flagged SQLite E2E runs."""
+    if os.getenv("E2E_MOCK_MODEL_PROVIDER", "").lower() != "true":
+        return None
+    database_url = str(getattr(settings, "database_url", "") or "")
+    if not database_url.startswith("sqlite:///"):
+        raise RuntimeError(
+            "E2E model-provider mocking is restricted to SQLite test databases."
+        )
+    from app.e2e_model_transport import create_e2e_model_transport
+
+    return create_e2e_model_transport()
+
+
 def _worker_request(settings: Any, http_client: Any) -> Any:
     state = SimpleNamespace(
         settings=settings,
         token_cipher=TokenCipher(settings.auth.token_encryption_keys),
         http_client=http_client,
         sandbox_http_client=http_client,
-        model_http_transport=None,
+        model_http_transport=_worker_model_http_transport(settings),
     )
     return SimpleNamespace(app=SimpleNamespace(state=state))
 
