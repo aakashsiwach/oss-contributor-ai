@@ -183,7 +183,7 @@ export default function OperationsPanel({
 
       <div className="stack-grid">
         <form className="context-box" onSubmit={handleSavePrefs}>
-          <h4>Discovery preferences, schedule & contribution limits</h4>
+          <h4>Contribution preferences, quotas & data retention</h4>
           <div className="task-form-grid">
             <div className="task-field">
               <label htmlFor="pref-languages">Preferred languages (CSV)</label>
@@ -243,23 +243,8 @@ export default function OperationsPanel({
                 checked={scheduleEnabled}
                 onChange={(e) => setScheduleEnabled(e.target.checked)}
               />{" "}
-              Enable autonomous public discovery
+              Enable schedule ({scheduleCron})
             </label>
-            <label className="task-field" htmlFor="pref-discovery-cron">
-              Discovery schedule (five-field cron, UTC)
-              <input
-                id="pref-discovery-cron"
-                type="text"
-                value={scheduleCron}
-                onChange={(e) => setScheduleCron(e.target.value)}
-                placeholder="0 9 * * *"
-                maxLength={64}
-              />
-            </label>
-            <p className="field-hint">
-              Runs automatically when the worker is online. Minimum interval: six hours.
-              Discovery saves ranked public repositories and issues; it does not start coding tasks.
-            </p>
             <button type="submit" className="save-button" disabled={savingPrefs}>
               {savingPrefs ? "Saving…" : "Save preferences"}
             </button>
@@ -309,6 +294,13 @@ export default function OperationsPanel({
                     <code>{job.job_type}</code> · <strong>{job.status}</strong> (attempts{" "}
                     {job.attempts}/{job.max_attempts})
                   </span>
+                  {job.job_type === "autonomous_discovery" && job.result && (
+                    <p className="field-hint">
+                      Saved {String(job.result.saved_repository_count ?? 0)} repositories ·{" "}
+                      {String(job.result.saved_issue_count ?? 0)} issues ·{" "}
+                      {String(job.result.qualified_count ?? 0)} contribution-ready
+                    </p>
+                  )}
                   {(job.status === "queued" || job.status === "running") && !job.cancel_requested && (
                     <button
                       type="button"
