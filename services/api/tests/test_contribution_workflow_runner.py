@@ -99,6 +99,7 @@ def test_worker_runner_executes_all_eight_stages_and_never_merges(
         "get_repo_context",
         lambda session, context_id, owner_id: context,
     )
+
     async def fake_qualify(url, client):
         return _qualification()
 
@@ -195,9 +196,7 @@ def test_worker_runner_executes_all_eight_stages_and_never_merges(
         assert result.get("status") == "succeeded"
 
     assert workflow.status == "completed"
-    stage_runs = db_session.query(runner.WorkflowStageRun).filter_by(
-        workflow_id=workflow.id
-    ).all()
+    stage_runs = db_session.query(runner.WorkflowStageRun).filter_by(workflow_id=workflow.id).all()
     stage_order = {
         name: index
         for index, name in enumerate(
