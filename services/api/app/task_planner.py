@@ -443,9 +443,7 @@ async def generate_bounded_task_plan(
             ],
         },
     }
-    prompt_payload = _bound_prompt_context(
-        prompt_payload, max_context_tokens=max_context_tokens
-    )
+    prompt_payload = _bound_prompt_context(prompt_payload, max_context_tokens=max_context_tokens)
     raw_plan = await provider.generate_plan_json(
         system_prompt=_SYSTEM_PROMPT,
         user_payload=prompt_payload,
