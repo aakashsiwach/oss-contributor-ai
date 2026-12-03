@@ -46,3 +46,4 @@ temp/
 *.db
 .workspaces/
 .sandbox/
+*.egg-info/
