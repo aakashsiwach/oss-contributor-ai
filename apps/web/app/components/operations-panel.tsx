@@ -243,7 +243,10 @@ export default function OperationsPanel({
                 checked={scheduleEnabled}
                 onChange={(e) => setScheduleEnabled(e.target.checked)}
               />{" "}
-              Enable schedule ({scheduleCron})
+              Enable autonomous discovery + workflow handoff ({scheduleCron})
+              <span className="field-hint">
+                Each scheduled scan may start one qualified contribution workflow. PR submission follows your Coding-agent policy.
+              </span>
             </label>
             <button type="submit" className="save-button" disabled={savingPrefs}>
               {savingPrefs ? "Saving…" : "Save preferences"}
