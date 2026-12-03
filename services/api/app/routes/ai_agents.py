@@ -265,6 +265,11 @@ def save_agent_profile(
                 422,
                 "Connect and enable this provider before assigning it to an agent.",
             )
+        if provider_row.last_validation_status != "valid":
+            raise HTTPException(
+                422,
+                "Validate this provider successfully before assigning it to an agent.",
+            )
 
     row = session.scalar(
         select(UserAgentProfile).where(
