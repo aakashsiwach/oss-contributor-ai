@@ -242,3 +242,54 @@ def _qualification() -> QualificationResponse:
         warnings=[],
         checked_at=datetime.now(UTC),
     )
+
+def test_worker_request_uses_mock_model_transport_only_for_sqlite_e2e(monkeypatch) -> None:
+    import asyncio
+    import json
+
+    import httpx
+    import pytest
+
+    from app import contribution_workflow_runner as runner
+
+    monkeypatch.setattr(runner, "TokenCipher", lambda keys: object())
+    settings = SimpleNamespace(
+        auth=SimpleNamespace(token_encryption_keys=("test-key",)),
+        database_url="sqlite:///e2e.db",
+    )
+
+    monkeypatch.delenv("E2E_MOCK_MODEL_PROVIDER", raising=False)
+    assert runner._worker_request(settings, object()).app.state.model_http_transport is None
+
+    monkeypatch.setenv("E2E_MOCK_MODEL_PROVIDER", "true")
+    request = runner._worker_request(settings, object())
+    transport = request.app.state.model_http_transport
+    assert transport is not None
+
+    async def verify_transport() -> None:
+        async with httpx.AsyncClient(
+            transport=transport,
+            base_url="https://openrouter.ai/api/v1",
+        ) as client:
+            response = await client.post(
+                "/chat/completions",
+                json={
+                    "messages": [
+                        {"role": "system", "content": "Return JSON."},
+                        {"role": "user", "content": json.dumps({"repository": "example/demo"})},
+                    ]
+                },
+            )
+        assert response.status_code == 200
+        result = json.loads(response.json()["choices"][0]["message"]["content"])
+        assert result["recommended_action"] == "proceed"
+
+    asyncio.run(verify_transport())
+
+    production_settings = SimpleNamespace(
+        auth=SimpleNamespace(token_encryption_keys=("test-key",)),
+        database_url="postgresql://example.invalid/production",
+    )
+    with pytest.raises(RuntimeError, match="restricted to SQLite"):
+        runner._worker_request(production_settings, object())
+
