@@ -158,7 +158,9 @@ def begin_stage(
             session.refresh(existing)
             return existing
         if existing.status in {"failed", "cancelled"}:
-            raise WorkflowConflictError("A failed stage attempt cannot be replayed; enqueue a new attempt.")
+            raise WorkflowConflictError(
+                "A failed stage attempt cannot be replayed; enqueue a new attempt."
+            )
 
     now = datetime.now(UTC)
     run = WorkflowStageRun(
@@ -187,7 +189,9 @@ def complete_stage(
     evidence: dict[str, Any] | None = None,
 ) -> None:
     if run.status != "running" or run.stage_name != workflow.current_stage:
-        raise WorkflowConflictError("Stage completion does not match the active workflow checkpoint.")
+        raise WorkflowConflictError(
+            "Stage completion does not match the active workflow checkpoint."
+        )
     run.status = "succeeded"
     run.output_data = output_data
     run.evidence = evidence or {}
