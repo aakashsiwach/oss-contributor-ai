@@ -46,7 +46,20 @@ async def test_discovery_scan_builds_bounded_unassigned_issue_query(monkeypatch)
         issue_number=7,
         readiness_tier="ready",
         score=90,
-        signals=[],
+        signals=[
+            QualificationSignal(
+                id="issue_unclaimed",
+                label="Unclaimed issue",
+                status="pass",
+                detail="Issue currently has no assignees.",
+            ),
+            QualificationSignal(
+                id="license",
+                label="Open-source license",
+                status="pass",
+                detail="Repository has a recognized license.",
+            ),
+        ],
         competing_prs=[],
         warnings=[],
         checked_at=datetime(2026, 12, 3, tzinfo=UTC),

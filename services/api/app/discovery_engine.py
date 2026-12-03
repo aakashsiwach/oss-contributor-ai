@@ -91,11 +91,14 @@ def _candidate_score(
         return 0, "skip", ["Repository or issue failed a mandatory qualification check."]
     signals = {signal.id: signal for signal in qualification.signals}
     unclaimed = signals.get("issue_unclaimed")
-    if unclaimed is not None and unclaimed.status != "pass":
+    if unclaimed is None:
+        reasons.append("Issue assignment status could not be confirmed.")
+        return max(0, min(100, score)), "review", reasons
+    if unclaimed.status != "pass":
         reasons.append("Issue has an assignee; avoid competing with an active contributor.")
         return max(0, min(100, score)), "skip", reasons
     license_signal = signals.get("license")
-    if license_signal is not None and license_signal.status != "pass":
+    if license_signal is None or license_signal.status != "pass":
         reasons.append("A recognized repository license could not be confirmed.")
     if qualification.competing_prs:
         score -= 20
@@ -109,7 +112,8 @@ def _candidate_score(
         "contribute"
         if qualification.readiness_tier == "ready"
         and score >= 70
-        and (license_signal is None or license_signal.status == "pass")
+        and license_signal is not None
+        and license_signal.status == "pass"
         else "review"
     )
     return score, recommendation, reasons
@@ -181,7 +185,7 @@ async def run_discovery_scan(
     return DiscoveryScanResponse(
         query=query,
         searched_count=len(search.items),
-        qualified_count=sum(candidate.qualification is not None for candidate in candidates),
+        qualified_count=sum(candidate.recommendation == "contribute" for candidate in candidates),
         candidates=candidates,
         checked_at=checked_at,
     )

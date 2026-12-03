@@ -149,7 +149,7 @@ export default function AutonomousDiscoveryPanel({ onSaved }: { onSaved?: () => 
         <div className={styles.results} aria-live="polite">
           <div className={styles.summary}>
             <strong>{result.candidates.length} opportunities found</strong>
-            <span>{result.qualified_count} fully qualified · {result.searched_count} searched</span>
+            <span>{result.qualified_count} contribute-ready · {result.searched_count} searched</span>
           </div>
           {result.candidates.map((candidate) => (
             <article className={styles.candidate} key={candidate.github_id}>
