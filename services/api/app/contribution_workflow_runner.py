@@ -208,42 +208,62 @@ async def execute_workflow_stage(
 
     elif stage == "Submit PR":
         task = _task(session, workflow)
-        patch_sha = str((task.patch_metadata or {}).get("patch_sha256") or "")
-        if workflow.autonomy_policy == "review_before_submit" and task.state != "approved":
-            workflow.status = "paused"
-            workflow.pause_requested = True
-            run.status = "queued"
-            run.error_detail = "Waiting for the user's explicit review before GitHub submission."
-            session.commit()
-            return {"_paused": True, "reason": "review_before_submit"}
-
-        if task.state == "awaiting_review":
-            approval = review_service.approve_task_patch(
-                session,
-                task=task,
-                owner_id=workflow.user_id,
-                payload=TaskApprovalRequest(
-                    patch_sha256=patch_sha,
-                    comment="Authorized by the setup-time autonomous PR submission policy.",
-                    waive_validation=False,
-                ),
-                actor_override="policy:autonomous_pr_submission",
-            )
-        elif task.state == "approved":
-            approval = review_service.get_latest_approval(session, task.id)
-            if (
-                approval is None
-                or approval.decision != "approved"
-                or approval.patch_sha256 != patch_sha
-            ):
-                raise ValueError("The current patch has no matching approval record.")
-        else:
-            raise ValueError("A validated and approved patch is required before submission.")
-
         existing_pr = github_pr_service.get_pull_request_for_task(
             session, task.id, owner_id=workflow.user_id
         )
-        if existing_pr is None:
+        if existing_pr is not None:
+            approval = review_service.get_latest_approval(session, task.id)
+            if approval is None or approval.patch_sha256 != existing_pr.patch_sha256:
+                raise ValueError("Existing PR is missing its matching patch approval record.")
+            output = {
+                "approval_id": str(approval.id),
+                "pr_number": existing_pr.pr_number,
+                "pr_url": existing_pr.pr_url,
+                "draft": existing_pr.draft,
+                "merged": False,
+                "recovered": True,
+            }
+            evidence = {
+                "policy": workflow.autonomy_policy,
+                "patch_sha256": existing_pr.patch_sha256,
+                "approval_actor": approval.actor,
+                "github_write_gateway": True,
+                "auto_merge": False,
+                "reconciled_existing_pr": True,
+            }
+        else:
+            patch_sha = str((task.patch_metadata or {}).get("patch_sha256") or "")
+            if workflow.autonomy_policy == "review_before_submit" and task.state != "approved":
+                workflow.status = "paused"
+                workflow.pause_requested = True
+                run.status = "queued"
+                run.error_detail = "Waiting for the user's explicit review before GitHub submission."
+                session.commit()
+                return {"_paused": True, "reason": "review_before_submit"}
+
+            if task.state == "awaiting_review":
+                approval = review_service.approve_task_patch(
+                    session,
+                    task=task,
+                    owner_id=workflow.user_id,
+                    payload=TaskApprovalRequest(
+                        patch_sha256=patch_sha,
+                        comment="Authorized by the setup-time autonomous PR submission policy.",
+                        waive_validation=False,
+                    ),
+                    actor_override="policy:autonomous_pr_submission",
+                )
+            elif task.state == "approved":
+                approval = review_service.get_latest_approval(session, task.id)
+                if (
+                    approval is None
+                    or approval.decision != "approved"
+                    or approval.patch_sha256 != patch_sha
+                ):
+                    raise ValueError("The current patch has no matching approval record.")
+            else:
+                raise ValueError("A validated and approved patch is required before submission.")
+
             title = task.title[:200]
             body = (
                 f"## Summary\n\n{task.title}\n\n"
@@ -266,22 +286,22 @@ async def execute_workflow_stage(
             existing_pr = github_pr_service.get_pull_request_for_task(
                 session, task.id, owner_id=workflow.user_id
             )
-        if existing_pr is None:
-            raise ValueError("GitHub submission did not persist a pull request record.")
-        output = {
-            "approval_id": str(approval.id),
-            "pr_number": existing_pr.pr_number,
-            "pr_url": existing_pr.pr_url,
-            "draft": existing_pr.draft,
-            "merged": False,
-        }
-        evidence = {
-            "policy": workflow.autonomy_policy,
-            "patch_sha256": patch_sha,
-            "approval_actor": approval.actor,
-            "github_write_gateway": True,
-            "auto_merge": False,
-        }
+            if existing_pr is None:
+                raise ValueError("GitHub submission did not persist a pull request record.")
+            output = {
+                "approval_id": str(approval.id),
+                "pr_number": existing_pr.pr_number,
+                "pr_url": existing_pr.pr_url,
+                "draft": existing_pr.draft,
+                "merged": False,
+            }
+            evidence = {
+                "policy": workflow.autonomy_policy,
+                "patch_sha256": patch_sha,
+                "approval_actor": approval.actor,
+                "github_write_gateway": True,
+                "auto_merge": False,
+            }
 
     elif stage == "Track contribution":
         task = _task(session, workflow)
