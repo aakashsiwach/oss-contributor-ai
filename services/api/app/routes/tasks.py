@@ -67,15 +67,7 @@ from app.task_planner import (
     sanitize_repo_paths,
 )
 from app.validation_engine import validate_task_patch
-from app.workflow_orchestrator import (
-    WorkflowConflictError,
-    cancel_workflow as cancel_durable_workflow,
-    get_workflow,
-    list_stage_runs,
-    pause_workflow as pause_durable_workflow,
-    resume_workflow as resume_durable_workflow,
-    start_workflow as start_durable_workflow,
-)
+from app import workflow_orchestrator
 
 router = APIRouter(prefix="/api/v1/tasks", tags=["tasks"])
 
@@ -109,7 +101,7 @@ def _to_workflow_detail(session: Session, workflow) -> WorkflowDetailResponse:  
         **base.model_dump(),
         stage_runs=[
             WorkflowStageRunResponse.model_validate(run)
-            for run in list_stage_runs(session, workflow.id)
+            for run in workflow_orchestrator.list_stage_runs(session, workflow.id)
         ],
     )
 
@@ -959,11 +951,11 @@ async def cancel_task(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     if task is None:
         raise HTTPException(status_code=404, detail=NOT_FOUND_DETAIL)
-    workflow = get_workflow(session, task_id=task_id, owner_id=owner.user_id)
+    workflow = workflow_orchestrator.get_workflow(session, task_id=task_id, owner_id=owner.user_id)
     if workflow is not None and workflow.status not in {"completed", "failed", "cancelled"}:
         try:
-            cancel_durable_workflow(session, workflow)
-        except WorkflowConflictError:
+            workflow_orchestrator.cancel_workflow(session, workflow)
+        except workflow_orchestrator.WorkflowConflictError:
             pass
     return _to_detail(session, task)
 
@@ -996,7 +988,7 @@ def start_contribution_workflow(
             )
         autonomy_policy = profile.autonomy_policy
     try:
-        workflow, created = start_durable_workflow(
+        workflow, created = workflow_orchestrator.start_workflow(
             session,
             task=task,
             owner_id=owner.user_id,
@@ -1039,7 +1031,7 @@ def pause_contribution_workflow(
     if workflow is None:
         raise HTTPException(status_code=404, detail="Contribution workflow not found.")
     try:
-        pause_durable_workflow(session, workflow)
+        workflow_orchestrator.pause_workflow(session, workflow)
     except WorkflowConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return _to_workflow_detail(session, workflow)
@@ -1069,7 +1061,7 @@ def resume_contribution_workflow(
             detail="Approve the validated patch before resuming the workflow to submit its PR.",
         )
     try:
-        resume_durable_workflow(session, workflow)
+        workflow_orchestrator.resume_workflow(session, workflow)
     except WorkflowConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return _to_workflow_detail(session, workflow)
