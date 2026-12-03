@@ -90,7 +90,7 @@ class FakeGitHubOAuth:
                     "refresh_token": f"ghr_refresh_for_{code}",
                     "refresh_token_expires_in": 15811200,
                     "token_type": "bearer",
-                    "scope": "",
+                    "scope": "public_repo",
                 },
             )
         if request.url.path == "/user":
@@ -248,6 +248,7 @@ def test_login_redirects_to_github_with_state_and_pkce(client: TestClient) -> No
     assert query["client_id"] == "client-id"
     assert query["redirect_uri"] == "http://testserver/api/v1/auth/github/callback"
     assert query["code_challenge_method"] == "S256"
+    assert query["scope"] == "public_repo"
     assert len(query["state"]) >= 40
     assert response.headers["cache-control"] == "no-store"
 
@@ -332,7 +333,15 @@ def test_me_returns_signed_in_user(client: TestClient, github: FakeGitHubOAuth) 
     body = response.json()
     assert body["github_login"] == "hubot"
     assert body["avatar_url"] == "https://a/42.png"
-    assert set(body) == {"id", "github_login", "avatar_url", "access_status", "is_admin"}
+    assert set(body) == {
+        "id",
+        "github_login",
+        "avatar_url",
+        "access_status",
+        "is_admin",
+        "github_write_authorized",
+    }
+    assert body["github_write_authorized"] is True
     assert response.headers["cache-control"] == "no-store"
 
 
