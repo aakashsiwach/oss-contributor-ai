@@ -29,7 +29,11 @@ from app.contribution_workflow_runner import (
 )
 from app.crypto import TokenCipher
 from app.db import create_db_engine, create_session_factory
-from app.discovery_engine import run_public_repository_discovery
+from app.discovery_engine import (
+    DiscoveryScanRequest,
+    run_discovery_scan,
+    run_public_repository_discovery,
+)
 from app.discovery_scheduler import enqueue_due_discovery_jobs
 from app.github_client import GitHubAPIError, GitHubClient, GitHubRateLimitError
 from app.job_queue import claim_next_job, mark_job_failed, mark_job_succeeded

@@ -1,3 +1,4 @@
+import itertools
 import re
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -811,7 +812,7 @@ class UserPreferenceUpdate(BaseModel):
         occurrences = [iterator.get_next(datetime) for _ in range(8)]
         if any(
             (later - earlier) < timedelta(hours=6)
-            for earlier, later in zip(occurrences, occurrences[1:])
+            for earlier, later in itertools.pairwise(occurrences)
         ):
             raise ValueError("Autonomous discovery can run at most once every six hours.")
         return value
