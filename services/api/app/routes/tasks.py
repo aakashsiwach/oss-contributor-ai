@@ -1032,7 +1032,7 @@ def pause_contribution_workflow(
         raise HTTPException(status_code=404, detail="Contribution workflow not found.")
     try:
         workflow_orchestrator.pause_workflow(session, workflow)
-    except WorkflowConflictError as exc:
+    except workflow_orchestrator.WorkflowConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return _to_workflow_detail(session, workflow)
 
