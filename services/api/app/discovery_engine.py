@@ -87,6 +87,14 @@ def _candidate_score(
         reasons.append("Low discussion volume may make the issue easier to pick up.")
     if qualification.readiness_tier == "avoid":
         return 0, "skip", ["Repository or issue failed a mandatory qualification check."]
+    signals = {signal.id: signal for signal in qualification.signals}
+    unclaimed = signals.get("issue_unclaimed")
+    if unclaimed is not None and unclaimed.status != "pass":
+        reasons.append("Issue has an assignee; avoid competing with an active contributor.")
+        return max(0, min(100, score)), "skip", reasons
+    license_signal = signals.get("license")
+    if license_signal is not None and license_signal.status != "pass":
+        reasons.append("A recognized repository license could not be confirmed.")
     if qualification.competing_prs:
         score -= 20
         reasons.append("An open pull request may already address this issue.")
@@ -97,7 +105,9 @@ def _candidate_score(
     score = max(0, min(100, score))
     recommendation = (
         "contribute"
-        if qualification.readiness_tier == "ready" and score >= 70
+        if qualification.readiness_tier == "ready"
+        and score >= 70
+        and (license_signal is None or license_signal.status == "pass")
         else "review"
     )
     return score, recommendation, reasons

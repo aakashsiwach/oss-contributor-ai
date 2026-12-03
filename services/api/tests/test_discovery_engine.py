@@ -4,7 +4,7 @@ import pytest
 
 from app.discovery_engine import DiscoveryScanRequest, run_discovery_scan
 from app.github_client import GitHubUpstreamError
-from app.schemas import IssueItem, IssueSearchResponse, QualificationResponse
+from app.schemas import (\n    IssueItem,\n    IssueSearchResponse,\n    QualificationResponse,\n    QualificationSignal,\n)
 
 
 class FakeGitHubClient:
@@ -94,3 +94,47 @@ def test_discovery_scan_request_is_strictly_bounded():
         DiscoveryScanRequest(query="x")
     with pytest.raises(ValueError):
         DiscoveryScanRequest(query="good first issue", limit=50)
+
+
+
+@pytest.mark.asyncio
+async def test_discovery_scan_never_promotes_assigned_or_unlicensed_issue(monkeypatch):
+    client = FakeGitHubClient()
+    qualification = QualificationResponse(
+        github_url="https://github.com/example/project/issues/7",
+        target_type="issue",
+        repository_full_name="example/project",
+        issue_number=7,
+        readiness_tier="ready",
+        score=90,
+        signals=[
+            QualificationSignal(
+                id="issue_unclaimed",
+                label="Unclaimed issue",
+                status="warn",
+                detail="Issue already has an assignee.",
+            ),
+            QualificationSignal(
+                id="license",
+                label="Open-source license",
+                status="warn",
+                detail="No standard license metadata detected.",
+            ),
+        ],
+        competing_prs=[],
+        warnings=[],
+        checked_at=datetime(2026, 12, 3, tzinfo=UTC),
+    )
+
+    async def fake_qualify(url, github_client, *, now=None):
+        return qualification
+
+    monkeypatch.setattr("app.discovery_engine.qualify_github_target", fake_qualify)
+    result = await run_discovery_scan(
+        client,
+        DiscoveryScanRequest(query="parser bug", limit=1),
+        now=datetime(2026, 12, 3, tzinfo=UTC),
+    )
+
+    assert result.candidates[0].recommendation == "skip"
+    assert any("assignee" in reason for reason in result.candidates[0].reasons)
