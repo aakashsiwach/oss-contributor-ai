@@ -180,6 +180,7 @@ async def _run_contribution_workflow(
                 http_client=http_client,
             )
     except Exception as exc:  # noqa: BLE001
+        session.rollback()
         session.refresh(workflow)
         session.refresh(run)
         record_workflow_stage_failure(
