@@ -1094,6 +1094,19 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
     }
   }
 
+  async function handleRetryWorkflow(taskId: string) {
+    if (workflowBusy) return;
+    setWorkflowBusy(true);
+    try {
+      setActiveWorkflow(await apiClient.retryWorkflow(taskId));
+      pushToast({ kind: "success", message: "Contribution workflow retry queued." });
+    } catch (err) {
+      setTaskError(err instanceof Error ? err.message : "Could not retry contribution workflow.");
+    } finally {
+      setWorkflowBusy(false);
+    }
+  }
+
   async function handleResumeWorkflow(taskId: string) {
     if (workflowBusy) return;
     setWorkflowBusy(true);
@@ -2089,6 +2102,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
         onRefreshWorkflow={(id) => void handleRefreshWorkflow(id)}
         onPauseWorkflow={(id) => void handlePauseWorkflow(id)}
         onResumeWorkflow={(id) => void handleResumeWorkflow(id)}
+        onRetryWorkflow={(id) => void handleRetryWorkflow(id)}
         onRefreshTasks={() => void loadTasks()}
       />
 
