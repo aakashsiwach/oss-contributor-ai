@@ -1418,7 +1418,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
       data-active-section={activeSection}
       hidden={!["#discover", "#saved", "#contexts", "#tasks", "#operations"].includes(activeSection)}
     >
-      <AutonomousDiscoveryPanel onSaved={() => void loadSavedOpportunities()} />
+      {activeSection === "#discover" && (\n        <AutonomousDiscoveryPanel onSaved={() => void loadSavedOpportunities()} />\n      )}
       <ToastRegion toasts={toasts} onDismiss={dismissToast} />
 
       {authErrorMessage && (

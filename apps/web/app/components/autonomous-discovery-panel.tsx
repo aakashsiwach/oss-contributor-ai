@@ -117,7 +117,7 @@ export default function AutonomousDiscoveryPanel({ onSaved }: { onSaved?: () => 
     <section className={styles.panel} aria-labelledby="autonomous-discovery-title">
       <div className={styles.header}>
         <div>
-          <p className={styles.eyebrow}>AUTONOMOUS DISCOVERY</p>
+          <p className={styles.eyebrow}>AI-ASSISTED DISCOVERY</p>
           <h2 id="autonomous-discovery-title">Find contribution-ready issues</h2>
           <p className={styles.description}>
             Search public GitHub issues, check repository health and competing pull requests,

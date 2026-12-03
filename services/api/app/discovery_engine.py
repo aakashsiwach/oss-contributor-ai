@@ -28,8 +28,12 @@ class DiscoveryScanRequest(BaseModel):
     @field_validator("query")
     @classmethod
     def validate_query(cls, value: str) -> str:
-        if len(value.strip()) < 2 or any(ord(char) < 32 or ord(char) == 127 for char in value):
-            raise ValueError("Query must contain at least two visible characters and no control characters.")
+        if len(value.strip()) < 2 or any(
+            ord(char) < 32 or ord(char) == 127 for char in value
+        ):
+            raise ValueError(
+                "Query must contain at least two visible characters and no control characters."
+            )
         return value.strip()
 
 
