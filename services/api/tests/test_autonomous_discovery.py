@@ -286,14 +286,10 @@ def test_autonomous_discovery_persists_candidates_without_creating_tasks_or_work
     )
 
     saved = list(
-        db_session.scalars(
-            select(SavedOpportunity).where(SavedOpportunity.user_id == user.id)
-        )
+        db_session.scalars(select(SavedOpportunity).where(SavedOpportunity.user_id == user.id))
     )
     tasks = list(
-        db_session.scalars(
-            select(ContributionTask).where(ContributionTask.user_id == user.id)
-        )
+        db_session.scalars(select(ContributionTask).where(ContributionTask.user_id == user.id))
     )
     workflows = list(
         db_session.scalars(

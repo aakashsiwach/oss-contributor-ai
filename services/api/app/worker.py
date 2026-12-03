@@ -64,7 +64,10 @@ async def execute_claimed_job(
 ) -> BackgroundJob:
     """Execute one claimed job and record structured result or backoff failure."""
     try:
-        if job.job_type in {"scheduled_discovery", "autonomous_discovery", "pr_status_sync"} and github_client is None:
+        if (
+            job.job_type in {"scheduled_discovery", "autonomous_discovery", "pr_status_sync"}
+            and github_client is None
+        ):
             if job.user_id is None:
                 raise ValueError("GitHub background jobs must belong to a signed-in user.")
             worker_request = SimpleNamespace(
@@ -80,7 +83,9 @@ async def execute_claimed_job(
         if job.job_type == "scheduled_discovery":
             result = await _run_scheduled_discovery(session, job, github_client=github_client)
         elif job.job_type == "autonomous_discovery":
-            result = await _run_autonomous_public_discovery(session, job, github_client=github_client)
+            result = await _run_autonomous_public_discovery(
+                session, job, github_client=github_client
+            )
         elif job.job_type == "pr_status_sync":
             result = await _run_pr_status_sync(session, job, github_client=github_client)
         elif job.job_type == "retention_cleanup":
