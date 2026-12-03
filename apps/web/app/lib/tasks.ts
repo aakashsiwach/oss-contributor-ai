@@ -180,6 +180,7 @@ export type UserPreferences = {
   default_max_tokens: number;
   default_max_wall_seconds: number;
   schedule_enabled: boolean;
+  autonomous_workflow_enabled: boolean;
   schedule_cron: string;
   retention_days: number;
   created_at: string;
