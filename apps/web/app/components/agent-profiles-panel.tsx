@@ -275,6 +275,28 @@ export default function AgentProfilesPanel({
             />
           </label>
         </div>
+        {role === "coding" && (
+          <label className="control-group">
+            Contribution submission policy
+            <select
+              value={form.autonomy_policy}
+              onChange={event => updateForm({
+                autonomy_policy: event.target.value as FormState["autonomy_policy"],
+              })}
+            >
+              <option value="autonomous_pr_submission">
+                Automatically submit validated PRs (never merge)
+              </option>
+              <option value="review_before_submit">
+                Wait for my review before submitting PRs
+              </option>
+            </select>
+            <span className="hint">
+              Automatic submission only occurs after qualification, isolated development,
+              successful validation, and server-side policy checks. Pull requests are never auto-merged.
+            </span>
+          </label>
+        )}
         <label className="control-group">
           Role instructions
           <textarea
