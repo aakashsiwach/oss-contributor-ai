@@ -544,3 +544,21 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **Branch:** `fix/e2e-worker-model-mock-transport`, based on PR #45 head `7dcc8153ce83c82b342a1b84a3dd23ac556e9e29`.
 
 - **CI trigger note:** PR #46 now targets `main` so the repository's current `pull_request.branches: [main]` workflow applies. This PR includes the preceding PR #45 commits as a dependency; do not merge #46 before #45 is reviewed and integrated.
+
+### [2026-12-03 16:43 UTC] ChatGPT → Project — setup agent navigation defect (IN PROGRESS)
+- **User report:** Admin status now returns true. The user reports that clicking "Configure AI agent" appears to do nothing while the provider card is already visible and OpenRouter/model selection is present.
+- **Source evidence:** `SetupChecklist` calls `onConfigureAgent`; `WorkspaceShell` implemented this as `activateTab("#ai-agents")`. The `#ai-agents` anchor belongs to the provider connection section in `AIAgentsPanel`, while the actual Coding profile form is rendered below it in `AgentProfilesPanel`. Thus the CTA navigates to the already-visible provider card rather than the profile form.
+- **Related setup contract:** `hasReadyAgent()` in `setup-checklist.tsx` requires a configured and enabled Coding profile, provider/model assignment, both `repository.read` and `sandbox.write`, and a completed test run no older than provider validation. A provider connection alone is not an agent profile.
+- **Change:** Added a stable `#agent-profiles` anchor, allow tab navigation to specify a scroll target, and changed the setup CTA to scroll directly to that anchor. Added a Playwright assertion that clicking the CTA brings the Agent Profiles heading into view and selects the Coding role.
+- **Files:** `apps/web/app/components/workspace-shell.tsx`, `apps/web/app/components/agent-profiles-panel.tsx`, `apps/web/e2e/full-workflow.spec.ts`.
+- **PR:** #47 — https://github.com/aakashsiwach/oss-contributor-ai/pull/47 (open; not merged).
+- **Verification:** CI pending. No claim of browser/CI pass until the regression test and full E2E job pass.
+- **Safety:** Frontend navigation/test only. No provider credentials, agent profiles, autonomy policy, GitHub authorization, database, or production configuration changed. No merge/deploy performed.
+
+### [2026-12-03 16:55 UTC] ChatGPT → Project — setup completion handoff regression (IN PROGRESS)
+- **Evidence:** PR #47 CI run `47153892998` passed web and API jobs, then full-stack Playwright failed at `full-workflow.spec.ts:107`: after clicking Configure AI agent and completing setup, `Find your next contribution` was not visible.
+- **Root cause:** the CTA correctly switches activeTab to `#ai-agents`; when setup becomes complete, `DiscoveryDashboard` mounts but its active section remains `#ai-agents`, which is not one of its rendered dashboard sections. This leaves the workspace on an empty content state.
+- **Fix:** when setup changes to complete while `#ai-agents` is active, `WorkspaceShell` now switches to `#discover`, persists the tab/group selection, and scrolls to Discover. Existing E2E assertion now verifies the post-setup destination.
+- **Files:** `apps/web/app/components/workspace-shell.tsx`.
+- **Commit:** `d815be6943526b57503f7629c8071c4294fbe2a6` on PR #47 branch.
+- **Verification:** rerun CI pending. Prior CI: web/API passed; E2E failed at the post-setup navigation assertion. No passing full-flow claim.

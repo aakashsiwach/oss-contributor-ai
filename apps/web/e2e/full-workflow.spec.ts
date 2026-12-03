@@ -29,6 +29,11 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
   await expect(page.getByRole("heading", { name: "Workspace setup" })).toBeVisible();
   await expect(page.getByText("Setup incomplete")).toBeVisible();
 
+  // The setup CTA must navigate to the Coding profile, not merely the provider card.
+  await page.getByRole("button", { name: "Configure AI agent" }).click();
+  await expect(page.getByRole("heading", { name: "Agent Profiles" })).toBeInViewport();
+  await expect(page.getByLabel("Agent role")).toHaveValue("coding");
+
   // Configure and validate the provider and Coding profile through the real API.
   const setupStatuses = await page.evaluate(async (baseUrl: string) => {
     const headers = {
