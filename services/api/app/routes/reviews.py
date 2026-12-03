@@ -10,6 +10,11 @@ from app import review_service, task_store
 from app.auth import OpportunityOwner, auth_common_responses, get_opportunity_owner
 from app.db import get_db_session
 from app.routes.tasks import _to_detail
+from app.workflow_orchestrator import (
+    WorkflowConflictError,
+    get_workflow,
+    resume_workflow,
+)
 from app.schemas import (
     ErrorResponse,
     TaskApprovalRequest,
@@ -69,6 +74,14 @@ def approve_task(
             owner_id=owner.user_id,
             payload=payload,
         )
+        workflow = get_workflow(session, task_id=task.id, owner_id=owner.user_id)
+        if (
+            workflow is not None
+            and workflow.status == "paused"
+            and workflow.current_stage == "Submit PR"
+            and workflow.autonomy_policy == "review_before_submit"
+        ):
+            resume_workflow(session, workflow)
     except review_service.ApprovalConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except review_service.ApprovalPolicyError as exc:
