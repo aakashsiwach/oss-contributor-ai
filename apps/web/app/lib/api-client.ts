@@ -32,11 +32,13 @@ import {
   type BackgroundJob,
   type BackgroundJobListResponse,
   type ContributionPullRequest,
+  type WorkflowDetail,
   type CreateTaskPayload,
   type MetricsSummary,
   type ReadinessSummary,
   type SandboxQuotaSummary,
   normalizeTaskDetail,
+  normalizeWorkflowDetail,
   normalizeTaskList,
   type PlanTaskPayload,
   type TaskDetail,
@@ -690,6 +692,50 @@ export function createApiClient(options?: ApiClientOptions): ApiClient {
         "Task detail",
       );
       return parseWith(normalizeTaskDetail, data, "Unexpected task detail response format.");
+    },
+
+    async startWorkflow(taskId, signal) {
+      const id = encodeURIComponent(requireNonEmptyId(taskId, "Task ID"));
+      const data = await requestJson(
+        fetchImpl,
+        `${baseUrl}/api/v1/tasks/${id}/workflow`,
+        { method: "POST", signal },
+        "Start contribution workflow",
+      );
+      return parseWith(normalizeWorkflowDetail, data, "Unexpected workflow start response format.");
+    },
+
+    async getWorkflow(taskId, signal) {
+      const id = encodeURIComponent(requireNonEmptyId(taskId, "Task ID"));
+      const data = await requestJson(
+        fetchImpl,
+        `${baseUrl}/api/v1/tasks/${id}/workflow`,
+        { method: "GET", signal },
+        "Contribution workflow",
+      );
+      return parseWith(normalizeWorkflowDetail, data, "Unexpected workflow response format.");
+    },
+
+    async pauseWorkflow(taskId, signal) {
+      const id = encodeURIComponent(requireNonEmptyId(taskId, "Task ID"));
+      const data = await requestJson(
+        fetchImpl,
+        `${baseUrl}/api/v1/tasks/${id}/workflow/pause`,
+        { method: "POST", signal },
+        "Pause contribution workflow",
+      );
+      return parseWith(normalizeWorkflowDetail, data, "Unexpected workflow pause response format.");
+    },
+
+    async resumeWorkflow(taskId, signal) {
+      const id = encodeURIComponent(requireNonEmptyId(taskId, "Task ID"));
+      const data = await requestJson(
+        fetchImpl,
+        `${baseUrl}/api/v1/tasks/${id}/workflow/resume`,
+        { method: "POST", signal },
+        "Resume contribution workflow",
+      );
+      return parseWith(normalizeWorkflowDetail, data, "Unexpected workflow resume response format.");
     },
 
     async planTask(taskId, payload, signal) {
