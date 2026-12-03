@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from sqlalchemy.orm import Session
 
 from app import job_queue, worker
+from app.agent_profile_store import get_ready_agent_profile
 from app.auth import OpportunityOwner, auth_common_responses, get_opportunity_owner, get_settings
 from app.db import get_db_session
 from app.github_client import GitHubClient
@@ -15,6 +16,7 @@ from app.schemas import (
     BackgroundJobCreate,
     BackgroundJobListResponse,
     BackgroundJobResponse,
+    DiscoveryQueueRequest,
     ErrorResponse,
 )
 
@@ -67,6 +69,47 @@ def enqueue_job(
         response.status_code = status.HTTP_200_OK
     return BackgroundJobResponse.model_validate(job)
 
+
+
+
+@router.post(
+    "/discovery",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=BackgroundJobResponse,
+    responses={409: {"model": ErrorResponse}, **COMMON_RESPONSES},
+)
+def enqueue_discovery_workflow(
+    payload: DiscoveryQueueRequest,
+    session: DbSession,
+    owner: Owner,
+) -> BackgroundJobResponse:
+    """Queue a user-scoped scan and bounded automatic contribution handoff."""
+    if owner.user_id is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Sign in with GitHub before queueing autonomous discovery.",
+        )
+    profile = get_ready_agent_profile(session, user_id=owner.user_id, role="coding")
+    if profile is None:
+        raise HTTPException(
+            status_code=409,
+            detail="Complete GitHub authorization and validate the Coding agent before queueing contributions.",
+        )
+    if "repository.read" not in profile.allowed_tools:
+        raise HTTPException(
+            status_code=409,
+            detail="The Coding agent profile must allow repository.read before queueing contributions.",
+        )
+
+    job, _ = job_queue.enqueue_job(
+        session,
+        owner_id=owner.user_id,
+        job_type="scheduled_discovery",
+        payload=payload.model_dump(mode="json"),
+        idempotency_key=f"discovery-handoff:{owner.user_id}:{uuid.uuid4().hex}",
+        max_attempts=3,
+    )
+    return BackgroundJobResponse.model_validate(job)
 
 @router.post(
     "/run-next",

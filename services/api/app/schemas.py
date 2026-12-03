@@ -824,6 +824,24 @@ class UserPreferenceResponse(BaseModel):
         return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
 
 
+class DiscoveryQueueRequest(BaseModel):
+    """Queue a bounded scan that can create at most two contribution workflows."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    query: str = Field(default="good first issue", min_length=2, max_length=120)
+    language: str | None = Field(default=None, min_length=1, max_length=40)
+    limit: int = Field(default=8, ge=1, le=10)
+    max_tasks: int = Field(default=1, ge=1, le=2)
+    selected_issue_urls: list[str] = Field(default_factory=list, max_length=2)
+
+    @field_validator("selected_issue_urls", mode="after")
+    @classmethod
+    def _validate_selected_issue_urls(cls, values: list[str]) -> list[str]:
+        canonical = [parse_opportunity_url("issue", value).canonical_url for value in values]
+        return list(dict.fromkeys(canonical))
+
+
 class BackgroundJobCreate(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 

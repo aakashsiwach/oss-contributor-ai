@@ -54,3 +54,39 @@ Unit coverage validates the bounded query, unassigned/open issue filters, positi
 ## Follow-up
 
 To make discovery recurring and automatically feed the contribution orchestrator, the next implementation slice must add durable scan scheduling, per-user quotas, candidate/task deduplication, and a safe context-to-task handoff. It must reuse the existing PostgreSQL job queue and workflow state machine rather than creating a second scheduler.
+
+
+## Durable contribution handoff
+
+The existing PostgreSQL job queue now supports a user-triggered scan-and-start action:
+
+`POST /api/v1/jobs/discovery`
+
+Example request:
+
+```json
+{
+  "query": "good first issue",
+  "language": "Python",
+  "limit": 8,
+  "max_tasks": 1,
+  "selected_issue_urls": [
+    "https://github.com/owner/repository/issues/123"
+  ]
+}
+```
+
+The endpoint requires a signed-in user and a ready Coding agent profile with `repository.read`. It enqueues a `scheduled_discovery` job; it does not run code in the request process.
+
+The worker then:
+1. Re-runs bounded discovery and qualification against GitHub.
+2. Restricts processing to selected issue URLs when supplied.
+3. Re-checks that the issue is still open, unassigned, not a pull request, and matches the GitHub issue ID.
+4. Enforces the user's excluded-repository list and daily task limit.
+5. Saves the opportunity, inspects the repository without executing its code, and persists a commit-pinned context.
+6. Creates a single-issue task with bounded token/time/cost limits and explicitly treats issue text as untrusted.
+7. Starts the existing eight-stage durable contribution workflow using the user's configured submission policy.
+
+The handoff reconciles an already-created task after a worker retry and skips issues that already have a task/workflow. The workflow remains responsible for planning, sandbox development, validation, submission, and tracking. `review_before_submit` still pauses for user approval; `autonomous_pr_submission` uses the existing guarded PR gateway. Neither policy auto-merges.
+
+This is a bounded user-triggered handoff (maximum two tasks per job), not yet a recurring cron scheduler. A worker must be running to process queued jobs. The dashboard action queues the selected top-ranked candidate; the worker re-qualifies it before doing anything.

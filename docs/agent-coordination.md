@@ -464,3 +464,13 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **Safety:** Discovery is read-only. It does not clone/run untrusted code, create branches, or submit PRs. Existing eight-stage workflow and submission policy remain authoritative.
 - **Verification:** Automated unit tests added. CI, local test execution, and deployed behavior have not yet been verified.
 - **Next:** Review CI and code quality; then implement durable recurring discovery and the context/task/workflow handoff using the existing PostgreSQL queue. Do not claim autonomous contributions until that end-to-end path is verified.
+
+
+### [2026-12-03] ChatGPT → Project — STATUS
+- **Context:** Extended public issue discovery into the existing durable contribution workflow.
+- **API:** `POST /api/v1/jobs/discovery` queues a user-scoped `scheduled_discovery` job; requires a ready Coding agent profile and `repository.read`.
+- **Worker:** Re-runs qualification, supports selected issue URLs, rechecks open/unassigned status and GitHub issue identity, applies repository exclusions and daily quotas, persists the saved opportunity and zero-execution pinned repository context, creates a bounded task, then starts the existing eight-stage workflow.
+- **Reliability:** Existing task/workflow checks reconcile worker retries and skip already-started issues. Issue body is explicitly marked untrusted. No new submission/merge path was added; existing submission policy remains authoritative and auto-merge remains disabled.
+- **UI:** Discover panel can queue the selected top-ranked contribution candidate and show the job acknowledgement.
+- **Verification:** Tests added for queue validation, profile gating, worker handoff, and duplicate replay. CI and live worker behavior remain to be verified.
+- **Next:** Add durable recurring schedule dispatch, per-user discovery cadence/quotas, and full deployed end-to-end validation. 
