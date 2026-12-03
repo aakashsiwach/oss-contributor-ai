@@ -636,6 +636,7 @@ export function createApiClient(options?: ApiClientOptions): ApiClient {
         avatar_url: typeof data.avatar_url === "string" ? data.avatar_url : null,
         access_status: data.access_status === "pending" || data.access_status === "rejected" ? data.access_status : "approved",
         is_admin: data.is_admin === true,
+        github_write_authorized: data.github_write_authorized === true,
       };
     },
 
