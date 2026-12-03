@@ -26,6 +26,7 @@ type AgentProfile = {
   max_wall_seconds: number;
   max_cost_usd: number;
   fallback_enabled: boolean;
+  autonomy_policy: "review_before_submit" | "autonomous_pr_submission";
 };
 type AgentRun = {
   id: string;
@@ -49,6 +50,7 @@ type FormState = {
   max_wall_seconds: number;
   max_cost_usd: number;
   fallback_enabled: boolean;
+  autonomy_policy: "review_before_submit" | "autonomous_pr_submission";
 };
 
 const csrf = { "X-Requested-With": "oss-contributor-ai" };
@@ -63,6 +65,7 @@ const defaults: FormState = {
   max_wall_seconds: 60,
   max_cost_usd: 1,
   fallback_enabled: false,
+  autonomy_policy: "autonomous_pr_submission",
 };
 
 export default function AgentProfilesPanel({
@@ -112,6 +115,7 @@ export default function AgentProfilesPanel({
         max_wall_seconds: selected.max_wall_seconds,
         max_cost_usd: selected.max_cost_usd,
         fallback_enabled: selected.fallback_enabled,
+        autonomy_policy: selected.autonomy_policy,
       });
     }
   }, [apiBaseUrl, role]);
@@ -136,6 +140,7 @@ export default function AgentProfilesPanel({
         max_wall_seconds: profile.max_wall_seconds,
         max_cost_usd: profile.max_cost_usd,
         fallback_enabled: profile.fallback_enabled,
+        autonomy_policy: profile.autonomy_policy,
       });
     } else {
       setForm(defaults);
