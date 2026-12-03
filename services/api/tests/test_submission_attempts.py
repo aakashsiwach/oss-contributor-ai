@@ -9,7 +9,7 @@ from app.github_pr_service import (
     _claim_submission_attempt,
     _mark_submission_attempt_failed,
 )
-from app.models import ContributionSubmissionAttempt, ContributionTask
+from app.models import ContributionTask
 
 
 def _approved_task(session) -> ContributionTask:  # type: ignore[no-untyped-def]
