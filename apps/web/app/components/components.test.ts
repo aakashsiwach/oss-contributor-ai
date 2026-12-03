@@ -3,7 +3,7 @@ import test from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import AgentProfilesPanel from "./agent-profiles-panel";
-import SetupChecklist from "./setup-checklist";
+import SetupChecklist, { hasReadyAgent, isProviderReady } from "./setup-checklist";
 import GitHubConnectionStatus from "./github-connection-status";
 import OpportunityCard from "./opportunity-card";
 import SavedOpportunitiesPanel from "./saved-opportunities-panel";
@@ -792,6 +792,30 @@ test("AgentProfilesPanel renders the per-user agent profile editor shell", () =>
   assert.match(html, /These are permissions for future orchestration/);
 });
 
+
+test("setup readiness requires a validated enabled provider and an enabled matching agent", () => {
+  const provider = {
+    provider: "openrouter",
+    configured: true,
+    enabled: true,
+    last_validation_status: "valid",
+  };
+  const agent = {
+    role: "coding",
+    name: "Coding",
+    configured: true,
+    enabled: true,
+    provider: "openrouter",
+    model: "openai/gpt-4.1",
+  };
+
+  assert.equal(isProviderReady(provider), true);
+  assert.equal(isProviderReady({ ...provider, last_validation_status: "not_tested" }), false);
+  assert.equal(isProviderReady({ ...provider, last_validation_status: "invalid_model" }), false);
+  assert.equal(hasReadyAgent([agent], [provider]), true);
+  assert.equal(hasReadyAgent([agent], []), false);
+  assert.equal(hasReadyAgent([{ ...agent, enabled: false }], [provider]), false);
+});
 
 test("SetupChecklist renders exactly the two required setup activities", () => {
   const html = renderToStaticMarkup(
