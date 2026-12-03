@@ -94,8 +94,12 @@ def test_stage_checkpoints_advance_and_pause_resume_safely(db_session) -> None: 
     resume_workflow(db_session, workflow)
     assert workflow.status == "queued"
     assert workflow.pause_requested is False
-    assert len(list_stage_runs(db_session, workflow.id)) == 1
-    assert len(list(db_session.query(BackgroundJob).all())) == 2
+    stage_runs = list_stage_runs(db_session, workflow.id)
+    assert [run.status for run in stage_runs] == ["succeeded", "cancelled"]
+    jobs = list(db_session.query(BackgroundJob).all())
+    assert len(jobs) == 3
+    assert sum(job.status == "cancelled" for job in jobs) == 1
+    assert sum(job.status == "queued" for job in jobs) == 1
 
 
 def test_pause_requested_during_a_stage_stops_at_next_checkpoint(db_session) -> None:  # type: ignore[no-untyped-def]
