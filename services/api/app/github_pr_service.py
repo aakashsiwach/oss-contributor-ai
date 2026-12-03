@@ -22,6 +22,7 @@ from app.coding_agent import ScopeViolationError, parse_and_validate_patch, veri
 from app.config import Settings
 from app.crypto import DecryptionError, TokenCipher
 from app.github_client import GitHubClient, GitHubNotFoundError
+from app.github_permissions import has_public_repository_write_scope
 from app.models import (
     ContributionPullRequest,
     ContributionSubmissionAttempt,
@@ -290,6 +291,11 @@ async def create_draft_pull_request(
     if locked_task is None:
         raise ApprovalRequiredError("Contribution task is no longer available to this user.")
     task = locked_task
+
+    if owner_id is None or not has_public_repository_write_scope(session, owner_id):
+        raise GitHubWriteAuthError(
+            "Reconnect GitHub and grant the public_repo permission before submitting contribution PRs."
+        )
 
     existing = get_pull_request_for_task(session, task.id, owner_id=owner_id)
     if existing is not None:
