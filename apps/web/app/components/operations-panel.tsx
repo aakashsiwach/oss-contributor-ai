@@ -304,6 +304,16 @@ export default function OperationsPanel({
                         {String(job.result.saved_issue_count ?? 0)} issues ·{" "}
                         {String(job.result.qualified_count ?? 0)} contribution-ready
                       </p>
+                      {job.result.handoff_queued === true &&
+                      typeof job.result.handoff_issue_url === "string" &&
+                      /^https:\/\/github\.com\/[^/]+\/[^/]+\/issues\/\d+$/.test(job.result.handoff_issue_url) ? (
+                        <p className="field-hint">
+                          Workflow handoff queued for{" "}
+                          <a href={job.result.handoff_issue_url} target="_blank" rel="noreferrer">
+                            {job.result.handoff_issue_url}
+                          </a>
+                        </p>
+                      ) : null}
                       {Array.isArray(job.result.candidate_results) &&
                         job.result.candidate_results.slice(0, 3).map((rawCandidate, index) => {
                           const candidate = rawCandidate as Record<string, unknown>;
