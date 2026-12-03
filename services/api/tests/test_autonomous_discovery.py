@@ -154,7 +154,7 @@ async def test_discovery_scan_can_be_scoped_to_one_public_repository(monkeypatch
     )
     assert result.searched_count == 1
     assert "repo:example/parser" in client.issue_queries[0]
-    assert 'label:bug' in client.issue_queries[0]
+    assert "label:bug" in client.issue_queries[0]
 
 
 def test_schedule_cron_is_valid_and_rate_limited():
@@ -242,9 +242,7 @@ def test_scheduler_waits_for_next_slot_after_schedule_is_edited(db_session, monk
     assert enqueue_due_discovery_jobs(db_session, now=due_at + timedelta(minutes=5)) == []
 
 
-def test_autonomous_discovery_does_not_handoff_without_explicit_opt_in(
-    db_session, monkeypatch
-):
+def test_autonomous_discovery_does_not_handoff_without_explicit_opt_in(db_session, monkeypatch):
     user = User(github_user_id=123459, github_login="discovery-opt-out", access_status="approved")
     db_session.add(user)
     db_session.commit()
