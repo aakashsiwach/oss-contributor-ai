@@ -134,9 +134,7 @@ def test_task_inherits_issue_url_from_saved_opportunity(
     )
     assert saved.status_code == 201
     opportunity_id = saved.json()["id"]
-    context_id = _seed_context(
-        api_client, fake_github, fake_osv, opportunity_id=opportunity_id
-    )
+    context_id = _seed_context(api_client, fake_github, fake_osv, opportunity_id=opportunity_id)
 
     # The real task form submits context_id + opportunity_id; it does not need to
     # duplicate the issue URL because the repository context itself is repo-scoped.
