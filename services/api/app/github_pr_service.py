@@ -398,7 +398,9 @@ async def create_draft_pull_request(
                         recovery_branch = candidate
                         break
                 if recovery_branch is None:
-                    raise ScopeViolationError("Could not allocate a clean recovery branch for this task.")
+                    raise ScopeViolationError(
+                        "Could not allocate a clean recovery branch for this task."
+                    )
                 branch_name = recovery_branch
                 attempt.branch_name = branch_name
                 session.commit()
@@ -425,7 +427,9 @@ async def create_draft_pull_request(
             for old_path, new_path, hunk_lines in _split_diff_by_file(diff_text):
                 commit_msg = f"fix: {payload.title[:72]}"
                 if new_path is None and old_path is not None:
-                    blob = await client.get_file_blob(fork_owner, fork_repo, old_path, ref=branch_name)
+                    blob = await client.get_file_blob(
+                        fork_owner, fork_repo, old_path, ref=branch_name
+                    )
                     if blob is not None:
                         await client.delete_file_contents(
                             fork_owner,
@@ -438,7 +442,9 @@ async def create_draft_pull_request(
                     continue
                 if new_path is None:
                     continue
-                existing_blob = await client.get_file_blob(fork_owner, fork_repo, new_path, ref=branch_name)
+                existing_blob = await client.get_file_blob(
+                    fork_owner, fork_repo, new_path, ref=branch_name
+                )
                 original_text = existing_blob[0] if existing_blob is not None else None
                 blob_sha = existing_blob[1] if existing_blob is not None else None
                 updated_text = apply_unified_diff_in_memory(original_text, hunk_lines)
@@ -454,7 +460,9 @@ async def create_draft_pull_request(
                     )
 
             issue_ref = (
-                f"Closes #{task.issue_number}" if task.issue_number else f"Target: {task.github_url}"
+                f"Closes #{task.issue_number}"
+                if task.issue_number
+                else f"Target: {task.github_url}"
             )
             pr_body = payload.body.strip() or (
                 f"## Summary\n\n{payload.title}\n\n{issue_ref}\n\n"
@@ -498,14 +506,18 @@ async def create_draft_pull_request(
         patch_sha256=expected_sha,
         draft=bool(created_pr.get("draft", True)),
         pr_state=(
-            "merged" if bool(created_pr.get("merged"))
-            else "closed" if str(created_pr.get("state") or "open") == "closed"
+            "merged"
+            if bool(created_pr.get("merged"))
+            else "closed"
+            if str(created_pr.get("state") or "open") == "closed"
             else "open"
         ),
         ci_status="pending",
         maintainer_outcome=(
-            "merged" if bool(created_pr.get("merged"))
-            else "closed" if str(created_pr.get("state") or "open") == "closed"
+            "merged"
+            if bool(created_pr.get("merged"))
+            else "closed"
+            if str(created_pr.get("state") or "open") == "closed"
             else "pending"
         ),
         last_synced_at=datetime.now(UTC),
