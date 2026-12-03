@@ -50,6 +50,7 @@ export default function WorkspaceShell() {
   const [authErrorMessage, setAuthErrorMessage] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<string>("#discover");
   const [activeGroup, setActiveGroup] = useState<string>("Discover");
+  const pendingTabScrollRef = useRef(false);
   const loginUrl = apiClient.getGitHubLoginUrl();
 
   const refreshSession = useCallback(async (signal?: AbortSignal) => {
@@ -165,8 +166,7 @@ export default function WorkspaceShell() {
     setActiveGroup(tab.group);
     window.localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, href);
     window.localStorage.setItem(ACTIVE_GROUP_STORAGE_KEY, tab.group);
-    const target = document.querySelector<HTMLElement>(href);
-    target?.scrollIntoView({ behavior: "smooth", block: "start" });
+    pendingTabScrollRef.current = true;
   }, []);
 
   const activateGroup = useCallback((groupId: string) => {
@@ -210,6 +210,17 @@ export default function WorkspaceShell() {
 
   const canEnterWorkspace = authState.status === "connected";
   const hasRestoredWorkspaceRef = useRef(false);
+
+  useEffect(() => {
+    if (!pendingTabScrollRef.current) return;
+    pendingTabScrollRef.current = false;
+    window.requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>(activeTab)?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+    });
+  }, [activeTab]);
 
   useEffect(() => {
     if (!canEnterWorkspace || hasRestoredWorkspaceRef.current) return;
