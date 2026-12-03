@@ -831,5 +831,5 @@ test("SetupChecklist renders exactly the two required setup activities", () => {
   assert.match(html, /Connect your GitHub account/);
   assert.match(html, /Set up your AI agent/);
   assert.match(html, /Configure AI agent/);
-  assert.equal((html.match(/class="setup-step/g) || []).length, 2);
+  assert.equal((html.match(/class="setup-step(?: complete)?"/g) || []).length, 2);
 });
