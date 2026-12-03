@@ -10,12 +10,15 @@ Optimize for user understanding, control, accessibility, evidence, and maintaine
 
 ## 2. Source of truth and required reading
 
-Before coding, read:
-- `docs/roadmap.md` — complete product vision, all stages, exit criteria and safety requirements.
+Before coding, read in this order:
+- `AGENTS.md` — mandatory repository-wide instructions for ChatGPT, Claude, Gemini, and all contributors.
+- `docs/product-spec.md` — canonical product requirements, the two required setup activities, eight-stage lifecycle, autonomy model, target architecture, and safety requirements.
+- `docs/roadmap.md` — implementation sequence, acceptance criteria, and evidence-based status.
+- `docs/architecture/current-architecture.md` and relevant ADRs — verified architecture and decisions.
 - `docs/agent-coordination.md` — current status, API contracts, decisions, dependencies, blockers, and Claude's latest messages.
 - Existing frontend architecture, API client, tests, design patterns, backend schemas, and relevant PR discussions.
 
-The roadmap is the product plan. Do not create a competing roadmap. If the roadmap is stale or conflicts with verified code/production behavior, document the evidence and propose a precise correction in the shared coordination doc before changing completion status.
+The product specification is the canonical product requirements document; the roadmap is the implementation plan and evidence-based status. Do not create a competing product plan. If docs conflict with verified code/production behavior, document the evidence and propose a precise correction in the shared coordination doc before changing completion status.
 
 ## 3. Ownership boundaries
 
