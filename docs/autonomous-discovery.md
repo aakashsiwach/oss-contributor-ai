@@ -53,7 +53,12 @@ Unit coverage validates the bounded query, unassigned/open issue filters, positi
 
 ## Follow-up
 
-To make discovery recurring and automatically feed the contribution orchestrator, the next implementation slice must add durable scan scheduling, per-user quotas, candidate/task deduplication, and a safe context-to-task handoff. It must reuse the existing PostgreSQL job queue and workflow state machine rather than creating a second scheduler.
+Recurring discovery and the first automatic candidate-to-workflow handoff now reuse
+the PostgreSQL job queue and existing workflow state machine. Remaining work is to
+verify the complete scheduled handoff against a live PostgreSQL worker, strengthen
+failure/retry observability, and complete the production-like eight-stage E2E and
+5–10 genuine upstream PR acceptance proof. No stage should be marked complete
+without that evidence.
 
 
 ## Durable contribution handoff
