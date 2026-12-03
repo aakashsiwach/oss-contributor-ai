@@ -38,7 +38,7 @@ The user configures either:
 
 Configuration includes provider/model selection, credentials or local runtime connection, agent mode, capability/tool permissions, and resource/cost limits. Provide sensible defaults and validate the configuration before activation.
 
-The user should not have to configure every specialist agent individually. Multi-agent setup should be a guided preset, with optional advanced customization.
+The user should not have to configure every specialist agent individually. Multi-agent setup should be a guided preset, with optional advanced customization. However, do not expose multi-agent execution as production-ready until it passes comparative task-quality, safety, cost, and reliability benchmarks; until then, single-agent mode is the supported default and multi-agent remains an explicitly gated capability.
 
 ### What happens after setup
 
