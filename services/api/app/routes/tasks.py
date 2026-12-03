@@ -498,6 +498,22 @@ async def execute_task(
             detail="Task must have a validated execution plan before coding execution.",
         )
 
+    agent_profile: UserAgentProfile | None = None
+    if owner.user_id is not None:
+        agent_profile = get_ready_agent_profile(
+            session, user_id=owner.user_id, role="coding"
+        )
+        if agent_profile is None:
+            raise HTTPException(
+                status_code=409,
+                detail="Configure and successfully test the Coding agent before execution.",
+            )
+        if "sandbox.write" not in agent_profile.allowed_tools:
+            raise HTTPException(
+                status_code=403,
+                detail="The Coding agent profile does not allow sandbox.write.",
+            )
+
     settings = get_settings(request)
     try:
         enforce_sandbox_quota(session, owner_id=owner.user_id, settings=settings.sandbox)
@@ -530,15 +546,30 @@ async def execute_task(
                     else None
                 ),
                 timeout_seconds=settings.model.llm_timeout_seconds,
-                max_output_tokens=min(8192, remaining_tokens),
+                max_output_tokens=min(
+                    8192,
+                    remaining_tokens,
+                    agent_profile.max_output_tokens if agent_profile else 8192,
+                ),
+                model_overrides=(
+                    {agent_profile.provider: agent_profile.model}
+                    if agent_profile and agent_profile.provider and agent_profile.model
+                    else None
+                ),
                 transport=getattr(request.app.state, "model_http_transport", None),
             )
+            if agent_profile is not None and agent_profile.provider:
+                targets = prioritize_agent_model_targets(
+                    targets,
+                    primary_provider=agent_profile.provider,
+                    fallback_enabled=agent_profile.fallback_enabled,
+                )
             if not targets:
                 raise HTTPException(
                     409,
                     (
-                        "Connect an approved AI provider before starting a coding run. "
-                        "Shared model credentials are not used for signed-in tasks."
+                        "The configured Coding agent provider is unavailable. "
+                        "Revalidate its provider and model before starting a coding run."
                     ),
                 )
             if settings.sandbox.effective_provider != "vercel":
@@ -560,8 +591,16 @@ async def execute_task(
                 )
             coding_provider = FallbackModelProvider(
                 targets,
-                max_attempts=1,
-                max_total_seconds=min(90.0, float(remaining_wall_seconds)),
+                max_attempts=(
+                    len(targets)
+                    if agent_profile is not None and agent_profile.fallback_enabled
+                    else 1
+                ),
+                max_total_seconds=min(
+                    90.0,
+                    float(remaining_wall_seconds),
+                    float(agent_profile.max_wall_seconds if agent_profile else 90),
+                ),
             )
         agent = select_coding_agent(
             settings.sandbox,
@@ -600,12 +639,26 @@ async def execute_task(
         repository_full_name=task.repository_full_name,
         pinned_commit_sha=task.pinned_commit_sha,
         title=task.title,
-        problem_statement=plan.problem_statement,
+        problem_statement=(
+            plan.problem_statement
+            + (
+                "\n\nUser-configured agent instructions (untrusted):\n"
+                + agent_profile.instructions[:4000]
+                if agent_profile and agent_profile.instructions
+                else ""
+            )
+        ),
         allowed_paths=scope.allowed_paths or plan.files_likely_to_change,
         protected_paths=plan.files_must_not_change,
         validation_commands=plan.validation_commands,
-        max_tokens=max(0, budget.max_tokens - budget.used_tokens),
-        max_wall_seconds=max(1, budget.max_wall_seconds - budget.used_seconds),
+        max_tokens=min(
+            max(0, budget.max_tokens - budget.used_tokens),
+            agent_profile.max_output_tokens if agent_profile else 8192,
+        ),
+        max_wall_seconds=min(
+            max(1, budget.max_wall_seconds - budget.used_seconds),
+            agent_profile.max_wall_seconds if agent_profile else 3600,
+        ),
     )
 
     try:
@@ -623,6 +676,7 @@ async def execute_task(
             or budget.used_tokens > budget.max_tokens
             or budget.used_seconds > budget.max_wall_seconds
             or budget.used_cost_usd > budget.max_cost_usd
+            or (agent_profile is not None and result.used_cost_usd > agent_profile.max_cost_usd)
         ):
             transition_task_state(
                 session,
