@@ -116,6 +116,9 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
   await expect(page.getByLabel("Saved opportunity").first()).toBeVisible();
   await page.getByRole("button", { name: "Inspect context" }).first().click();
   await expect(
+    page.getByRole("button", { name: "Repository contexts" }),
+  ).toHaveAttribute("aria-current", "page");
+  await expect(
     page.getByRole("heading", { name: "Repository inspection & security findings" }),
   ).toBeVisible();
   await expect(page.getByText("Untrusted content boundary:")).toBeVisible();
