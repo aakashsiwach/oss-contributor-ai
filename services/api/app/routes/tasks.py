@@ -22,8 +22,15 @@ from app.coding_agent import (
     parse_and_validate_patch,
     select_coding_agent,
 )
+from app.config import ModelSettings
+from app.crypto import TokenCipher
 from app.db import get_db_session
 from app.github_client import GitHubAPIError, GitHubClient
+from app.model_router import (
+    FallbackModelProvider,
+    ModelRouteExhausted,
+    load_user_model_targets,
+)
 from app.qualifier import qualify_github_target
 from app.routes.github import get_github_client
 from app.sandbox_quota import SandboxQuotaExceededError, enforce_sandbox_quota
@@ -260,6 +267,30 @@ async def plan_task(
     budget = ExecutionBudget.model_validate(task.budget)
 
     settings = get_settings(request)
+    # Signed-in work must use only credentials owned by that user. Do not fall back
+    # to platform-wide model secrets for a user's task.
+    user_router = None
+    planner_settings = settings.model
+    if owner.user_id is not None:
+        cipher = getattr(request.app.state, "token_cipher", None)
+        max_output_tokens = min(8192, max(1, budget.max_tokens - budget.used_tokens))
+        targets = load_user_model_targets(
+            session,
+            user_id=owner.user_id,
+            cipher=cipher if isinstance(cipher, TokenCipher) else None,
+            timeout_seconds=settings.model.llm_timeout_seconds,
+            max_output_tokens=max_output_tokens,
+        )
+        if targets:
+            user_router = FallbackModelProvider(
+                targets,
+                max_attempts=1,
+                max_total_seconds=min(
+                    90.0, float(max(1, budget.max_wall_seconds - budget.used_seconds))
+                ),
+            )
+        else:
+            planner_settings = ModelSettings(model_name="deterministic-evidence")
     try:
         plan = await generate_bounded_task_plan(
             title=task.title,
@@ -268,8 +299,9 @@ async def plan_task(
             qualification=qualification,
             allowed_paths=scope.allowed_paths,
             budget=budget,
-            model_settings=settings.model,
-            requested_provider=payload.provider if payload else None,
+            model_settings=planner_settings,
+            requested_provider=payload.provider if payload and owner.user_id is None else None,
+            provider_override=user_router,
         )
     except PlannerConfigError as exc:
         transition_task_state(
@@ -283,7 +315,7 @@ async def plan_task(
         )
         session.commit()
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except (httpx.HTTPError, ValueError) as exc:
+    except (httpx.HTTPError, ModelRouteExhausted, ValueError, TypeError, TimeoutError) as exc:
         transition_task_state(
             session,
             task,
@@ -299,10 +331,73 @@ async def plan_task(
             detail="Model provider failed to generate a valid structured plan.",
         ) from exc
 
+    if user_router is not None:
+        usage = user_router.last_usage
+        used_tokens = int(usage.get("total_tokens") or 0)
+        used_cost = float(usage.get("cost_usd") or 0.0)
+        route_info = user_router.last_route
+        latency_seconds = ((route_info.latency_ms + 999) // 1000) if route_info else 0
+        budget.used_tokens += used_tokens
+        budget.used_cost_usd += used_cost
+        budget.used_seconds += latency_seconds
+        task.budget = budget.model_dump(mode="json")
+        if (
+            budget.used_tokens > budget.max_tokens
+            or budget.used_cost_usd > budget.max_cost_usd
+            or budget.used_seconds > budget.max_wall_seconds
+        ):
+            record_audit_event(
+                session,
+                task=task,
+                event_type="model_budget_exceeded",
+                from_state=task.state,
+                to_state=task.state,
+                actor=actor,
+                user_id=owner.user_id,
+                details={
+                    "provider": route_info.provider if route_info else user_router.name,
+                    "model": route_info.model if route_info else None,
+                    "latency_ms": route_info.latency_ms if route_info else None,
+                    "total_tokens": used_tokens,
+                    "cost_usd": used_cost,
+                },
+            )
+            transition_task_state(
+                session,
+                task,
+                "failed",
+                event_type="model_budget_exceeded",
+                actor=actor,
+                user_id=owner.user_id,
+                error_detail="Model usage exceeded the task's configured token, time or cost budget.",
+            )
+            session.commit()
+            raise HTTPException(
+                429,
+                "Model usage exceeded the task's configured token, time or cost budget.",
+            )
+        record_audit_event(
+            session,
+            task=task,
+            event_type="model_request_completed",
+            from_state=task.state,
+            to_state=task.state,
+            actor=actor,
+            user_id=owner.user_id,
+            details={
+                "provider": route_info.provider if route_info else user_router.name,
+                "model": route_info.model if route_info else None,
+                "latency_ms": route_info.latency_ms if route_info else None,
+                "attempts": route_info.attempts if route_info else None,
+                "fallback_used": route_info.fallback_used if route_info else None,
+                "total_tokens": used_tokens,
+                "cost_usd": used_cost,
+            },
+        )
     task.execution_plan = plan.model_dump(mode="json")
     task.scope_controls = scope.model_dump(mode="json")
     task.agent_provider = plan.planner_provider
-    task.agent_model = settings.model.model_name
+    task.agent_model = user_router.name if user_router is not None else planner_settings.model_name
     record_audit_event(
         session,
         task=task,
@@ -368,10 +463,70 @@ async def execute_task(
         raise HTTPException(status_code=429, detail=str(exc)) from exc
     http_client = getattr(request.app.state, "sandbox_http_client", None)
     try:
+        # Signed-in coding runs use only this user's configured provider credentials.
+        # Do not leak a process-wide provider key into another user's coding task.
+        coding_settings = settings.model
+        coding_provider = None
+        if owner.user_id is not None:
+            remaining_tokens = max(
+                0,
+                int(task.budget.get("max_tokens", 60_000))
+                - int(task.budget.get("used_tokens", 0)),
+            )
+            if remaining_tokens <= 0:
+                raise HTTPException(429, "The task's configured model token budget is exhausted.")
+            remaining_wall_seconds = (
+                int(task.budget.get("max_wall_seconds", 600))
+                - int(task.budget.get("used_seconds", 0))
+            )
+            if remaining_wall_seconds <= 0:
+                raise HTTPException(429, "The task's configured wall-clock budget is exhausted.")
+            targets = load_user_model_targets(
+                session,
+                user_id=owner.user_id,
+                cipher=(
+                    getattr(request.app.state, "token_cipher", None)
+                    if isinstance(getattr(request.app.state, "token_cipher", None), TokenCipher)
+                    else None
+                ),
+                timeout_seconds=settings.model.llm_timeout_seconds,
+                max_output_tokens=min(8192, remaining_tokens),
+            )
+            if not targets:
+                raise HTTPException(
+                    409,
+                    (
+                        "Connect an approved AI provider before starting a coding run. "
+                        "Shared model credentials are not used for signed-in tasks."
+                    ),
+                )
+            if settings.sandbox.effective_provider != "vercel":
+                raise HTTPException(
+                    409,
+                    (
+                        "User-scoped model routing currently requires the Vercel Sandbox "
+                        "coding adapter."
+                    ),
+                )
+            requested_agent = payload.agent if payload else settings.sandbox.default_agent
+            if requested_agent == "openhands" and settings.sandbox.openhands_runtime_url:
+                raise HTTPException(
+                    409,
+                    (
+                        "The configured external OpenHands runtime does not support "
+                        "user-scoped model routing."
+                    ),
+                )
+            coding_provider = FallbackModelProvider(
+                targets,
+                max_attempts=1,
+                max_total_seconds=min(90.0, float(remaining_wall_seconds)),
+            )
         agent = select_coding_agent(
             settings.sandbox,
             requested_agent=payload.agent if payload else None,
-            model_settings=settings.model,
+            model_settings=coding_settings,
+            model_provider=coding_provider,
             http_client=http_client,
         )
     except ValueError as exc:
@@ -408,8 +563,8 @@ async def execute_task(
         allowed_paths=scope.allowed_paths or plan.files_likely_to_change,
         protected_paths=plan.files_must_not_change,
         validation_commands=plan.validation_commands,
-        max_tokens=budget.max_tokens,
-        max_wall_seconds=budget.max_wall_seconds,
+        max_tokens=max(0, budget.max_tokens - budget.used_tokens),
+        max_wall_seconds=max(1, budget.max_wall_seconds - budget.used_seconds),
     )
 
     try:
@@ -417,9 +572,45 @@ async def execute_task(
         task.run_id = run_status.run_id
         session.commit()
         result = await agent.collect_result(run_status.run_id)
-        if result.used_tokens > budget.max_tokens or result.used_seconds > budget.max_wall_seconds:
-            raise ScopeViolationError(
-                "Agent run exceeded configured token or wall-clock execution budget."
+        budget.used_tokens += result.used_tokens
+        budget.used_seconds += result.used_seconds
+        budget.used_cost_usd += result.used_cost_usd
+        task.budget = budget.model_dump(mode="json")
+        if (
+            result.used_tokens > agent_input.max_tokens
+            or result.used_seconds > agent_input.max_wall_seconds
+            or budget.used_tokens > budget.max_tokens
+            or budget.used_seconds > budget.max_wall_seconds
+            or budget.used_cost_usd > budget.max_cost_usd
+        ):
+            transition_task_state(
+                session,
+                task,
+                "failed",
+                event_type="model_budget_exceeded",
+                actor=actor,
+                user_id=owner.user_id,
+                error_detail="Agent run exceeded the task's configured token, time or cost budget.",
+            )
+            record_audit_event(
+                session,
+                task=task,
+                event_type="model_budget_exceeded",
+                from_state=task.state,
+                to_state=task.state,
+                actor=actor,
+                user_id=owner.user_id,
+                details={
+                    "provider": result.provider,
+                    "used_tokens": result.used_tokens,
+                    "used_seconds": result.used_seconds,
+                    "used_cost_usd": result.used_cost_usd,
+                },
+            )
+            session.commit()
+            raise HTTPException(
+                429,
+                "Agent run exceeded the task's configured token, time or cost budget.",
             )
         patch = parse_and_validate_patch(
             result.diff_text,
@@ -450,7 +641,7 @@ async def execute_task(
         )
         session.commit()
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except (httpx.HTTPError, ValueError) as exc:
+    except (httpx.HTTPError, ModelRouteExhausted, ValueError, TimeoutError) as exc:
         transition_task_state(
             session,
             task,
@@ -466,9 +657,6 @@ async def execute_task(
             detail="Isolated coding agent runner failed during execution.",
         ) from exc
 
-    budget.used_tokens += result.used_tokens
-    budget.used_seconds += result.used_seconds
-    budget.used_cost_usd += result.used_cost_usd
     task.budget = budget.model_dump(mode="json")
     task.patch_metadata = patch.model_dump(mode="json")
     for ev in result.events[:20]:
@@ -480,7 +668,11 @@ async def execute_task(
             to_state=task.state,
             actor=f"agent:{agent.name}",
             user_id=owner.user_id,
-            details={"message": ev.message[:500], "timestamp": ev.timestamp},
+            details={
+                "message": ev.message[:500],
+                "timestamp": ev.timestamp,
+                "metadata": ev.metadata,
+            },
         )
 
     transition_task_state(

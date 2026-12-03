@@ -13,6 +13,7 @@ import {
 import GitHubConnectionStatus from "./github-connection-status";
 import ConnectedGitHubRepositories from "./connected-github-repositories";
 import AdminAccessRequests from "./admin-access-requests";
+import AIAgentsPanel from "./ai-agents-panel";
 
 const workspaceTabs = [
   { href: "#overview", label: "Overview" },
@@ -21,6 +22,7 @@ const workspaceTabs = [
   { href: "#saved", label: "Saved" },
   { href: "#contexts", label: "Contexts" },
   { href: "#tasks", label: "Tasks & PRs" },
+  { href: "#ai-agents", label: "AI Agents" },
   { href: "#operations", label: "Operations & Settings" },
 ];
 
@@ -222,6 +224,7 @@ export default function WorkspaceShell() {
             onDismissAuthError={() => setAuthErrorMessage(null)}
             onUnauthorized={handleUnauthorized}
           />
+          <AIAgentsPanel apiBaseUrl={apiClient.baseUrl} />
         </>
       ) : null}
     </>

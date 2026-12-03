@@ -11,12 +11,14 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.ai_provider_store import UserAIProvider  # noqa: F401 (registers provider table)
 from app.config import Settings, load_settings
 from app.crypto import TokenCipher
 from app.db import create_db_engine, create_session_factory
 from app.errors import MaxBodySizeMiddleware, UnhandledErrorMiddleware, database_error_handler
 from app.github_client import build_timeout
 from app.rate_limit import RateLimitMiddleware
+from app.routes.ai_providers import router as ai_providers_router
 from app.routes.admin_access import router as admin_access_router
 from app.routes.auth import router as auth_router
 from app.routes.connected_github import router as connected_github_router
@@ -164,6 +166,7 @@ def create_app() -> FastAPI:
     application.add_exception_handler(SQLAlchemyError, database_error_handler)
 
     application.include_router(auth_router)
+    application.include_router(ai_providers_router)
     application.include_router(admin_access_router)
     application.include_router(github_router)
     application.include_router(connected_github_router)

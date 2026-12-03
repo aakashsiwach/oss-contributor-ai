@@ -1,0 +1,178 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+
+type Provider = "openrouter" | "ollama";
+type CatalogItem = { id: string; name: string; free?: boolean | null; context_length?: number | null };
+type ProviderStatus = {
+  provider: Provider;
+  configured: boolean;
+  enabled: boolean;
+  selected_model: string;
+  priority: number;
+  key_hint?: string | null;
+  last_validation_status: string;
+  last_validated_at?: string | null;
+  base_url?: string | null;
+};
+
+const csrf = { "X-Requested-With": "oss-contributor-ai" };
+
+export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: { apiBaseUrl?: string }) {
+  const [items, setItems] = useState<ProviderStatus[]>([]);
+  const [provider, setProvider] = useState<Provider>("openrouter");
+  const [apiKey, setApiKey] = useState("");
+  const [baseUrl, setBaseUrl] = useState("");
+  const [model, setModel] = useState("openai/gpt-4o-mini");
+  const [priority, setPriority] = useState(0);
+  const [catalog, setCatalog] = useState<CatalogItem[]>([]);
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+
+  const load = useCallback(async () => {
+    const response = await fetch(apiBaseUrl + "/api/v1/ai/providers", { credentials: "include" });
+    if (!response.ok) throw new Error("Could not load your provider connections.");
+    const data = await response.json() as { items: ProviderStatus[] };
+    setItems(data.items);
+  }, [apiBaseUrl]);
+
+  useEffect(() => { void load().catch((error: Error) => setMessage(error.message)); }, [load]);
+
+  function selectProvider(nextProvider: Provider) {
+    setProvider(nextProvider);
+    const current = items.find(item => item.provider === nextProvider);
+    if (current) {
+      setModel(current.selected_model);
+      setPriority(current.priority);
+      setBaseUrl(current.base_url || "");
+    } else {
+      setModel(nextProvider === "openrouter" ? "openai/gpt-4o-mini" : "llama3.1");
+      setPriority(nextProvider === "openrouter" ? 0 : 100);
+      setBaseUrl("");
+    }
+  }
+
+  useEffect(() => {
+    const configured = items.some(item => item.provider === provider && item.configured && item.enabled);
+    if (!configured) { setCatalog([]); return; }
+    let cancelled = false;
+    setCatalogLoading(true);
+    fetch(apiBaseUrl + "/api/v1/ai/providers/" + provider + "/models", { credentials: "include" })
+      .then(async response => {
+        if (!response.ok) throw new Error("Model catalog unavailable. Check the provider connection.");
+        return response.json() as Promise<{ items: CatalogItem[] }>;
+      })
+      .then(data => { if (!cancelled) setCatalog(data.items); })
+      .catch((error: Error) => { if (!cancelled) setMessage(error.message); })
+      .finally(() => { if (!cancelled) setCatalogLoading(false); });
+    return () => { cancelled = true; };
+  }, [apiBaseUrl, items, provider]);
+
+  async function saveAndValidate() {
+    setBusy(true); setMessage("");
+    try {
+      const body = {
+        provider,
+        api_key: provider === "openrouter" ? apiKey || undefined : undefined,
+        base_url: provider === "ollama" ? baseUrl : undefined,
+        selected_model: model,
+        priority,
+        enabled: true,
+      };
+      const saved = await fetch(apiBaseUrl + "/api/v1/ai/providers/" + provider, {
+        method: "PUT", credentials: "include", headers: { ...csrf, "Content-Type": "application/json" }, body: JSON.stringify(body),
+      });
+      if (!saved.ok) throw new Error((await saved.json()).detail || "Could not save provider.");
+      const validated = await fetch(apiBaseUrl + "/api/v1/ai/providers/" + provider + "/validate", {
+        method: "POST", credentials: "include", headers: csrf,
+      });
+      if (!validated.ok) throw new Error((await validated.json()).detail || "Provider validation failed.");
+      setApiKey("");
+      await load();
+      setMessage("Provider connected and validated.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Provider setup failed.");
+    } finally { setBusy(false); }
+  }
+
+  async function setProviderEnabled(item: ProviderStatus, enabled: boolean) {
+    setBusy(true);
+    try {
+      const response = await fetch(apiBaseUrl + "/api/v1/ai/providers/" + item.provider, {
+        method: "PUT",
+        credentials: "include",
+        headers: { ...csrf, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          provider: item.provider,
+          base_url: item.base_url || undefined,
+          selected_model: item.selected_model,
+          priority: item.priority,
+          enabled,
+        }),
+      });
+      if (!response.ok) throw new Error("Could not update provider state.");
+      await load();
+      setMessage(`${item.provider} connection ${enabled ? "enabled" : "disabled"}.`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Provider update failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(target: Provider) {
+    setBusy(true);
+    try {
+      const response = await fetch(apiBaseUrl + "/api/v1/ai/providers/" + target, { method: "DELETE", credentials: "include", headers: csrf });
+      if (!response.ok) throw new Error("Could not remove provider.");
+      await load(); setMessage(`${target} connection removed.`);
+    } catch (error) { setMessage(error instanceof Error ? error.message : "Remove failed."); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <section id="ai-agents" className="discovery" aria-labelledby="ai-agents-title">
+      <div className="section-heading">
+        <div><p className="eyebrow">PERSONAL MODEL WORKSPACE</p><h2 id="ai-agents-title">AI Agents & Models</h2>
+          <p>Connect your own inference providers. Credentials are stored per account and never displayed again.</p></div>
+      </div>
+      <div className="search-panel">
+        <div className="tabs" role="tablist" aria-label="AI provider">
+          <button type="button" className={provider === "openrouter" ? "tab active" : "tab"} onClick={() => selectProvider("openrouter")}>OpenRouter</button>
+          <button type="button" className={provider === "ollama" ? "tab active" : "tab"} onClick={() => selectProvider("ollama")}>Ollama</button>
+        </div>
+        <div className="search-controls">
+          {provider === "openrouter" ? <label className="control-group">API key <input type="password" autoComplete="new-password" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder="sk-or-…" /></label> :
+            <label className="control-group">Ollama HTTPS URL <input value={baseUrl} onChange={e => setBaseUrl(e.target.value)} placeholder="https://ollama.example.com" /></label>}
+          <label className="control-group">Primary model
+            {catalog.length ? <select value={model} onChange={e => setModel(e.target.value)}>
+              {catalog.map(item => <option key={item.id} value={item.id}>{item.name}{item.free === true ? " · free" : item.free === false ? " · paid" : ""}</option>)}
+            </select> : <input value={model} onChange={e => setModel(e.target.value)} placeholder="provider/model-id" />}
+          </label>
+          <label className="control-group">Routing priority
+            <select value={priority} onChange={e => setPriority(Number(e.target.value))}>
+              <option value={0}>Primary (0)</option>
+              <option value={50}>Secondary (50)</option>
+              <option value={100}>Fallback (100)</option>
+              <option value={200}>Last resort (200)</option>
+            </select>
+          </label>
+          <button className="search-button" type="button" disabled={busy || (provider === "openrouter" && !apiKey && !items.some(x => x.provider === provider && x.configured))} onClick={() => void saveAndValidate()}>{busy ? "Working…" : "Save & test connection"}</button>
+        </div>
+        {catalogLoading ? <p role="status" className="hint">Loading available models…</p> : null}
+        <p className="hint">The catalog is fetched from your connected provider. Free/paid labels appear only when the provider supplies pricing metadata. Enabled providers are used in the server fallback order.</p>
+        {message ? <p role="status" className="hint">{message}</p> : null}
+      </div>
+      <div className="results-list">
+        {items.map(item => <article className="result-card" key={item.provider}>
+          <div className="result-title"><div><strong>{item.provider}</strong><p>{item.selected_model} · {item.enabled ? "Enabled" : "Disabled"} · Priority {item.priority} · {item.last_validation_status}</p></div>
+            <button className="remove-button" type="button" disabled={busy} onClick={() => void setProviderEnabled(item, !item.enabled)}>{item.enabled ? "Disable" : "Enable"}</button>
+            <button className="remove-button" type="button" disabled={busy} onClick={() => void remove(item.provider)}>Disconnect</button></div>
+          {item.key_hint ? <p>Key ending in ••••{item.key_hint}</p> : null}
+          {item.base_url ? <p>{item.base_url}</p> : null}
+        </article>)}
+      </div>
+    </section>
+  );
+}

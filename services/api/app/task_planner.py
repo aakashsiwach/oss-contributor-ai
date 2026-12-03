@@ -6,6 +6,7 @@ in prompts sent to model providers.
 """
 
 import json
+import math
 import re
 from typing import Any, Protocol
 
@@ -90,15 +91,32 @@ def sanitize_repo_paths(paths: list[str], *, allowed_paths: list[str] | None = N
     return normalized[:25]
 
 
+def _safe_usage_cost(value: Any) -> float:
+    try:
+        cost = float(value or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+    return max(0.0, cost) if math.isfinite(cost) else 0.0
+
+
 class OpenRouterModelProvider:
     """OpenAI-compatible JSON completion adapter for OpenRouter."""
 
     name = "openrouter"
 
-    def __init__(self, *, api_key: str, model_name: str, timeout_seconds: float) -> None:
+    def __init__(
+        self,
+        *,
+        api_key: str,
+        model_name: str,
+        timeout_seconds: float,
+        max_output_tokens: int | None = None,
+    ) -> None:
         self._api_key = api_key
         self._model_name = model_name
         self._timeout = timeout_seconds
+        self._max_output_tokens = max_output_tokens
+        self.last_usage: dict[str, int | float | str] = {}
 
     async def generate_plan_json(
         self,
@@ -106,6 +124,17 @@ class OpenRouterModelProvider:
         system_prompt: str,
         user_payload: dict[str, Any],
     ) -> dict[str, Any]:
+        request_body: dict[str, Any] = {
+            "model": self._model_name,
+            "temperature": 0.1,
+            "response_format": {"type": "json_object"},
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": json.dumps(user_payload)},
+            ],
+        }
+        if self._max_output_tokens is not None:
+            request_body["max_tokens"] = self._max_output_tokens
         async with httpx.AsyncClient(timeout=self._timeout) as client:
             response = await client.post(
                 "https://openrouter.ai/api/v1/chat/completions",
@@ -113,19 +142,19 @@ class OpenRouterModelProvider:
                     "Authorization": f"Bearer {self._api_key}",
                     "Content-Type": "application/json",
                 },
-                json={
-                    "model": self._model_name,
-                    "temperature": 0.1,
-                    "response_format": {"type": "json_object"},
-                    "messages": [
-                        {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": json.dumps(user_payload)},
-                    ],
-                },
+                json=request_body,
             )
         response.raise_for_status()
         body = response.json()
         content = body["choices"][0]["message"]["content"]
+        usage = body.get("usage") or {}
+        self.last_usage = {
+            "prompt_tokens": int(usage.get("prompt_tokens") or 0),
+            "completion_tokens": int(usage.get("completion_tokens") or 0),
+            "total_tokens": int(usage.get("total_tokens") or 0),
+            "cost_usd": _safe_usage_cost(usage.get("cost") or usage.get("total_cost")),
+            "source": "openrouter",
+        }
         return dict(json.loads(content))
 
 
@@ -134,10 +163,19 @@ class OllamaModelProvider:
 
     name = "ollama"
 
-    def __init__(self, *, base_url: str, model_name: str, timeout_seconds: float) -> None:
+    def __init__(
+        self,
+        *,
+        base_url: str,
+        model_name: str,
+        timeout_seconds: float,
+        max_output_tokens: int | None = None,
+    ) -> None:
         self._base_url = base_url.rstrip("/")
         self._model_name = model_name
         self._timeout = timeout_seconds
+        self._max_output_tokens = max_output_tokens
+        self.last_usage: dict[str, int | float | str] = {}
 
     async def generate_plan_json(
         self,
@@ -145,22 +183,31 @@ class OllamaModelProvider:
         system_prompt: str,
         user_payload: dict[str, Any],
     ) -> dict[str, Any]:
+        request_body: dict[str, Any] = {
+            "model": self._model_name,
+            "stream": False,
+            "format": "json",
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": json.dumps(user_payload)},
+            ],
+        }
+        if self._max_output_tokens is not None:
+            request_body["options"] = {"num_predict": self._max_output_tokens}
         async with httpx.AsyncClient(timeout=self._timeout) as client:
-            response = await client.post(
-                f"{self._base_url}/api/chat",
-                json={
-                    "model": self._model_name,
-                    "stream": False,
-                    "format": "json",
-                    "messages": [
-                        {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": json.dumps(user_payload)},
-                    ],
-                },
-            )
+            response = await client.post(f"{self._base_url}/api/chat", json=request_body)
         response.raise_for_status()
         body = response.json()
         content = body["message"]["content"]
+        prompt_tokens = int(body.get("prompt_eval_count") or 0)
+        completion_tokens = int(body.get("eval_count") or 0)
+        self.last_usage = {
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "total_tokens": prompt_tokens + completion_tokens,
+            "cost_usd": 0.0,
+            "source": "ollama",
+        }
         return dict(json.loads(content))
 
 
@@ -317,9 +364,10 @@ async def generate_bounded_task_plan(
     budget: ExecutionBudget,
     model_settings: ModelSettings,
     requested_provider: str | None = None,
+    provider_override: ModelProvider | None = None,
 ) -> StructuredTaskPlan:
     """Build and validate a bounded task plan using the configured provider or evidence fallback."""
-    provider = select_model_provider(model_settings, requested_provider)
+    provider = provider_override or select_model_provider(model_settings, requested_provider)
     baseline = _build_deterministic_plan(
         title=title,
         description=description,

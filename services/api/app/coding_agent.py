@@ -22,7 +22,7 @@ from app.repo_inspector import is_safe_repo_path
 from app.sandbox_http import SandboxHttpClient, SandboxUnavailableError
 from app.sandbox_provider import VercelSandboxProvider
 from app.schemas import PatchMetadata
-from app.task_planner import DEFAULT_PROTECTED_PATHS, select_model_provider
+from app.task_planner import DEFAULT_PROTECTED_PATHS, ModelProvider, select_model_provider
 
 
 class ScopeViolationError(Exception):
@@ -160,6 +160,7 @@ class HttpSandboxCodingAgent:
 
     async def collect_result(self, run_id: str) -> AgentPatchResult:
         data = await self._client.request("GET", f"/api/v1/sandbox/agent-runs/{run_id}/result")
+        model_latency_seconds = ((route.latency_ms + 999) // 1000) if route else 0
         events = [
             AgentEvent(
                 kind=str(ev.get("kind", "log")),
@@ -181,7 +182,7 @@ class HttpSandboxCodingAgent:
 
 
 class VercelSandboxCodingAgent:
-    """Executes Stage 4 patch generation via configured LLM + Vercel Sandbox microVM verification."""
+    """Executes patch generation with an LLM and verifies it in Vercel Sandbox."""
 
     def __init__(
         self,
@@ -189,11 +190,12 @@ class VercelSandboxCodingAgent:
         name: str,
         sandbox_settings: SandboxSettings,
         model_settings: ModelSettings,
+        model_provider: ModelProvider | None = None,
         http_client: httpx.AsyncClient | None = None,
     ) -> None:
         self.name = name
         self._provider = VercelSandboxProvider(sandbox_settings, http_client=http_client)
-        self._model_provider = select_model_provider(model_settings)
+        self._model_provider = model_provider or select_model_provider(model_settings)
         self._results: dict[str, AgentPatchResult] = {}
 
     async def start_task(self, task: CodingAgentTaskInput) -> AgentRunStatus:
@@ -220,6 +222,11 @@ class VercelSandboxCodingAgent:
             },
         )
         diff_text = str(llm_out.get("diff_text") or "")
+        usage = dict(getattr(self._model_provider, "last_usage", {}) or {})
+        used_tokens = int(usage.get("total_tokens") or 0)
+        used_cost = float(usage.get("cost_usd") or 0.0)
+        if used_tokens > task.max_tokens:
+            raise ScopeViolationError("Coding model exceeded the task token budget.")
         parse_and_validate_patch(
             diff_text,
             allowed_paths=task.allowed_paths,
@@ -251,11 +258,21 @@ class VercelSandboxCodingAgent:
             )
 
         usage = dict(check_out.get("resource_usage") or {})
+        route = getattr(self._model_provider, "last_route", None)
         events = [
             AgentEvent(
                 kind="patch_verified",
                 message=str(llm_out.get("summary") or "Verified patch apply in Vercel Sandbox."),
                 timestamp=datetime.now(UTC).isoformat(),
+                metadata={
+                    "provider": route.provider if route else self.name,
+                    "model": route.model if route else None,
+                    "latency_ms": route.latency_ms if route else None,
+                    "attempts": route.attempts if route else None,
+                    "fallback_used": route.fallback_used if route else None,
+                    "total_tokens": used_tokens,
+                    "cost_usd": used_cost,
+                },
             )
         ]
         self._results[run_id] = AgentPatchResult(
@@ -263,15 +280,17 @@ class VercelSandboxCodingAgent:
             provider=self.name,
             diff_text=diff_text,
             events=events,
-            used_tokens=0,
-            used_seconds=int(usage.get("wall_seconds") or 1),
-            used_cost_usd=0.0,
+            used_tokens=used_tokens,
+            used_seconds=int(usage.get("wall_seconds") or 1) + model_latency_seconds,
+            used_cost_usd=used_cost,
         )
         return AgentRunStatus(
             run_id=run_id,
             provider=self.name,
             status="completed",
-            used_seconds=int(usage.get("wall_seconds") or 1),
+            used_tokens=used_tokens,
+            used_seconds=int(usage.get("wall_seconds") or 1) + model_latency_seconds,
+            used_cost_usd=used_cost,
         )
 
     async def get_status(self, run_id: str) -> AgentRunStatus:
@@ -299,6 +318,7 @@ def select_coding_agent(
     *,
     requested_agent: str | None = None,
     model_settings: ModelSettings | None = None,
+    model_provider: ModelProvider | None = None,
     http_client: httpx.AsyncClient | None = None,
 ) -> CodingAgent:
     """Select the configured isolated coding-agent adapter; fail closed if unconfigured."""
@@ -316,12 +336,16 @@ def select_coding_agent(
         settings.effective_provider == "vercel"
         and not has_external_openhands
         and model_settings is not None
-        and model_settings.active_provider != "deterministic-evidence"
+        and (
+            model_provider is not None
+            or model_settings.active_provider != "deterministic-evidence"
+        )
     ):
         return VercelSandboxCodingAgent(
             name=chosen,
             sandbox_settings=settings,
             model_settings=model_settings,
+            model_provider=model_provider,
             http_client=http_client,
         )
     return HttpSandboxCodingAgent(
