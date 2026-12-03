@@ -2,8 +2,8 @@ undefined
 
 /* Persistent grouped workspace navigation and owner attribution */
 .workspace-navigation {
-  position: fixed;
-  inset: 0 0 auto;
+  position: sticky;
+  top: 0;
   z-index: 100;
   padding: 8px max(18px, calc((100vw - 1320px) / 2));
   border-bottom: 1px solid var(--border);
@@ -53,6 +53,9 @@ undefined
 }
 .workspace-subtab { padding: 6px 10px; font-weight: 600; }
 .dashboard-topbar { margin-top: 0; }
+.marketing-footer-links { display: flex; gap: 14px; }
+.marketing-footer a { color: var(--accent); text-decoration: none; }
+.marketing-footer a:hover { text-decoration: underline; }
 .workspace-credit {
   display: flex;
   flex-wrap: wrap;
