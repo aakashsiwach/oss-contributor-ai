@@ -96,7 +96,7 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
   await page.getByRole("button", { name: "Check setup again" }).click();
   await expect(page.getByText("Setup complete")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Find your next contribution" })).toBeVisible();
-  await expect(page.getByText("@e2e-user")).toBeVisible();
+  await expect(page.getByText("@e2e-user").first()).toBeVisible();
 
   const sandboxHealth = await page.request.get("/vercel-sandbox/health");
   expect(sandboxHealth.status()).toBe(200);
