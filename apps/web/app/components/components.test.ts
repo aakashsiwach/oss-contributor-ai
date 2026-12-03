@@ -3,6 +3,7 @@ import test from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import AgentProfilesPanel from "./agent-profiles-panel";
+import SetupChecklist from "./setup-checklist";
 import GitHubConnectionStatus from "./github-connection-status";
 import OpportunityCard from "./opportunity-card";
 import SavedOpportunitiesPanel from "./saved-opportunities-panel";
@@ -680,8 +681,8 @@ test("TaskWorkspace renders Stage 4 bounded plan, scope controls, and audit trai
     onDeleteTask: () => {},
     }),
   );
-  assert.match(approvedPrHtml, /Stage 7 · Confirm GitHub fork, branch &amp; draft pull request/);
-  assert.match(approvedPrHtml, /Open draft pull request/);
+  assert.match(approvedPrHtml, /Stage 7 · Submit this task&#x27;s single draft pull request/);
+  assert.match(approvedPrHtml, /Create single draft PR/);
   assert.match(approvedPrHtml, /Human approval history \(1\)/);
 
   const opsHtml = renderToStaticMarkup(
@@ -789,4 +790,22 @@ test("AgentProfilesPanel renders the per-user agent profile editor shell", () =>
   assert.match(html, /Role instructions/);
   assert.match(html, /Test agent/);
   assert.match(html, /These are permissions for future orchestration/);
+});
+
+
+test("SetupChecklist renders exactly the two required setup activities", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(SetupChecklist, {
+      apiBaseUrl: "http://localhost:8000",
+      githubConnected: true,
+      onConfigureAgent: () => {},
+      onSetupStatusChange: () => {},
+    }),
+  );
+
+  assert.match(html, /TWO REQUIRED STEPS/);
+  assert.match(html, /Connect your GitHub account/);
+  assert.match(html, /Set up your AI agent/);
+  assert.match(html, /Configure AI agent/);
+  assert.equal((html.match(/class="setup-step/g) || []).length, 2);
 });
