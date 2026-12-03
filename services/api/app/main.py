@@ -177,6 +177,17 @@ def create_app() -> FastAPI:
             "/api/v1/auth/github/callback",
             "/api/v1/auth/logout",
         }
+        # Browser CORS preflights intentionally carry no session cookie. Let the
+        # inner CORSMiddleware validate Origin, requested method, and headers before
+        # the actual state-changing request is subject to portal authentication.
+        is_cors_preflight = (
+            request.method == "OPTIONS"
+            and bool(request.headers.get("origin"))
+            and bool(request.headers.get("access-control-request-method"))
+        )
+        if is_cors_preflight:
+            return await call_next(request)
+
         if (
             active_settings.auth.auth_required
             and path.startswith("/api/v1/")
