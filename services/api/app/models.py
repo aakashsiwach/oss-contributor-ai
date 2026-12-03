@@ -651,3 +651,36 @@ class WorkflowStageRun(Base):
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = _updated_at()
+
+
+class ContributionSubmissionAttempt(Base):
+    """Durable claim and recovery checkpoint for a task's single GitHub submission."""
+
+    __tablename__ = "contribution_submission_attempts"
+    __table_args__ = (
+        UniqueConstraint("task_id", name="uq_contribution_submission_attempt_task"),
+        CheckConstraint(
+            "status IN ('in_progress', 'completed', 'failed')",
+            name="submission_attempt_status",
+        ),
+        Index(None, "status", "lease_until"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    task_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("contribution_tasks.id", ondelete="CASCADE")
+    )
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[str] = mapped_column(String(24), default="in_progress", server_default="in_progress")
+    attempt_count: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    patch_sha256: Mapped[str] = mapped_column(String(64))
+    branch_name: Mapped[str] = mapped_column(String(160))
+    fork_full_name: Mapped[str | None] = mapped_column(String(200))
+    pr_number: Mapped[int | None] = mapped_column(Integer)
+    pr_url: Mapped[str | None] = mapped_column(String(500))
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _updated_at()
