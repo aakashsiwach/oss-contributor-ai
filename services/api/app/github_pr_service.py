@@ -399,35 +399,56 @@ async def create_draft_pull_request(
         branch_name=branch_name,
         pr_number=int(created_pr["number"]),
         pr_url=str(created_pr["html_url"]),
-        title=payload.title,
-        body=pr_body,
+        title=str(created_pr.get("title") or payload.title),
+        body=str(created_pr.get("body") or pr_body),
         patch_sha256=expected_sha,
-        draft=True,
-        pr_state="open",
+        draft=bool(created_pr.get("draft", True)),
+        pr_state=(
+            "merged" if bool(created_pr.get("merged"))
+            else "closed" if str(created_pr.get("state") or "open") == "closed"
+            else "open"
+        ),
         ci_status="pending",
-        maintainer_outcome="pending",
+        maintainer_outcome=(
+            "merged" if bool(created_pr.get("merged"))
+            else "closed" if str(created_pr.get("state") or "open") == "closed"
+            else "pending"
+        ),
         last_synced_at=datetime.now(UTC),
     )
     session.add(pr_record)
     session.flush()
 
     actor = actor_label(owner_id)
-    transition_task_state(
-        session,
-        task,
-        "completed",
-        event_type="draft_pr_created",
-        actor=actor,
-        user_id=owner_id,
-        details={
-            "pr_number": pr_record.pr_number,
-            "pr_url": pr_record.pr_url,
-            "fork": fork_full_name,
-            "branch": branch_name,
-            "patch_sha256": expected_sha,
-            "draft": True,
-        },
-    )
+    if task.state != "completed":
+        transition_task_state(
+            session,
+            task,
+            "completed",
+            event_type="draft_pr_created",
+            actor=actor,
+            user_id=owner_id,
+            details={
+                "pr_number": pr_record.pr_number,
+                "pr_url": pr_record.pr_url,
+                "fork": fork_full_name,
+                "branch": branch_name,
+                "patch_sha256": expected_sha,
+                "draft": pr_record.draft,
+                "reconciled_remote_pr": bool(created_pr.get("id")),
+            },
+        )
+    else:
+        record_audit_event(
+            session,
+            task=task,
+            event_type="github_pr_reconciled",
+            from_state=task.state,
+            to_state=task.state,
+            actor=actor,
+            user_id=owner_id,
+            details={"pr_number": pr_record.pr_number, "pr_url": pr_record.pr_url},
+        )
     session.commit()
     session.refresh(pr_record)
     return pr_record
