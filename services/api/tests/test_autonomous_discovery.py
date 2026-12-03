@@ -242,6 +242,63 @@ def test_scheduler_waits_for_next_slot_after_schedule_is_edited(db_session, monk
     assert enqueue_due_discovery_jobs(db_session, now=due_at + timedelta(minutes=5)) == []
 
 
+def test_autonomous_discovery_does_not_handoff_without_explicit_opt_in(
+    db_session, monkeypatch
+):
+    user = User(github_user_id=123459, github_login="discovery-opt-out", access_status="approved")
+    db_session.add(user)
+    db_session.commit()
+    db_session.refresh(user)
+    db_session.add(UserPreference(user_id=user.id, preferred_languages=["Python"]))
+    db_session.commit()
+    monkeypatch.setattr(
+        worker,
+        "get_ready_agent_profile",
+        lambda session, user_id, role: SimpleNamespace(allowed_tools=["repository.read"]),
+    )
+    scan = SimpleNamespace(
+        repository_queries=1,
+        searched_repositories=1,
+        searched_issues=1,
+        qualified_count=1,
+        checked_at=datetime(2026, 12, 4, 9, 0, tzinfo=UTC),
+        repositories=[],
+        candidates=[
+            SimpleNamespace(
+                github_id=656,
+                repository_full_name="example/parser",
+                title="Handle empty parser input",
+                html_url="https://github.com/example/parser/issues/9",
+                score=95,
+                recommendation="contribute",
+                reasons=["Repository and issue checks passed."],
+                labels=["good first issue"],
+            )
+        ],
+    )
+
+    async def fake_discovery(*args, **kwargs):
+        return scan
+
+    monkeypatch.setattr(worker, "run_public_repository_discovery", fake_discovery)
+    result = asyncio.run(
+        worker._run_autonomous_public_discovery(
+            db_session, SimpleNamespace(user_id=user.id), github_client=DiscoveryGitHub()
+        )
+    )
+    handoff_jobs = list(
+        db_session.scalars(
+            select(BackgroundJob).where(
+                BackgroundJob.user_id == user.id,
+                BackgroundJob.job_type == "scheduled_discovery",
+            )
+        )
+    )
+    assert handoff_jobs == []
+    assert result["workflow_handoff_enabled"] is False
+    assert result["handoff_queued"] is False
+
+
 def test_autonomous_discovery_persists_candidates_and_queues_only_the_best_handoff(
     db_session, monkeypatch
 ):
@@ -255,6 +312,7 @@ def test_autonomous_discovery_persists_candidates_and_queues_only_the_best_hando
             preferred_languages=["Python"],
             preferred_topics=["cli"],
             excluded_repositories=[],
+            autonomous_workflow_enabled=True,
         )
     )
     db_session.commit()
