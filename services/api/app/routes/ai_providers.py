@@ -175,7 +175,9 @@ async def _catalog(
 ) -> list[dict[str, Any]]:
     """Fetch a live catalog, translating provider failures into actionable HTTP errors."""
     try:
-        return await fetch_model_catalog(spec.id, api_key=api_key, base_url=base_url, transport=transport)
+        return await fetch_model_catalog(
+            spec.id, api_key=api_key, base_url=base_url, transport=transport
+        )
     except (ProviderHTTPError, ProviderConnectionError) as exc:
         status_code, detail, _ = describe_provider_error(exc, spec.label)
         raise HTTPException(status_code, detail) from exc
@@ -367,7 +369,12 @@ async def preview_provider_models(
     if not spec.requires_api_key and payload.api_key:
         raise HTTPException(422, f"{spec.label} does not use an API key.")
     base_url = _validate_base_url(provider, payload.base_url)
-    items = await _catalog(spec, api_key=api_key, base_url=base_url, transport=getattr(request.app.state, "model_http_transport", None))
+    items = await _catalog(
+        spec,
+        api_key=api_key,
+        base_url=base_url,
+        transport=getattr(request.app.state, "model_http_transport", None),
+    )
     return ModelCatalogResponse(
         provider=provider,
         retrieved_at=datetime.now(UTC),
