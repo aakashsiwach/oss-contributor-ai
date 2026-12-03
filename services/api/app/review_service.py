@@ -44,6 +44,7 @@ def approve_task_patch(
     task: ContributionTask,
     owner_id: uuid.UUID | None,
     payload: TaskApprovalRequest,
+    actor_override: str | None = None,
 ) -> TaskApproval:
     if task.state != "awaiting_review":
         raise ApprovalConflictError(
@@ -79,7 +80,7 @@ def approve_task_patch(
                 "Validation did not pass; set waive_validation=true and provide a clear waiver_reason to approve."
             )
 
-    actor = actor_label(owner_id)
+    actor = actor_override or actor_label(owner_id)
     approval = TaskApproval(
         task_id=task.id,
         user_id=owner_id,
