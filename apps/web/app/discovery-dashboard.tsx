@@ -165,7 +165,10 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
   useEffect(() => {
     activeTaskIdRef.current = activeTask?.id ?? null;
     if (activeTask?.id && typeof window !== "undefined") {
-      window.sessionStorage.setItem("oss-contributor-ai:active-task", activeTask.id);
+      window.localStorage.setItem(
+        `oss-contributor-ai:${authState?.user?.login ?? "guest"}:active-task`,
+        activeTask.id,
+      );
     }
   }, [activeTask]);
   const pendingKeysRef = useRef<Set<string>>(new Set());
@@ -316,7 +319,9 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
       if (response.items.length > 0) {
         const currentId = activeTaskIdRef.current ??
           (typeof window !== "undefined"
-            ? window.sessionStorage.getItem("oss-contributor-ai:active-task")
+            ? window.localStorage.getItem(
+                `oss-contributor-ai:${authState?.user?.login ?? "guest"}:active-task`,
+              )
             : null);
         const targetId = currentId && response.items.some((t) => t.id === currentId)
           ? currentId
@@ -1196,6 +1201,11 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
     setDeletingTaskId(taskId);
     try {
       await apiClient.deleteTask(taskId);
+      if (typeof window !== "undefined" && activeTask?.id === taskId) {
+        window.localStorage.removeItem(
+          `oss-contributor-ai:${authState?.user?.login ?? "guest"}:active-task`,
+        );
+      }
       setTasks((prev) => {
         const remaining = prev.filter((t) => t.id !== taskId);
         if (activeTask?.id === taskId) {
