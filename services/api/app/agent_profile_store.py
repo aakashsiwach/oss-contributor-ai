@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from sqlalchemy import (
     JSON,
     Boolean,
+    CheckConstraint,
     DateTime,
     Float,
     ForeignKey,
@@ -32,6 +33,10 @@ class UserAgentProfile(Base):
     __tablename__ = "user_agent_profiles"
     __table_args__ = (
         UniqueConstraint("user_id", "role", name="uq_user_agent_profile_role"),
+        CheckConstraint(
+            "autonomy_policy IN ('review_before_submit', 'autonomous_pr_submission')",
+            name="agent_autonomy_policy",
+        ),
         Index(None, "user_id"),
     )
 
