@@ -226,7 +226,7 @@ def test_scheduler_waits_for_next_slot_after_schedule_is_edited(db_session, monk
     assert enqueue_due_discovery_jobs(db_session, now=due_at + timedelta(minutes=5)) == []
 
 
-def test_autonomous_discovery_persists_candidates_without_creating_tasks_or_workflows(
+def test_autonomous_discovery_persists_candidates_and_queues_only_the_best_handoff(
     db_session, monkeypatch
 ):
     user = User(github_user_id=123458, github_login="discovery-only", access_status="approved")
@@ -273,7 +273,17 @@ def test_autonomous_discovery_persists_candidates_without_creating_tasks_or_work
                 recommendation="contribute",
                 reasons=["Repository and issue checks passed."],
                 labels=["good first issue"],
-            )
+            ),
+            SimpleNamespace(
+                github_id=655,
+                repository_full_name="example/parser",
+                title="Improve parser error message",
+                html_url="https://github.com/example/parser/issues/8",
+                score=76,
+                recommendation="contribute",
+                reasons=["Repository and issue checks passed."],
+                labels=["bug"],
+            ),
         ],
     )
 
@@ -301,8 +311,26 @@ def test_autonomous_discovery_persists_candidates_without_creating_tasks_or_work
     assert {item.opportunity_type for item in saved} == {"repository", "issue"}
     assert len(tasks) == 0
     assert len(workflows) == 0
+    handoff_jobs = list(
+        db_session.scalars(
+            select(BackgroundJob).where(
+                BackgroundJob.user_id == user.id,
+                BackgroundJob.job_type == "scheduled_discovery",
+            )
+        )
+    )
+    assert len(handoff_jobs) == 1
+    assert handoff_jobs[0].payload["selected_issue_urls"] == [
+        "https://github.com/example/parser/issues/7"
+    ]
+    assert handoff_jobs[0].payload["repository"] == "example/parser"
+    assert handoff_jobs[0].payload["label"] == "good first issue"
     assert result["saved_repository_count"] == 1
-    assert result["saved_issue_count"] == 1
+    assert result["saved_issue_count"] == 2
     assert result["candidate_results"][0]["score"] == 98
+    assert result["handoff_queued"] is True
+    assert result["handoff_issue_url"] == "https://github.com/example/parser/issues/7"
+    assert result["created_task_count"] == 0
+    assert result["created_workflow_count"] == 0
     assert result["created_pull_request_count"] == 0
     assert result["auto_merge"] is False
