@@ -390,6 +390,7 @@ async def test_agent_profile(
             timeout_seconds=settings.model.llm_timeout_seconds,
             max_output_tokens=profile.max_output_tokens,
             model_overrides={profile.provider: profile.model},
+            transport=getattr(request.app.state, "model_http_transport", None),
         )
         selected = next(
             (target for target in targets if target.provider == profile.provider),
