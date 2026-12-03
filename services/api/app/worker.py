@@ -26,7 +26,6 @@ from app.models import (
     ContributionWorkflow,
     RepoContext,
     TaskApproval,
-    WorkflowStageRun,
 )
 from app.search_filters import build_issue_query
 from app.task_lifecycle import TERMINAL_STATES
@@ -49,7 +48,7 @@ async def execute_claimed_job(
 ) -> BackgroundJob:
     """Execute one claimed job and record structured result or backoff failure."""
     try:
-        if job.job_type in {"scheduled_discovery", "pr_status_sync", "contribution_workflow"} and github_client is None:
+        if job.job_type in {"scheduled_discovery", "pr_status_sync"} and github_client is None:
             if job.user_id is None:
                 raise ValueError("GitHub background jobs must belong to a signed-in user.")
             worker_request = SimpleNamespace(
