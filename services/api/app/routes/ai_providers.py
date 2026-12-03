@@ -167,7 +167,11 @@ def _stored_api_key(request: Request, row: UserAIProvider, spec: ProviderSpec) -
 
 
 async def _catalog(
-    spec: ProviderSpec, *, api_key: str | None, base_url: str | None, transport: httpx.AsyncBaseTransport | None = None
+    spec: ProviderSpec,
+    *,
+    api_key: str | None,
+    base_url: str | None,
+    transport: httpx.AsyncBaseTransport | None = None,
 ) -> list[dict[str, Any]]:
     """Fetch a live catalog, translating provider failures into actionable HTTP errors."""
     try:
@@ -259,7 +263,12 @@ async def validate_provider(
     # production egress firewalling is still required to close DNS TOCTOU.
     base_url = _validate_base_url(provider, row.base_url) if spec.kind == "ollama" else None
     try:
-        catalog = await fetch_model_catalog(provider, api_key=api_key, base_url=base_url, transport=getattr(request.app.state, "model_http_transport", None))
+        catalog = await fetch_model_catalog(
+            provider,
+            api_key=api_key,
+            base_url=base_url,
+            transport=getattr(request.app.state, "model_http_transport", None),
+        )
     except (ProviderHTTPError, ProviderConnectionError) as exc:
         status_code, detail, validation_status = describe_provider_error(exc, spec.label)
         row.last_validation_status = validation_status
@@ -319,7 +328,12 @@ async def list_provider_models(
         raise HTTPException(404, "Enabled provider configuration was not found.")
     api_key = _stored_api_key(request, row, spec)
     base_url = _validate_base_url(provider, row.base_url) if spec.kind == "ollama" else None
-    items = await _catalog(spec, api_key=api_key, base_url=base_url, transport=getattr(request.app.state, "model_http_transport", None))
+    items = await _catalog(
+        spec,
+        api_key=api_key,
+        base_url=base_url,
+        transport=getattr(request.app.state, "model_http_transport", None),
+    )
     return ModelCatalogResponse(
         provider=provider,
         retrieved_at=datetime.now(UTC),
