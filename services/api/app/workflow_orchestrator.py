@@ -149,7 +149,13 @@ def begin_stage(
         if existing.status == "succeeded":
             return existing
         if existing.status == "running":
-            raise WorkflowConflictError("This stage attempt is already running.")
+            # The queue lease may have expired after a worker crash. The stage runner
+            # reconciles persisted task/PR outputs before repeating any external effect.
+            workflow.status = "running"
+            existing.started_at = datetime.now(UTC)
+            session.commit()
+            session.refresh(existing)
+            return existing
         if existing.status in {"failed", "cancelled"}:
             raise WorkflowConflictError("A failed stage attempt cannot be replayed; enqueue a new attempt.")
 
