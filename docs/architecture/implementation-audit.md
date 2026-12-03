@@ -61,7 +61,7 @@ The product's setup requirement is not a request to create additional mandatory 
 
 There is an agent-level DAG helper in `agent_orchestrator.py`, but repository search/source inspection does not show it being wired into the contribution task lifecycle. It is not a substitute for the product-level Contribution Orchestrator.
 
-The current task lifecycle is persisted on `ContributionTask` and its audit events. The worker handles scheduled discovery, PR status sync, and retention cleanup. It does not yet drive Discover → Understand → Qualify → Plan → Develop → Test → Submit PR → Track contribution as one durable workflow.
+The current task lifecycle is persisted on `ContributionTask` and its audit events. Its state machine supports cancellation and terminal failure, but has no durable `paused`/`resuming` state. The worker handles scheduled discovery, PR status sync, and retention cleanup. It does not yet drive Discover → Understand → Qualify → Plan → Develop → Test → Submit PR → Track contribution as one durable workflow.
 
 Required target:
 
