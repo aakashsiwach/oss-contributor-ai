@@ -317,6 +317,9 @@ def save_agent_profile(
         session.add(row)
     for field_name, value in payload.model_dump().items():
         setattr(row, field_name, value)
+    # Keep sub-second ordering on SQLite too: an old test run must never
+    # remain current after profile instructions/model/permissions are changed.
+    row.updated_at = datetime.now(UTC)
     session.commit()
     session.refresh(row)
     last_run = session.scalars(
