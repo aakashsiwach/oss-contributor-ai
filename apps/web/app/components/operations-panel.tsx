@@ -48,6 +48,7 @@ export default function OperationsPanel({
   const [defaultTokens, setDefaultTokens] = useState(40000);
   const [defaultSeconds, setDefaultSeconds] = useState(600);
   const [scheduleEnabled, setScheduleEnabled] = useState(false);
+  const [autonomousWorkflowEnabled, setAutonomousWorkflowEnabled] = useState(false);
   const [scheduleCron, setScheduleCron] = useState("0 9 * * *");
   const [retentionDays, setRetentionDays] = useState(90);
 
@@ -62,6 +63,7 @@ export default function OperationsPanel({
     setDefaultTokens(preferences.default_max_tokens);
     setDefaultSeconds(preferences.default_max_wall_seconds);
     setScheduleEnabled(preferences.schedule_enabled);
+    setAutonomousWorkflowEnabled(preferences.autonomous_workflow_enabled);
     setScheduleCron(preferences.schedule_cron);
     setRetentionDays(preferences.retention_days);
   }, [preferences]);
@@ -81,6 +83,7 @@ export default function OperationsPanel({
       default_max_tokens: defaultTokens,
       default_max_wall_seconds: defaultSeconds,
       schedule_enabled: scheduleEnabled,
+      autonomous_workflow_enabled: autonomousWorkflowEnabled,
       schedule_cron: scheduleCron.trim() || "0 9 * * *",
       retention_days: retentionDays,
     });
@@ -243,9 +246,20 @@ export default function OperationsPanel({
                 checked={scheduleEnabled}
                 onChange={(e) => setScheduleEnabled(e.target.checked)}
               />{" "}
-              Enable autonomous discovery + workflow handoff ({scheduleCron})
+              Enable scheduled public discovery ({scheduleCron})
               <span className="field-hint">
-                Each scheduled scan may start one qualified contribution workflow. PR submission follows your Coding-agent policy.
+                Search and save ranked public-repository opportunities on this UTC schedule.
+              </span>
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={autonomousWorkflowEnabled}
+                onChange={(e) => setAutonomousWorkflowEnabled(e.target.checked)}
+              />{" "}
+              Automatically start one workflow for the best qualified issue
+              <span className="field-hint">
+                Separate opt-in, disabled by default. PR submission still follows your Coding-agent policy.
               </span>
             </label>
             <button type="submit" className="save-button" disabled={savingPrefs}>
@@ -304,6 +318,12 @@ export default function OperationsPanel({
                         {String(job.result.saved_issue_count ?? 0)} issues ·{" "}
                         {String(job.result.qualified_count ?? 0)} contribution-ready
                       </p>
+                      {job.result.workflow_handoff_enabled === false ? (
+                        <p className="field-hint">Automatic workflow handoff is disabled in Preferences.</p>
+                      ) : null}
+                      {job.result.workflow_handoff_enabled === true && job.result.handoff_queued === false ? (
+                        <p className="field-hint">No candidate passed the automatic handoff qualification gate.</p>
+                      ) : null}
                       {job.result.handoff_queued === true &&
                       typeof job.result.handoff_issue_url === "string" &&
                       /^https:\/\/github\.com\/[^/]+\/[^/]+\/issues\/\d+$/.test(job.result.handoff_issue_url) ? (
