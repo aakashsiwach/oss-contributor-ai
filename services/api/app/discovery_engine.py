@@ -239,7 +239,7 @@ async def run_public_repository_discovery(
     pushed_after = checked_at.date() - timedelta(days=180)
     for language, topic in query_specs[:6]:
         query = build_repository_query(
-            "stars:>=10",
+            "stars:>=10 is:public",
             language=language,
             topic=topic,
             pushed_after=pushed_after,
@@ -272,7 +272,7 @@ async def run_public_repository_discovery(
             scan = await run_discovery_scan(
                 client,
                 DiscoveryScanRequest(
-                    query='label:"good first issue" OR label:"help wanted" OR label:"bug"',
+                    query='(label:"good first issue" OR label:"help wanted" OR label:"bug")',
                     language=repository.language,
                     repository=repository.full_name,
                     limit=issues_per_repository,
