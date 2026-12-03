@@ -23,6 +23,7 @@ from app.models import (
 from app.schemas import (
     IssueItem,
     IssueSearchResponse,
+    DiscoveryQueueRequest,
     QualificationResponse,
     QualificationSignal,
     RepositoryItem,
@@ -159,6 +160,18 @@ def test_schedule_cron_is_valid_and_rate_limited():
         UserPreferenceUpdate(schedule_cron="not a cron")
     with pytest.raises(ValueError):
         UserPreferenceUpdate(schedule_cron="*/30 * * * *")
+
+def test_discovery_handoff_request_is_scoped_to_repository_and_supported_label():
+    request = DiscoveryQueueRequest(
+        query="is:issue",
+        repository="example/parser",
+        label="bug",
+        selected_issue_urls=["https://github.com/example/parser/issues/7"],
+    )
+    assert request.repository == "example/parser"
+    assert request.label == "bug"
+    with pytest.raises(ValueError):
+        DiscoveryQueueRequest(query="is:issue", repository="example/parser", label="security")
 
 
 def test_scheduler_enqueues_one_due_job_per_user_and_cron_slot(db_session, monkeypatch):
