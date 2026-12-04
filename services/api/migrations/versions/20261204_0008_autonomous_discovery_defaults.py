@@ -1,4 +1,4 @@
-"""Enable recurring autonomous discovery and workflow handoff for new preferences.
+"""Enable recurring autonomous discovery and workflow handoff by default.
 
 Revision ID: 0008
 Revises: 0007
@@ -7,6 +7,7 @@ Create Date: 2026-12-04
 
 from collections.abc import Sequence
 
+import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0008"
@@ -16,15 +17,22 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    op.alter_column(
+    # Existing preference rows receive the enabled value as part of this
+    # non-null column addition; newly created rows inherit the same default.
+    op.add_column(
         "user_preferences",
-        "schedule_enabled",
-        server_default=op.inline_literal(True),
+        sa.Column(
+            "autonomous_workflow_enabled",
+            sa.Boolean(),
+            server_default=sa.true(),
+            nullable=False,
+        ),
     )
     op.alter_column(
         "user_preferences",
-        "autonomous_workflow_enabled",
-        server_default=op.inline_literal(True),
+        "schedule_enabled",
+        existing_type=sa.Boolean(),
+        server_default=sa.true(),
     )
 
 
@@ -32,10 +40,7 @@ def downgrade() -> None:
     op.alter_column(
         "user_preferences",
         "schedule_enabled",
-        server_default=op.inline_literal(False),
+        existing_type=sa.Boolean(),
+        server_default=sa.false(),
     )
-    op.alter_column(
-        "user_preferences",
-        "autonomous_workflow_enabled",
-        server_default=op.inline_literal(False),
-    )
+    op.drop_column("user_preferences", "autonomous_workflow_enabled")
