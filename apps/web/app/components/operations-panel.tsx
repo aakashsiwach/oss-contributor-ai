@@ -16,6 +16,7 @@ export type OperationsPanelProps = {
   readiness?: ReadinessSummary | null;
   preferences: UserPreferences | null;
   jobs: BackgroundJob[];
+  lastBackendSyncAt?: string | null;
   loading: boolean;
   savingPrefs: boolean;
   runningJob: boolean;
@@ -32,6 +33,7 @@ export default function OperationsPanel({
   readiness,
   preferences,
   jobs,
+  lastBackendSyncAt,
   loading,
   savingPrefs,
   runningJob,
@@ -95,6 +97,10 @@ export default function OperationsPanel({
         <div>
           <p className="eyebrow">STAGES 8 & 9 · PREFERENCES, QUEUE & METRICS</p>
           <h3 id="operations-heading">Preferences, scheduled jobs & contribution metrics</h3>
+        </div>
+        <div className="backend-sync-indicator" role="status" aria-live="polite">
+          <span className="backend-sync-dot" aria-hidden="true" />
+          <span>{lastBackendSyncAt ? `Backend synced ${new Date(lastBackendSyncAt).toLocaleTimeString()}` : "Connecting to backend…"}</span>
         </div>
         <button
           type="button"
