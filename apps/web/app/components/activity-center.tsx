@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo, useState } from "react";
 import type { ContributionTask, BackgroundJob, TaskDetail, WorkflowDetail } from "../lib/tasks";
 
 type Props = {
@@ -30,7 +31,9 @@ const taskStage: Record<string, number> = {
 };
 
 function statusForTask(state: string) {
-  if (["failed", "rejected", "cancelled", "expired"].includes(state)) return "failed";
+  if (["failed"].includes(state)) return "failed";
+  if (["cancelled", "expired"].includes(state)) return "cancelled";
+  if (["rejected"].includes(state)) return "blocked";
   if (["completed", "approved"].includes(state)) return "done";
   if (["awaiting_review", "revision_requested"].includes(state)) return "review";
   if (["created", "awaiting_execution"].includes(state)) return "queued";
@@ -56,6 +59,32 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, onSe
   const active = tasks.filter((task) => !["completed", "rejected", "cancelled", "expired"].includes(task.state));
   const reviewTasks = tasks.filter((task) => task.state === "awaiting_review" || task.state === "revision_requested");
   const runningJobs = jobs.filter((job) => ["queued", "running"].includes(job.status));
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [repositoryFilter, setRepositoryFilter] = useState("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const repositories = useMemo(
+    () => Array.from(new Set(tasks.map((task) => task.repository_full_name))).sort(),
+    [tasks],
+  );
+  const visibleTasks = useMemo(() => tasks.filter((task) => {
+    const status = statusForTask(task.state);
+    const matchesStatus = statusFilter === "all" || status === statusFilter;
+    const matchesRepository = repositoryFilter === "all" || task.repository_full_name === repositoryFilter;
+    const query = searchQuery.trim().toLowerCase();
+    const matchesSearch = !query || task.repository_full_name.toLowerCase().includes(query) ||
+      task.title.toLowerCase().includes(query) || String(task.issue_number ?? "").includes(query);
+    return matchesStatus && matchesRepository && matchesSearch;
+  }), [tasks, statusFilter, repositoryFilter, searchQuery]);
+  const repoSummaries = useMemo(() => repositories.map((repository) => {
+    const repoTasks = tasks.filter((task) => task.repository_full_name === repository);
+    return {
+      name: repository,
+      total: repoTasks.length,
+      active: repoTasks.filter((task) => ["running", "queued"].includes(statusForTask(task.state))).length,
+      failed: repoTasks.filter((task) => statusForTask(task.state) === "failed").length,
+      review: repoTasks.filter((task) => statusForTask(task.state) === "review").length,
+    };
+  }), [repositories, tasks]);
   const selectedStages = workflowStages(workflow, activeTask);
   const failedStage = selectedStages.find((stage) => stage.status === "failed");
   const attention = workflow?.status === "failed" || workflow?.status === "paused" || Boolean(workflow?.last_error) || Boolean(activeTask?.error_detail) || Boolean(failedStage);
@@ -83,12 +112,40 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, onSe
         <div><strong>{tasks.filter((task) => task.state === "completed").length}</strong><span>Completed</span></div>
       </div>
 
+      <div className="neural-fleet-summary" aria-label="Repository fleet summary">
+        {repoSummaries.length ? repoSummaries.map((repo) => (
+          <button type="button" key={repo.name} className={repositoryFilter === repo.name ? "neural-fleet-chip selected" : "neural-fleet-chip"} onClick={() => setRepositoryFilter(repositoryFilter === repo.name ? "all" : repo.name)}>
+            <strong>{repo.name}</strong><span>{repo.total} runs</span>
+            {repo.active > 0 ? <em>{repo.active} active</em> : null}
+            {repo.failed > 0 ? <em className="failed">{repo.failed} failed</em> : null}
+            {repo.review > 0 ? <em className="review">{repo.review} review</em> : null}
+          </button>
+        )) : <p className="neural-fleet-empty">Repository activity will appear here when tasks are created.</p>}
+      </div>
+
       <div className="neural-layout">
         <aside className="neural-repo-rail">
-          <div className="activity-column-title"><h3>Repository runs</h3><span>{tasks.length} total</span></div>
-          {tasks.length === 0 ? <div className="activity-empty">No contribution pipeline has started yet. Start a task from a discovered issue to see its live execution graph.</div> :
+          <div className="activity-column-title"><h3>Pipeline board</h3><span>{visibleTasks.length} of {tasks.length} runs</span></div>
+          <div className="neural-board-filters">
+            <input aria-label="Search repository runs" type="search" placeholder="Search repo, issue or task…" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} />
+            <select aria-label="Filter by repository" value={repositoryFilter} onChange={(event) => setRepositoryFilter(event.target.value)}>
+              <option value="all">All repositories</option>
+              {repositories.map((repository) => <option key={repository} value={repository}>{repository}</option>)}
+            </select>
+            <select aria-label="Filter by pipeline status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+              <option value="all">All statuses</option>
+              <option value="running">Running</option>
+              <option value="queued">Queued</option>
+              <option value="failed">Failed</option>
+              <option value="review">Needs review</option>
+              <option value="done">Completed</option>
+              <option value="blocked">Rejected</option>
+              <option value="cancelled">Cancelled / expired</option>
+            </select>
+          </div>
+          {tasks.length === 0 ? <div className="activity-empty">No contribution pipeline has started yet. Start a task from a discovered issue to see its live execution graph.</div> : visibleTasks.length === 0 ? <div className="activity-empty">No runs match these filters. Clear the search or choose a different status or repository.</div> :
             <ul className="activity-list">
-              {tasks.map((task) => (
+              {visibleTasks.map((task) => (
                 <li key={task.id}>
                   <button type="button" className={`activity-task neural-repo-task ${activeTask?.id === task.id ? "selected" : ""}`} onClick={() => onSelectTask(task.id)}>
                     <span className={`activity-state-dot ${statusForTask(task.state)}`} />
@@ -96,6 +153,7 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, onSe
                       <strong>{task.repository_full_name}</strong>
                       <small>{task.title}</small>
                       <small className="neural-task-state">{task.state.replaceAll("_", " ")}</small>
+                      {task.issue_number ? <small className="neural-issue-number">Issue #{task.issue_number}</small> : null}
                     </span>
                     <span className="activity-open">→</span>
                   </button>
