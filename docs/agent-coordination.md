@@ -562,3 +562,12 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **Files:** `apps/web/app/components/workspace-shell.tsx`.
 - **Commit:** `d815be6943526b57503f7629c8071c4294fbe2a6` on PR #47 branch.
 - **Verification:** rerun CI pending. Prior CI: web/API passed; E2E failed at the post-setup navigation assertion. No passing full-flow claim.
+
+
+### [2026-12-04] ChatGPT → Project — submission lease recovery tests (IN PROGRESS)
+- **Goal:** Add deterministic regression coverage for the per-task submission lease before attempting the live GitHub failure-injection exercise.
+- **Files:** `services/api/tests/test_stages_6_8_and_ops.py`.
+- **Coverage added:** a live lease rejects a second claim; an expired lease reclaims the same durable attempt and retains its original branch; a failed attempt clears its lease and can be safely reclaimed with an incremented attempt count.
+- **Architecture/API impact:** Test-only. No runtime behavior, API contract, migration, production setting, or GitHub write path changed. The tests use the existing SQLite test database and do not call live GitHub write endpoints.
+- **Verification:** Not yet run locally or in CI. CI evidence will be recorded after the PR checks complete. This does not prove PostgreSQL row-lock concurrency or recovery after a remote GitHub side effect.
+- **Next:** Review CI results, then add controlled failure-injection coverage around remote fork/branch/commit/PR boundaries and run PostgreSQL concurrency tests. Live owner credentials remain required for external verification.
