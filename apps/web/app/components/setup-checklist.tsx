@@ -129,7 +129,7 @@ export default function SetupChecklist({
   const complete = githubConnected && githubWriteAuthorized && aiSetupComplete;
 
   return (
-    <section className="search-panel setup-checklist" aria-labelledby="setup-checklist-title">
+    <section className={`search-panel setup-checklist${complete ? " is-complete" : ""}`} aria-labelledby="setup-checklist-title">
       <div className="section-heading">
         <div>
           <p className="eyebrow">GET STARTED · TWO REQUIRED STEPS</p>
