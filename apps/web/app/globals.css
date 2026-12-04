@@ -799,3 +799,29 @@ footer { padding: 42px 0; font-size: 13px; }
 .activity-state-dot.blocked{background:#c58aff}
 .activity-state-dot.cancelled{background:#78879a}
 @media(min-width:560px){.neural-board-filters{grid-template-columns:1.2fr 1fr 1fr}}
+
+
+/* Execution trace and timestamp-backed progress telemetry */
+.neural-progress-panel{margin:14px 0;padding:13px 14px;border:1px solid #2b405c;border-radius:11px;background:#0d192b}
+.neural-progress-copy{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.neural-progress-copy strong{font-size:11px;color:#e1ebf8}
+.neural-progress-copy span{font-size:10px;color:#9fc8dc}
+.neural-progress-track{height:7px;overflow:hidden;margin:10px 0 7px;border-radius:999px;background:#293a52}
+.neural-progress-track span{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#3cba91,#65d7ef);transition:width .25s ease}
+.neural-progress-panel p{margin:0;color:#91a3bb;font-size:10px;line-height:1.5}
+.neural-event-panel{margin-top:14px;padding:14px;border:1px solid #293a54;border-radius:12px;background:rgba(7,14,26,.5)}
+.neural-event-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px}
+.neural-event-heading h4{margin:4px 0 0;color:#eaf2ff;font-size:14px}
+.neural-event-heading>span{color:#9eacc3;font-size:10px}
+.neural-event-list{position:relative;display:grid;gap:0;margin:0;padding:0;list-style:none}
+.neural-event-list:before{position:absolute;top:12px;bottom:14px;left:5px;width:1px;background:#354a66;content:""}
+.neural-event-list li{position:relative;display:grid;grid-template-columns:12px minmax(0,1fr) auto;align-items:start;gap:10px;padding:11px 0}
+.neural-event-marker{position:relative;z-index:1;width:11px;height:11px;margin-top:3px;border:2px solid #78b9dc;border-radius:50%;background:#13283d}
+.neural-event-marker.stage{border-color:#67d9ae;background:#143c31}
+.neural-event-copy{display:grid;gap:3px;min-width:0}
+.neural-event-copy small{color:#8fa5c0;font-size:9px;text-transform:uppercase;letter-spacing:.06em}
+.neural-event-copy strong{color:#dce8f7;font-size:11px;line-height:1.4;overflow-wrap:anywhere}
+.neural-event-copy p{margin:0;color:#a3b3c9;font-size:10px;line-height:1.45;overflow-wrap:anywhere}
+.neural-event-list time{color:#8094af;font-size:9px;white-space:nowrap}
+@media(max-width:640px){.neural-event-list li{grid-template-columns:12px minmax(0,1fr)}.neural-event-list time{grid-column:2;margin-top:-5px}.neural-progress-copy{align-items:flex-start;flex-direction:column;gap:4px}}
+@media(prefers-reduced-motion:reduce){.neural-progress-track span{transition:none}}
