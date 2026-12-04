@@ -15,7 +15,8 @@ from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from app import auth as auth_core, preferences_store
+from app import auth as auth_core
+from app import preferences_store
 from app.config import AuthSettings, SandboxSettings
 from app.github_pr_service import (
     SubmissionInProgressError,
