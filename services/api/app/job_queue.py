@@ -4,7 +4,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.auth import owned_by
@@ -150,6 +150,28 @@ def claim_next_job(
     session.commit()
     session.refresh(job)
     return job
+
+
+def renew_job_lease(
+    session: Session,
+    *,
+    job_id: uuid.UUID,
+    worker_id: str,
+    lease_seconds: int = 3_900,
+) -> bool:
+    """Extend a live worker lease only while this worker still owns the running job."""
+    result = session.execute(
+        update(BackgroundJob)
+        .where(
+            BackgroundJob.id == job_id,
+            BackgroundJob.status == "running",
+            BackgroundJob.worker_id == worker_id,
+            BackgroundJob.cancel_requested.is_(False),
+        )
+        .values(leased_until=datetime.now(UTC) + timedelta(seconds=lease_seconds))
+    )
+    session.commit()
+    return bool(result.rowcount)
 
 
 def mark_job_succeeded(
