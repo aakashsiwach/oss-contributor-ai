@@ -699,3 +699,16 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **Verification:** Added API regression assertions for default profile provisioning. CI has not yet been run for this branch; no pass is claimed.
 - **Branch:** feat/two-step-agent-autoconfiguration.
 - **Next:** Run API and web checks, then review CI. Verify that runtime repository-context construction actually imports trusted repository instruction files (AGENTS.md / CONTRIBUTING.md) before claiming that requirement complete.
+
+
+### [2026-12-05] ChatGPT → Project — GitHub rate-limit recovery and pipeline status accuracy (IN REVIEW)
+
+- **User evidence:** Production dashboard screenshots showed GitHub API rate-limit errors with an upstream retry window, queued background jobs, workflow stage cards and activity trace disagreeing, and discovery jobs inflating the active-pipeline count.
+- **Backend queue:** Added an explicit `run_after` argument to the PostgreSQL job enqueue helper and `mark_job_rate_limited`. A 429/primary/secondary GitHub rate-limit response now clears the worker lease, requeues at the upstream `Retry-After` / reset time (60-second safe default, 1-hour cap), and does not consume the job's application retry attempts.
+- **Worker:** Handles `GitHubRateLimitError` separately from permanent/transient application errors and defers the claimed background job rather than immediately burning its retry budget.
+- **Workflow stages:** Propagates GitHub `retry_after` through the stage failure handler and schedules the same current stage at the correct future time. Rate-limit deferrals do not consume the workflow retry budget; ordinary retryable failures still do. Completed earlier stages remain untouched.
+- **Dashboard:** Deferred discovery is labelled as rate-limited with its scheduled retry timestamp; active-pipeline totals now count contribution tasks rather than discovery queue jobs; rate-limited stage errors render as warnings and a queued retry is shown as queued rather than terminally failed.
+- **Tests added:** Stage retry honors a 57-second delay and preserves workflow retry budget; very long delays are capped; background queue deferral preserves attempts, clears lease ownership, and persists retry time. SQLite timestamp assertions normalize timezone-naive values.
+- **Files:** `services/api/app/job_queue.py`, `services/api/app/worker.py`, `services/api/app/workflow_orchestrator.py`, `services/api/app/contribution_workflow_runner.py`, `services/api/tests/test_workflow_orchestrator.py`, `apps/web/app/components/activity-center.tsx`.
+- **Validation:** Code and regression tests are committed to the review branch. GitHub Actions CI has not yet completed; no test pass or live production recovery is claimed. The dashboard stage count/activity-trace discrepancy must be rechecked against a fresh post-fix run after deployment.
+- **Branch:** `fix/rate-limit-recovery-dashboard-progress`. No deployment, no contribution PR submission, and no merge. Contribution PRs are never auto-merged.
