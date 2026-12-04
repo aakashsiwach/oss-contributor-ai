@@ -92,6 +92,7 @@ function workflowStages(workflow: WorkflowDetail | null, task: ContributionTask 
   return stages.map((stage, index) => {
     const run = workflow?.stage_runs.slice().reverse().find((item) => stage.aliases.includes(item.stage_name as never));
     let status = run?.status ?? "queued";
+    if (run?.status === "failed" && workflow?.status === "queued" && workflow.current_stage === stage.name) status = "queued";
     if (!run && workflow?.status === "running" && stage.aliases.includes(workflow.current_stage as never)) status = "running";
     if (!workflow && task) {
       if (index < currentIndex) status = "succeeded";
@@ -129,9 +130,11 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, sync
     : null;
   const runningJobs = jobs.filter((job) => ["queued", "running"].includes(job.status));
   const latestDiscoveryJob = jobs.find((job) => job.job_type === "autonomous_discovery");
-  const activeDiscoveryJobs = jobs.filter((job) =>
+  const deferredDiscoveryJob = jobs.find((job) =>
     ["autonomous_discovery", "scheduled_discovery"].includes(job.job_type) &&
-    ["queued", "running"].includes(job.status),
+    job.status === "queued" &&
+    Boolean(job.error_detail?.toLowerCase().includes("rate limit")) &&
+    new Date(job.run_after).getTime() > Date.now(),
   );
   const [statusFilter, setStatusFilter] = useState("all");
   const [repositoryFilter, setRepositoryFilter] = useState("all");
@@ -208,7 +211,8 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, sync
     for (const run of workflow?.stage_runs ?? []) {
       if (run.status === "failed" || run.error_detail) {
         const detail = run.error_detail ?? ("Stage " + run.stage_name + " reported status " + run.status);
-        items.push({ id: "stage-" + run.id, source: "Stage · " + run.stage_name, category: classifyFailure(detail), title: run.stage_name + " failed", detail, timestamp: run.ended_at ?? run.updated_at, severity: "critical" });
+        const rateLimited = /rate.?limit|too many requests|429/i.test(detail);
+        items.push({ id: "stage-" + run.id, source: "Stage · " + run.stage_name, category: classifyFailure(detail), title: rateLimited ? run.stage_name + " deferred by GitHub rate limit" : run.stage_name + " failed", detail, timestamp: run.ended_at ?? run.updated_at, severity: rateLimited ? "warning" : "critical" });
       }
     }
     for (const job of jobs) {
@@ -249,7 +253,7 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, sync
       </div>
 
       <div className="activity-metrics" aria-label="Pipeline overview">
-        <div className="metric-active"><strong>{active.length + activeDiscoveryJobs.length}</strong><span>Active pipelines</span></div>
+        <div className="metric-active"><strong>{active.length}</strong><span>Active pipelines</span></div>
         <div className="metric-complete"><strong>{completedTasks.length}</strong><span>Completed</span></div>
         <div className="metric-running"><strong>{runningTasks.length}</strong><span>In progress</span></div>
         <div className="metric-failed"><strong>{failedTasks.length}</strong><span>Failed</span></div>
@@ -259,7 +263,9 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, sync
       {latestDiscoveryJob ? (
         <div className="autonomous-queue-status" role="status" aria-live="polite">
           <strong>
-            {latestDiscoveryJob.status === "queued"
+            {latestDiscoveryJob.status === "queued" && deferredDiscoveryJob?.id === latestDiscoveryJob.id
+              ? "GitHub rate limit · retry scheduled"
+              : latestDiscoveryJob.status === "queued"
               ? "Autonomous discovery queued"
               : latestDiscoveryJob.status === "running"
                 ? "Autonomous discovery running"
@@ -267,7 +273,11 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, sync
                   ? "Latest autonomous discovery completed"
                   : `Autonomous discovery ${latestDiscoveryJob.status}`}
           </strong>
-          {latestDiscoveryJob.status === "succeeded" && latestDiscoveryJob.result ? (
+          {deferredDiscoveryJob?.id === latestDiscoveryJob.id ? (
+            <span>
+              {latestDiscoveryJob.error_detail} Retry scheduled for {formatTimestamp(latestDiscoveryJob.run_after)}. The worker will resume automatically.
+            </span>
+          ) : latestDiscoveryJob.status === "succeeded" && latestDiscoveryJob.result ? (
             <span>
               {String(latestDiscoveryJob.result.qualified_count ?? 0)} qualified issues ·{" "}
               {String(latestDiscoveryJob.result.saved_repository_count ?? 0)} repositories saved ·{" "}

@@ -77,6 +77,9 @@ async function main() {
     GITHUB_CLIENT_SECRET: "e2e-github-client-secret",
     GITHUB_OAUTH_REDIRECT_URI: `${apiBase}/api/v1/auth/github/callback`,
     FRONTEND_URL: webBase,
+    // E2E runs over local HTTP; use Lax cookies here. Production cross-site
+    // sessions use SameSite=None; Secure=true behind HTTPS.
+    SESSION_COOKIE_SAMESITE: "lax",
     SESSION_COOKIE_SECURE: "false",
     REQUIRE_USER_APPROVAL: "false",
     TOKEN_ENCRYPTION_KEY: crypto.randomBytes(32).toString("base64url"),

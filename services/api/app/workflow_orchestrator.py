@@ -5,7 +5,7 @@ existing policy-aware services; this module never performs GitHub writes itself.
 """
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
@@ -79,7 +79,12 @@ def _next_attempt(session: Session, workflow_id: uuid.UUID, stage: str) -> int:
     return (latest.attempt + 1) if latest else 1
 
 
-def enqueue_current_stage(session: Session, workflow: ContributionWorkflow) -> None:
+def enqueue_current_stage(
+    session: Session,
+    workflow: ContributionWorkflow,
+    *,
+    run_after: datetime | None = None,
+) -> None:
     attempt = _next_attempt(session, workflow.id, workflow.current_stage)
     enqueue_job(
         session,
@@ -92,6 +97,7 @@ def enqueue_current_stage(session: Session, workflow: ContributionWorkflow) -> N
         },
         idempotency_key=_stage_job_key(workflow.id, workflow.current_stage, attempt),
         max_attempts=workflow.max_retries + 1,
+        run_after=run_after,
     )
 
 
@@ -397,6 +403,8 @@ def fail_stage(
     run: WorkflowStageRun,
     error_detail: str,
     retryable: bool,
+    retry_delay_seconds: int | None = None,
+    consume_retry: bool = True,
 ) -> None:
     run.error_detail = error_detail[:2000]
     run.ended_at = datetime.now(UTC)
@@ -408,10 +416,16 @@ def fail_stage(
         return
     run.status = "failed"
     workflow.last_error = error_detail[:2000]
-    if retryable and workflow.retry_count < workflow.max_retries:
-        workflow.retry_count += 1
+    if retryable and (not consume_retry or workflow.retry_count < workflow.max_retries):
+        if consume_retry:
+            workflow.retry_count += 1
         workflow.status = "queued"
-        enqueue_current_stage(session, workflow)
+        delay = min(max(retry_delay_seconds or 15, 1), 3600)
+        enqueue_current_stage(
+            session,
+            workflow,
+            run_after=datetime.now(UTC) + timedelta(seconds=delay),
+        )
     else:
         workflow.status = "failed"
         workflow.ended_at = datetime.now(UTC)

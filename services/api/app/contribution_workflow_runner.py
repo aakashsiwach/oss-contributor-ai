@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app import context_store, github_pr_service, review_service, task_store
 from app.auth import OpportunityOwner
 from app.crypto import TokenCipher
-from app.github_client import GitHubAPIError, GitHubClient
+from app.github_client import GitHubAPIError, GitHubClient, GitHubRateLimitError
 from app.models import (
     ContributionTask,
     ContributionWorkflow,
@@ -404,10 +404,13 @@ def record_workflow_stage_failure(
     retryable = (
         isinstance(error, GitHubAPIError) and (error.status_code == 429 or error.status_code >= 500)
     ) or (status_code is not None and (status_code == 429 or status_code >= 500))
+    retry_delay = error.retry_after if isinstance(error, GitHubRateLimitError) else None
     fail_stage(
         session,
         workflow=workflow,
         run=run,
         error_detail=str(error),
         retryable=retryable,
+        retry_delay_seconds=retry_delay,
+        consume_retry=not isinstance(error, GitHubRateLimitError),
     )
