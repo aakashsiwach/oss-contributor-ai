@@ -68,6 +68,68 @@ export type TaskWorkspaceProps = {
   onRefreshTasks: () => void;
 };
 
+const WORKFLOW_STAGES = [
+  "Discover", "Understand", "Qualify", "Plan",
+  "Develop", "Test", "Submit PR", "Track contribution",
+] as const;
+
+function WorkflowFlow({ workflow }: { workflow: WorkflowDetail }) {
+  const stages = WORKFLOW_STAGES.map((name) => {
+    const latest = [...workflow.stage_runs].reverse().find((run) => run.stage_name === name);
+    const isCurrent = workflow.current_stage === name && workflow.status === "running";
+    const status = latest?.status ?? (isCurrent ? "running" : "queued");
+    return { name, status, error: latest?.error_detail ?? null };
+  });
+  const completed = stages.filter((stage) => stage.status === "succeeded" || stage.status === "skipped").length;
+  const active = stages.find((stage) => stage.status === "running");
+  const headline = workflow.status === "running"
+    ? (active ? `Running · ${active.name}` : `Running · ${workflow.current_stage}`)
+    : workflow.status === "queued" ? "Queued · waiting for a worker"
+      : workflow.status === "paused" ? "Paused"
+        : workflow.status === "completed" ? "Completed"
+          : workflow.status === "failed" ? "Failed"
+            : "Cancelled";
+
+  return (
+    <div className="workflow-flow" role="region" aria-label="Live contribution workflow">
+      <div className="workflow-flow-heading">
+        <div>
+          <span className="workflow-flow-kicker">LIVE EXECUTION GRAPH</span>
+          <h4>{headline}</h4>
+          <p>{completed} of {stages.length} stages completed · refreshed from workflow stage records</p>
+        </div>
+        <span className={`workflow-live-state ${workflow.status}`}>
+          <i aria-hidden="true" />{workflow.status}
+        </span>
+      </div>
+      <div className="workflow-flow-scroll" tabIndex={0} aria-label="Workflow stages, scroll horizontally on small screens">
+        <div className="workflow-flow-track">
+          {stages.map((stage, index) => (
+            <div className="workflow-flow-step-wrap" key={stage.name}>
+              <div className={`workflow-flow-step ${stage.status}`} aria-current={stage.status === "running" ? "step" : undefined}>
+                <span className="workflow-flow-node">
+                  {stage.status === "succeeded" || stage.status === "skipped" ? "✓"
+                    : stage.status === "failed" ? "!" : index + 1}
+                </span>
+                <strong>{stage.name}</strong>
+                <small>{stage.status.replace("_", " ")}</small>
+                {stage.error ? <span className="workflow-flow-error" title={stage.error}>Stage error</span> : null}
+              </div>
+              {index < stages.length - 1 ? (
+                <div className={`workflow-flow-link ${stage.status === "succeeded" || stage.status === "skipped" ? "done" : ""}`}>
+                  <span />
+                </div>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      </div>
+      {workflow.last_error ? <p className="workflow-flow-last-error" role="alert">{workflow.last_error}</p> : null}
+      <p className="workflow-flow-footnote">Stage status is based on recorded execution data. Queued stages are not shown as running.</p>
+    </div>
+  );
+}
+
 export default function TaskWorkspace({
   activeContext,
   tasks,
@@ -454,19 +516,7 @@ export default function TaskWorkspace({
                 {" "}· Correlation ID <code>{workflow.correlation_id.slice(0, 12)}</code>
                 {" "}· Retries {workflow.retry_count}/{workflow.max_retries}
               </p>
-              <ol className="workflow-stage-list">
-                {["Discover", "Understand", "Qualify", "Plan", "Develop", "Test", "Submit PR", "Track contribution"].map((stage) => {
-                  const latest = [...workflow.stage_runs].reverse().find((run) => run.stage_name === stage);
-                  const stageState = latest?.status ?? (workflow.current_stage === stage ? workflow.status : "pending");
-                  return (
-                    <li key={stage}>
-                      <strong>{stage}</strong> — {stageState}
-                      {latest?.error_detail ? <p className="hint">{latest.error_detail}</p> : null}
-                    </li>
-                  );
-                })}
-              </ol>
-              {workflow.last_error ? <p className="state-banner warning" role="status">{workflow.last_error}</p> : null}
+              <WorkflowFlow workflow={workflow} />
               {workflow.status === "completed" ? (
                 <p className="hint">All eight stages completed. The pull request remains under maintainer control and was not merged by the platform.</p>
               ) : null}
