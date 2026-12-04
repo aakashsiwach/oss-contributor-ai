@@ -148,7 +148,7 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
   await page.locator("#task-title-input").fill("Handle empty string edge case");
   await page.locator("#task-paths-input").fill("src/index.ts");
   await page.getByRole("button", { name: "Create bounded task" }).click();
-  await expect(page.getByText("Handle empty string edge case").first()).toBeVisible();
+  await expect(page.locator(".task-detail-card").getByText("Handle empty string edge case").first()).toBeVisible();
 
   const taskListResponse = await page.request.get(apiBase + "/api/v1/tasks?per_page=100");
   assert.equal(taskListResponse.status(), 200);
