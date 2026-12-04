@@ -208,9 +208,9 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
       <details ref={agentSettingsRef} className="search-panel agent-advanced-settings">
         <summary>Configure Coding agent · required for contribution workflows</summary>
         <p className="hint">
-          The Coding agent is provisioned automatically after provider validation. Open these
-          settings only if you want to customize role instructions, permissions, budgets, or
-          submission policy.
+          A connected provider does not by itself complete agent setup. Configure the Coding
+          profile below, enable it, select the validated provider and model, grant repository.read
+          and sandbox.write, save the profile, and run the test before starting contributions.
         </p>
         <AgentProfilesPanel apiBaseUrl={apiBaseUrl} />
       </details>
