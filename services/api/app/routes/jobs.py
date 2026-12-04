@@ -70,8 +70,6 @@ async def run_worker_tick(
             "type": ran.job_type,
             "status": ran.status,
             "attempts": ran.attempts,
-            "error_detail": ran.error_detail,
-            "result": ran.result,
         },
     }
 
