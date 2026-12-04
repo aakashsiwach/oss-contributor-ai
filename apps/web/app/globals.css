@@ -1010,3 +1010,32 @@ footer { padding: 42px 0; font-size: 13px; }
   .activity-metrics > div { min-height: 68px; padding: 10px 12px; }
   .activity-center-head { align-items: flex-start; }
 }
+
+
+/* Final dashboard details: measured duration KPI and selected-run context */
+.activity-metrics > div.metric-duration::before { background: #a8b7ff; }
+.activity-metrics > div.metric-duration strong { font-size: 22px; }
+.neural-run-meta {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
+  align-items: center;
+  gap: 9px;
+  margin: -6px 0 16px;
+  padding: 11px 12px;
+  border: 1px solid #2b405c;
+  border-radius: 10px;
+  background: #0d192b;
+}
+.neural-run-meta span { display: grid; gap: 4px; min-width: 0; }
+.neural-run-meta small { color: #8297b3; font-size: 9px; letter-spacing: .06em; text-transform: uppercase; }
+.neural-run-meta strong { overflow: hidden; color: #dce8f7; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.neural-run-meta a { color: #8de0ff; font-size: 10px; text-decoration: none; white-space: nowrap; }
+.neural-run-meta a:hover { text-decoration: underline; }
+@media(max-width: 980px) {
+  .neural-run-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .neural-run-meta a { align-self: center; }
+}
+@media(max-width: 640px) {
+  .neural-run-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .activity-metrics > div.metric-duration strong { font-size: 20px; }
+}
