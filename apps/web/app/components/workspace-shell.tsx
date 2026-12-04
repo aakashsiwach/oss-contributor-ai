@@ -130,9 +130,6 @@ export default function WorkspaceShell() {
         window.localStorage.setItem(ACTIVE_GROUP_STORAGE_KEY, group ?? "Discover");
       }
     }
-    if (storedGroup && workspaceGroups.some((group) => group.id === storedGroup)) {
-      setActiveGroup(storedGroup);
-    }
 
     const url = new URL(window.location.href);
     const code = url.searchParams.get("auth_error");
