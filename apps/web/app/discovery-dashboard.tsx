@@ -495,6 +495,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
         ]).then((results) => [results[0], results[1]] as const);
         if (cancelled) return;
 
+        let queueProcessingError: string | null = null;
         if (queueTick.status === "fulfilled" && queueTick.value) {
           setJobs((previous) => [
             queueTick.value!,
@@ -504,11 +505,9 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
           void loadOperations(true);
         } else if (queueTick.status === "rejected" &&
           !(queueTick.reason instanceof Error && queueTick.reason.name === "AbortError")) {
-          setTaskSyncError(
-            queueTick.reason instanceof Error
-              ? `Automatic queue processing is unavailable: ${queueTick.reason.message}`
-              : "Automatic queue processing is unavailable.",
-          );
+          queueProcessingError = queueTick.reason instanceof Error
+            ? `Automatic queue processing is unavailable: ${queueTick.reason.message}`
+            : "Automatic queue processing is unavailable.";
         }
 
         if (taskList.status === "fulfilled") {
@@ -538,6 +537,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
             ? `Unable to refresh contribution task statuses: ${taskList.reason.message}`
             : "Unable to refresh contribution task statuses.");
         }
+        if (queueProcessingError) setTaskSyncError(queueProcessingError);
       } finally {
         inFlight = false;
       }
