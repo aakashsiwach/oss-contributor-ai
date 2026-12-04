@@ -1124,3 +1124,43 @@ footer { padding: 42px 0; font-size: 13px; }
   font-size: 10px;
   font-variant-numeric: tabular-nums;
 }
+
+/* Compact the completed-onboarding handoff into the contribution workspace. */
+.dashboard-page > .setup-checklist.is-complete {
+  margin-bottom: 8px;
+}
+.dashboard-page > .workspace-navigation {
+  min-height: 0;
+  margin: 0 0 12px;
+  padding-block: 5px 6px;
+  border-top: 1px solid #26324c;
+  border-bottom: 1px solid #26324c;
+}
+.dashboard-page > .workspace-navigation .workspace-nav {
+  min-height: 30px;
+  padding: 0;
+  margin: 0;
+  gap: 6px;
+}
+.dashboard-page > .workspace-navigation .workspace-nav-group {
+  display: inline-flex;
+  min-height: 28px;
+  align-items: center;
+  padding: 5px 10px;
+  line-height: 1.2;
+}
+.dashboard-page > .workspace-navigation .workspace-subnav {
+  min-height: 26px;
+  padding-top: 4px;
+  gap: 6px;
+}
+.dashboard-page > .workspace-navigation .workspace-subtab {
+  display: inline-flex;
+  min-height: 25px;
+  align-items: center;
+  padding: 4px 9px;
+  line-height: 1.2;
+}
+.dashboard-page > #discover {
+  margin-top: 0;
+}
