@@ -276,7 +276,10 @@ async def execute_workflow_stage(
             ) + int((run.input_data or {}).get("self_heal_attempts", 0))
             max_repair_attempts = 2
 
-            while report_data.get("overall_status") != "passed" and repair_attempts < max_repair_attempts:
+            while (
+                report_data.get("overall_status") != "passed"
+                and repair_attempts < max_repair_attempts
+            ):
                 repair_context = _build_validation_repair_context(report_data)
                 if repair_context is None:
                     break
