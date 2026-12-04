@@ -513,7 +513,8 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
         if (taskList.status === "fulfilled") {
           setTasks(taskList.value.items);
           setTaskSyncError(null);
-          const selectedId = activeTaskIdRef.current;
+          const selectedId = activeTaskIdRef.current ?? taskList.value.items[0]?.id ?? null;
+          if (selectedId && !activeTaskIdRef.current) activeTaskIdRef.current = selectedId;
           if (selectedId && taskList.value.items.some((task) => task.id === selectedId)) {
             try {
               const detail = await apiClient.getTask(selectedId);
