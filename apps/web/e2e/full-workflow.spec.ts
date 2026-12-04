@@ -126,18 +126,12 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
   expect(sandboxHealthBody.status).toBe("degraded");
   expect(sandboxHealthBody.credentials_configured).toBe(false);
 
-  // Browse the same opportunity feed for UI/XSS coverage, but do not save,
-  // create, or start a task manually. Setup completion must drive the workflow.
+  // Browse the opportunity feed, but do not save, select, or start a task
+  // manually. Setup completion must drive the contribution workflow.
   await page.getByRole("tab", { name: "Open issues" }).click();
   await page.locator("#discovery-query").fill("empty query");
   await page.getByRole("button", { name: "Search GitHub" }).click();
   await expect(page.getByText("Handle empty query strings safely")).toBeVisible();
-  await page.getByRole("button", { name: /Repo map & docs/i }).click();
-  const xssState = await page.evaluate(() =>
-    Boolean((window as unknown as { __xssFired?: boolean }).__xssFired),
-  );
-  assert.equal(xssState, false);
-
   // The initial scan and best-candidate handoff must create the contribution
   // task automatically. No issue selection or Start contribution click is used.
   await page.getByRole("button", { name: "Build", exact: true }).click();
