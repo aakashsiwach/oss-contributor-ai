@@ -6,8 +6,8 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 from sqlalchemy import select
 
-from app.ai_provider_store import UserAIProvider
 from app.agent_profile_store import UserAgentProfile
+from app.ai_provider_store import UserAIProvider
 from app.auth import require_user
 from app.crypto import TokenCipher
 from app.main import app
