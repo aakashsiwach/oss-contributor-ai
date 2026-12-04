@@ -20,6 +20,10 @@ from app.workflow_orchestrator import (
 )
 
 
+def _as_utc(value: datetime) -> datetime:
+    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
 def _task(session) -> ContributionTask:  # type: ignore[no-untyped-def]
     task = ContributionTask(
         repository_full_name="example/project",
@@ -328,8 +332,8 @@ def test_rate_limited_stage_retry_respects_upstream_delay(db_session) -> None:  
     assert workflow.retry_count == 0
     assert retry_job.status == "queued"
     assert retry_job.payload["attempt"] == 2
-    assert retry_job.run_after >= before + timedelta(seconds=56)
-    assert retry_job.run_after <= datetime.now(UTC) + timedelta(seconds=58)
+    assert _as_utc(retry_job.run_after) >= before + timedelta(seconds=56)
+    assert _as_utc(retry_job.run_after) <= datetime.now(UTC) + timedelta(seconds=58)
 
 
 def test_rate_limit_retry_delay_is_bounded(db_session) -> None:  # type: ignore[no-untyped-def]
@@ -355,7 +359,7 @@ def test_rate_limit_retry_delay_is_bounded(db_session) -> None:  # type: ignore[
     )
 
     retry_job = db_session.query(BackgroundJob).filter(BackgroundJob.id != first_job.id).one()
-    assert retry_job.run_after <= datetime.now(UTC) + timedelta(seconds=3601)
+    assert _as_utc(retry_job.run_after) <= datetime.now(UTC) + timedelta(seconds=3601)
 
 
 def test_background_job_rate_limit_defers_without_consuming_attempt(db_session) -> None:  # type: ignore[no-untyped-def]
@@ -384,8 +388,8 @@ def test_background_job_rate_limit_defers_without_consuming_attempt(db_session) 
     assert deferred.completed_at is None
     assert deferred.worker_id is None
     assert deferred.leased_until is None
-    assert deferred.run_after >= before + timedelta(seconds=56)
-    assert deferred.run_after <= datetime.now(UTC) + timedelta(seconds=58)
+    assert _as_utc(deferred.run_after) >= before + timedelta(seconds=56)
+    assert _as_utc(deferred.run_after) <= datetime.now(UTC) + timedelta(seconds=58)
 
 
 def test_background_job_rate_limit_delay_uses_safe_default_and_cap(db_session) -> None:  # type: ignore[no-untyped-def]
@@ -406,5 +410,5 @@ def test_background_job_rate_limit_delay_uses_safe_default_and_cap(db_session) -
         retry_after=99_999,
     )
 
-    assert deferred.run_after >= before + timedelta(seconds=3599)
-    assert deferred.run_after <= datetime.now(UTC) + timedelta(seconds=3601)
+    assert _as_utc(deferred.run_after) >= before + timedelta(seconds=3599)
+    assert _as_utc(deferred.run_after) <= datetime.now(UTC) + timedelta(seconds=3601)
