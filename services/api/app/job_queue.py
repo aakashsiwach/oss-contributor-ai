@@ -23,6 +23,7 @@ def enqueue_job(
     payload: dict[str, Any] | None = None,
     idempotency_key: str | None = None,
     max_attempts: int = 3,
+    run_after: datetime | None = None,
 ) -> tuple[BackgroundJob, bool]:
     """Enqueue a job idempotently; returns ``(job, created)``."""
     if idempotency_key:
@@ -42,6 +43,7 @@ def enqueue_job(
         status="queued",
         payload=payload or {},
         max_attempts=max_attempts,
+        run_after=run_after or datetime.now(UTC),
     )
     session.add(job)
     session.commit()
@@ -209,6 +211,31 @@ def mark_job_failed(
         backoff_seconds = min(300, 15 * (2 ** max(job.attempts - 1, 0)))
         job.status = "queued"
         job.run_after = now + timedelta(seconds=backoff_seconds)
+    session.commit()
+    session.refresh(job)
+    return job
+
+
+
+def mark_job_rate_limited(
+    session: Session,
+    job: BackgroundJob,
+    *,
+    error_detail: str,
+    retry_after: int | None,
+) -> BackgroundJob:
+    """Defer a job until GitHub's rate-limit window resets without burning an attempt."""
+    now = datetime.now(UTC)
+    delay = min(max(retry_after or 60, 1), 3600)
+    job.status = "cancelled" if job.cancel_requested else "queued"
+    job.error_detail = error_detail[:2000]
+    job.leased_until = None
+    job.worker_id = None
+    job.completed_at = now if job.cancel_requested else None
+    if not job.cancel_requested:
+        # Rate limits are external capacity signals, not failed application attempts.
+        job.attempts = max(0, job.attempts - 1)
+        job.run_after = now + timedelta(seconds=delay)
     session.commit()
     session.refresh(job)
     return job
