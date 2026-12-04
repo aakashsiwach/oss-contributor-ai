@@ -2,13 +2,31 @@
 
 > This document is the implementation roadmap: it tracks delivery stages, acceptance criteria, current status, and verification evidence. Canonical product requirements and target architecture live in [docs/product-spec.md](product-spec.md); repository-wide AI instructions live in [AGENTS.md](../AGENTS.md).
 
-**Current status (3 December 2026 — PR #40 merged; PRs #41 and #42 open):**
-- PR #39 merged the user-triggered, bounded discovery-to-workflow handoff through the existing PostgreSQL queue and eight-stage orchestrator.
-- PR #40 merged autonomous public-repository discovery, UTC cron dispatch, bounded candidate qualification, and saved-opportunity persistence (merge commit `31fd274c8ab3a669adda3bf3a1766943bbb11adf`).
-- PR #41 fixes the initial Discover dashboard selection and its setup-to-PR E2E assertions; its full-stack E2E verification is in progress.
-- PR #42 adds a separate default-off opt-in to hand the best qualified scheduled-discovery candidate into the existing workflow. It revalidates the issue and preserves quotas, duplicate checks, and the configured submission policy.
-- Live PostgreSQL worker verification, production deployment verification, and the final 5–10 genuine upstream PR acceptance proof remain pending. See [Implementation Audit](architecture/implementation-audit.md).
-- **Note on live deployments:** Production Render (`https://oss-contributor-ai-api-docker.onrender.com`) still requires redeployment of merged `main` with `AUTH_REQUIRED=true`, GitHub App secrets, and `SANDBOX_RUNNER_TOKEN`. See **[docs/production-readiness.md](production-readiness.md)** and **[docs/deployment/free-tier-architecture.md](deployment/free-tier-architecture.md)**.
+**Current status (4 December 2026 — evidence snapshot):**
+- Main includes PR #47 (setup-to-agent-profile and post-setup Discover navigation fix). Its CI run `47154922432` passed API, web, and full-stack E2E jobs.
+- Open PR #48, [immutable trusted GitHub repository source pinning](https://github.com/aakashsiwach/oss-contributor-ai/pull/48), has passing web, API, and E2E CI run `47160988685`. It is intentionally unmerged and awaits manual review.
+- Open PR #49, [main-only Vercel Sandbox deployment restriction](https://github.com/aakashsiwach/oss-contributor-ai/pull/49), has passing web, API, and E2E CI run `47162435896`. A main-branch API container build reached READY; the PR remains intentionally unmerged for manual review.
+- Earlier CI failures are retained as history, not relabeled as passes: PR #45 run `47136897133` failed API formatting; PR #46 run `47136795095` failed API formatting and was closed unmerged. The formatting correction subsequently landed on main and PR #47's full CI passed.
+- The current implementation includes the eight-stage workflow engine, setup-time submission autonomy policy, idempotent per-task submission claim/recovery logic, recurring public discovery, opt-in workflow handoff, and Vercel Sandbox control-plane adapter. See the implementation audit and production-readiness ledger for what remains unverified.
+- **Not production verified:** live Vercel microVM execution, deployed worker crash/recovery against the live database, production credential wiring, database backup/restore drill, and the 5–10 genuine upstream PR acceptance exercise. Do not infer these from mocked integration tests or CI.
+- **Owner boundary:** no production secrets/configuration, database resume, paid upgrade, deployment, or PR merge is authorized by this status update. See [production readiness](production-readiness.md).
+
+### Evidence-based stage status (supersedes the older unchecked milestone boxes below)
+
+| Delivery area | Implementation / CI evidence | Remaining exit evidence |
+|---|---|---|
+| Stage 0 — Foundation | Repository scaffold, canonical product spec, ADRs, threat model, CI, and operating instructions exist. | Re-run full threat-model/security review against current code; verify a clean contributor setup from scratch. |
+| Stage 1 — Discover + GitHub authorization | OAuth/PKCE, sessions, per-user data, permission checks, discovery, saved opportunities, and authenticated workspace E2E are implemented. | Owner GitHub App production credentials and live OAuth/write-scope verification. |
+| Stage 2 — Understand | Commit-pinned GitHub API repository inspection and provenance-backed context bundle are implemented and exercised in tests/E2E. | Verify against a representative matrix of live repositories and edge cases. |
+| Stage 3 — Qualify / analysis | Qualification, duplicate/competing-PR checks, OSV/dependency and static-analysis finding flows are implemented. | Evidence quality and coverage review across real repositories; confirm false-positive handling. |
+| Stage 4 — Plan / Develop | Provider-neutral model adapter, bounded planner, single Coding agent, patch validation, and workflow dispatch are implemented. | Live provider credential run and representative task-quality benchmark. Multi-agent remains gated, not production-ready. |
+| Stage 5 — Test / sandbox | Validation engine, sandbox policy, Vercel adapter contract tests, quotas, and fail-closed readiness behavior are implemented. | Owner-configured live Vercel microVM create/run/poll/cleanup smoke test and hostile-repository isolation review. |
+| Stage 6 — Authorization | Patch-digest-bound review approval and setup-time autonomous submission policy are implemented in the workflow path. | Failure-injection and concurrency proof that policy cannot be bypassed at any write boundary. |
+| Stage 7 — Submit PR / Track | Audited GitHub write gateway, per-task submission claim, remote PR reconciliation, draft PR creation, and PR/CI sync are implemented. | Live GitHub write-scope verification and external-side-effect recovery proof under injected failures. |
+| Stage 8 — Scheduling / feedback | UTC scheduled discovery, bounded candidate qualification, separate default-off workflow handoff, and PostgreSQL idempotency are implemented; PR #47 E2E passes. | Live deployed worker/cron execution, lease-expiry recovery, and observability over a real schedule interval. |
+| Stage 9 — Production / community | Runbooks, docs, CI, quotas, readiness probes, and deployment guardrails exist; PR #49's main-only build policy is CI-verified but not merged. | Production secrets, live sandbox, backup/restore drill, threat-model sign-off, release/rollback drill, and 5–10 genuine upstream PR proof. |
+
+The milestone checkboxes in Sections 4 and 9 preserve the original planning history. Use this dated evidence matrix—not stale checkbox state—as the current implementation/verification summary. A stage is not production-complete until its remaining exit evidence is closed.
 
 
 ## 1. What we are building

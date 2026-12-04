@@ -6,7 +6,7 @@ OSS Contributor AI is a planned, human-supervised platform that helps developers
 
 The goal is not to generate large numbers of low-quality PRs. The goal is to make **small, useful, reviewable contributions** that respect each project's maintainers, contribution guidelines, tests, and security policies.
 
-**Project status:** Integrated on `main` through Stages 0–9 software delivery (PRs `#14`–`#20` merged on `main`, expanded with `@vercel/sandbox` control-plane integration per [ADR-0008](docs/architecture/adr/0008-vercel-sandbox-control-plane.md), Hobby usage quota guardrails, `/ready` readiness probe, API rate limiting, and Playwright E2E coverage on the active readiness branch). Production deployment awaits owner environment secret provisioning (`AUTH_REQUIRED=true`, GitHub App credentials, `SANDBOX_RUNNER_TOKEN`, and Neon backup drill). See **[docs/roadmap.md](docs/roadmap.md)** and **[docs/production-readiness.md](docs/production-readiness.md)** for full verification evidence and exit gates.
+**Project status (4 December 2026):** The eight-stage lifecycle, durable PostgreSQL workflow engine, setup-time submission policy, scheduled discovery/handoff, and Vercel Sandbox control-plane adapter are implemented in the current codebase and covered by automated CI at the boundaries described in [the roadmap](docs/roadmap.md). This is **not a production-readiness claim**: live microVM execution, deployed worker/database recovery, production credential configuration, backup/restore verification, and the 5–10 genuine upstream contribution exercise remain outstanding. Open hardening PRs #48 (immutable GitHub source pinning) and #49 (main-only sandbox deployment) are intentionally awaiting manual review; neither is merged. No contribution PR is auto-merged.
 
 ## Project specification and AI contributor instructions
 
@@ -20,7 +20,7 @@ All AI assistants must read `AGENTS.md` and `docs/product-spec.md` before implem
 
 ## Current implementation and local development
 
-The repository currently includes the Next.js dashboard (`apps/web`), FastAPI service (`services/api`), Alembic migrations, isolated sandbox container policy (`services/sandbox`), and CI checks (`pytest`, Ruff, `npm test`, `npm run lint`, `next build`). Live production still requires owner-supplied GitHub App credentials and dedicated sandbox hosting before Stage 6–9 delivery.
+The repository includes the Next.js dashboard (`apps/web`), FastAPI service (`services/api`), Alembic migrations, PostgreSQL-backed queue and workflow worker, GitHub integration, agent/provider adapters, and the Vercel Sandbox control-plane adapter. The current production sandbox route remains fail-closed until its owner-provisioned credentials are configured and verified. Implementation status and live verification are tracked separately in the roadmap and production-readiness ledger.
 
 ### Backend API
 
@@ -138,7 +138,7 @@ flowchart TD
 | Background jobs | Redis + Celery | Discovery schedules and long-running work |
 | Observability | Structured logs; Langfuse where model tracing is useful | Agent runs, latency, errors, and model usage |
 
-These are proposed choices. The implementation may change after a small proof of concept.
+The table above is historical proposal material, not the current architecture. The implemented baseline uses an explicit PostgreSQL-backed workflow/queue (not Redis/Celery), the existing orchestrator and provider adapters (not a mandated LangGraph runtime), and Vercel Sandbox microVMs behind the provider abstraction (not host/Docker execution). Preserve the current architecture unless a measured need and accepted ADR justify a change.
 
 ## Core modules
 
@@ -212,7 +212,7 @@ oss-contributor-ai/
 
 See **[docs/roadmap.md](docs/roadmap.md)** and **[docs/production-readiness.md](docs/production-readiness.md)** for per-criterion checkboxes and verified status across **Stages 0–9**:
 - **Implemented & tested (mocked external upstream / CI Postgres + SQLite / local Playwright E2E):** Discovery, PKCE GitHub App auth (`C-AUTH-1`), zero-execution repo inspection & OSV/static findings, AI task planner & coding agent adapters, `@vercel/sandbox` control-plane adapter (`ADR-0008`) & Hobby quota ledger (`0007`), validation engine, patch-hash-bound human review & draft PR gateway, PostgreSQL job queue (`ADR-0005`), `/ready` readiness checks, sliding-window rate limiting (`Threat T6`), preferences, and metrics.
-- **Pending external owner provisioning / manual release steps:** Merging this PR into `main`, deploying latest `main` to Render & Vercel with `AUTH_REQUIRED=true`, GitHub App secrets, `SANDBOX_RUNNER_TOKEN`, and Neon branch backup/restore drill.
+- **Pending owner/live verification:** Configure and verify the Vercel Sandbox token/OIDC and Render runner URL/token, confirm deployed API readiness and a harmless live microVM smoke test, perform the documented database backup/restore drill, verify the deployed PostgreSQL worker/recovery path, and complete the genuine 5–10 upstream PR acceptance exercise. Open PRs #48 and #49 remain unmerged for manual review.
 
 ## Success metrics
 
