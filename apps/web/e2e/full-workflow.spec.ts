@@ -161,6 +161,10 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
   await page.getByRole("button", { name: "Build", exact: true }).click();
   await page.getByRole("button", { name: "Tasks & PRs", exact: true }).click();
   await expect(page.getByRole("button", { name: "Tasks & PRs", exact: true })).toHaveAttribute("aria-current", "page");
+  const contributionTasks = page.getByRole("list", { name: "Contribution tasks" });
+  await expect(contributionTasks).toContainText(task.title);
+  // Automatic handoff creates the task; selecting its row only opens the details.
+  await contributionTasks.getByRole("button", { name: new RegExp(task.title) }).click();
   await expect(page.locator(".task-detail-card")).toContainText(task.title);
 
   // The worker—not a user action—must progress the durable workflow through all
