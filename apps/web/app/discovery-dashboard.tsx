@@ -437,6 +437,33 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
     };
   }, [loadSavedOpportunities, loadContexts, loadTasks, loadOperations, authEpoch]);
 
+  const hasActiveJobs = jobs.some((job) => job.status === "queued" || job.status === "running");
+
+  // Keep the queue visible as workers claim and finish jobs. A manual refresh
+  // should not be required to see the pipeline move from queued to running.
+  useEffect(() => {
+    if (!hasActiveJobs) return;
+    let cancelled = false;
+    let inFlight = false;
+    const refreshJobs = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        const page = await apiClient.listJobs({ page: 1, perPage: 20 });
+        if (!cancelled) setJobs(page.items);
+      } catch {
+        // Preserve the last known queue state; manual refresh remains available.
+      } finally {
+        inFlight = false;
+      }
+    };
+    const timer = window.setInterval(() => void refreshJobs(), 5000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [apiClient, hasActiveJobs]);
+
   useEffect(() => {
     if (!activeWorkflow || !["queued", "running"].includes(activeWorkflow.status)) {
       return;
