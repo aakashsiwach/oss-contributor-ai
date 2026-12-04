@@ -712,3 +712,15 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **Files:** `services/api/app/job_queue.py`, `services/api/app/worker.py`, `services/api/app/workflow_orchestrator.py`, `services/api/app/contribution_workflow_runner.py`, `services/api/tests/test_workflow_orchestrator.py`, `apps/web/app/components/activity-center.tsx`.
 - **Validation:** Code and regression tests are committed to the review branch. GitHub Actions CI has not yet completed; no test pass or live production recovery is claimed. The dashboard stage count/activity-trace discrepancy must be rechecked against a fresh post-fix run after deployment.
 - **Branch:** `fix/rate-limit-recovery-dashboard-progress`. No deployment, no contribution PR submission, and no merge. Contribution PRs are never auto-merged.
+
+
+### [2026-12-05] ChatGPT → Project — Structured planner output recovery (IN REVIEW)
+
+- **User evidence:** Dashboard screenshot shows the Plan stage returning HTTP 502: `Model provider failed to generate a valid structured plan.` Three of eight workflow stages completed; the stage had consumed one of two retries and the incident queue contained both task- and stage-level AI provider errors.
+- **Root cause in code:** `generate_bounded_task_plan` parsed provider JSON and immediately validated it as `StructuredTaskPlan`. Any malformed JSON or schema mismatch escaped to the task route, which marked planning failed and returned 502. There was no schema-repair attempt or safe planner fallback.
+- **Fix:** Validate model output before applying policy transformations. On malformed JSON/type/schema output only, make one bounded second request with structured validation diagnostics (field paths, error messages, error types), without echoing the arbitrary invalid response. Unrelated provider errors still propagate to the existing error handling.
+- **Safe fallback:** If both structured responses are invalid, use the existing deterministic evidence-only baseline plan. Persist `planner_provider=deterministic-evidence-fallback` and add explicit assumptions/risks explaining that AI suggestions were discarded. Continue to enforce allowed paths, protected paths, safe commands, permissions, task budget, and qualification veto on valid model plans.
+- **Regression coverage:** Valid response after one malformed response; two malformed responses select the evidence-only fallback; invalid JSON is retried; server-side scope/permission policy remains authoritative.
+- **Files:** `services/api/app/task_planner.py`, `services/api/tests/test_task_planner_recovery.py`.
+- **Validation:** Changes are committed to a stacked review branch based on PR #73. CI has not yet completed. No production deployment or live workflow replay performed.
+- **Branch:** `fix/planner-structured-output-recovery`. No merge or auto-merge.
