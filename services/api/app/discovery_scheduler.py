@@ -24,17 +24,17 @@ def enqueue_due_discovery_jobs(
     session: Session,
     *,
     now: datetime | None = None,
+    owner_id=None,
 ) -> list[str]:
     """Enqueue one idempotent discovery job for each due, configured user schedule."""
     current = _as_utc(now or datetime.now(UTC))
-    preferences = list(
-        session.scalars(
-            select(UserPreference).where(
-                UserPreference.user_id.is_not(None),
-                UserPreference.schedule_enabled.is_(True),
-            )
-        )
-    )
+    filters = [
+        UserPreference.user_id.is_not(None),
+        UserPreference.schedule_enabled.is_(True),
+    ]
+    if owner_id is not None:
+        filters.append(UserPreference.user_id == owner_id)
+    preferences = list(session.scalars(select(UserPreference).where(*filters)))
     enqueued: list[str] = []
 
     for pref in preferences:
