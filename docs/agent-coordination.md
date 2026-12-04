@@ -618,3 +618,14 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **Architecture/API impact:** Test-only. No runtime behavior, API contract, migration, production setting, or GitHub write path changed. The tests use the existing SQLite test database and do not call live GitHub write endpoints.
 - **Verification:** Not yet run locally or in CI. CI evidence will be recorded after the PR checks complete. This does not prove PostgreSQL row-lock concurrency or recovery after a remote GitHub side effect.
 - **Next:** Review CI results, then add controlled failure-injection coverage around remote fork/branch/commit/PR boundaries and run PostgreSQL concurrency tests. Live owner credentials remain required for external verification.
+
+### [2026-12-04 11:xx IST] ChatGPT → Project — automatic contribution status tracking (IN PROGRESS)
+
+- **Lifecycle mapping:** Stage 7 — Track contribution; Stage 8 — scheduling.
+- **Finding:** The worker already handled `pr_status_sync` jobs, but no recurring dispatcher enqueued them for open contribution PRs.
+- **Implementation:** Added an owner-scoped scheduler that queues a refresh when an open PR has not been synced within 15 minutes. It avoids overlapping active sync jobs and uses a UTC-slot idempotency key. The worker loop and authenticated external worker tick both invoke the dispatcher.
+- **Tracking behavior:** Reuses the existing GitHub PR/status synchronizer; no new GitHub write path, no merge behavior, and no additional infrastructure.
+- **Tests added:** Scheduler tests for idempotent queueing, rescheduling after a completed job, and interval validation. CI verification is pending.
+- **Related stabilization:** Corrected the malformed worker-tick allowlist string in `app/main.py` and moved the jobs route dependency aliases before their first use; the latter fixes the undefined `DbSession` reference reported by CI.
+- **Branch:** `feat/automatic-pr-status-tracking`.
+- **Next:** Run API lint, format, SQLite/PostgreSQL tests and full CI; inspect the external tick response and ensure only owner-scoped open PRs are refreshed. No deployment or merge performed.
