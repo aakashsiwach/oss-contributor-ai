@@ -31,7 +31,11 @@ def _inputs(provider):
         commit_sha="a" * 40,
         detected_stack=SimpleNamespace(model_dump=lambda **_: {"languages": ["Python"]}),
         repo_map=SimpleNamespace(
-            model_dump=lambda **_: {"entrypoints": ["src/parser.py"], "directories": [], "manifests": []}
+            model_dump=lambda **_: {
+                "entrypoints": ["src/parser.py"],
+                "directories": [],
+                "manifests": [],
+            }
         ),
         project_docs=[],
     )
@@ -100,7 +104,9 @@ def test_planner_uses_visible_evidence_fallback_after_two_invalid_responses(monk
 def test_planner_recovers_from_invalid_json_provider_response(monkeypatch):
     baseline = _baseline()
     monkeypatch.setattr("app.task_planner._build_deterministic_plan", lambda **_: baseline)
-    provider = StubPlanner([ValueError("Model output did not contain a JSON object."), baseline.model_dump()])
+    provider = StubPlanner(
+        [ValueError("Model output did not contain a JSON object."), baseline.model_dump()]
+    )
 
     import asyncio
 
