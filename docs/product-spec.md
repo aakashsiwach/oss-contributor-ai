@@ -46,7 +46,7 @@ Once both setup steps are complete, the workflow should run end-to-end without r
 
 The user-selected autonomy policy is configured as part of Setup 2. It governs whether the system may create a branch and pull request automatically after validation or should wait for optional review. The platform must never merge a pull request automatically. Repository maintainers retain merge authority.
 
-Recurring public discovery and automatic contribution-workflow handoff are optional preferences, not additional required setup steps. They are separate controls: enabling a discovery schedule does not enable coding workflows. The workflow-handoff preference defaults to off and must be explicitly enabled. Existing discovery-only schedules must not be treated as consent to start coding workflows. Even after workflow handoff is enabled, the Setup 2 submission policy remains authoritative for PR creation.
+Once both required setup activities are verified, the platform automatically queues one idempotent initial public-discovery run and enables recurring discovery using the user's saved UTC cron expression (default: daily at 09:00 UTC). The highest-scoring issue that passes every qualification gate is automatically handed to the contribution orchestrator; no manual issue selection or Start button is required. New workspaces default to recurring discovery and automatic workflow handoff enabled. Users may disable either behavior later in Preferences. The Setup 2 submission policy remains authoritative for PR creation, and the platform never merges PRs automatically.
 
 ## 3. Canonical lifecycle
 

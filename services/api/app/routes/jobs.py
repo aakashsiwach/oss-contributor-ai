@@ -6,14 +6,17 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import job_queue, worker
+from app import job_queue, preferences_store, worker
 from app.agent_profile_store import get_ready_agent_profile
 from app.auth import OpportunityOwner, auth_common_responses, get_opportunity_owner, get_settings
 from app.db import get_db_session
 from app.discovery_scheduler import enqueue_due_discovery_jobs
 from app.github_client import GitHubClient
+from app.models import BackgroundJob
 from app.pr_tracking_scheduler import enqueue_due_pr_status_sync_jobs
 from app.routes.github import get_github_client
 from app.schemas import (
@@ -30,6 +33,81 @@ NOT_FOUND_DETAIL = "Background job not found."
 DbSession = Annotated[Session, Depends(get_db_session)]
 Owner = Annotated[OpportunityOwner, Depends(get_opportunity_owner)]
 COMMON_RESPONSES = auth_common_responses(ErrorResponse)
+
+
+@router.post(
+    "/activate",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=BackgroundJobResponse,
+    responses={409: {"model": ErrorResponse}, **COMMON_RESPONSES},
+)
+def activate_autonomous_workflow(
+    session: DbSession,
+    owner: Owner,
+) -> BackgroundJobResponse:
+    """Activate one initial autonomous discovery run after verified setup.
+
+    The stable per-user idempotency key makes this safe to call on every
+    authenticated dashboard load. The first activation also enables recurring
+    discovery and automatic best-candidate handoff using the user's saved cron
+    expression and existing budgets/preferences.
+    """
+    if owner.user_id is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Sign in with GitHub before activating autonomous discovery.",
+        )
+
+    idempotency_key = f"initial-autonomous-discovery:{owner.user_id}"
+    existing = session.scalars(
+        select(BackgroundJob).where(
+            BackgroundJob.idempotency_key == idempotency_key,
+            BackgroundJob.user_id == owner.user_id,
+        )
+    ).one_or_none()
+    if existing is not None:
+        return BackgroundJobResponse.model_validate(existing)
+
+    profile = get_ready_agent_profile(session, user_id=owner.user_id, role="coding")
+    if profile is None:
+        raise HTTPException(
+            status_code=409,
+            detail="GitHub write access and a currently validated Coding agent are required before autonomous discovery.",
+        )
+    required_tools = {"repository.read", "sandbox.write"}
+    missing_tools = required_tools.difference(profile.allowed_tools)
+    if missing_tools:
+        raise HTTPException(
+            status_code=409,
+            detail=f"The Coding agent is missing required tools: {', '.join(sorted(missing_tools))}.",
+        )
+
+    preferences = preferences_store.get_or_create_preferences(session, owner_id=owner.user_id)
+    preferences.schedule_enabled = True
+    preferences.autonomous_workflow_enabled = True
+    session.commit()
+    session.refresh(preferences)
+
+    try:
+        job, _ = job_queue.enqueue_job(
+            session,
+            owner_id=owner.user_id,
+            job_type="autonomous_discovery",
+            payload={"trigger": "setup_complete"},
+            idempotency_key=idempotency_key,
+            max_attempts=3,
+        )
+    except IntegrityError:
+        session.rollback()
+        job = session.scalars(
+            select(BackgroundJob).where(
+                BackgroundJob.idempotency_key == idempotency_key,
+                BackgroundJob.user_id == owner.user_id,
+            )
+        ).one_or_none()
+        if job is None:
+            raise
+    return BackgroundJobResponse.model_validate(job)
 
 
 @router.post("/worker-tick")
@@ -192,6 +270,11 @@ async def run_next_job(
 ) -> BackgroundJobResponse | None:
     """Process one queued job immediately (handy for single-instance runs without separate worker)."""
     settings = get_settings(request)
+    # The authenticated dashboard can safely drain its own durable queue while
+    # open. Also check the user's UTC schedule here so recurring discovery does
+    # not depend on a separate always-on worker being available.
+    if owner.user_id is not None:
+        enqueue_due_discovery_jobs(session, owner_id=owner.user_id)
     ran = await worker.run_worker_once(
         session=session,
         settings=settings,

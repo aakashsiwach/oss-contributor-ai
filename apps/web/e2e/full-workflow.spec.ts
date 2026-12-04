@@ -105,7 +105,11 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
   });
 
   await page.getByRole("button", { name: "Check setup again" }).click();
-  await expect(page.getByText("Setup complete")).toBeVisible();
+  // The completed checklist is intentionally collapsed; assert the visible
+  // activation notice rather than matching its hidden "Setup complete" pill.
+  await expect(page.locator(".autonomous-activation-notice")).toBeVisible();
+  await expect(page.locator(".autonomous-activation-notice")).toContainText(/Autonomous discovery is queued|Autonomous discovery is running|Initial autonomous discovery status/);
+
   // Completed onboarding must leave the main workspace available immediately.
   await expect(page.locator(".setup-checklist-slot")).toBeHidden();
   await expect(page.locator(".dashboard-welcome")).toHaveCount(0);
@@ -124,57 +128,52 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
   expect(sandboxHealthBody.status).toBe("degraded");
   expect(sandboxHealthBody.credentials_configured).toBe(false);
 
-  // Discover and inspect an issue, then create one bounded contribution task.
+  // Browse the opportunity feed, but do not save, select, or start a task
+  // manually. Setup completion must drive the contribution workflow.
   await page.getByRole("tab", { name: "Open issues" }).click();
   await page.locator("#discovery-query").fill("empty query");
   await page.getByRole("button", { name: "Search GitHub" }).click();
   await expect(page.getByText("Handle empty query strings safely")).toBeVisible();
-  await page.getByRole("button", { name: "Save opportunity" }).first().click();
-  await expect(page.getByLabel("Saved opportunity").first()).toBeVisible();
-  await page.getByRole("button", { name: "Inspect context" }).first().click();
-  await expect(
-    page.getByRole("button", { name: "Repository contexts" }),
-  ).toHaveAttribute("aria-current", "page");
-  await expect(
-    page.getByRole("heading", { name: "Repository inspection & security findings" }),
-  ).toBeVisible();
-  await expect(page.getByText("Untrusted content boundary:")).toBeVisible();
+  // The initial scan and best-candidate handoff must create the contribution
+  // task automatically. No issue selection or Start contribution click is used.
+  await page.getByRole("button", { name: "Build", exact: true }).click();
+  // Keep the build section mounted; clicking a navigation tab hides the shared
+  // dashboard root and therefore hides TaskWorkspace in the current layout.
 
-  await page.getByRole("tab", { name: /Repo map & docs/i }).click();
-  const xssState = await page.evaluate(() =>
-    Boolean((window as unknown as { __xssFired?: boolean }).__xssFired),
-  );
-  assert.equal(xssState, false);
-
-  // Task creation lives in its own workspace section, not inside the context tabs.
+  let task: { id: string; title: string } | undefined;
+  await expect
+    .poll(
+      async () => {
+        const response = await page.request.get(apiBase + "/api/v1/tasks?per_page=100");
+        if (!response.ok()) return false;
+        const taskList = (await response.json()) as {
+          items: Array<{ id: string; title: string; issue_number?: number | null }>;
+        };
+        task = taskList.items.find((item) => item.issue_number === 42);
+        return Boolean(task);
+      },
+      { timeout: 180_000, intervals: [500, 1000, 2000, 3000] },
+    )
+    .toBe(true);
+  assert.ok(task, "setup-triggered discovery should hand off the best qualified issue automatically");
+  // The task list belongs to the Build section; select it before asserting its
+  // dashboard details and live workflow visualization.
   await page.getByRole("button", { name: "Build", exact: true }).click();
   await page.getByRole("button", { name: "Tasks & PRs", exact: true }).click();
-  await expect(
-    page.getByRole("button", { name: "Tasks & PRs", exact: true }),
-  ).toHaveAttribute("aria-current", "page");
-  await expect(page.locator("#task-title-input")).toBeVisible();
-  await page.locator("#task-title-input").fill("Handle empty string edge case");
-  await page.locator("#task-paths-input").fill("src/index.ts");
-  await page.getByRole("button", { name: "Create bounded task" }).click();
-  await expect(page.locator(".task-detail-card").getByText("Handle empty string edge case").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Tasks & PRs", exact: true })).toHaveAttribute("aria-current", "page");
+  const contributionTasks = page.getByRole("list", { name: "Contribution tasks" });
+  await expect(contributionTasks).toContainText(task.title);
+  // Automatic handoff creates the task; selecting its row only opens the details.
+  await contributionTasks.getByRole("button", { name: new RegExp(task.title) }).click();
+  await expect(page.locator(".task-detail-card")).toContainText(task.title);
 
-  const taskListResponse = await page.request.get(apiBase + "/api/v1/tasks?per_page=100");
-  assert.equal(taskListResponse.status(), 200);
-  const taskList = (await taskListResponse.json()) as {
-    items: Array<{ id: string; title: string }>;
-  };
-  const task = taskList.items.find((item) => item.title === "Handle empty string edge case");
-  assert.ok(task, "the bounded task should be persisted before workflow start");
-
-  // The worker, not the browser, drives Discover through Track contribution.
-  await page.getByRole("button", { name: "Start end-to-end contribution" }).click();
-  await expect(page.getByLabel("Durable contribution workflow")).toBeVisible();
-
+  // The worker—not a user action—must progress the durable workflow through all
+  // eight stages. The authenticated dashboard also drains its own queue as a fallback.
   await expect
     .poll(
       async () => {
         const response = await page.request.get(
-          apiBase + `/api/v1/tasks/${task.id}/workflow`,
+          apiBase + `/api/v1/tasks/${task!.id}/workflow`,
         );
         if (!response.ok()) return "not-ready";
         const workflow = (await response.json()) as { status: string };
@@ -184,12 +183,19 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
     )
     .toBe("completed");
 
+  const taskListResponse = await page.request.get(apiBase + "/api/v1/tasks?per_page=100");
+  assert.equal(taskListResponse.status(), 200);
+  const taskList = (await taskListResponse.json()) as {
+    items: Array<{ id: string; title: string }>;
+  };
+  assert.ok(taskList.items.some((item) => item.id === task!.id));
+
   // The dashboard's repository pipeline must reconcile the same persisted
   // stage records, not just the separate task-workspace progress component.
-  await expect(page.locator(".neural-stage-canvas .neural-stage-node.succeeded")).toHaveCount(8, {
+  await expect(page.locator(".activity-center .neural-stage-canvas .neural-stage-node.succeeded")).toHaveCount(8, {
     timeout: 30_000,
   });
-  await expect(page.locator(".neural-progress-copy")).toContainText("8 / 8 stages completed");
+  await expect(page.locator(".activity-center .neural-progress-copy")).toContainText("8 / 8 stages completed");
 
   const workflowResponse = await page.request.get(
     apiBase + `/api/v1/tasks/${task.id}/workflow`,

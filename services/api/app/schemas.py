@@ -799,8 +799,8 @@ class UserPreferenceUpdate(BaseModel):
     daily_task_limit: int = Field(default=5, ge=1, le=100)
     default_max_tokens: int = Field(default=40_000, ge=1_000, le=500_000)
     default_max_wall_seconds: int = Field(default=600, ge=30, le=3600)
-    schedule_enabled: bool = False
-    autonomous_workflow_enabled: bool = False
+    schedule_enabled: bool = True
+    autonomous_workflow_enabled: bool = True
     schedule_cron: str = Field(default="0 9 * * *", min_length=5, max_length=64)
     retention_days: int = Field(default=90, ge=7, le=365)
 

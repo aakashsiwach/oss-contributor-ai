@@ -665,8 +665,8 @@ test("API client covers Stage 6 approval, Stage 7 draft PR/sync, Stage 8 prefs/j
     daily_task_limit: 5,
     default_max_tokens: 40000,
     default_max_wall_seconds: 600,
-    schedule_enabled: false,
-    autonomous_workflow_enabled: false,
+    schedule_enabled: true,
+    autonomous_workflow_enabled: true,
     schedule_cron: "0 9 * * *",
     retention_days: 90,
     created_at: "2026-12-02T00:00:00Z",
@@ -705,6 +705,9 @@ test("API client covers Stage 6 approval, Stage 7 draft PR/sync, Stage 8 prefs/j
       }
       if ((method === "GET" || method === "PUT") && url.endsWith("/api/v1/preferences")) {
         return new Response(JSON.stringify(samplePref), { status: 200 });
+      }
+      if (method === "POST" && url.endsWith("/api/v1/jobs/activate")) {
+        return new Response(JSON.stringify({ ...sampleJob, job_type: "autonomous_discovery" }), { status: 202 });
       }
       if (method === "POST" && url.endsWith("/api/v1/jobs")) {
         return new Response(JSON.stringify(sampleJob), { status: 201 });
@@ -793,6 +796,8 @@ test("API client covers Stage 6 approval, Stage 7 draft PR/sync, Stage 8 prefs/j
     retention_days: 90,
   });
   assert.equal(pref.daily_task_limit, 5);
+  const activated = await client.activateAutonomousWorkflow();
+  assert.equal(activated.job_type, "autonomous_discovery");
   const job = await client.enqueueJob({ job_type: "scheduled_discovery" });
   assert.equal(job.job_type, "scheduled_discovery");
   const ran = await client.runNextJob();
