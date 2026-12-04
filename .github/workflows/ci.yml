@@ -68,8 +68,8 @@ jobs:
         run: npm run lint
       - name: Production build
         run: npm run build
-      - name: Dependency audit advisory (npm)
-        run: npm audit --audit-level=moderate || echo "Advisory transitive warnings logged in docs/production-readiness.md"
+      - name: Dependency security gate (npm)
+        run: npm audit --audit-level=high
 
   e2e:
     runs-on: ubuntu-latest
