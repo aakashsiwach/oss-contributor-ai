@@ -65,8 +65,41 @@ const workflow = [
 ];
 
 export default function MarketingHome() {
+  const structuredData = {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        name: "OSS Contributor AI",
+        url: "https://oss-contributor-ai.vercel.app/",
+        description:
+          "An AI-assisted workspace for discovering, understanding, validating, and contributing to open-source projects.",
+      },
+      {
+        "@type": "SoftwareApplication",
+        name: "OSS Contributor AI",
+        applicationCategory: "DeveloperApplication",
+        operatingSystem: "Web",
+        url: "https://oss-contributor-ai.vercel.app/",
+        description:
+          "Find beginner-friendly GitHub issues, analyze repositories, build and validate focused fixes, and prepare human-reviewed open-source pull requests with AI assistance.",
+        featureList: [
+          "GitHub issue and repository discovery",
+          "Repository context and codebase analysis",
+          "AI-assisted contribution planning and implementation",
+          "Isolated validation and human-reviewed pull requests",
+          "Contribution workflow tracking",
+        ],
+      },
+    ],
+  };
+
   return (
     <main className="marketing-page">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
+      />
       <header className="marketing-nav shell">
         <Link className="brand marketing-brand" href="/">OSS Contributor AI</Link>
         <nav aria-label="Main navigation">
