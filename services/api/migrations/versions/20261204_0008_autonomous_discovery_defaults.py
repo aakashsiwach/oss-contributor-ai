@@ -28,19 +28,19 @@ def upgrade() -> None:
             nullable=False,
         ),
     )
-    op.alter_column(
-        "user_preferences",
-        "schedule_enabled",
-        existing_type=sa.Boolean(),
-        server_default=sa.true(),
-    )
+    with op.batch_alter_table("user_preferences") as batch_op:
+        batch_op.alter_column(
+            "schedule_enabled",
+            existing_type=sa.Boolean(),
+            server_default=sa.true(),
+        )
 
 
 def downgrade() -> None:
-    op.alter_column(
-        "user_preferences",
-        "schedule_enabled",
-        existing_type=sa.Boolean(),
-        server_default=sa.false(),
-    )
+    with op.batch_alter_table("user_preferences") as batch_op:
+        batch_op.alter_column(
+            "schedule_enabled",
+            existing_type=sa.Boolean(),
+            server_default=sa.false(),
+        )
     op.drop_column("user_preferences", "autonomous_workflow_enabled")
