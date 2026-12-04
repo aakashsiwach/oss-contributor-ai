@@ -79,7 +79,12 @@ def _next_attempt(session: Session, workflow_id: uuid.UUID, stage: str) -> int:
     return (latest.attempt + 1) if latest else 1
 
 
-def enqueue_current_stage(session: Session, workflow: ContributionWorkflow) -> None:
+def enqueue_current_stage(
+    session: Session,
+    workflow: ContributionWorkflow,
+    *,
+    run_after: datetime | None = None,
+) -> None:
     attempt = _next_attempt(session, workflow.id, workflow.current_stage)
     enqueue_job(
         session,
@@ -92,6 +97,7 @@ def enqueue_current_stage(session: Session, workflow: ContributionWorkflow) -> N
         },
         idempotency_key=_stage_job_key(workflow.id, workflow.current_stage, attempt),
         max_attempts=workflow.max_retries + 1,
+        run_after=run_after,
     )
 
 
@@ -397,6 +403,7 @@ def fail_stage(
     run: WorkflowStageRun,
     error_detail: str,
     retryable: bool,
+    retry_delay_seconds: int | None = None,
 ) -> None:
     run.error_detail = error_detail[:2000]
     run.ended_at = datetime.now(UTC)
@@ -411,7 +418,8 @@ def fail_stage(
     if retryable and workflow.retry_count < workflow.max_retries:
         workflow.retry_count += 1
         workflow.status = "queued"
-        enqueue_current_stage(session, workflow)
+        delay = min(max(retry_delay_seconds or 15, 1), 3600)
+        enqueue_current_stage(session, workflow, run_after=datetime.now(UTC) + __import__('datetime').timedelta(seconds=delay))
     else:
         workflow.status = "failed"
         workflow.ended_at = datetime.now(UTC)
