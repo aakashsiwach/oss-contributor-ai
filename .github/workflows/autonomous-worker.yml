@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  process-one-job:
+  drain-queue-batch:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -24,7 +24,7 @@ jobs:
         run: |
           test -n "$WORKER_API_URL" || { echo "Repository variable WORKER_API_URL is required"; exit 1; }
           test -n "$WORKER_TRIGGER_TOKEN" || { echo "Repository secret WORKER_TRIGGER_TOKEN is required"; exit 1; }
-      - name: Dispatch one durable queue job
+      - name: Drain a bounded batch of durable queue jobs
         env:
           WORKER_API_URL: ${{ vars.WORKER_API_URL }}
           WORKER_TRIGGER_TOKEN: ${{ secrets.WORKER_TRIGGER_TOKEN }}
