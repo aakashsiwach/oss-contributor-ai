@@ -4,8 +4,8 @@ import ast
 import base64
 import json
 import uuid
-from datetime import UTC, datetime, timedelta
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -16,17 +16,17 @@ from sqlalchemy.orm import Session
 
 from app import auth as auth_core
 from app.config import AuthSettings, SandboxSettings
+from app.github_pr_service import (
+    SubmissionInProgressError,
+    _claim_submission_attempt,
+    _mark_submission_attempt_failed,
+)
 from app.models import (
     ContributionPullRequest,
     ContributionSubmissionAttempt,
     ContributionTask,
     TaskApproval,
     User,
-)
-from app.github_pr_service import (
-    SubmissionInProgressError,
-    _claim_submission_attempt,
-    _mark_submission_attempt_failed,
 )
 from tests.conftest import FakeGitHub, FakeOSV
 from tests.test_coding_agent import VALID_DIFF, _create_planned_task
