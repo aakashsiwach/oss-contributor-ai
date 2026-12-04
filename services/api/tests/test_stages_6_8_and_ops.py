@@ -5,16 +5,29 @@ import base64
 import json
 import uuid
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
+import pytest
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app import auth as auth_core
 from app.config import AuthSettings, SandboxSettings
-from app.models import ContributionPullRequest, ContributionTask, TaskApproval, User
+from app.github_pr_service import (
+    SubmissionInProgressError,
+    _claim_submission_attempt,
+    _mark_submission_attempt_failed,
+)
+from app.models import (
+    ContributionPullRequest,
+    ContributionSubmissionAttempt,
+    ContributionTask,
+    TaskApproval,
+    User,
+)
 from tests.conftest import FakeGitHub, FakeOSV
 from tests.test_coding_agent import VALID_DIFF, _create_planned_task
 
@@ -535,3 +548,103 @@ def test_stages_6_to_9_enforce_auth_csrf_and_cross_user_isolation(
         assert api_client.post(f"/api/v1/jobs/{job_id}/cancel", headers=csrf).status_code == 404
     finally:
         api_client.app.state.settings = current  # type: ignore[attr-defined]
+
+
+def test_submission_attempt_rejects_live_lease_and_reclaims_expired_lease(
+    api_client: TestClient,
+    db_session: Session,
+    fake_github: FakeGitHub,
+    fake_osv: FakeOSV,
+) -> None:
+    task_id, patch_sha = _approve_ready_task(api_client, fake_github, fake_osv)
+    approved = api_client.post(
+        f"/api/v1/tasks/{task_id}/approve",
+        json={"patch_sha256": patch_sha, "comment": "Authorize lease test."},
+    )
+    assert approved.status_code == 200
+
+    task = db_session.get(ContributionTask, uuid.UUID(task_id))
+    assert task is not None and task.user_id is not None
+    first = _claim_submission_attempt(
+        db_session,
+        task=task,
+        owner_id=task.user_id,
+        patch_sha256=patch_sha,
+        requested_branch="oss-ai/lease-test",
+    )
+    assert first.attempt_count == 1
+    assert first.status == "in_progress"
+
+    with pytest.raises(SubmissionInProgressError):
+        _claim_submission_attempt(
+            db_session,
+            task=task,
+            owner_id=task.user_id,
+            patch_sha256=patch_sha,
+            requested_branch="oss-ai/duplicate",
+        )
+
+    first.lease_until = datetime.now(UTC) - timedelta(seconds=1)
+    db_session.commit()
+    reclaimed = _claim_submission_attempt(
+        db_session,
+        task=task,
+        owner_id=task.user_id,
+        patch_sha256=patch_sha,
+        requested_branch="oss-ai/duplicate",
+    )
+    attempts = (
+        db_session.query(ContributionSubmissionAttempt)
+        .filter_by(task_id=task.id)
+        .all()
+    )
+    assert len(attempts) == 1
+    assert reclaimed.id == first.id
+    assert reclaimed.attempt_count == 2
+    assert reclaimed.status == "in_progress"
+    assert reclaimed.branch_name == "oss-ai/lease-test"
+
+
+def test_failed_submission_attempt_releases_lease_for_safe_retry(
+    api_client: TestClient,
+    db_session: Session,
+    fake_github: FakeGitHub,
+    fake_osv: FakeOSV,
+) -> None:
+    task_id, patch_sha = _approve_ready_task(api_client, fake_github, fake_osv)
+    approved = api_client.post(
+        f"/api/v1/tasks/{task_id}/approve",
+        json={"patch_sha256": patch_sha, "comment": "Authorize retry test."},
+    )
+    assert approved.status_code == 200
+
+    task = db_session.get(ContributionTask, uuid.UUID(task_id))
+    assert task is not None and task.user_id is not None
+    first = _claim_submission_attempt(
+        db_session,
+        task=task,
+        owner_id=task.user_id,
+        patch_sha256=patch_sha,
+        requested_branch="oss-ai/retry-test",
+    )
+    _mark_submission_attempt_failed(
+        db_session,
+        task_id=task.id,
+        error=RuntimeError("simulated upstream timeout"),
+    )
+    db_session.refresh(first)
+    assert first.status == "failed"
+    assert first.lease_until is None
+    assert first.last_error == "simulated upstream timeout"
+
+    retry = _claim_submission_attempt(
+        db_session,
+        task=task,
+        owner_id=task.user_id,
+        patch_sha256=patch_sha,
+        requested_branch="oss-ai/ignored-new-branch",
+    )
+    assert retry.id == first.id
+    assert retry.attempt_count == 2
+    assert retry.status == "in_progress"
+    assert retry.branch_name == "oss-ai/retry-test"
