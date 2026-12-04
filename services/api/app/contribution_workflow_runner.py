@@ -412,4 +412,5 @@ def record_workflow_stage_failure(
         error_detail=str(error),
         retryable=retryable,
         retry_delay_seconds=retry_delay,
+        consume_retry=not isinstance(error, GitHubRateLimitError),
     )
