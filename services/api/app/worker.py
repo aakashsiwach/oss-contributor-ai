@@ -37,7 +37,13 @@ from app.discovery_engine import (
 )
 from app.discovery_scheduler import enqueue_due_discovery_jobs
 from app.github_client import GitHubAPIError, GitHubClient, GitHubRateLimitError
-from app.job_queue import claim_next_job, enqueue_job, mark_job_failed, mark_job_succeeded
+from app.job_queue import (
+    claim_next_job,
+    enqueue_job,
+    mark_job_failed,
+    mark_job_succeeded,
+    renew_job_lease,
+)
 from app.models import (
     BackgroundJob,
     ContributionPullRequest,
@@ -664,6 +670,36 @@ def _run_retention_cleanup(session: Session, job: BackgroundJob) -> dict[str, An
     }
 
 
+async def _job_lease_heartbeat(
+    database_url: str,
+    *,
+    job_id: Any,
+    worker_id: str,
+    lease_seconds: int = 3_900,
+) -> None:
+    """Keep a live PostgreSQL job lease fresh while a long agent stage is running."""
+    interval = min(max(float(os.getenv("WORKER_HEARTBEAT_INTERVAL_SECONDS", "60")), 15), 300)
+    engine = create_db_engine(database_url)
+    session_factory = create_session_factory(engine)
+    try:
+        while True:
+            await asyncio.sleep(interval)
+
+            def _renew() -> bool:
+                with session_factory() as heartbeat_session:
+                    return renew_job_lease(
+                        heartbeat_session,
+                        job_id=job_id,
+                        worker_id=worker_id,
+                        lease_seconds=lease_seconds,
+                    )
+
+            if not await asyncio.to_thread(_renew):
+                return
+    finally:
+        engine.dispose()
+
+
 async def run_worker_once(
     *,
     session: Session,
@@ -682,7 +718,28 @@ async def run_worker_once(
     )
     if job is None:
         return None
-    return await execute_claimed_job(session, job, settings=settings, github_client=github_client)
+
+    heartbeat_task: asyncio.Task[None] | None = None
+    database_url = settings.database_url or ""
+    if database_url.startswith(("postgresql://", "postgresql+")) and job.worker_id:
+        heartbeat_task = asyncio.create_task(
+            _job_lease_heartbeat(
+                database_url,
+                job_id=job.id,
+                worker_id=job.worker_id,
+            )
+        )
+    try:
+        return await execute_claimed_job(
+            session, job, settings=settings, github_client=github_client
+        )
+    finally:
+        if heartbeat_task is not None:
+            heartbeat_task.cancel()
+            try:
+                await heartbeat_task
+            except asyncio.CancelledError:
+                pass
 
 
 async def worker_loop(poll_interval: float | None = None) -> None:  # pragma: no cover
