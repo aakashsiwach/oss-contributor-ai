@@ -155,6 +155,7 @@ export type ApiClient = {
   pauseWorkflow: (taskId: string, signal?: AbortSignal) => Promise<WorkflowDetail>;
   resumeWorkflow: (taskId: string, signal?: AbortSignal) => Promise<WorkflowDetail>;
   retryWorkflow: (taskId: string, signal?: AbortSignal) => Promise<WorkflowDetail>;
+  retryFailedWorkflowStage: (taskId: string, signal?: AbortSignal) => Promise<WorkflowDetail>;
   planTask: (
     taskId: string,
     payload?: PlanTaskPayload,
@@ -753,6 +754,17 @@ export function createApiClient(options?: ApiClientOptions): ApiClient {
         "Retry contribution workflow",
       );
       return parseWith(normalizeWorkflowDetail, data, "Unexpected workflow retry response format.");
+    },
+
+    async retryFailedWorkflowStage(taskId, signal) {
+      const id = encodeURIComponent(requireNonEmptyId(taskId, "Task ID"));
+      const data = await requestJson(
+        fetchImpl,
+        `${baseUrl}/api/v1/tasks/${id}/workflow/retry-stage`,
+        { method: "POST", signal },
+        "Retry failed contribution stage",
+      );
+      return parseWith(normalizeWorkflowDetail, data, "Unexpected failed-stage retry response format.");
     },
 
     async planTask(taskId, payload, signal) {
