@@ -129,9 +129,11 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, sync
     : null;
   const runningJobs = jobs.filter((job) => ["queued", "running"].includes(job.status));
   const latestDiscoveryJob = jobs.find((job) => job.job_type === "autonomous_discovery");
-  const activeDiscoveryJobs = jobs.filter((job) =>
+  const deferredDiscoveryJob = jobs.find((job) =>
     ["autonomous_discovery", "scheduled_discovery"].includes(job.job_type) &&
-    ["queued", "running"].includes(job.status),
+    job.status === "queued" &&
+    Boolean(job.error_detail?.toLowerCase().includes("rate limit")) &&
+    new Date(job.run_after).getTime() > Date.now(),
   );
   const [statusFilter, setStatusFilter] = useState("all");
   const [repositoryFilter, setRepositoryFilter] = useState("all");
@@ -249,7 +251,7 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, sync
       </div>
 
       <div className="activity-metrics" aria-label="Pipeline overview">
-        <div className="metric-active"><strong>{active.length + activeDiscoveryJobs.length}</strong><span>Active pipelines</span></div>
+        <div className="metric-active"><strong>{active.length}</strong><span>Active pipelines</span></div>
         <div className="metric-complete"><strong>{completedTasks.length}</strong><span>Completed</span></div>
         <div className="metric-running"><strong>{runningTasks.length}</strong><span>In progress</span></div>
         <div className="metric-failed"><strong>{failedTasks.length}</strong><span>Failed</span></div>
@@ -259,7 +261,9 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, sync
       {latestDiscoveryJob ? (
         <div className="autonomous-queue-status" role="status" aria-live="polite">
           <strong>
-            {latestDiscoveryJob.status === "queued"
+            {latestDiscoveryJob.status === "queued" && deferredDiscoveryJob?.id === latestDiscoveryJob.id
+              ? "GitHub rate limit · retry scheduled"
+              : latestDiscoveryJob.status === "queued"
               ? "Autonomous discovery queued"
               : latestDiscoveryJob.status === "running"
                 ? "Autonomous discovery running"
@@ -267,7 +271,11 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, sync
                   ? "Latest autonomous discovery completed"
                   : `Autonomous discovery ${latestDiscoveryJob.status}`}
           </strong>
-          {latestDiscoveryJob.status === "succeeded" && latestDiscoveryJob.result ? (
+          {deferredDiscoveryJob?.id === latestDiscoveryJob.id ? (
+            <span>
+              {latestDiscoveryJob.error_detail} Retry scheduled for {formatTimestamp(latestDiscoveryJob.run_after)}. The worker will resume automatically.
+            </span>
+          ) : latestDiscoveryJob.status === "succeeded" && latestDiscoveryJob.result ? (
             <span>
               {String(latestDiscoveryJob.result.qualified_count ?? 0)} qualified issues ·{" "}
               {String(latestDiscoveryJob.result.saved_repository_count ?? 0)} repositories saved ·{" "}
