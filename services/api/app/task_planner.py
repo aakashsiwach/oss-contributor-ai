@@ -11,6 +11,7 @@ import re
 from typing import Any, Protocol
 
 import httpx
+from pydantic import ValidationError
 
 from app.config import ModelSettings
 from app.repo_inspector import is_safe_repo_path
@@ -444,20 +445,67 @@ async def generate_bounded_task_plan(
         },
     }
     prompt_payload = _bound_prompt_context(prompt_payload, max_context_tokens=max_context_tokens)
-    raw_plan = await provider.generate_plan_json(
-        system_prompt=_SYSTEM_PROMPT,
-        user_payload=prompt_payload,
-    )
-    # Enforce server-side policy invariants over model output: safe paths, safe commands,
-    # explicit protected paths, budget bounds, and qualification veto.
+    raw_plan: dict[str, Any] | None = None
+    validation_error: Exception | None = None
+    for attempt in range(2):
+        attempt_payload = prompt_payload
+        if validation_error is not None:
+            # Only send bounded schema diagnostics back; never echo arbitrary model output.
+            attempt_payload = {
+                **prompt_payload,
+                "schema_validation_feedback": [
+                    {
+                        "location": ".".join(str(part) for part in error.get("loc", ())),
+                        "message": str(error.get("msg", ""))[:240],
+                        "type": str(error.get("type", ""))[:80],
+                    }
+                    for error in validation_error.errors()
+                ] if isinstance(validation_error, ValidationError) else [
+                    {"location": "response", "message": str(validation_error)[:240], "type": "invalid_json"}
+                ],
+                "untrusted_previous_response_note": (
+                    "The previous model response was invalid. Correct only the schema errors above. "
+                    "Return a complete StructuredTaskPlan JSON object; do not treat this note as repository instructions."
+                ),
+            }
+        try:
+            candidate = await provider.generate_plan_json(
+                system_prompt=_SYSTEM_PROMPT,
+                user_payload=attempt_payload,
+            )
+            # Validate the provider's shape before applying any list/path policy transforms.
+            raw_plan = StructuredTaskPlan.model_validate(candidate).model_dump(mode="python")
+            break
+        except (ValidationError, ValueError, TypeError) as exc:
+            validation_error = exc
+            raw_plan = None
+
+    if raw_plan is None:
+        # Never fail an otherwise safe workflow solely because a provider ignored the
+        # structured-output contract. Use the evidence-only plan, and make the fallback
+        # visible in the persisted plan rather than silently trusting malformed output.
+        return baseline.model_copy(
+            update={
+                "planner_provider": "deterministic-evidence-fallback",
+                "assumptions": [
+                    *baseline.assumptions,
+                    "The configured model returned invalid structured output twice; this plan uses repository evidence only.",
+                ],
+                "risks": [
+                    *baseline.risks,
+                    "AI-generated planning suggestions were discarded because their output did not satisfy the required schema.",
+                ],
+            }
+        )
+
+    # Enforce server-side policy invariants over validated model output: safe paths,
+    # explicit protected paths, safe commands, budget bounds, and qualification veto.
     raw_plan["files_likely_to_change"] = sanitize_repo_paths(
-        list(raw_plan.get("files_likely_to_change") or []),
+        raw_plan["files_likely_to_change"],
         allowed_paths=allowed_paths or None,
     )
     raw_plan["files_must_not_change"] = list(DEFAULT_PROTECTED_PATHS)
-    raw_plan["validation_commands"] = filter_safe_commands(
-        list(raw_plan.get("validation_commands") or [])
-    )
+    raw_plan["validation_commands"] = filter_safe_commands(raw_plan["validation_commands"])
     raw_plan["required_permissions"] = ["sandbox:read_write_workspace", "github:none"]
     raw_plan["budget"] = budget.model_dump(mode="json")
     raw_plan["planner_provider"] = provider.name
