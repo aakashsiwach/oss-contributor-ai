@@ -12,8 +12,8 @@ from app.agent_profile_store import get_ready_agent_profile
 from app.auth import OpportunityOwner, auth_common_responses, get_opportunity_owner, get_settings
 from app.db import get_db_session
 from app.discovery_scheduler import enqueue_due_discovery_jobs
-from app.pr_tracking_scheduler import enqueue_due_pr_status_sync_jobs
 from app.github_client import GitHubClient
+from app.pr_tracking_scheduler import enqueue_due_pr_status_sync_jobs
 from app.routes.github import get_github_client
 from app.schemas import (
     BackgroundJobCreate,
@@ -81,6 +81,7 @@ async def run_worker_tick(
             "attempts": ran.attempts,
         },
     }
+
 
 @router.get("", response_model=BackgroundJobListResponse, responses=COMMON_RESPONSES)
 def list_jobs(
