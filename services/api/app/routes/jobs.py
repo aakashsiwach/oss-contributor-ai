@@ -5,10 +5,9 @@ import os
 import uuid
 from typing import Annotated
 
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app import job_queue, preferences_store, worker
@@ -54,7 +53,10 @@ def activate_autonomous_workflow(
     expression and existing budgets/preferences.
     """
     if owner.user_id is None:
-        raise HTTPException(status_code=401, detail="Sign in with GitHub before activating autonomous discovery.")
+        raise HTTPException(
+            status_code=401,
+            detail="Sign in with GitHub before activating autonomous discovery.",
+        )
 
     idempotency_key = f"initial-autonomous-discovery:{owner.user_id}"
     existing = session.scalars(
