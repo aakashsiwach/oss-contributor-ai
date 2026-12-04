@@ -17,7 +17,6 @@ import AIAgentsPanel from "./ai-agents-panel";
 import SetupChecklist from "./setup-checklist";
 
 const workspaceTabs = [
-  { href: "#overview", label: "Overview", group: "Workspace" },
   { href: "#repositories", label: "Repositories", group: "Workspace" },
   { href: "#discover", label: "Discover", group: "Discover" },
   { href: "#saved", label: "Saved opportunities", group: "Discover" },
@@ -28,7 +27,7 @@ const workspaceTabs = [
 ] as const;
 
 const workspaceGroups = [
-  { id: "Workspace", label: "Workspace", tabs: ["#overview", "#repositories"] },
+  { id: "Workspace", label: "Workspace", tabs: ["#repositories"] },
   { id: "Discover", label: "Discover", tabs: ["#discover", "#saved"] },
   { id: "Analyze", label: "Analyze", tabs: ["#contexts"] },
   { id: "Build", label: "Build", tabs: ["#tasks", "#ai-agents"] },
@@ -120,10 +119,16 @@ export default function WorkspaceShell() {
   useEffect(() => {
     const storedTab = window.localStorage.getItem(ACTIVE_TAB_STORAGE_KEY);
     const storedGroup = window.localStorage.getItem(ACTIVE_GROUP_STORAGE_KEY);
-    if (storedTab && workspaceTabs.some((tab) => tab.href === storedTab)) {
-      setActiveTab(storedTab);
-      const group = workspaceTabs.find((tab) => tab.href === storedTab)?.group;
+    // Migrate the previous welcome-screen tab to the real dashboard landing area.
+    const restoredTab = storedTab === "#overview" ? "#discover" : storedTab;
+    if (restoredTab && workspaceTabs.some((tab) => tab.href === restoredTab)) {
+      setActiveTab(restoredTab);
+      const group = workspaceTabs.find((tab) => tab.href === restoredTab)?.group;
       if (group) setActiveGroup(group);
+      if (restoredTab !== storedTab) {
+        window.localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, restoredTab);
+        window.localStorage.setItem(ACTIVE_GROUP_STORAGE_KEY, group ?? "Discover");
+      }
     }
     if (storedGroup && workspaceGroups.some((group) => group.id === storedGroup)) {
       setActiveGroup(storedGroup);
@@ -202,7 +207,7 @@ export default function WorkspaceShell() {
   useEffect(() => {
     if (!canEnterWorkspace) return;
     const sections = workspaceTabs
-      .filter((tab) => tab.href !== "#discover" && tab.href !== "#overview")
+      .filter((tab) => tab.href !== "#discover")
       .map((tab) => document.querySelector<HTMLElement>(tab.href))
       .filter((section): section is HTMLElement => Boolean(section));
     if (sections.length === 0) return;
@@ -304,29 +309,33 @@ export default function WorkspaceShell() {
 
       {canEnterWorkspace ? (
         <>
-          <section id="overview" className="dashboard-welcome dashboard-anchor">
-            <div>
-              <p className="eyebrow">YOUR OPEN-SOURCE WORKSPACE</p>
-              <h1>Welcome back, @{authState.user?.login}</h1>
-              <p>Discover opportunities, inspect repositories, plan changes, and track your contributions.</p>
-            </div>
-            <span className="dashboard-secure-label">🔒 Personal GitHub access</span>
-          </section>
+          {!setupComplete ? (
+            <section className="dashboard-welcome dashboard-anchor" aria-label="Workspace introduction">
+              <div>
+                <p className="eyebrow">YOUR OPEN-SOURCE WORKSPACE</p>
+                <h1>Welcome, @{authState.user?.login}</h1>
+                <p>Discover opportunities, inspect repositories, plan changes, and track your contributions.</p>
+              </div>
+              <span className="dashboard-secure-label">🔒 Personal GitHub access</span>
+            </section>
+          ) : null}
 
-          <SetupChecklist
-            apiBaseUrl={apiClient.baseUrl}
-            githubConnected={authState.status === "connected"}
-            githubWriteAuthorized={authState.user?.scopes?.includes("public_repo") === true || authState.user?.scopes?.includes("repo") === true}
-            onReauthorizeGitHub={() => window.location.assign(loginUrl)}
-            onConfigureAgent={() => {
-              window.dispatchEvent(new Event("oss-contributor-ai:configure-agent"));
-              activateTab("#ai-agents", "#ai-agents");
-            }}
-            onSetupStatusChange={handleSetupStatusChange}
-          />
+          <div className="setup-checklist-slot" hidden={setupComplete}>
+            <SetupChecklist
+              apiBaseUrl={apiClient.baseUrl}
+              githubConnected={authState.status === "connected"}
+              githubWriteAuthorized={authState.user?.scopes?.includes("public_repo") === true || authState.user?.scopes?.includes("repo") === true}
+              onReauthorizeGitHub={() => window.location.assign(loginUrl)}
+              onConfigureAgent={() => {
+                window.dispatchEvent(new Event("oss-contributor-ai:configure-agent"));
+                activateTab("#ai-agents", "#ai-agents");
+              }}
+              onSetupStatusChange={handleSetupStatusChange}
+            />
+          </div>
 
           {setupComplete ? (
-            <div className="workspace-navigation">
+            <div className="workspace-navigation" aria-label="Main workspace navigation">
               <nav className="workspace-nav" aria-label="Workspace categories">
                 {workspaceGroups.map((group) => (
                   <button
