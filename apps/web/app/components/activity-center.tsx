@@ -118,7 +118,7 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, onSe
       .filter((event) => Boolean(event.timestamp))
       .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
   }, [activeTask, workflow]);
-  const completedStageCount = (workflow?.stage_runs ?? []).filter((run) => run.status === "succeeded" || run.status === "skipped").length;
+  const completedStageCount = workflow ? selectedStages.filter((stage) => stage.status === "succeeded" || stage.status === "skipped").length : 0;
   const progressPercent = Math.round((completedStageCount / stages.length) * 100);
   const lastRecordedSignal = [activeTask?.updated_at, workflow?.updated_at, ...(workflow?.stage_runs ?? []).map((run) => run.updated_at)]
     .filter((value): value is string => Boolean(value))
