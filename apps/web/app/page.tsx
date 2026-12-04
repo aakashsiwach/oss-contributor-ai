@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 export const metadata: Metadata = {
-  title: "OSS Contributor AI — Find meaningful open-source work",
+  title: "AI Open-Source Contribution Platform | OSS Contributor AI",
   description:
-    "Discover actionable open-source issues, understand unfamiliar repositories, validate focused fixes, and prepare maintainer-friendly pull requests with AI assistance.",
+    "Find beginner-friendly GitHub issues, analyze repositories, build and validate focused fixes, and prepare human-reviewed open-source pull requests with AI assistance.",
   keywords: [
     "open source contributions",
     "GitHub issue discovery",
@@ -15,9 +15,9 @@ export const metadata: Metadata = {
   ],
   alternates: { canonical: "/" },
   openGraph: {
-    title: "OSS Contributor AI — Find meaningful open-source work",
+    title: "AI Open-Source Contribution Platform | OSS Contributor AI",
     description:
-      "Discover, understand, validate, and contribute to open-source projects with a human-supervised AI workflow.",
+      "Discover beginner-friendly GitHub issues, understand repositories, validate focused changes, and prepare human-reviewed pull requests with AI assistance.",
     type: "website",
     url: "/",
     siteName: "OSS Contributor AI",
@@ -25,7 +25,7 @@ export const metadata: Metadata = {
   twitter: {
     card: "summary_large_image",
     title: "OSS Contributor AI",
-    description: "Find meaningful work. Make open source better.",
+    description: "Find GitHub issues, build focused fixes, and contribute to open source with AI assistance.",
   },
 };
 
@@ -65,8 +65,41 @@ const workflow = [
 ];
 
 export default function MarketingHome() {
+  const structuredData = {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        name: "OSS Contributor AI",
+        url: "https://oss-contributor-ai.vercel.app/",
+        description:
+          "An AI-assisted workspace for discovering, understanding, validating, and contributing to open-source projects.",
+      },
+      {
+        "@type": "SoftwareApplication",
+        name: "OSS Contributor AI",
+        applicationCategory: "DeveloperApplication",
+        operatingSystem: "Web",
+        url: "https://oss-contributor-ai.vercel.app/",
+        description:
+          "Find beginner-friendly GitHub issues, analyze repositories, build and validate focused fixes, and prepare human-reviewed open-source pull requests with AI assistance.",
+        featureList: [
+          "GitHub issue and repository discovery",
+          "Repository context and codebase analysis",
+          "AI-assisted contribution planning and implementation",
+          "Isolated validation and human-reviewed pull requests",
+          "Contribution workflow tracking",
+        ],
+      },
+    ],
+  };
+
   return (
     <main className="marketing-page">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }}
+      />
       <header className="marketing-nav shell">
         <Link className="brand marketing-brand" href="/">OSS Contributor AI</Link>
         <nav aria-label="Main navigation">
