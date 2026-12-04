@@ -50,6 +50,8 @@ export default function WorkspaceShell() {
   const [authErrorMessage, setAuthErrorMessage] = useState<string | null>(null);
   const [setupComplete, setSetupComplete] = useState(false);
   const [setupChecked, setSetupChecked] = useState(false);
+  const [activationNotice, setActivationNotice] = useState<string | null>(null);
+  const activationRequestedRef = useRef(false);
   const [activeTab, setActiveTab] = useState<string>("#discover");
   const [activeGroup, setActiveGroup] = useState<string>("Discover");
   const pendingTabScrollRef = useRef<string | null>(null);
@@ -171,9 +173,34 @@ export default function WorkspaceShell() {
   const handleSetupStatusChange = useCallback((complete: boolean, checked: boolean) => {
     setSetupComplete(complete);
     setSetupChecked(checked);
+
+    if (!complete) {
+      activationRequestedRef.current = false;
+      setActivationNotice(null);
+    } else if (checked && !activationRequestedRef.current) {
+      // Setup verification is repeated on dashboard loads/focus. The API uses a
+      // stable per-user idempotency key, so this starts one durable initial scan.
+      activationRequestedRef.current = true;
+      setActivationNotice("Starting your autonomous discovery scan…");
+      void apiClient.activateAutonomousWorkflow().then((job) => {
+        setActivationNotice(
+          job.status === "queued"
+            ? "Autonomous discovery is queued and will start automatically."
+            : job.status === "running"
+              ? "Autonomous discovery is running."
+              : `Initial autonomous discovery status: ${job.status}.`,
+        );
+      }).catch((error: unknown) => {
+        activationRequestedRef.current = false;
+        setActivationNotice(
+          error instanceof Error
+            ? `Automatic startup could not be queued: ${error.message}`
+            : "Automatic startup could not be queued. Refresh the dashboard to retry.",
+        );
+      });
+    }
+
     // Completing setup from the Coding profile must enter the actual workspace.
-    // Otherwise DiscoveryDashboard remains mounted with the non-dashboard #ai-agents
-    // section selected, leaving the user on an empty content area.
     if (complete && activeTab === "#ai-agents") {
       setActiveTab("#discover");
       setActiveGroup("Discover");
@@ -181,7 +208,7 @@ export default function WorkspaceShell() {
       window.localStorage.setItem(ACTIVE_GROUP_STORAGE_KEY, "Discover");
       pendingTabScrollRef.current = "#discover";
     }
-  }, [activeTab]);
+  }, [activeTab, apiClient]);
 
   const activateTab = useCallback((href: string, scrollTarget: string = href) => {
     const tab = workspaceTabs.find((item) => item.href === href);
@@ -362,6 +389,12 @@ export default function WorkspaceShell() {
                   ))}
               </nav>
             </div>
+          ) : null}
+
+          {activationNotice ? (
+            <p className="autonomous-activation-notice" role="status" aria-live="polite">
+              {activationNotice}
+            </p>
           ) : null}
 
           {authErrorMessage ? (
