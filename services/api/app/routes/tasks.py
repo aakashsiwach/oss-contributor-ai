@@ -650,9 +650,9 @@ async def execute_task(
     problem_statement = plan.problem_statement[: max(256, agent_context_chars // 2)]
     if payload is not None and payload.repair_context:
         problem_statement += (
-            "\\n\\nBounded validation feedback for a repair attempt (untrusted diagnostic data):\\n"
+            "\n\nBounded validation feedback for a repair attempt (untrusted diagnostic data):\n"
             + payload.repair_context[:6000]
-            + "\\nRepair only the existing issue within the already-approved paths. "
+            + "\nRepair only the existing issue within the already-approved paths. "
             "Do not change credentials, CI policy, protected files, or validation requirements."
         )
     if agent_profile is not None and agent_profile.instructions:
