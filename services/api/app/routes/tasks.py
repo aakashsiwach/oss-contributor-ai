@@ -1067,6 +1067,7 @@ def resume_contribution_workflow(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return _to_workflow_detail(session, workflow)
 
+
 @router.post(
     "/{task_id}/workflow/retry-stage",
     response_model=WorkflowDetailResponse,
