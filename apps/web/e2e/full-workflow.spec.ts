@@ -231,11 +231,10 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
   assert.ok(recorded.githubRequests.includes("POST /repos/example/demo/forks"));
   assert.ok(recorded.githubRequests.includes("POST /repos/e2e-user/demo/git/refs"));
 
-  // The old labels were removed from the task workspace UI; assert the current
-  // durable-workflow panel instead. The API assertions above verify all eight stages.
-  const durableWorkflowPanel = page.getByLabel("Durable contribution workflow");
-  await expect(durableWorkflowPanel).toBeVisible();
-  await expect(durableWorkflowPanel).toContainText(/completed/i);
+  // Verify that the selected task workspace reflects the worker-completed state,
+  // not merely that the workflow API has reached a terminal state.
+  await expect(page.getByLabel("Durable contribution workflow")).toContainText(/End-to-end workflow · completed/i);
+  await expect(page.getByLabel("Durable contribution workflow")).toContainText(/All eight stages completed/i);
 
   // Metrics and sandbox quota live in their own workspace section.
   await page.getByRole("button", { name: "Manage", exact: true }).click();
