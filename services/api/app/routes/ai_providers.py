@@ -14,8 +14,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.ai_provider_store import UserAIProvider
 from app.agent_profile_store import UserAgentProfile
+from app.ai_provider_store import UserAIProvider
 from app.auth import enforce_csrf, get_settings, require_user
 from app.crypto import DecryptionError
 from app.db import get_db_session
