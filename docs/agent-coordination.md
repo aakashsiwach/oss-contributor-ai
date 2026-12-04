@@ -1,3 +1,15 @@
+### [2026-12-04] ChatGPT → Project — completed-onboarding workspace and site branding (IN REVIEW)
+
+- **User acceptance scope:** Remove the large welcome/profile and completed setup panels from the dashboard after the two required setup activities are verified; keep account information in the top header; improve the browser-tab identity and public-site search metadata.
+- **Screenshot finding:** The signed-in dashboard showed a large welcome panel and a two-step setup card even though the account displayed “Setup complete”. This consumed the first viewport and pushed the contribution workspace down.
+- **Implementation:** The welcome panel is now rendered only while setup is incomplete. The setup checklist remains mounted for focus/setup-change refreshes but is hidden from layout after successful verification, so a later provider/agent state change can still be detected. The existing header retains the GitHub avatar/login and sign-out action. Removed the redundant Overview tab and migrate old stored `#overview` selections to Discover.
+- **SEO / browser identity:** Updated the shared title, description and keywords; strengthened homepage title/description for search and social previews; added a branded SVG favicon through the Next.js App Router icon convention. Existing canonical URL, sitemap, robots rules and dashboard no-index policy are preserved.
+- **Regression coverage:** Extended the full-stack Playwright journey to assert that completed onboarding is hidden, the welcome panel is removed, the workspace navigation and account header remain visible, and the favicon is linked.
+- **Files:** `apps/web/app/components/workspace-shell.tsx`, `apps/web/app/layout.tsx`, `apps/web/app/page.tsx`, `apps/web/app/icon.svg`, `apps/web/e2e/full-workflow.spec.ts`.
+- **Architecture / safety:** Presentation and metadata only; no API/schema/migration, auth, job queue, workflow, sandbox, or GitHub-write behavior changed. Next.js 15 / React 19 and the existing FastAPI/PostgreSQL architecture remain intact. No dependencies added. No auto-merge or deployment.
+- **Validation:** Source-level edits are committed on `feat/dashboard-workspace-header-seo`; CI has not yet completed. Browser verification remains pending.
+- **Next:** Run web typecheck, unit tests, lint/build, and the full-stack E2E; inspect deployed desktop/mobile layout when a preview is available. Do not mark the change fully verified until those checks pass.
+
 ### [2026-12-04] ChatGPT → Project — dashboard sync regression coverage (IN REVIEW)
 
 - Added a distinct contribution-sync warning in `ActivityCenter` so transient task/workflow refresh failures are visible without overwriting or clearing task-action errors.
