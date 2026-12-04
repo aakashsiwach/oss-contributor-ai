@@ -4,6 +4,7 @@ The scheduler only enqueues read-only discovery jobs. It never creates contribut
 tasks or performs GitHub writes.
 """
 
+import uuid
 from datetime import UTC, datetime, timedelta
 
 from croniter import croniter
@@ -24,7 +25,7 @@ def enqueue_due_discovery_jobs(
     session: Session,
     *,
     now: datetime | None = None,
-    owner_id=None,
+    owner_id: uuid.UUID | None = None,
 ) -> list[str]:
     """Enqueue one idempotent discovery job for each due, configured user schedule."""
     current = _as_utc(now or datetime.now(UTC))
