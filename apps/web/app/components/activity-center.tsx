@@ -400,7 +400,7 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, onSe
               {executionEvents.length ? <ol className="neural-event-list">
                 {executionEvents.slice(-12).map((event) => (
                   <li key={event.id}>
-                    <span className={event.kind === "Workflow stage" ? "neural-event-marker stage" : "neural-event-marker"} />
+                    <span className={event.kind === "Stage failure" ? "neural-event-marker failure" : event.kind === "Workflow retry" ? "neural-event-marker retry" : event.kind.includes("Stage") ? "neural-event-marker stage" : "neural-event-marker"} />
                     <div className="neural-event-copy"><small>{event.kind}</small><strong>{event.title}</strong>{event.detail ? <p>{event.detail}</p> : null}</div>
                     <time dateTime={event.timestamp}>{formatTimestamp(event.timestamp)}</time>
                   </li>
