@@ -1,5 +1,6 @@
 """Routes for Stage 8 PostgreSQL-backed background jobs, scheduling, and cancellation."""
 
+import hmac
 import uuid
 from typing import Annotated
 
@@ -10,6 +11,7 @@ from app import job_queue, worker
 from app.agent_profile_store import get_ready_agent_profile
 from app.auth import OpportunityOwner, auth_common_responses, get_opportunity_owner, get_settings
 from app.db import get_db_session
+from app.discovery_scheduler import enqueue_due_discovery_jobs
 from app.github_client import GitHubClient
 from app.routes.github import get_github_client
 from app.schemas import (
@@ -21,6 +23,57 @@ from app.schemas import (
 )
 
 router = APIRouter(prefix="/api/v1/jobs", tags=["jobs"])
+
+
+@router.post("/worker-tick")
+async def run_worker_tick(
+    request: Request,
+    session: DbSession,
+) -> dict[str, object]:
+    """Run one durable queue item from an external scheduler using a shared secret.
+
+    This endpoint is intended for GitHub Actions or another trusted scheduler. It
+    deliberately processes only one job per invocation; PostgreSQL remains the
+    durable queue and all contribution policy checks remain in the worker.
+    """
+    settings = get_settings(request)
+    expected = settings.worker_trigger_token
+    supplied = request.headers.get("authorization", "")
+    prefix = "Bearer "
+    if not expected:
+        raise HTTPException(
+            status_code=503,
+            detail="Worker scheduler trigger is not configured.",
+        )
+    if not supplied.startswith(prefix) or not hmac.compare_digest(
+        supplied[len(prefix) :], expected
+    ):
+        raise HTTPException(status_code=401, detail="Invalid worker scheduler credentials.")
+
+    scheduled = enqueue_due_discovery_jobs(session)
+    ran = await worker.run_worker_once(
+        session=session,
+        settings=settings,
+        github_client=None,
+    )
+    if ran is None:
+        return {
+            "status": "idle",
+            "scheduled_jobs_enqueued": len(scheduled),
+            "job": None,
+        }
+    return {
+        "status": ran.status,
+        "scheduled_jobs_enqueued": len(scheduled),
+        "job": {
+            "id": str(ran.id),
+            "type": ran.job_type,
+            "status": ran.status,
+            "attempts": ran.attempts,
+            "error_detail": ran.error_detail,
+            "result": ran.result,
+        },
+    }
 
 NOT_FOUND_DETAIL = "Background job not found."
 DbSession = Annotated[Session, Depends(get_db_session)]
