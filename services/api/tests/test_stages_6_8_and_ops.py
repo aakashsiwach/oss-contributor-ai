@@ -550,6 +550,16 @@ def test_stages_6_to_9_enforce_auth_csrf_and_cross_user_isolation(
         api_client.app.state.settings = current  # type: ignore[attr-defined]
 
 
+def _assign_test_owner(session: Session, task: ContributionTask, github_user_id: int) -> None:
+    """Give a legacy anonymous task a persisted owner for owner-scoped lease tests."""
+    user = User(github_user_id=github_user_id, github_login=f"lease-test-{github_user_id}")
+    session.add(user)
+    session.flush()
+    task.user_id = user.id
+    session.commit()
+    session.refresh(task)
+
+
 def test_submission_attempt_rejects_live_lease_and_reclaims_expired_lease(
     api_client: TestClient,
     db_session: Session,
@@ -564,7 +574,9 @@ def test_submission_attempt_rejects_live_lease_and_reclaims_expired_lease(
     assert approved.status_code == 200
 
     task = db_session.get(ContributionTask, uuid.UUID(task_id))
-    assert task is not None and task.user_id is not None
+    assert task is not None
+    _assign_test_owner(db_session, task, 900001)
+    assert task.user_id is not None
     first = _claim_submission_attempt(
         db_session,
         task=task,
@@ -615,7 +627,9 @@ def test_failed_submission_attempt_releases_lease_for_safe_retry(
     assert approved.status_code == 200
 
     task = db_session.get(ContributionTask, uuid.UUID(task_id))
-    assert task is not None and task.user_id is not None
+    assert task is not None
+    _assign_test_owner(db_session, task, 900002)
+    assert task.user_id is not None
     first = _claim_submission_attempt(
         db_session,
         task=task,
