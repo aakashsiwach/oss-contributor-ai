@@ -671,6 +671,27 @@ def test_legacy_mode_is_unchanged_when_not_enforced(client: TestClient) -> None:
     assert client.get(BASE).json()["total_count"] == 1
 
 
+def test_frontend_url_is_added_to_cors_allowlist(monkeypatch: pytest.MonkeyPatch) -> None:
+    application = create_app()
+    application.state.settings = replace(
+        make_settings(),
+        cors_origins=["http://localhost:3000"],
+    )
+    with TestClient(application) as client:
+        response = client.options(
+            BASE,
+            headers={
+                "Origin": FRONTEND,
+                "Access-Control-Request-Method": "GET",
+                "Access-Control-Request-Headers": "content-type",
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == FRONTEND
+    assert response.headers["access-control-allow-credentials"] == "true"
+
+
 def test_cors_allows_credentials_for_listed_origins(client: TestClient) -> None:
     response = client.options(
         BASE,
