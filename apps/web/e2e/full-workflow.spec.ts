@@ -29,10 +29,10 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
   await expect(page.getByRole("heading", { name: "Workspace setup" })).toBeVisible();
   await expect(page.getByText("Setup incomplete")).toBeVisible();
 
-  // The setup CTA must navigate to the Coding profile, not merely the provider card.
+  // The setup CTA must navigate to the provider setup; Coding is provisioned automatically.
   await page.getByRole("button", { name: "Configure AI agent" }).click();
-  await expect(page.getByRole("heading", { name: "Agent Profiles" })).toBeInViewport();
-  await expect(page.getByLabel("Agent role")).toHaveValue("coding");
+  await expect(page.getByRole("heading", { name: "AI Agents & Models" })).toBeInViewport();
+  await expect(page.getByRole("button", { name: "Save & test connection" })).toBeVisible();
 
   // Configure and validate the provider and Coding profile through the real API.
   const setupStatuses = await page.evaluate(async (baseUrl: string) => {
@@ -61,26 +61,24 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
     if (!validated.ok) {
       return { provider: provider.status, validated: validated.status, detail: await validated.text() };
     }
-    const agent = await fetch(baseUrl + "/api/v1/ai/agents/coding", {
-      method: "PUT",
+    const profiles = await fetch(baseUrl + "/api/v1/ai/agents", {
       credentials: "include",
-      headers,
-      body: JSON.stringify({
-        enabled: true,
-        provider: "openrouter",
-        model: "e2e/mock-model",
-        instructions: "Use only supplied E2E context.",
-        allowed_tools: ["repository.read", "sandbox.write"],
-        context_budget: 16000,
-        max_output_tokens: 2048,
-        max_wall_seconds: 60,
-        max_cost_usd: 1,
-        fallback_enabled: false,
-        autonomy_policy: "autonomous_pr_submission",
-      }),
     });
-
-    if (!agent.ok) return { provider: provider.status, validated: validated.status, agent: agent.status, detail: await agent.text() };
+    if (!profiles.ok) {
+      return { provider: provider.status, validated: validated.status, profiles: profiles.status };
+    }
+    const profileData = await profiles.json();
+    const coding = profileData.items.find((item: { role: string }) => item.role === "coding");
+    if (
+      !coding ||
+      !coding.enabled ||
+      coding.provider !== "openrouter" ||
+      coding.model !== "e2e/mock-model" ||
+      !coding.allowed_tools.includes("repository.read") ||
+      !coding.allowed_tools.includes("sandbox.write")
+    ) {
+      return { provider: provider.status, validated: validated.status, profiles: 500, detail: "Default Coding profile was not provisioned." };
+    }
     const tested = await fetch(baseUrl + "/api/v1/ai/agents/coding/test-run", {
       method: "POST",
       credentials: "include",
@@ -89,7 +87,8 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
     return {
       provider: provider.status,
       validated: validated.status,
-      agent: agent.status,
+      profiles: profiles.status,
+      coding_enabled: coding.enabled,
       tested: tested.status,
       detail: tested.ok ? "" : await tested.text(),
     };
@@ -97,7 +96,8 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
   assert.deepEqual(setupStatuses, {
     provider: 200,
     validated: 200,
-    agent: 200,
+    profiles: 200,
+    coding_enabled: true,
     tested: 200,
     detail: "",
   });

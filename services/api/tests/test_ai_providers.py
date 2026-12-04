@@ -6,6 +6,7 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 from sqlalchemy import select
 
+from app.agent_profile_store import UserAgentProfile
 from app.ai_provider_store import UserAIProvider
 from app.auth import require_user
 from app.crypto import TokenCipher
@@ -236,6 +237,15 @@ def test_openrouter_catalog_and_selected_model_validation_are_provider_scoped(
     validated = api_client.post("/api/v1/ai/providers/openrouter/validate", headers=csrf)
     assert validated.status_code == 200
     assert validated.json()["last_validation_status"] == "valid"
+    with session_factory() as session:
+        coding_profile = (
+            session.query(UserAgentProfile).filter_by(user_id=user.id, role="coding").one()
+        )
+        assert coding_profile.enabled is True
+        assert coding_profile.provider == "openrouter"
+        assert coding_profile.model == "provider/model-test"
+        assert coding_profile.allowed_tools == ["repository.read", "sandbox.write"]
+        assert coding_profile.fallback_enabled is True
 
     api_client.put(
         "/api/v1/ai/providers/openrouter",

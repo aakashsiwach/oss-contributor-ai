@@ -122,6 +122,13 @@ export default function AgentProfilesPanel({
 
   useEffect(() => {
     void load().catch((error: Error) => setMessage(error.message));
+    const refreshAfterSetup = () => {
+      void load().catch((error: Error) => setMessage(error.message));
+    };
+    window.addEventListener("oss-contributor-ai:setup-updated", refreshAfterSetup);
+    return () => {
+      window.removeEventListener("oss-contributor-ai:setup-updated", refreshAfterSetup);
+    };
   }, [load]);
 
   function selectRole(nextRole: string) {

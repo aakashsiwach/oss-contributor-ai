@@ -90,8 +90,20 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
       });
       if (!validated.ok) throw new Error((await validated.json()).detail || "Provider validation failed.");
       setApiKey("");
+      const agentTest = await fetch(apiBaseUrl + "/api/v1/ai/agents/coding/test-run", {
+        method: "POST",
+        credentials: "include",
+        headers: csrf,
+      });
+      const agentTestData = await agentTest.json();
+      if (!agentTest.ok) {
+        throw new Error(
+          agentTestData.detail ||
+            "Provider validated, but the automatically configured Coding agent test failed.",
+        );
+      }
       await load();
-      setMessage("Provider connected and validated.");
+      setMessage("Provider validated. The default Coding agent is configured and tested.");
       window.dispatchEvent(new Event("oss-contributor-ai:setup-updated"));
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Provider setup failed.");
@@ -179,7 +191,15 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
         </article>)}
       </div>
       </section>
-      <AgentProfilesPanel apiBaseUrl={apiBaseUrl} />
+      <details className="search-panel agent-advanced-settings">
+        <summary>Advanced agent settings (optional)</summary>
+        <p className="hint">
+          The Coding agent is provisioned automatically after provider validation. Open these
+          settings only if you want to customize role instructions, permissions, budgets, or
+          submission policy.
+        </p>
+        <AgentProfilesPanel apiBaseUrl={apiBaseUrl} />
+      </details>
     </>
   );
 }

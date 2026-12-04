@@ -629,3 +629,16 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **Related stabilization:** Corrected the malformed worker-tick allowlist string in `app/main.py` and moved the jobs route dependency aliases before their first use; the latter fixes the undefined `DbSession` reference reported by CI.
 - **Branch:** `feat/automatic-pr-status-tracking`.
 - **Next:** Run API lint, format, SQLite/PostgreSQL tests and full CI; inspect the external tick response and ensure only owner-scoped open PRs are refreshed. No deployment or merge performed.
+
+
+### [2026-12-04] ChatGPT → Project — two-step AI setup and automatic Coding profile (IN PROGRESS)
+
+- **User requirement:** Keep required setup to GitHub authentication/authorization and AI provider connection. Do not require manual gitprofile, per-repository coding rules, or specialist-agent setup.
+- **Implementation:** Successful validation of a user's AI provider now provisions a default enabled Coding profile when none exists, with the bounded `repository.read` and `sandbox.write` capabilities, a conservative default instruction, and provider fallback enabled. Existing user-customized Coding profiles are preserved.
+- **Frontend:** After provider validation, automatically run the Coding profile's no-tools connectivity/isolation test. The setup checklist therefore verifies a real profile test without requiring users to open and save the advanced profile editor. Agent profile controls are now advanced/optional; the setup CTA navigates to provider configuration.
+- **Fallback:** The profile uses the existing provider-priority model router. Retry behavior remains limited to transient connection, throttling, and upstream server errors; authorization and invalid-request failures do not silently fall back.
+- **Safety / consent:** Repository-specific instructions are to be discovered from repository context at execution time, not requested during global setup. The separate workflow-handoff preference remains opt-in per the canonical product spec. The setup-time PR policy remains authoritative and PRs are never auto-merged.
+- **Files:** services/api/app/routes/ai_providers.py, services/api/tests/test_ai_providers.py, apps/web/app/components/ai-agents-panel.tsx, apps/web/app/components/agent-profiles-panel.tsx, apps/web/app/components/workspace-shell.tsx.
+- **Verification:** Added API regression assertions for default profile provisioning. CI has not yet been run for this branch; no pass is claimed.
+- **Branch:** feat/two-step-agent-autoconfiguration.
+- **Next:** Run API and web checks, then review CI. Verify that runtime repository-context construction actually imports trusted repository instruction files (AGENTS.md / CONTRIBUTING.md) before claiming that requirement complete.
