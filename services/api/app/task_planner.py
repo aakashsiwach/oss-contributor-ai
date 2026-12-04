@@ -476,7 +476,12 @@ async def generate_bounded_task_plan(
             # Validate the provider's shape before applying any list/path policy transforms.
             raw_plan = StructuredTaskPlan.model_validate(candidate).model_dump(mode="python")
             break
-        except (ValidationError, ValueError, TypeError) as exc:
+        except (ValidationError, json.JSONDecodeError, TypeError) as exc:
+            validation_error = exc
+            raw_plan = None
+        except ValueError as exc:
+            if "JSON object" not in str(exc):
+                raise
             validation_error = exc
             raw_plan = None
 
