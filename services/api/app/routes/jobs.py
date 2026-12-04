@@ -268,6 +268,11 @@ async def run_next_job(
 ) -> BackgroundJobResponse | None:
     """Process one queued job immediately (handy for single-instance runs without separate worker)."""
     settings = get_settings(request)
+    # The authenticated dashboard can safely drain its own durable queue while
+    # open. Also check the user's UTC schedule here so recurring discovery does
+    # not depend on a separate always-on worker being available.
+    if owner.user_id is not None:
+        enqueue_due_discovery_jobs(session, owner_id=owner.user_id)
     ran = await worker.run_worker_once(
         session=session,
         settings=settings,
