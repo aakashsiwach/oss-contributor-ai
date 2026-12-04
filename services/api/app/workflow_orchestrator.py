@@ -322,7 +322,9 @@ def retry_failed_stage(
         .limit(1)
     ).first()
     if latest is None or latest.status != "failed":
-        raise WorkflowConflictError("The current workflow checkpoint has no failed stage attempt to retry.")
+        raise WorkflowConflictError(
+            "The current workflow checkpoint has no failed stage attempt to retry."
+        )
     workflow.status = "queued"
     workflow.retry_count = 0
     workflow.last_error = None
