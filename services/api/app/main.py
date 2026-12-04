@@ -146,11 +146,14 @@ def create_app() -> FastAPI:
     application.add_middleware(RateLimitMiddleware, settings=settings.rate_limit)
     application.add_middleware(MaxBodySizeMiddleware)
     application.state.settings = settings
+    cors_origins = list(settings.cors_origins)
+    if settings.auth.frontend_url and settings.auth.frontend_url not in cors_origins:
+        cors_origins.append(settings.auth.frontend_url)
     application.add_middleware(
         CORSMiddleware,
-        allow_origins=settings.cors_origins,
+        allow_origins=cors_origins,
         # Session cookies need credentialed CORS; never combine credentials with "*".
-        allow_credentials="*" not in settings.cors_origins,
+        allow_credentials="*" not in cors_origins,
         allow_methods=["GET", "POST", "PUT", "DELETE"],
         allow_headers=["*"],
         expose_headers=[

@@ -93,7 +93,7 @@ class AuthSettings:
     oauth_url: str = DEFAULT_GITHUB_OAUTH_URL
     session_ttl_seconds: int = DEFAULT_SESSION_TTL_SECONDS
     cookie_secure: bool = True
-    cookie_samesite: str = "lax"
+    cookie_samesite: str = "none"
     auth_required: bool = False
     require_user_approval: bool = False
     # Numeric GitHub user ids are immutable; logins can be renamed and re-registered,
@@ -174,7 +174,7 @@ def _optional(name: str) -> str | None:
 
 
 def load_auth_settings() -> AuthSettings:
-    samesite = (os.getenv("SESSION_COOKIE_SAMESITE", "lax").strip().lower()) or "lax"
+    samesite = (os.getenv("SESSION_COOKIE_SAMESITE", "none").strip().lower()) or "none"
     if samesite not in {"lax", "strict", "none"}:
         samesite = "lax"
     raw_keys = os.getenv("TOKEN_ENCRYPTION_KEY", "")

@@ -51,6 +51,7 @@ def make_settings(*, required: bool = False, configured: bool = True, **auth: An
         token_encryption_keys=(KEY,),
         oauth_url=OAUTH,
         cookie_secure=False,  # TestClient talks plain http
+        cookie_samesite="lax",  # Keep test cookies compatible with the HTTP test host.
         auth_required=required,
     )
     if not configured:
@@ -175,6 +176,18 @@ def test_auth_config_reports_state(build_client: Callable[..., TestClient]) -> N
         "enabled": False,
         "required": False,
     }
+
+
+def test_default_session_cookie_supports_cross_origin_frontend(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("SESSION_COOKIE_SAMESITE", raising=False)
+    monkeypatch.delenv("SESSION_COOKIE_SECURE", raising=False)
+
+    settings = load_auth_settings()
+
+    assert settings.cookie_samesite == "none"
+    assert settings.cookie_secure is True
 
 
 def test_load_auth_settings_parses_environment(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -658,6 +671,27 @@ def test_reads_do_not_require_csrf_header(
 def test_legacy_mode_is_unchanged_when_not_enforced(client: TestClient) -> None:
     assert client.post(BASE, json=REPO).status_code == 201
     assert client.get(BASE).json()["total_count"] == 1
+
+
+def test_frontend_url_is_added_to_cors_allowlist(monkeypatch: pytest.MonkeyPatch) -> None:
+    application = create_app()
+    application.state.settings = replace(
+        make_settings(),
+        cors_origins=["http://localhost:3000"],
+    )
+    with TestClient(application) as client:
+        response = client.options(
+            BASE,
+            headers={
+                "Origin": FRONTEND,
+                "Access-Control-Request-Method": "GET",
+                "Access-Control-Request-Headers": "content-type",
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == FRONTEND
+    assert response.headers["access-control-allow-credentials"] == "true"
 
 
 def test_cors_allows_credentials_for_listed_origins(client: TestClient) -> None:
