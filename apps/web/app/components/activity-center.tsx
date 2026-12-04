@@ -14,6 +14,7 @@ type Props = {
   onPauseWorkflow?: (taskId: string) => void;
   onResumeWorkflow?: (taskId: string) => void;
   onRetryWorkflow?: (taskId: string) => void;
+  onRetryFailedStage?: (taskId: string) => void;
   onRetryTask?: (taskId: string) => void;
   onCancelTask?: (taskId: string) => void;
   onApproveTask?: (taskId: string, input: { patchSha256: string; comment: string; waiveValidation: boolean; waiverReason: string }) => void;
@@ -93,7 +94,7 @@ function workflowStages(workflow: WorkflowDetail | null, task: ContributionTask 
   });
 }
 
-export default function ActivityCenter({ tasks, jobs, activeTask, workflow, onSelectTask, onRefresh, workflowBusy = false, onPauseWorkflow, onResumeWorkflow, onRetryWorkflow, onRetryTask, onCancelTask, onApproveTask, onRejectTask }: Props) {
+export default function ActivityCenter({ tasks, jobs, activeTask, workflow, onSelectTask, onRefresh, workflowBusy = false, onPauseWorkflow, onResumeWorkflow, onRetryWorkflow, onRetryFailedStage, onRetryTask, onCancelTask, onApproveTask, onRejectTask }: Props) {
   const active = tasks.filter((task) => !["completed", "rejected", "cancelled", "expired"].includes(task.state));
   const reviewTasks = tasks.filter((task) => task.state === "awaiting_review" || task.state === "revision_requested");
   const runningJobs = jobs.filter((job) => ["queued", "running"].includes(job.status));
@@ -263,7 +264,7 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, onSe
               <div className="neural-recovery-actions">
                 {workflow?.status === "running" || workflow?.status === "queued" ? <button type="button" disabled={workflowBusy} onClick={() => onPauseWorkflow?.(activeTask.id)}>Pause workflow</button> : null}
                 {workflow?.status === "paused" ? <button type="button" disabled={workflowBusy} onClick={() => onResumeWorkflow?.(activeTask.id)}>Resume workflow</button> : null}
-                {workflow?.status === "failed" ? <button type="button" disabled={workflowBusy} onClick={() => onRetryWorkflow?.(activeTask.id)}>Retry current stage</button> : null}
+                {workflow?.status === "failed" ? <button type="button" disabled={workflowBusy || !onRetryFailedStage} onClick={() => onRetryFailedStage?.(activeTask.id)}>Retry failed stage</button> : null}
                 {!workflow && (activeTask.state === "failed" || activeTask.state === "revision_requested") && activeTask.retry_count < activeTask.budget.max_retries ? <button type="button" disabled={workflowBusy} onClick={() => onRetryTask?.(activeTask.id)}>Retry task</button> : null}
                 {!["completed", "rejected", "cancelled", "expired"].includes(activeTask.state) ? <button type="button" className="danger" disabled={workflowBusy} onClick={() => onCancelTask?.(activeTask.id)}>Cancel run</button> : null}
               </div>
