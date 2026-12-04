@@ -956,3 +956,57 @@ footer { padding: 42px 0; font-size: 13px; }
   .workspace-navigation .workspace-subnav { flex-wrap: nowrap !important; }
   .neural-stage-wrap { flex-basis: 138px; width: 138px; }
 }
+
+
+/* Operations dashboard polish: compact five-signal overview and responsive layout */
+.activity-center-head { align-items: center; }
+.activity-center-head h2 { letter-spacing: -.035em; }
+.activity-metrics {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+  margin: 18px 0 20px;
+}
+.activity-metrics > div {
+  position: relative;
+  min-height: 76px;
+  align-items: flex-start;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  padding: 13px 15px;
+  overflow: hidden;
+  background: linear-gradient(145deg, #111f33, #0c1727);
+}
+.activity-metrics > div::before {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  content: "";
+  background: #6883a5;
+}
+.activity-metrics > div.metric-complete::before { background: #54c995; }
+.activity-metrics > div.metric-running::before { background: #6cdbff; }
+.activity-metrics > div.metric-failed::before { background: #ff777e; }
+.activity-metrics > div.metric-review::before { background: #b59cff; }
+.activity-metrics strong { font-size: 25px; line-height: 1; }
+.activity-metrics span { font-size: 10px; letter-spacing: .015em; }
+.neural-repo-rail .activity-column-title h3 { font-size: 13px; }
+.neural-repo-rail .activity-list { max-height: 690px; overflow-y: auto; padding-right: 3px; }
+.neural-graph-panel { background: linear-gradient(160deg, rgba(12,24,41,.92), rgba(7,14,26,.78)); }
+.neural-stage-canvas { overscroll-behavior-x: contain; }
+.neural-stage-wrap:last-child .neural-edge { display: none; }
+.workspace-navigation { min-width: 0; }
+.workspace-navigation .workspace-nav::-webkit-scrollbar,
+.workspace-navigation .workspace-subnav::-webkit-scrollbar,
+.neural-stage-canvas::-webkit-scrollbar { height: 6px; }
+.workspace-navigation .workspace-nav::-webkit-scrollbar-thumb,
+.workspace-navigation .workspace-subnav::-webkit-scrollbar-thumb,
+.neural-stage-canvas::-webkit-scrollbar-thumb { border-radius: 999px; background: #344a65; }
+@media(max-width: 980px) {
+  .activity-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media(max-width: 640px) {
+  .activity-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .activity-metrics > div { min-height: 68px; padding: 10px 12px; }
+  .activity-center-head { align-items: flex-start; }
+}
