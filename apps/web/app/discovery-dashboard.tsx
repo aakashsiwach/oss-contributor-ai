@@ -414,7 +414,11 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
       } else failedSources.push(sources[0][0]);
 
       if (prefsRes.status === "fulfilled") {
-        setPreferences(prefsRes.value);
+        setPreferences((current) =>
+          current && JSON.stringify(current) === JSON.stringify(prefsRes.value)
+            ? current
+            : prefsRes.value,
+        );
         successfulSources += 1;
       } else failedSources.push(sources[1][0]);
 
@@ -1442,6 +1446,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
     try {
       const updated = await apiClient.updatePreferences(payload);
       setPreferences(updated);
+      void loadOperations(true);
       pushToast({ kind: "success", message: "Saved preferences and daily quotas." });
     } catch (err) {
       pushToast({
@@ -1457,6 +1462,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
     try {
       const created = await apiClient.enqueueJob({ job_type: jobType });
       setJobs((prev) => [created, ...prev.filter((j) => j.id !== created.id)]);
+      void loadOperations(true);
       pushToast({ kind: "success", message: `Queued ${jobType} job.` });
     } catch (err) {
       pushToast({
@@ -1492,6 +1498,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
     try {
       const cancelled = await apiClient.cancelJob(jobId);
       setJobs((prev) => prev.map((j) => (j.id === cancelled.id ? cancelled : j)));
+      void loadOperations(true);
       pushToast({ kind: "success", message: "Cancelled queued job." });
     } catch (err) {
       pushToast({

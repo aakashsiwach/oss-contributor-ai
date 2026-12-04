@@ -1330,3 +1330,22 @@ footer { padding: 42px 0; font-size: 13px; }
   }
 }
 
+/* Live API synchronization states: distinguish fresh, partial, and unavailable data. */
+.backend-sync-indicator .backend-sync-dot.is-warning {
+  background: #e6b85c;
+  box-shadow: 0 0 0 3px rgba(230,184,92,.13);
+}
+.dashboard-page .backend-sync-indicator {
+  min-width: 0;
+}
+.dashboard-page .warning-text[role="status"] {
+  margin: 7px 0 12px;
+  padding: 10px 12px;
+  border: 1px solid rgba(230,184,92,.28);
+  border-radius: 10px;
+  background: rgba(83,61,22,.18);
+  color: #e8c77e;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
