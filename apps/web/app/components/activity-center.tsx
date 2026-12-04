@@ -129,6 +129,10 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, sync
     : null;
   const runningJobs = jobs.filter((job) => ["queued", "running"].includes(job.status));
   const latestDiscoveryJob = jobs.find((job) => job.job_type === "autonomous_discovery");
+  const activeDiscoveryJobs = jobs.filter((job) =>
+    ["autonomous_discovery", "scheduled_discovery"].includes(job.job_type) &&
+    ["queued", "running"].includes(job.status),
+  );
   const [statusFilter, setStatusFilter] = useState("all");
   const [repositoryFilter, setRepositoryFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -245,7 +249,7 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, sync
       </div>
 
       <div className="activity-metrics" aria-label="Pipeline overview">
-        <div className="metric-active"><strong>{active.length}</strong><span>Active pipelines</span></div>
+        <div className="metric-active"><strong>{active.length + activeDiscoveryJobs.length}</strong><span>Active pipelines</span></div>
         <div className="metric-complete"><strong>{completedTasks.length}</strong><span>Completed</span></div>
         <div className="metric-running"><strong>{runningTasks.length}</strong><span>In progress</span></div>
         <div className="metric-failed"><strong>{failedTasks.length}</strong><span>Failed</span></div>
