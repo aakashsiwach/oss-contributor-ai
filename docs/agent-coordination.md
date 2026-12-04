@@ -1,3 +1,11 @@
+### [2026-12-04] ChatGPT → Project — dashboard sync regression coverage (IN REVIEW)
+
+- Added a distinct contribution-sync warning in `ActivityCenter` so transient task/workflow refresh failures are visible without overwriting or clearing task-action errors.
+- Extended the existing full-stack Playwright journey to assert that the dashboard's eight-node contribution pipeline reflects eight succeeded backend stage records after workflow completion, and that Operations reports a successful backend sync after refresh.
+- **Files:** `apps/web/app/discovery-dashboard.tsx`, `apps/web/app/components/activity-center.tsx`, `apps/web/e2e/full-workflow.spec.ts`.
+- **Validation:** The new head's CI run #583 is in progress; no test result is claimed yet. Browser E2E is part of CI after API and web jobs pass. Manual visual review remains outstanding.
+- **PR:** [#67](https://github.com/aakashsiwach/oss-contributor-ai/pull/67), unmerged. No auto-merge.
+
 ### [2026-12-04] ChatGPT → Project — dashboard backend reconciliation (IN PROGRESS)
 
 - **User acceptance scope:** Complete dashboard UX review/redesign, frontend implementation, backend synchronization for dashboard statuses/pipelines/actions, and architecture-preserving integration.
