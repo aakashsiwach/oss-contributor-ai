@@ -51,6 +51,7 @@ def make_settings(*, required: bool = False, configured: bool = True, **auth: An
         token_encryption_keys=(KEY,),
         oauth_url=OAUTH,
         cookie_secure=False,  # TestClient talks plain http
+        cookie_samesite="lax",  # Keep test cookies compatible with the HTTP test host.
         auth_required=required,
     )
     if not configured:
@@ -175,6 +176,16 @@ def test_auth_config_reports_state(build_client: Callable[..., TestClient]) -> N
         "enabled": False,
         "required": False,
     }
+
+
+def test_default_session_cookie_supports_cross_origin_frontend(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SESSION_COOKIE_SAMESITE", raising=False)
+    monkeypatch.delenv("SESSION_COOKIE_SECURE", raising=False)
+
+    settings = load_auth_settings()
+
+    assert settings.cookie_samesite == "none"
+    assert settings.cookie_secure is True
 
 
 def test_load_auth_settings_parses_environment(monkeypatch: pytest.MonkeyPatch) -> None:
