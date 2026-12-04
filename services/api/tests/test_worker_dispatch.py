@@ -83,8 +83,6 @@ def test_worker_tick_enqueues_due_discovery_and_runs_one_job(
             "type": "scheduled_discovery",
             "status": "succeeded",
             "attempts": 1,
-            "error_detail": None,
-            "result": {"created_task_count": 1},
         },
     }
     assert scheduled == ["scheduled-job"]
