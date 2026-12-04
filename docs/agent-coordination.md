@@ -1,3 +1,16 @@
+### [2026-12-04] ChatGPT → Project — dashboard backend reconciliation (IN PROGRESS)
+
+- **User acceptance scope:** Complete dashboard UX review/redesign, frontend implementation, backend synchronization for dashboard statuses/pipelines/actions, and architecture-preserving integration.
+- **Audit finding:** Before this unit, the workspace polled task list, selected task/workflow, background jobs, and metrics, but did not continuously refresh preferences, sandbox quota, or runtime readiness. The Operations sync indicator also displayed a fresh-sync timestamp even when every source request failed. Polling preferences as new objects could reset unsaved form edits.
+- **Implementation:** Expanded the existing Operations refresh path to report per-source success/failure for metrics, preferences, background jobs, sandbox quota, and runtime readiness. Failed sources retain last-known values and the UI explicitly reports partial/unavailable sync instead of claiming a successful sync. Active/idle polling now refreshes all five Operations API resources together with the contribution task list; selected task details and workflow stages continue to refresh from their existing endpoints. Polling remains paused in hidden tabs and backs off while idle.
+- **Form safety:** Preserve the existing preferences object identity when its normalized backend value is unchanged, preventing periodic polling from overwriting unsaved form edits.
+- **Action reconciliation:** Saving preferences, enqueuing jobs, and cancelling jobs trigger a quiet server refresh so the UI reconciles to persisted state after each action.
+- **Files:** `apps/web/app/discovery-dashboard.tsx`, `apps/web/app/components/operations-panel.tsx`, `apps/web/app/globals.css`. No backend API/schema/migration or new dependency was introduced; this unit fixes client-side synchronization against existing contracts.
+- **Validation:** The preceding PR #67 CI run #574 had web typecheck, sandbox adapter tests, lint, production build, and npm security gate passing; API lint, format, dependency audit, and SQLite tests passed, while PostgreSQL tests were still running at the last observation. This newer commit requires a fresh CI run. Browser verification is still outstanding.
+- **Branch / PR:** `fix/dashboard-setup-pipeline-spacing`; [PR #67](https://github.com/aakashsiwach/oss-contributor-ai/pull/67). PR #68 was closed unmerged after its visual changes were consolidated into #67.
+- **Architecture / safety:** Existing Next.js → FastAPI → PostgreSQL workflow and job architecture remains unchanged. No fabricated dashboard data, auto-merge, production deployment, or external contribution action.
+- **Next:** Verify fresh web/API CI for this head; inspect browser behavior at desktop/mobile sizes; add any regression tests indicated by CI/browser findings before requesting manual review.
+
 ### [2026-12-04] ChatGPT → Project — dashboard visual refinement (IN REVIEW)
 
 - **User request:** Review and modernize the dashboard screenshot, implement frontend improvements, preserve/synchronize backend-driven dashboard state, and keep the existing architecture.
