@@ -55,6 +55,8 @@ def test_worker_tick_drains_bounded_batch_of_jobs(api_client, monkeypatch):
 
     async def run_once(**kwargs):
         executed.append(kwargs)
+        if len(executed) > 1:
+            return None
         return SimpleNamespace(
             id="job-123",
             job_type="scheduled_discovery",
