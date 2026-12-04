@@ -5,7 +5,7 @@ existing policy-aware services; this module never performs GitHub writes itself.
 """
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
@@ -419,7 +419,7 @@ def fail_stage(
         workflow.retry_count += 1
         workflow.status = "queued"
         delay = min(max(retry_delay_seconds or 15, 1), 3600)
-        enqueue_current_stage(session, workflow, run_after=datetime.now(UTC) + __import__('datetime').timedelta(seconds=delay))
+        enqueue_current_stage(session, workflow, run_after=datetime.now(UTC) + timedelta(seconds=delay))
     else:
         workflow.status = "failed"
         workflow.ended_at = datetime.now(UTC)
