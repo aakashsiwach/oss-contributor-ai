@@ -337,11 +337,10 @@ export default function WorkspaceShell() {
                     onClick={() => activateGroup(group.id)}
                   >
                     {group.label}
-                    <span aria-hidden="true">{group.tabs.length > 1 ? "⌄" : "·"}</span>
                   </button>
                 ))}
               </nav>
-              <div className="workspace-subnav" aria-label="Workspace sections">
+              <nav className="workspace-subnav" aria-label="Workspace sections">
                 {workspaceTabs
                   .filter((tab) => tab.group === activeGroup)
                   .map((tab) => (
@@ -355,7 +354,7 @@ export default function WorkspaceShell() {
                       {tab.label}
                     </button>
                   ))}
-              </div>
+              </nav>
             </div>
           ) : null}
 
