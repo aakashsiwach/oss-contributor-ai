@@ -1349,3 +1349,116 @@ footer { padding: 42px 0; font-size: 13px; }
   line-height: 1.5;
 }
 
+
+/* Workspace navigation: align the sticky bar with the dashboard container. */
+.workspace-navigation {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  margin: 0 0 20px;
+  padding: 8px 14px 10px;
+  border-color: #293b56;
+  border-radius: 0 0 14px 14px;
+  background: rgba(9, 15, 28, .97);
+  box-shadow: 0 12px 26px rgba(0, 0, 0, .22);
+}
+.workspace-navigation .workspace-nav,
+.workspace-navigation .workspace-subnav {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+.workspace-navigation .workspace-nav-group,
+.workspace-navigation .workspace-subtab {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+/* Keep section headings clear when a workspace tab scrolls into view. */
+.dashboard-anchor,
+.dashboard-page [id],
+.dashboard-page section[id] {
+  scroll-margin-top: 148px;
+}
+html { scroll-padding-top: 148px; }
+@media (max-width: 720px) {
+  .workspace-navigation {
+    margin-inline: 0;
+    padding: 8px 10px 10px;
+    border-radius: 0 0 12px 12px;
+  }
+  .dashboard-anchor,
+  .dashboard-page [id],
+  .dashboard-page section[id] {
+    scroll-margin-top: 132px;
+  }
+  html { scroll-padding-top: 132px; }
+}
+
+/* Final workspace navigation correction: use the full dashboard width, not
+   viewport-derived side gutters. These controls are tabs, not dropdowns. */
+.dashboard-page > .workspace-navigation {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  margin-inline: 0;
+  padding: 10px 14px 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  box-sizing: border-box;
+}
+.dashboard-page > .workspace-navigation .workspace-nav,
+.dashboard-page > .workspace-navigation .workspace-subnav {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  justify-content: flex-start;
+  box-sizing: border-box;
+}
+.dashboard-page > .workspace-navigation .workspace-nav {
+  min-height: 40px;
+  padding: 0 0 8px;
+  border-bottom: 1px solid #26364f;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.dashboard-page > .workspace-navigation .workspace-subnav {
+  min-height: 38px;
+  padding: 0;
+  border: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.dashboard-page > .workspace-navigation .workspace-nav-group,
+.dashboard-page > .workspace-navigation .workspace-subtab {
+  flex: 0 0 auto;
+  min-width: max-content;
+  white-space: nowrap;
+}
+.dashboard-page > .workspace-navigation .workspace-nav-group {
+  min-height: 36px;
+  padding: 8px 14px;
+  font-size: 13px;
+}
+.dashboard-page > .workspace-navigation .workspace-subtab {
+  min-height: 34px;
+  padding: 7px 12px;
+  font-size: 12px;
+  border: 1px solid #2b3b56;
+  background: #111b2d;
+}
+.dashboard-page > .workspace-navigation .workspace-subtab.active {
+  border-color: #4b9279;
+  background: #183b32;
+  color: #b4f1d9;
+}
+@media (max-width: 720px) {
+  .dashboard-page > .workspace-navigation {
+    margin-inline: 0;
+    padding: 8px 10px 10px;
+  }
+  .dashboard-page > .workspace-navigation .workspace-nav,
+  .dashboard-page > .workspace-navigation .workspace-subnav {
+    flex-wrap: nowrap !important;
+  }
+}
