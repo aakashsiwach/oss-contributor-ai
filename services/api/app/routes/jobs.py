@@ -12,6 +12,7 @@ from app.agent_profile_store import get_ready_agent_profile
 from app.auth import OpportunityOwner, auth_common_responses, get_opportunity_owner, get_settings
 from app.db import get_db_session
 from app.discovery_scheduler import enqueue_due_discovery_jobs
+from app.pr_tracking_scheduler import enqueue_due_pr_status_sync_jobs
 from app.github_client import GitHubClient
 from app.routes.github import get_github_client
 from app.schemas import (
@@ -23,6 +24,11 @@ from app.schemas import (
 )
 
 router = APIRouter(prefix="/api/v1/jobs", tags=["jobs"])
+
+NOT_FOUND_DETAIL = "Background job not found."
+DbSession = Annotated[Session, Depends(get_db_session)]
+Owner = Annotated[OpportunityOwner, Depends(get_opportunity_owner)]
+COMMON_RESPONSES = auth_common_responses(ErrorResponse)
 
 
 @router.post("/worker-tick")
@@ -51,6 +57,7 @@ async def run_worker_tick(
         raise HTTPException(status_code=401, detail="Invalid worker scheduler credentials.")
 
     scheduled = enqueue_due_discovery_jobs(session)
+    tracked = enqueue_due_pr_status_sync_jobs(session)
     ran = await worker.run_worker_once(
         session=session,
         settings=settings,
@@ -60,6 +67,8 @@ async def run_worker_tick(
         return {
             "status": "idle",
             "scheduled_jobs_enqueued": len(scheduled),
+        "tracking_jobs_enqueued": len(tracked),
+            "tracking_jobs_enqueued": len(tracked),
             "job": None,
         }
     return {
@@ -72,12 +81,6 @@ async def run_worker_tick(
             "attempts": ran.attempts,
         },
     }
-
-NOT_FOUND_DETAIL = "Background job not found."
-DbSession = Annotated[Session, Depends(get_db_session)]
-Owner = Annotated[OpportunityOwner, Depends(get_opportunity_owner)]
-COMMON_RESPONSES = auth_common_responses(ErrorResponse)
-
 
 @router.get("", response_model=BackgroundJobListResponse, responses=COMMON_RESPONSES)
 def list_jobs(
