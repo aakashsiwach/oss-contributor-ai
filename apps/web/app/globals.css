@@ -532,3 +532,41 @@ footer { padding: 42px 0; font-size: 13px; }
  .workspace-nav { flex-wrap:nowrap; overflow-x:auto; padding-bottom:10px; }
  .workspace-subnav { flex-wrap:nowrap; overflow-x:auto; }
 }
+
+/* Dashboard visual refresh: consistent hierarchy, spacing and navigation */
+.shell{width:min(1280px,calc(100% - 56px))}
+.dashboard-page{max-width:1440px;margin:0 auto;padding:0 28px 80px}
+.dashboard-topbar{max-width:1440px;margin:0 auto;padding:14px 28px;min-height:68px}
+.dashboard-topbar .brand{font-size:15px;letter-spacing:-.03em}
+.dashboard-welcome{align-items:center;padding:42px 0 28px}
+.dashboard-welcome h1{margin:7px 0 10px;font-size:clamp(30px,4vw,44px);letter-spacing:-.045em}
+.dashboard-welcome p:not(.eyebrow){max-width:650px;margin:0;font-size:14px}
+.dashboard-secure-label{padding:10px 14px;background:#10271f;border-color:#285d48;color:#9be7c1;font-weight:700}
+.setup-checklist{margin:0 0 24px;padding:24px;border-radius:18px;background:linear-gradient(145deg,#131f34,#10192b);box-shadow:0 16px 38px rgba(0,0,0,.16)}
+.setup-checklist .section-heading{align-items:center;margin-bottom:0}
+.setup-checklist .section-heading h2{margin:7px 0 8px;font-size:25px;letter-spacing:-.04em}
+.setup-checklist .section-heading p:not(.eyebrow){max-width:760px;margin:0;font-size:13px;line-height:1.6}
+.setup-checklist .status-pill{padding:8px 12px;background:#18263b;font-weight:750}
+.setup-checklist-steps{gap:14px;margin:20px 0 16px}
+.setup-step{min-height:100px;padding:17px;border-radius:13px;background:#0e192b;border-color:#2d3b54}
+.setup-step-number{width:32px;height:32px;flex-basis:32px;font-size:13px}
+.setup-step strong{margin:3px 0 7px;color:#f1f5ff;font-size:13px}
+.setup-step p{max-width:440px;font-size:11px;line-height:1.55}
+.setup-checklist .actions{margin-top:16px}
+.setup-checklist .actions button{min-height:40px;padding:9px 15px;border-radius:10px;font-size:12px}
+.setup-checklist .actions .primary{border:1px solid #8ee4c0;background:#8ee4c0;color:#092016}
+.setup-checklist .actions .secondary{border:1px solid #3a4a65;background:#19263c;color:#dce6f5}
+.workspace-navigation{position:sticky;top:0;z-index:100;margin:0 -28px 28px;padding:12px 28px 10px;border-top:1px solid #202d44;border-bottom:1px solid #2b3952;background:rgba(9,15,28,.94);box-shadow:0 12px 30px rgba(0,0,0,.22);backdrop-filter:blur(16px)}
+.workspace-nav{display:flex;flex-wrap:wrap;align-items:center;gap:7px;padding:0 0 9px;overflow:visible}
+.workspace-nav-group{min-height:38px;padding:8px 14px;border:1px solid #2b3952;border-radius:10px;background:#111c2e;color:#aebbd0;font-size:12px;transition:background .15s ease,border-color .15s ease,color .15s ease}
+.workspace-nav-group:hover{border-color:#4b647f;background:#17263d;color:#eaf2ff}
+.workspace-nav-group.active{border-color:#39785e;background:#153529;color:#a0ebc5}
+.workspace-subnav{display:flex;flex-wrap:wrap;align-items:center;gap:7px;min-height:38px;padding:9px 0 0;border-top:1px solid #202d44;overflow:visible}
+.workspace-subtab{min-height:32px;padding:6px 12px;border:1px solid transparent;border-radius:8px;color:#9eacc3;font-size:11px}
+.workspace-subtab:hover{background:#17243a;color:#e7eefb}
+.workspace-subtab.active{border-color:#344a66;background:#1a2b43;color:#d9e8ff}
+.dashboard-page section[id],.dashboard-anchor{scroll-margin-top:140px}
+.search-panel{border-radius:15px}
+.section-heading h2{letter-spacing:-.035em}
+@media(max-width:800px){.dashboard-page{padding-inline:16px}.dashboard-topbar{padding-inline:16px}.dashboard-welcome{align-items:flex-start;flex-direction:column;padding:30px 0 22px}.setup-checklist{padding:18px}.setup-checklist .section-heading{align-items:flex-start}.workspace-navigation{margin-inline:-16px;padding-inline:16px}.workspace-nav{flex-wrap:nowrap;overflow-x:auto}.workspace-subnav{flex-wrap:nowrap;overflow-x:auto}}
+@media(max-width:520px){.setup-checklist-steps{grid-template-columns:1fr}.setup-checklist .section-heading{flex-direction:column}.dashboard-topbar{align-items:center;flex-direction:row}.dashboard-topbar-actions{width:auto}}
