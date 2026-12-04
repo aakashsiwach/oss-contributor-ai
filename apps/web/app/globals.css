@@ -1349,3 +1349,47 @@ footer { padding: 42px 0; font-size: 13px; }
   line-height: 1.5;
 }
 
+
+/* Workspace navigation: align the sticky bar with the dashboard container. */
+.workspace-navigation {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  margin: 0 0 20px;
+  padding: 8px 14px 10px;
+  border-color: #293b56;
+  border-radius: 0 0 14px 14px;
+  background: rgba(9, 15, 28, .97);
+  box-shadow: 0 12px 26px rgba(0, 0, 0, .22);
+}
+.workspace-navigation .workspace-nav,
+.workspace-navigation .workspace-subnav {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+.workspace-navigation .workspace-nav-group,
+.workspace-navigation .workspace-subtab {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+/* Keep section headings clear when a workspace tab scrolls into view. */
+.dashboard-anchor,
+.dashboard-page [id],
+.dashboard-page section[id] {
+  scroll-margin-top: 148px;
+}
+html { scroll-padding-top: 148px; }
+@media (max-width: 720px) {
+  .workspace-navigation {
+    margin-inline: 0;
+    padding: 8px 10px 10px;
+    border-radius: 0 0 12px 12px;
+  }
+  .dashboard-anchor,
+  .dashboard-page [id],
+  .dashboard-page section[id] {
+    scroll-margin-top: 132px;
+  }
+  html { scroll-padding-top: 132px; }
+}
