@@ -152,3 +152,52 @@ The scan is bounded to at most six repository search queries, five repositories,
 and three issue candidates per repository. At most one workflow handoff is
 queued per scan. GitHub rate limits are respected through the existing per-user
 OAuth client and retry/backoff behavior.
+
+
+## Scheduled worker dispatch
+
+The PostgreSQL queue needs a process to claim jobs. For deployments that do not
+have an always-on worker service, the repository includes a GitHub Actions
+scheduler at `.github/workflows/autonomous-worker.yml`. It runs every five
+minutes (and can be started manually) and asks the API to process at most one
+queued job per invocation. The database queue remains the source of truth; this
+scheduler does not create a second queue or change the eight-stage workflow.
+
+### One-time configuration
+
+1. Generate a high-entropy random bearer secret (at least 32 random bytes).
+2. Set it as the API environment variable `WORKER_TRIGGER_TOKEN`.
+3. In the GitHub repository, add an Actions **variable** named
+   `WORKER_API_URL` containing the API origin, for example
+   `https://your-api-host.example` (no trailing slash is required).
+4. Add an Actions **secret** named `WORKER_TRIGGER_TOKEN` with the exact same
+   value as the API environment variable.
+5. Run **Actions → Autonomous contribution worker → Run workflow** once and
+   inspect the job response and API job history.
+
+The token is compared in constant time and is never returned by the endpoint.
+The worker route is exempted only from browser-session middleware; it remains
+protected by the dedicated bearer secret. If the token is not configured, the
+route fails closed with HTTP 503. Invalid credentials receive HTTP 401.
+
+Each tick first enqueues due user discovery schedules and then processes one
+eligible queue item. Repeated ticks advance the durable workflow one job at a
+time. Existing per-user GitHub credentials, Coding-agent profile, separate
+workflow-handoff opt-in, quotas, sandbox policy, and setup-time PR submission
+policy remain authoritative. No PR is merged automatically.
+
+### Operational limits
+
+GitHub Actions scheduled workflows are best-effort and may start later than
+their requested cron time. The API host must be reachable, and the configured
+database, provider, GitHub authorization, and sandbox must be healthy. A tick
+processes only one queue item; it is not an always-on worker and does not make
+Render Free a guaranteed background-compute platform. A job that exceeds the
+hosting provider's request lifetime can be reclaimed by the existing queue
+lease/retry mechanism; production verification must explicitly exercise this
+case. For sustained or latency-sensitive workloads, use a dedicated worker host
+after the owner approves its cost.
+
+Do not put the token in a workflow file, repository variable, URL, command-line
+argument, or log. Store it only as an API environment secret and GitHub Actions
+secret. Rotate both copies together if it is exposed.

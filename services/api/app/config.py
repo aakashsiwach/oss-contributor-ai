@@ -127,6 +127,7 @@ class Settings:
     rate_limit: RateLimitSettings = field(default_factory=RateLimitSettings)
     free_tier_mode: bool = True
     redis_url: str | None = field(default=None, repr=False)
+    worker_trigger_token: str | None = field(default=None, repr=False)
 
 
 def _parse_timeout(raw_value: str | None, default: float) -> float:
@@ -336,4 +337,5 @@ def load_settings() -> Settings:
         sandbox=load_sandbox_settings(),
         rate_limit=load_rate_limit_settings(),
         free_tier_mode=_parse_bool(os.getenv("FREE_TIER_MODE"), True),
+        worker_trigger_token=_optional("WORKER_TRIGGER_TOKEN"),
     )

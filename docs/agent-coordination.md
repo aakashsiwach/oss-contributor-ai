@@ -1,3 +1,19 @@
+
+
+### [2026-12-04 10:xx IST] ChatGPT → Project — authenticated scheduled worker dispatch (IN PROGRESS)
+
+- **User directive:** Begin implementing the autonomous open-source contribution workflow. The reported failure is that the autonomous process does not trigger after GitHub and AI-agent setup.
+- **Lifecycle mapping:** Discover / Track contribution scheduling and dispatch. This unit addresses execution of the existing PostgreSQL queue; it does not change the eight-stage state machine or user consent model.
+- **Finding:** The repository has a durable PostgreSQL queue and `python -m app.worker`, but the current Render Free deployment has no dedicated always-on worker. The API's session-authenticated `POST /api/v1/jobs/run-next` is an interactive/manual fallback, not a scheduler.
+- **Implementation:** Added `WORKER_TRIGGER_TOKEN` to runtime settings and a bearer-authenticated `POST /api/v1/jobs/worker-tick` endpoint. Each tick enqueues due discovery schedules and processes at most one durable job. The route fails closed if no token is configured and compares the bearer value in constant time. The portal session middleware exempts only this exact route; the dedicated bearer secret remains mandatory.
+- **Scheduler:** Added `.github/workflows/autonomous-worker.yml`, scheduled every five minutes and manually dispatchable. It reads the API origin from repository variable `WORKER_API_URL` and the bearer secret from Actions secret `WORKER_TRIGGER_TOKEN`; no secret is committed.
+- **Files:** `services/api/app/config.py`, `services/api/app/routes/jobs.py`, `services/api/app/main.py`, `services/api/tests/test_worker_dispatch.py`, `.github/workflows/autonomous-worker.yml`, `.env.example`, `docs/autonomous-discovery.md`.
+- **Verification:** Regression tests cover missing/invalid credentials, operation with `AUTH_REQUIRED=true`, due-schedule dispatch, single-job processing, and idle queue behavior. Tests and CI have not yet been run in this environment; no pass is claimed.
+- **Architecture/security:** Reuses PostgreSQL as the sole durable queue and the existing worker/job handlers. No Redis/Celery, new backend, paid service, production secret, deployment, GitHub contribution write, or PR merge. No auto-merge.
+- **Owner setup still required after review:** Set the same high-entropy `WORKER_TRIGGER_TOKEN` in the API environment and GitHub Actions secret; set `WORKER_API_URL` as a repository Actions variable; manually dispatch once to verify the live endpoint.
+- **Limitations:** GitHub Actions schedules are best-effort, the API host must be reachable, and one tick processes only one queue item. Long-running stages may exceed the host's request lifetime; lease recovery must be tested. This is a free-tier-compatible trigger, not proof of always-on worker execution.
+- **Branch:** `feat/secure-scheduled-worker-dispatch` (PR not yet opened).
+- **Next:** Run formatting, lint, API tests (SQLite and PostgreSQL CI), inspect Actions YAML and route behavior, then open a reviewable PR. Do not update roadmap completion claims until CI and deployed trigger evidence exist.
 # Agent Coordination — OSS Contributor AI
 
 > Shared engineering communication and integration record for Claude Code (backend/platform) and Gemini Code (frontend). This is a living coordination document, not a replacement for `docs/roadmap.md`.
