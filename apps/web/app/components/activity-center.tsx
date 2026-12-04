@@ -92,6 +92,7 @@ function workflowStages(workflow: WorkflowDetail | null, task: ContributionTask 
   return stages.map((stage, index) => {
     const run = workflow?.stage_runs.slice().reverse().find((item) => stage.aliases.includes(item.stage_name as never));
     let status = run?.status ?? "queued";
+    if (run?.status === "failed" && workflow?.status === "queued" && workflow.current_stage === stage.name) status = "queued";
     if (!run && workflow?.status === "running" && stage.aliases.includes(workflow.current_stage as never)) status = "running";
     if (!workflow && task) {
       if (index < currentIndex) status = "succeeded";
@@ -210,7 +211,8 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, sync
     for (const run of workflow?.stage_runs ?? []) {
       if (run.status === "failed" || run.error_detail) {
         const detail = run.error_detail ?? ("Stage " + run.stage_name + " reported status " + run.status);
-        items.push({ id: "stage-" + run.id, source: "Stage · " + run.stage_name, category: classifyFailure(detail), title: run.stage_name + " failed", detail, timestamp: run.ended_at ?? run.updated_at, severity: "critical" });
+        const rateLimited = /rate.?limit|too many requests|429/i.test(detail);
+        items.push({ id: "stage-" + run.id, source: "Stage · " + run.stage_name, category: classifyFailure(detail), title: rateLimited ? run.stage_name + " deferred by GitHub rate limit" : run.stage_name + " failed", detail, timestamp: run.ended_at ?? run.updated_at, severity: rateLimited ? "warning" : "critical" });
       }
     }
     for (const job of jobs) {
