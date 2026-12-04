@@ -518,3 +518,17 @@ footer { padding: 42px 0; font-size: 13px; }
 @keyframes workflow-travel { from { left:0; } to { left:calc(100% - 8px); } }
 @media (prefers-reduced-motion: reduce) { .workflow-flow * { animation:none !important; transition:none !important; } }
 @media (max-width:600px) { .workflow-flow { padding:14px; } .workflow-flow-heading { flex-direction:column; } }
+
+/* Workspace navigation: keep category and section controls visible and readable. */
+.workspace-navigation { width:100%; box-sizing:border-box; }
+.workspace-nav { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-width:0; overflow:visible; padding:4px 0 10px; }
+.workspace-nav-group { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:38px; padding:8px 14px; color:#cbd5e1; border:1px solid #334155; background:#111b2d; white-space:nowrap; }
+.workspace-nav-group span { margin:0; font-size:11px; }
+.workspace-nav-group.active { color:#9be7c1; border-color:#2b7657; background:#143126; }
+.workspace-subnav { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-height:42px; overflow:visible; padding:8px 0 2px; }
+.workspace-subtab { display:inline-flex; align-items:center; justify-content:center; min-height:34px; padding:7px 12px; color:#cbd5e1; border:1px solid #334155; background:#111b2d; white-space:nowrap; }
+.workspace-subtab.active { color:#9be7c1; border-color:#2b7657; background:#143126; }
+@media (max-width:720px) {
+ .workspace-nav { flex-wrap:nowrap; overflow-x:auto; padding-bottom:10px; }
+ .workspace-subnav { flex-wrap:nowrap; overflow-x:auto; }
+}
