@@ -24,7 +24,12 @@ def test_lease_heartbeat_extends_only_the_current_workers_live_job(db_session) -
     )
     db_session.refresh(job)
     assert job.leased_until is not None
-    assert job.leased_until > datetime.now(UTC) + timedelta(minutes=60)
+    lease_until = (
+        job.leased_until
+        if job.leased_until.tzinfo is not None
+        else job.leased_until.replace(tzinfo=UTC)
+    )
+    assert lease_until > datetime.now(UTC) + timedelta(minutes=60)
 
     assert not renew_job_lease(
         db_session,
