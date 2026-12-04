@@ -67,13 +67,13 @@ async def run_worker_tick(
         return {
             "status": "idle",
             "scheduled_jobs_enqueued": len(scheduled),
-        "tracking_jobs_enqueued": len(tracked),
             "tracking_jobs_enqueued": len(tracked),
             "job": None,
         }
     return {
         "status": ran.status,
         "scheduled_jobs_enqueued": len(scheduled),
+        "tracking_jobs_enqueued": len(tracked),
         "job": {
             "id": str(ran.id),
             "type": ran.job_type,
