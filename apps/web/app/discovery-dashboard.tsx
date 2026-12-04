@@ -154,6 +154,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
   const [retryingTaskId, setRetryingTaskId] = useState<string | null>(null);
   const [cancellingTaskId, setCancellingTaskId] = useState<string | null>(null);
   const [taskError, setTaskError] = useState<string>("");
+  const [taskSyncError, setTaskSyncError] = useState<string | null>(null);
 
   const [metrics, setMetrics] = useState<MetricsSummary | null>(null);
   const [sandboxQuota, setSandboxQuota] = useState<SandboxQuotaSummary | null>(null);
@@ -495,7 +496,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
 
         if (taskList.status === "fulfilled") {
           setTasks(taskList.value.items);
-          setTaskError("");
+          setTaskSyncError(null);
           const selectedId = activeTaskIdRef.current;
           if (selectedId && taskList.value.items.some((task) => task.id === selectedId)) {
             try {
@@ -509,14 +510,14 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
               if (!cancelled) setActiveWorkflow(workflow);
             } catch (error) {
               if (cancelled || (error instanceof Error && error.name === "AbortError")) return;
-              setTaskError(error instanceof Error ? error.message : "Unable to refresh the selected contribution workflow.");
+              setTaskSyncError(error instanceof Error ? error.message : "Unable to refresh the selected contribution workflow.");
             }
           } else if (selectedId) {
             setActiveTask(null);
             setActiveWorkflow(null);
           }
         } else if (!(taskList.reason instanceof Error && taskList.reason.name === "AbortError")) {
-          setTaskError(taskList.reason instanceof Error
+          setTaskSyncError(taskList.reason instanceof Error
             ? `Unable to refresh contribution task statuses: ${taskList.reason.message}`
             : "Unable to refresh contribution task statuses.");
         }
@@ -1524,7 +1525,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
       data-active-section={activeSection}
       hidden={!["#discover", "#saved", "#contexts", "#tasks", "#operations"].includes(activeSection)}
     >
-      <ActivityCenter tasks={tasks} jobs={jobs} activeTask={activeTask} workflow={activeWorkflow} workflowBusy={workflowBusy} onPauseWorkflow={(id) => void handlePauseWorkflow(id)} onResumeWorkflow={(id) => void handleResumeWorkflow(id)} onRetryWorkflow={(id) => void handleRetryWorkflow(id)} onRetryFailedStage={(id) => void handleRetryFailedStage(id)} onRetryTask={(id) => void handleRetryTask(id)} onCancelTask={(id) => void handleCancelTask(id)} onApproveTask={(id, input) => void handleApproveTask(id, input)} onRejectTask={(id, comment) => void handleRejectTask(id, comment)} onSelectTask={(id) => void handleSelectTask(id)} onRefresh={() => { void loadTasks(); void loadOperations(); }} />
+      <ActivityCenter tasks={tasks} jobs={jobs} activeTask={activeTask} workflow={activeWorkflow} syncError={taskSyncError} workflowBusy={workflowBusy} onPauseWorkflow={(id) => void handlePauseWorkflow(id)} onResumeWorkflow={(id) => void handleResumeWorkflow(id)} onRetryWorkflow={(id) => void handleRetryWorkflow(id)} onRetryFailedStage={(id) => void handleRetryFailedStage(id)} onRetryTask={(id) => void handleRetryTask(id)} onCancelTask={(id) => void handleCancelTask(id)} onApproveTask={(id, input) => void handleApproveTask(id, input)} onRejectTask={(id, comment) => void handleRejectTask(id, comment)} onSelectTask={(id) => void handleSelectTask(id)} onRefresh={() => { void loadTasks(); void loadOperations(); }} />
       {activeSection === "#discover" && (
         <AutonomousDiscoveryPanel onSaved={() => void loadSavedOpportunities()} />
       )}
