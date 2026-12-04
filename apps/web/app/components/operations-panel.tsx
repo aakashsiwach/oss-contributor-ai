@@ -51,8 +51,8 @@ export default function OperationsPanel({
   const [dailyLimit, setDailyLimit] = useState(5);
   const [defaultTokens, setDefaultTokens] = useState(40000);
   const [defaultSeconds, setDefaultSeconds] = useState(600);
-  const [scheduleEnabled, setScheduleEnabled] = useState(false);
-  const [autonomousWorkflowEnabled, setAutonomousWorkflowEnabled] = useState(false);
+  const [scheduleEnabled, setScheduleEnabled] = useState(true);
+  const [autonomousWorkflowEnabled, setAutonomousWorkflowEnabled] = useState(true);
   const [scheduleCron, setScheduleCron] = useState("0 9 * * *");
   const [retentionDays, setRetentionDays] = useState(90);
 
