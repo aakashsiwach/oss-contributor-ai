@@ -301,6 +301,7 @@ def retry_workflow(
     session.refresh(workflow)
     return workflow
 
+
 def retry_failed_stage(
     session: Session,
     workflow: ContributionWorkflow,
