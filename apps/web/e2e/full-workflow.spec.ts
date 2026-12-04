@@ -105,7 +105,9 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
   });
 
   await page.getByRole("button", { name: "Check setup again" }).click();
-  await expect(page.getByText("Setup complete")).toBeVisible();
+  // The completed checklist is intentionally collapsed; assert the visible
+  // activation notice rather than matching its hidden "Setup complete" pill.
+  await expect(page.locator(".autonomous-activation-notice")).toBeVisible();
   await expect(page.locator(".autonomous-activation-notice")).toContainText(/Autonomous discovery is queued|Autonomous discovery is running|Initial autonomous discovery status/);
 
   // Completed onboarding must leave the main workspace available immediately.
