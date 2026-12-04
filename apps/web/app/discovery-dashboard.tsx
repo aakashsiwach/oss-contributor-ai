@@ -1154,6 +1154,23 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
     }
   }
 
+  async function handleRetryFailedStage(taskId: string) {
+    if (workflowBusy) return;
+    setWorkflowBusy(true);
+    setTaskError("");
+    try {
+      setActiveWorkflow(await apiClient.retryFailedWorkflowStage(taskId));
+      pushToast({ kind: "success", message: "Failed workflow stage retry queued; completed earlier stages were preserved." });
+      void loadOperations();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Could not retry the failed workflow stage.";
+      setTaskError(msg);
+      pushToast({ kind: "error", message: msg });
+    } finally {
+      setWorkflowBusy(false);
+    }
+  }
+
   async function handleResumeWorkflow(taskId: string) {
     if (workflowBusy) return;
     setWorkflowBusy(true);
@@ -1464,7 +1481,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
       data-active-section={activeSection}
       hidden={!["#discover", "#saved", "#contexts", "#tasks", "#operations"].includes(activeSection)}
     >
-      <ActivityCenter tasks={tasks} jobs={jobs} activeTask={activeTask} workflow={activeWorkflow} workflowBusy={workflowBusy} onPauseWorkflow={(id) => void handlePauseWorkflow(id)} onResumeWorkflow={(id) => void handleResumeWorkflow(id)} onRetryWorkflow={(id) => void handleRetryWorkflow(id)} onRetryTask={(id) => void handleRetryTask(id)} onCancelTask={(id) => void handleCancelTask(id)} onApproveTask={(id, input) => void handleApproveTask(id, input)} onRejectTask={(id, comment) => void handleRejectTask(id, comment)} onSelectTask={(id) => void handleSelectTask(id)} onRefresh={() => { void loadTasks(); void loadOperations(); }} />
+      <ActivityCenter tasks={tasks} jobs={jobs} activeTask={activeTask} workflow={activeWorkflow} workflowBusy={workflowBusy} onPauseWorkflow={(id) => void handlePauseWorkflow(id)} onResumeWorkflow={(id) => void handleResumeWorkflow(id)} onRetryWorkflow={(id) => void handleRetryWorkflow(id)} onRetryFailedStage={(id) => void handleRetryFailedStage(id)} onRetryTask={(id) => void handleRetryTask(id)} onCancelTask={(id) => void handleCancelTask(id)} onApproveTask={(id, input) => void handleApproveTask(id, input)} onRejectTask={(id, comment) => void handleRejectTask(id, comment)} onSelectTask={(id) => void handleSelectTask(id)} onRefresh={() => { void loadTasks(); void loadOperations(); }} />
       {activeSection === "#discover" && (
         <AutonomousDiscoveryPanel onSaved={() => void loadSavedOpportunities()} />
       )}
