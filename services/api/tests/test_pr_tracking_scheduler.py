@@ -75,9 +75,7 @@ def test_due_open_pull_request_queues_one_owner_scoped_sync_job(db_session: Sess
     assert len(first) == 1
     assert second == []
     jobs = list(
-        db_session.query(BackgroundJob)
-        .filter_by(user_id=user.id, job_type="pr_status_sync")
-        .all()
+        db_session.query(BackgroundJob).filter_by(user_id=user.id, job_type="pr_status_sync").all()
     )
     assert len(jobs) == 1
     assert jobs[0].status == "queued"
