@@ -511,7 +511,7 @@ footer { padding: 42px 0; font-size: 13px; }
 .workflow-flow-link.done { background:#42b883; }
 .workflow-flow-link.done::after { border-left-color:#42b883; }
 .workflow-flow-link:not(.done) span { position:absolute; top:-3px; left:0; width:8px; height:8px; border-radius:50%; background:#6edcff; opacity:0; }
-.workflow-flow-step.running + .workflow-flow-link span { opacity:1; animation:workflow-travel 1.8s linear infinite; }
+.workflow-flow-step-wrap:has(.workflow-flow-step.running) .workflow-flow-link span { opacity:1; animation:workflow-travel 1.8s linear infinite; }
 .workflow-flow-last-error { margin:8px 0 0; padding:10px 12px; border:1px solid #713b43; border-radius:8px; color:#ffaaaa; background:#321b27; font-size:12px; }
 .workflow-flow-footnote { margin-top:4px; }
 @keyframes workflow-pulse { 0%,100% { opacity:1; } 50% { opacity:.62; } }
