@@ -550,9 +550,7 @@ def test_stages_6_to_9_enforce_auth_csrf_and_cross_user_isolation(
         api_client.app.state.settings = current  # type: ignore[attr-defined]
 
 
-def _assign_test_owner(
-    session: Session, task: ContributionTask, github_user_id: int
-) -> None:
+def _assign_test_owner(session: Session, task: ContributionTask, github_user_id: int) -> None:
     """Give a legacy anonymous task a persisted owner for owner-scoped lease tests."""
     user = User(github_user_id=github_user_id, github_login=f"lease-test-{github_user_id}")
     session.add(user)
