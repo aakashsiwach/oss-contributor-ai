@@ -216,7 +216,6 @@ def mark_job_failed(
     return job
 
 
-
 def mark_job_rate_limited(
     session: Session,
     job: BackgroundJob,
