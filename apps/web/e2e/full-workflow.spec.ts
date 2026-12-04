@@ -21,6 +21,8 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
 
+  await expect(page).toHaveTitle(/AI Open-Source Contribution Platform/);
+  await expect(page.locator('script[type="application/ld+json"]')).toHaveCount(1);
   await expect(page.getByRole("heading", { name: /Find meaningful work/i })).toBeVisible();
   await page.getByRole("link", { name: /Get started with GitHub/i }).click();
   await expect(page.getByRole("heading", { name: "Connect your GitHub account" })).toBeVisible();
