@@ -86,7 +86,7 @@ def claim_next_job(
     session: Session,
     *,
     worker_id: str,
-    lease_seconds: int = 900,
+    lease_seconds: int = 3_900,
     owner_id: uuid.UUID | None = None,
     filter_owner: bool = False,
 ) -> BackgroundJob | None:
