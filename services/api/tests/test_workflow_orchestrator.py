@@ -317,6 +317,7 @@ def test_rate_limited_stage_retry_respects_upstream_delay(db_session) -> None:  
         error_detail="GitHub API rate limit exceeded. Retry after 57 seconds.",
         retryable=True,
         retry_delay_seconds=57,
+        consume_retry=False,
     )
 
     db_session.refresh(workflow)
@@ -324,6 +325,7 @@ def test_rate_limited_stage_retry_respects_upstream_delay(db_session) -> None:  
     assert run.status == "failed"
     assert workflow.status == "queued"
     assert workflow.current_stage == "Discover"
+    assert workflow.retry_count == 0
     assert retry_job.status == "queued"
     assert retry_job.payload["attempt"] == 2
     assert retry_job.run_after >= before + timedelta(seconds=56)
