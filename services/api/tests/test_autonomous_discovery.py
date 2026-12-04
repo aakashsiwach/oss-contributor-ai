@@ -243,12 +243,18 @@ def test_scheduler_waits_for_next_slot_after_schedule_is_edited(db_session, monk
     assert enqueue_due_discovery_jobs(db_session, now=due_at + timedelta(minutes=5)) == []
 
 
-def test_autonomous_discovery_does_not_handoff_without_explicit_opt_in(db_session, monkeypatch):
+def test_autonomous_discovery_respects_explicit_workflow_handoff_opt_out(db_session, monkeypatch):
     user = User(github_user_id=123459, github_login="discovery-opt-out", access_status="approved")
     db_session.add(user)
     db_session.commit()
     db_session.refresh(user)
-    db_session.add(UserPreference(user_id=user.id, preferred_languages=["Python"]))
+    db_session.add(
+        UserPreference(
+            user_id=user.id,
+            preferred_languages=["Python"],
+            autonomous_workflow_enabled=False,
+        )
+    )
     db_session.commit()
     monkeypatch.setattr(
         worker,
