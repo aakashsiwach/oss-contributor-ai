@@ -593,11 +593,7 @@ def test_submission_attempt_rejects_live_lease_and_reclaims_expired_lease(
         patch_sha256=patch_sha,
         requested_branch="oss-ai/duplicate",
     )
-    attempts = (
-        db_session.query(ContributionSubmissionAttempt)
-        .filter_by(task_id=task.id)
-        .all()
-    )
+    attempts = db_session.query(ContributionSubmissionAttempt).filter_by(task_id=task.id).all()
     assert len(attempts) == 1
     assert reclaimed.id == first.id
     assert reclaimed.attempt_count == 2
