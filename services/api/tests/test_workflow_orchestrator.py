@@ -261,7 +261,7 @@ def test_failed_workflow_can_be_explicitly_retried(db_session) -> None:  # type:
     assert len(jobs) == 2
     assert any(job.status == "queued" and job.payload["attempt"] == 2 for job in jobs)
 
-$3db_session) -> None:  # type: ignore[no-untyped-def]
+def test_manual_retry_requeues_only_failed_checkpoint(db_session) -> None:  # type: ignore[no-untyped-def]
     task = _task(db_session)
     workflow, _ = start_workflow(
         db_session,
