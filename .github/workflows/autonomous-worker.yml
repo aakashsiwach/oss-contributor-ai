@@ -8,10 +8,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: autonomous-contribution-worker
-  cancel-in-progress: false
-
 jobs:
   drain-queue-batch:
     runs-on: ubuntu-latest
