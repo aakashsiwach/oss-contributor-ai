@@ -178,7 +178,9 @@ def test_auth_config_reports_state(build_client: Callable[..., TestClient]) -> N
     }
 
 
-def test_default_session_cookie_supports_cross_origin_frontend(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_default_session_cookie_supports_cross_origin_frontend(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.delenv("SESSION_COOKIE_SAMESITE", raising=False)
     monkeypatch.delenv("SESSION_COOKIE_SECURE", raising=False)
 
