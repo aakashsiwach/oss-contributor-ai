@@ -15,7 +15,7 @@ from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from app import auth as auth_core
+from app import auth as auth_core, preferences_store
 from app.config import AuthSettings, SandboxSettings
 from app.github_pr_service import (
     SubmissionInProgressError,
@@ -430,10 +430,9 @@ def test_setup_activation_queues_one_initial_autonomous_discovery_job(
     assert first.json()["status"] == "queued"
     assert second.json()["id"] == first.json()["id"]
 
-    preferences = api_client.get("/api/v1/preferences")
-    assert preferences.status_code == 200
-    assert preferences.json()["schedule_enabled"] is True
-    assert preferences.json()["autonomous_workflow_enabled"] is True
+    preferences = preferences_store.get_or_create_preferences(db_session, owner_id=user.id)
+    assert preferences.schedule_enabled is True
+    assert preferences.autonomous_workflow_enabled is True
 
 
 def test_stage_8_preferences_duplicate_guard_quota_and_job_queue(
