@@ -79,6 +79,13 @@ function formatTimestamp(value: string | null | undefined) {
   return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date);
 }
 
+function formatDuration(seconds: number | null) {
+  if (seconds === null || !Number.isFinite(seconds) || seconds < 0) return "—";
+  if (seconds < 60) return `${Math.round(seconds)}s`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${Math.round(seconds % 60)}s`;
+  return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
+}
+
 function workflowStages(workflow: WorkflowDetail | null, task: ContributionTask | null) {
   const currentIndex = task ? taskStage[task.state] ?? 0 : 0;
   return stages.map((stage, index) => {
@@ -97,6 +104,16 @@ function workflowStages(workflow: WorkflowDetail | null, task: ContributionTask 
 export default function ActivityCenter({ tasks, jobs, activeTask, workflow, onSelectTask, onRefresh, workflowBusy = false, onPauseWorkflow, onResumeWorkflow, onRetryWorkflow, onRetryFailedStage, onRetryTask, onCancelTask, onApproveTask, onRejectTask }: Props) {
   const active = tasks.filter((task) => !["completed", "rejected", "cancelled", "expired"].includes(task.state));
   const reviewTasks = tasks.filter((task) => task.state === "awaiting_review" || task.state === "revision_requested");
+  const runningTasks = tasks.filter((task) => ["qualifying", "context_building", "analyzing", "planning", "executing", "validating"].includes(task.state));
+  const failedTasks = tasks.filter((task) => task.state === "failed");
+  const completedTasks = tasks.filter((task) => task.state === "completed");
+  const measuredDurations = tasks
+    .filter((task) => task.started_at && task.ended_at)
+    .map((task) => (new Date(task.ended_at!).getTime() - new Date(task.started_at!).getTime()) / 1000)
+    .filter((duration) => Number.isFinite(duration) && duration >= 0);
+  const averageDuration = measuredDurations.length
+    ? measuredDurations.reduce((total, duration) => total + duration, 0) / measuredDurations.length
+    : null;
   const runningJobs = jobs.filter((job) => ["queued", "running"].includes(job.status));
   const [statusFilter, setStatusFilter] = useState("all");
   const [repositoryFilter, setRepositoryFilter] = useState("all");
@@ -192,11 +209,12 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, onSe
         <button type="button" className="activity-refresh" onClick={onRefresh}>↻ Refresh</button>
       </div>
 
-      <div className="activity-metrics">
-        <div><strong>{active.length}</strong><span>Active pipelines</span></div>
-        <div><strong>{reviewTasks.length}</strong><span>Needs review</span></div>
-        <div><strong>{runningJobs.length}</strong><span>Background jobs</span></div>
-        <div><strong>{tasks.filter((task) => task.state === "completed").length}</strong><span>Completed</span></div>
+      <div className="activity-metrics" aria-label="Pipeline overview">
+        <div className="metric-active"><strong>{active.length}</strong><span>Active pipelines</span></div>
+        <div className="metric-complete"><strong>{completedTasks.length}</strong><span>Completed</span></div>
+        <div className="metric-running"><strong>{runningTasks.length}</strong><span>In progress</span></div>
+        <div className="metric-failed"><strong>{failedTasks.length}</strong><span>Failed</span></div>
+        <div className="metric-duration"><strong>{formatDuration(averageDuration)}</strong><span>Average duration · {measuredDurations.length} measured</span></div>
       </div>
 
       <div className="neural-fleet-summary" aria-label="Repository fleet summary">
@@ -212,7 +230,7 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, onSe
 
       <div className="neural-layout">
         <aside className="neural-repo-rail">
-          <div className="activity-column-title"><h3>Pipeline board</h3><span>{visibleTasks.length} of {tasks.length} runs</span></div>
+          <div className="activity-column-title"><h3>Recent runs</h3><span>{visibleTasks.length} of {tasks.length} runs</span></div>
           <div className="neural-board-filters">
             <input aria-label="Search repository runs" type="search" placeholder="Search repo, issue or task…" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} />
             <select aria-label="Filter by repository" value={repositoryFilter} onChange={(event) => setRepositoryFilter(event.target.value)}>
@@ -252,12 +270,19 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, onSe
         <div className="neural-graph-panel">
           <div className="neural-graph-heading">
             <div>
-              <p className="eyebrow">LIVE EXECUTION GRAPH</p>
+              <p className="eyebrow">LINEAR EXECUTION PIPELINE</p>
               <h3>{activeTask?.repository_full_name ?? "Select a repository pipeline"}</h3>
               {activeTask ? <p>{activeTask.title}</p> : <p>Choose a repository run to inspect its agent journey.</p>}
             </div>
             <span className={`neural-run-state ${attention ? "attention" : workflow?.status ?? "idle"}`}><i />{selectedState}</span>
           </div>
+          {activeTask ? <div className="neural-run-meta" aria-label="Selected run details">
+            <span><small>Issue</small><strong>{activeTask.issue_number ? `#${activeTask.issue_number}` : "Not linked"}</strong></span>
+            <span><small>Agent</small><strong>{activeTask.agent_provider ?? "Not assigned"}{activeTask.agent_model ? ` · ${activeTask.agent_model}` : ""}</strong></span>
+            <span><small>Duration</small><strong>{formatDuration(activeTask.started_at ? ((activeTask.ended_at ? new Date(activeTask.ended_at).getTime() : Date.now()) - new Date(activeTask.started_at).getTime()) / 1000 : null)}</strong></span>
+            <span><small>Retries</small><strong>{activeTask.retry_count} / {activeTask.budget.max_retries}</strong></span>
+            <a href={activeTask.github_url} target="_blank" rel="noreferrer">Open issue ↗</a>
+          </div> : null}
 
           {activeTask ? <>
             <div className="neural-recovery-panel">
@@ -280,6 +305,13 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, onSe
                 {activeTask.validation_results?.overall_status !== "passed" ? <small>Approval is disabled until validation passes. Use the task workspace for any permitted validation waiver workflow.</small> : null}
               </div> : null}
             </div>
+            <div className="linear-pipeline-legend" aria-label="Pipeline status legend">
+              <span><i className="succeeded" />Completed</span>
+              <span><i className="running" />Running</span>
+              <span><i className="failed" />Failed / blocked</span>
+              <span><i className="queued" />Queued / not started</span>
+            </div>
+            <p className="linear-pipeline-caption">Stages run in sequence from discovery through contribution tracking. Each node reflects recorded stage data; colors are never inferred from layout alone.</p>
             <div className="neural-stage-canvas" role="list" aria-label="Repository contribution stages">
               {selectedStages.map((stage, index) => (
                 <div className="neural-stage-wrap" key={stage.name}>
