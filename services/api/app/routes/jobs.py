@@ -1,6 +1,7 @@
 """Routes for Stage 8 PostgreSQL-backed background jobs, scheduling, and cancellation."""
 
 import hmac
+import os
 import uuid
 from typing import Annotated
 
@@ -36,11 +37,12 @@ async def run_worker_tick(
     request: Request,
     session: DbSession,
 ) -> dict[str, object]:
-    """Run one durable queue item from an external scheduler using a shared secret.
+    """Drain a bounded batch of durable queue jobs for a trusted scheduler.
 
-    This endpoint is intended for GitHub Actions or another trusted scheduler. It
-    deliberately processes only one job per invocation; PostgreSQL remains the
-    durable queue and all contribution policy checks remain in the worker.
+    PostgreSQL remains the durable queue. Every job still passes through the same
+    lease, ownership, retry, and contribution-policy checks as the long-running
+    worker. The batch limit is configurable to let operators tune throughput
+    without allowing a single scheduler request to monopolize the API process.
     """
     settings = get_settings(request)
     expected = settings.worker_trigger_token
@@ -58,28 +60,40 @@ async def run_worker_tick(
 
     scheduled = enqueue_due_discovery_jobs(session)
     tracked = enqueue_due_pr_status_sync_jobs(session)
-    ran = await worker.run_worker_once(
-        session=session,
-        settings=settings,
-        github_client=None,
-    )
-    if ran is None:
-        return {
-            "status": "idle",
-            "scheduled_jobs_enqueued": len(scheduled),
-            "tracking_jobs_enqueued": len(tracked),
-            "job": None,
-        }
+    try:
+        batch_limit = int(os.getenv("WORKER_TICK_MAX_JOBS", "5"))
+    except ValueError:
+        batch_limit = 5
+    batch_limit = min(max(batch_limit, 1), 20)
+
+    processed: list[dict[str, object]] = []
+    for _ in range(batch_limit):
+        ran = await worker.run_worker_once(
+            session=session,
+            settings=settings,
+            github_client=None,
+        )
+        if ran is None:
+            break
+        processed.append(
+            {
+                "id": str(ran.id),
+                "type": ran.job_type,
+                "status": ran.status,
+                "attempts": ran.attempts,
+            }
+        )
+
+    last_status = processed[-1]["status"] if processed else "idle"
     return {
-        "status": ran.status,
+        "status": last_status,
+        "processed_count": len(processed),
+        "batch_limit": batch_limit,
         "scheduled_jobs_enqueued": len(scheduled),
         "tracking_jobs_enqueued": len(tracked),
-        "job": {
-            "id": str(ran.id),
-            "type": ran.job_type,
-            "status": ran.status,
-            "attempts": ran.attempts,
-        },
+        "jobs": processed,
+        # Keep the former single-job field during the API transition.
+        "job": processed[-1] if processed else None,
     }
 
 
