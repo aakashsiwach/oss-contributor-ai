@@ -97,6 +97,9 @@ function workflowStages(workflow: WorkflowDetail | null, task: ContributionTask 
 export default function ActivityCenter({ tasks, jobs, activeTask, workflow, onSelectTask, onRefresh, workflowBusy = false, onPauseWorkflow, onResumeWorkflow, onRetryWorkflow, onRetryFailedStage, onRetryTask, onCancelTask, onApproveTask, onRejectTask }: Props) {
   const active = tasks.filter((task) => !["completed", "rejected", "cancelled", "expired"].includes(task.state));
   const reviewTasks = tasks.filter((task) => task.state === "awaiting_review" || task.state === "revision_requested");
+  const runningTasks = tasks.filter((task) => ["qualifying", "context_building", "analyzing", "planning", "executing", "validating"].includes(task.state));
+  const failedTasks = tasks.filter((task) => task.state === "failed");
+  const completedTasks = tasks.filter((task) => task.state === "completed");
   const runningJobs = jobs.filter((job) => ["queued", "running"].includes(job.status));
   const [statusFilter, setStatusFilter] = useState("all");
   const [repositoryFilter, setRepositoryFilter] = useState("all");
@@ -192,11 +195,12 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, onSe
         <button type="button" className="activity-refresh" onClick={onRefresh}>↻ Refresh</button>
       </div>
 
-      <div className="activity-metrics">
-        <div><strong>{active.length}</strong><span>Active pipelines</span></div>
-        <div><strong>{reviewTasks.length}</strong><span>Needs review</span></div>
-        <div><strong>{runningJobs.length}</strong><span>Background jobs</span></div>
-        <div><strong>{tasks.filter((task) => task.state === "completed").length}</strong><span>Completed</span></div>
+      <div className="activity-metrics" aria-label="Pipeline overview">
+        <div className="metric-active"><strong>{active.length}</strong><span>Active pipelines</span></div>
+        <div className="metric-complete"><strong>{completedTasks.length}</strong><span>Completed</span></div>
+        <div className="metric-running"><strong>{runningTasks.length}</strong><span>Running</span></div>
+        <div className="metric-failed"><strong>{failedTasks.length}</strong><span>Failed</span></div>
+        <div className="metric-review"><strong>{reviewTasks.length}</strong><span>Needs review</span></div>
       </div>
 
       <div className="neural-fleet-summary" aria-label="Repository fleet summary">
@@ -212,7 +216,7 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, onSe
 
       <div className="neural-layout">
         <aside className="neural-repo-rail">
-          <div className="activity-column-title"><h3>Pipeline board</h3><span>{visibleTasks.length} of {tasks.length} runs</span></div>
+          <div className="activity-column-title"><h3>Recent runs</h3><span>{visibleTasks.length} of {tasks.length} runs</span></div>
           <div className="neural-board-filters">
             <input aria-label="Search repository runs" type="search" placeholder="Search repo, issue or task…" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} />
             <select aria-label="Filter by repository" value={repositoryFilter} onChange={(event) => setRepositoryFilter(event.target.value)}>
