@@ -488,11 +488,28 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
       if (cancelled || inFlight || document.visibilityState !== "visible") return;
       inFlight = true;
       try {
-        const [taskList] = await Promise.allSettled([
+        const [taskList, queueTick] = await Promise.allSettled([
           apiClient.listTasks({ page: 1, perPage: 20 }),
+          apiClient.runNextJob(),
           loadOperations(true),
-        ]);
+        ]).then((results) => [results[0], results[1]] as const);
         if (cancelled) return;
+
+        if (queueTick.status === "fulfilled" && queueTick.value) {
+          setJobs((previous) => [
+            queueTick.value!,
+            ...previous.filter((job) => job.id !== queueTick.value!.id),
+          ]);
+          // A completed discovery job may have queued the next handoff stage.
+          void loadOperations(true);
+        } else if (queueTick.status === "rejected" &&
+          !(queueTick.reason instanceof Error && queueTick.reason.name === "AbortError")) {
+          setTaskSyncError(
+            queueTick.reason instanceof Error
+              ? `Automatic queue processing is unavailable: ${queueTick.reason.message}`
+              : "Automatic queue processing is unavailable.",
+          );
+        }
 
         if (taskList.status === "fulfilled") {
           setTasks(taskList.value.items);
