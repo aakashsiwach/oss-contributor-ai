@@ -156,7 +156,12 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
     )
     .toBe(true);
   assert.ok(task, "setup-triggered discovery should hand off the best qualified issue automatically");
-  await expect(page.getByRole("list", { name: "Contribution tasks" })).toContainText(task.title);
+  // The task list belongs to the Build section; select it before asserting its
+  // dashboard details and live workflow visualization.
+  await page.getByRole("button", { name: "Build", exact: true }).click();
+  await page.getByRole("button", { name: "Tasks & PRs", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Tasks & PRs", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(page.locator(".task-detail-card")).toContainText(task.title);
 
   // The worker—not a user action—must progress the durable workflow through all
   // eight stages. The authenticated dashboard also drains its own queue as a fallback.
@@ -183,10 +188,10 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
 
   // The dashboard's repository pipeline must reconcile the same persisted
   // stage records, not just the separate task-workspace progress component.
-  await expect(page.locator(".neural-stage-canvas .neural-stage-node.succeeded")).toHaveCount(8, {
+  await expect(page.locator(".activity-center .neural-stage-canvas .neural-stage-node.succeeded")).toHaveCount(8, {
     timeout: 30_000,
   });
-  await expect(page.locator(".neural-progress-copy")).toContainText("8 / 8 stages completed");
+  await expect(page.locator(".activity-center .neural-progress-copy")).toContainText("8 / 8 stages completed");
 
   const workflowResponse = await page.request.get(
     apiBase + `/api/v1/tasks/${task.id}/workflow`,
