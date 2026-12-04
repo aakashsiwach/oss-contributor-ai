@@ -18,6 +18,7 @@ import type {
   ReadinessSummary,
   SandboxQuotaSummary,
   TaskDetail,
+  TERMINAL_TASK_STATES,
   WorkflowDetail,
   UserPreferences,
   UserPreferenceUpdatePayload,
