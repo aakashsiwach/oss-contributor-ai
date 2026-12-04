@@ -779,3 +779,23 @@ footer { padding: 42px 0; font-size: 13px; }
 @media(max-width:900px){.neural-layout{grid-template-columns:1fr}.neural-repo-rail .activity-list{grid-template-columns:repeat(2,minmax(0,1fr));display:grid}}
 @media(max-width:640px){.neural-activity{padding:15px}.neural-stage-canvas{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 14px}.neural-edge{right:-17px;width:18px}.neural-repo-rail .activity-list{grid-template-columns:1fr}.neural-graph-heading{flex-direction:column}.neural-stage-node{min-height:145px;padding:10px}}
 @media(prefers-reduced-motion:reduce){.neural-stage-node,.neural-stage-node *,.neural-edge i{animation:none!important;transition:none!important}}
+
+
+/* Fleet board: repository rollups, searchable runs and status filters */
+.neural-fleet-summary{display:flex;gap:9px;overflow-x:auto;padding:2px 0 14px;scrollbar-width:thin}
+.neural-fleet-chip{display:flex;min-width:180px;max-width:260px;flex:0 0 auto;flex-wrap:wrap;align-items:center;gap:6px 9px;padding:10px 12px;border:1px solid #2b405c;border-radius:11px;background:#0d192b;color:#dce8f7;text-align:left;cursor:pointer}
+.neural-fleet-chip:hover,.neural-fleet-chip.selected{border-color:#69d9ff;background:#102b3b}
+.neural-fleet-chip strong{width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}
+.neural-fleet-chip span,.neural-fleet-chip em{color:#a6b8d0;font-size:9px;font-style:normal}
+.neural-fleet-chip em{padding:3px 6px;border-radius:999px;background:#26374e}
+.neural-fleet-chip em.failed{background:#512b36;color:#ffb2b2}
+.neural-fleet-chip em.review{background:#3b3158;color:#d3c2ff}
+.neural-fleet-empty{margin:0;padding:10px;color:var(--muted);font-size:11px}
+.neural-board-filters{display:grid;grid-template-columns:minmax(0,1fr);gap:7px;margin:0 0 12px}
+.neural-board-filters input,.neural-board-filters select{width:100%;min-width:0;padding:9px 10px;border:1px solid #344761;border-radius:8px;background:#0d192b;color:#dce8f7;font:inherit;font-size:11px}
+.neural-board-filters input::placeholder{color:#8092ab}
+.neural-board-filters input:focus,.neural-board-filters select:focus{outline:2px solid #4dbce6;outline-offset:1px}
+.neural-issue-number{color:#83d8f3!important}
+.activity-state-dot.blocked{background:#c58aff}
+.activity-state-dot.cancelled{background:#78879a}
+@media(min-width:560px){.neural-board-filters{grid-template-columns:1.2fr 1fr 1fr}}
