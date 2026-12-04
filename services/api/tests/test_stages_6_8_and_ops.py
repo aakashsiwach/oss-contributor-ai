@@ -5,9 +5,9 @@ import base64
 import json
 import uuid
 from dataclasses import replace
-from types import SimpleNamespace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
