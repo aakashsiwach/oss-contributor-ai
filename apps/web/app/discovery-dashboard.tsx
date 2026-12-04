@@ -4,6 +4,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "re
 import ContextWorkspace from "./components/context-workspace";
 import AutonomousDiscoveryPanel from "./components/autonomous-discovery-panel";
 import OperationsPanel from "./components/operations-panel";
+import ActivityCenter from "./components/activity-center";
 import OpportunityCard from "./components/opportunity-card";
 import SavedOpportunitiesPanel from "./components/saved-opportunities-panel";
 import TaskWorkspace from "./components/task-workspace";
@@ -1463,6 +1464,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
       data-active-section={activeSection}
       hidden={!["#discover", "#saved", "#contexts", "#tasks", "#operations"].includes(activeSection)}
     >
+      <ActivityCenter tasks={tasks} jobs={jobs} activeTask={activeTask} workflow={activeWorkflow} onSelectTask={(id) => void handleSelectTask(id)} onRefresh={() => { void loadTasks(); void loadOperations(); }} />
       {activeSection === "#discover" && (
         <AutonomousDiscoveryPanel onSaved={() => void loadSavedOpportunities()} />
       )}
