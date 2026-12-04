@@ -1068,7 +1068,6 @@ def resume_contribution_workflow(
     return _to_workflow_detail(session, workflow)
 
 
-
 @router.post(
     "/{task_id}/workflow/retry-stage",
     response_model=WorkflowDetailResponse,

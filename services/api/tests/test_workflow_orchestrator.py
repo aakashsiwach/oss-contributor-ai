@@ -14,8 +14,8 @@ from app.workflow_orchestrator import (
     list_stage_runs,
     pause_workflow,
     resume_workflow,
-    retry_workflow,
     retry_failed_stage,
+    retry_workflow,
     start_workflow,
 )
 
@@ -260,7 +260,6 @@ def test_failed_workflow_can_be_explicitly_retried(db_session) -> None:  # type:
     jobs = list(db_session.query(BackgroundJob).all())
     assert len(jobs) == 2
     assert any(job.status == "queued" and job.payload["attempt"] == 2 for job in jobs)
-
 
 
 def test_manual_retry_requeues_only_failed_checkpoint(db_session) -> None:  # type: ignore[no-untyped-def]
