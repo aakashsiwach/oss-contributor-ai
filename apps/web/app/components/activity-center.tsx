@@ -79,6 +79,13 @@ function formatTimestamp(value: string | null | undefined) {
   return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date);
 }
 
+function formatDuration(seconds: number | null) {
+  if (seconds === null || !Number.isFinite(seconds) || seconds < 0) return "—";
+  if (seconds < 60) return `${Math.round(seconds)}s`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${Math.round(seconds % 60)}s`;
+  return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
+}
+
 function workflowStages(workflow: WorkflowDetail | null, task: ContributionTask | null) {
   const currentIndex = task ? taskStage[task.state] ?? 0 : 0;
   return stages.map((stage, index) => {
@@ -100,6 +107,13 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, onSe
   const runningTasks = tasks.filter((task) => ["qualifying", "context_building", "analyzing", "planning", "executing", "validating"].includes(task.state));
   const failedTasks = tasks.filter((task) => task.state === "failed");
   const completedTasks = tasks.filter((task) => task.state === "completed");
+  const measuredDurations = tasks
+    .filter((task) => task.started_at && task.ended_at)
+    .map((task) => (new Date(task.ended_at!).getTime() - new Date(task.started_at!).getTime()) / 1000)
+    .filter((duration) => Number.isFinite(duration) && duration >= 0);
+  const averageDuration = measuredDurations.length
+    ? measuredDurations.reduce((total, duration) => total + duration, 0) / measuredDurations.length
+    : null;
   const runningJobs = jobs.filter((job) => ["queued", "running"].includes(job.status));
   const [statusFilter, setStatusFilter] = useState("all");
   const [repositoryFilter, setRepositoryFilter] = useState("all");
@@ -198,9 +212,9 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, onSe
       <div className="activity-metrics" aria-label="Pipeline overview">
         <div className="metric-active"><strong>{active.length}</strong><span>Active pipelines</span></div>
         <div className="metric-complete"><strong>{completedTasks.length}</strong><span>Completed</span></div>
-        <div className="metric-running"><strong>{runningTasks.length}</strong><span>Running</span></div>
+        <div className="metric-running"><strong>{runningTasks.length}</strong><span>In progress</span></div>
         <div className="metric-failed"><strong>{failedTasks.length}</strong><span>Failed</span></div>
-        <div className="metric-review"><strong>{reviewTasks.length}</strong><span>Needs review</span></div>
+        <div className="metric-duration"><strong>{formatDuration(averageDuration)}</strong><span>Average duration · {measuredDurations.length} measured</span></div>
       </div>
 
       <div className="neural-fleet-summary" aria-label="Repository fleet summary">
