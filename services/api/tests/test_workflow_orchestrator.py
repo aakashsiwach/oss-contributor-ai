@@ -356,6 +356,7 @@ def test_rate_limit_retry_delay_is_bounded(db_session) -> None:  # type: ignore[
         error_detail="Rate limited",
         retryable=True,
         retry_delay_seconds=99_999,
+        consume_retry=False,
     )
 
     retry_job = db_session.query(BackgroundJob).filter(BackgroundJob.id != first_job.id).one()
