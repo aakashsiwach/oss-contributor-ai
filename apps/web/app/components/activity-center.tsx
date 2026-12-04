@@ -100,7 +100,8 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, onSe
   const runningJobs = jobs.filter((job) => ["queued", "running"].includes(job.status));
   const [statusFilter, setStatusFilter] = useState("all");
   const [repositoryFilter, setRepositoryFilter] = useState("all");
-  const [searchQuery, setSearchQuery] = useState("");\n  const [reviewComment, setReviewComment] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [reviewComment, setReviewComment] = useState("");
   const repositories = useMemo(
     () => Array.from(new Set(tasks.map((task) => task.repository_full_name))).sort(),
     [tasks],
