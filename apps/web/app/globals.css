@@ -1039,3 +1039,69 @@ footer { padding: 42px 0; font-size: 13px; }
   .neural-run-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .activity-metrics > div.metric-duration strong { font-size: 20px; }
 }
+
+/* Dashboard follow-up: keep workspace navigation visible and collapse setup gaps. */
+.dashboard-page > .workspace-navigation {
+  display: block;
+  min-height: 0;
+  margin: 0 0 16px;
+  padding: 8px 14px 10px;
+}
+.dashboard-page .workspace-nav {
+  display: flex !important;
+  min-height: 38px;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0 0 7px;
+  border: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.dashboard-page .workspace-nav-group {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.dashboard-page .workspace-subnav {
+  display: flex !important;
+  min-height: 34px;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 7px 0 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.dashboard-page .workspace-subtab {
+  display: inline-flex !important;
+  align-items: center;
+  min-height: 30px;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.dashboard-page .setup-checklist {
+  margin-bottom: 12px;
+}
+.dashboard-page .activity-center {
+  margin-top: 14px;
+}
+.dashboard-page .discovery {
+  margin-top: 22px;
+}
+.dashboard-page .workspace-navigation + .auth-banner {
+  margin-top: 10px;
+}
+@media (max-width: 720px) {
+  .dashboard-page > .workspace-navigation {
+    margin-inline: -4px;
+    padding-inline: 10px;
+  }
+  .dashboard-page .workspace-nav,
+  .dashboard-page .workspace-subnav {
+    flex-wrap: nowrap !important;
+  }
+}
