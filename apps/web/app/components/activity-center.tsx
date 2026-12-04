@@ -40,6 +40,18 @@ function statusForTask(state: string) {
   return "running";
 }
 
+function eventDescription(eventType: string, fromState: string | null, toState: string | null) {
+  if (fromState && toState) return `Task moved from ${fromState.replaceAll("_", " ")} to ${toState.replaceAll("_", " ")}`;
+  return eventType.replaceAll(/[._-]/g, " ").replace(/\\s+/g, " ").replace(/^\\w/, (letter) => letter.toUpperCase());
+}
+
+function formatTimestamp(value: string | null | undefined) {
+  if (!value) return "Timestamp unavailable";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "Timestamp unavailable";
+  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date);
+}
+
 function workflowStages(workflow: WorkflowDetail | null, task: ContributionTask | null) {
   const currentIndex = task ? taskStage[task.state] ?? 0 : 0;
   return stages.map((stage, index) => {
@@ -86,6 +98,31 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, onSe
     };
   }), [repositories, tasks]);
   const selectedStages = workflowStages(workflow, activeTask);
+  const executionEvents = useMemo(() => {
+    if (!activeTask) return [];
+    const audit = activeTask.audit_events.map((event) => ({
+      id: `audit-${event.id}`,
+      kind: "Task event",
+      title: eventDescription(event.event_type, event.from_state, event.to_state),
+      detail: event.actor ? `Actor: ${event.actor}` : "",
+      timestamp: event.created_at,
+    }));
+    const stageEvents = (workflow?.stage_runs ?? []).map((run) => ({
+      id: `stage-${run.id}`,
+      kind: "Workflow stage",
+      title: `${run.stage_name} · ${run.status.replaceAll("_", " ")}`,
+      detail: run.error_detail ?? (run.attempt > 1 ? `Attempt ${run.attempt}` : "Recorded stage execution"),
+      timestamp: run.ended_at ?? run.started_at ?? run.updated_at ?? run.created_at,
+    }));
+    return [...audit, ...stageEvents]
+      .filter((event) => Boolean(event.timestamp))
+      .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+  }, [activeTask, workflow]);
+  const completedStageCount = (workflow?.stage_runs ?? []).filter((run) => run.status === "succeeded" || run.status === "skipped").length;
+  const progressPercent = Math.round((completedStageCount / stages.length) * 100);
+  const lastRecordedSignal = [activeTask?.updated_at, workflow?.updated_at, ...(workflow?.stage_runs ?? []).map((run) => run.updated_at)]
+    .filter((value): value is string => Boolean(value))
+    .sort((a, b) => new Date(b).getTime() - new Date(a).getTime())[0] ?? null;
   const failedStage = selectedStages.find((stage) => stage.status === "failed");
   const attention = workflow?.status === "failed" || workflow?.status === "paused" || Boolean(workflow?.last_error) || Boolean(activeTask?.error_detail) || Boolean(failedStage);
   const currentStage = selectedStages.find((stage) => stage.status === "running");
@@ -188,6 +225,14 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, onSe
               ))}
             </div>
 
+            {workflow ? <div className="neural-progress-panel">
+              <div className="neural-progress-copy"><strong>Recorded workflow progress</strong><span>{completedStageCount} / {stages.length} stages completed · {progressPercent}%</span></div>
+              <div className="neural-progress-track" role="progressbar" aria-label="Recorded workflow stage completion" aria-valuemin={0} aria-valuemax={stages.length} aria-valuenow={completedStageCount}>
+                <span style={{ width: `${progressPercent}%` }} />
+              </div>
+              <p>Last recorded activity: {formatTimestamp(lastRecordedSignal)}. This is derived from task/workflow update timestamps, not a dedicated worker heartbeat.</p>
+            </div> : <p className="neural-telemetry-note">Workflow progress is unavailable until stage records are created.</p>}
+
             {attention ? <div className="neural-attention" role="alert">
               <strong>{workflow?.status === "paused" ? "Pipeline paused" : "Pipeline needs attention"}</strong>
               <p>{failedStage?.error ?? workflow?.last_error ?? activeTask.error_detail ?? "A workflow stage failed. Inspect the stage run and retry or resolve the issue from the task workspace."}</p>
@@ -195,6 +240,19 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, onSe
             {!workflow ? <p className="neural-telemetry-note">No workflow stage records are available for this task yet. The highlighted phase is estimated from the task lifecycle state; it is not a live stage event.</p> : (
               <p className="neural-telemetry-note">Stage colors and errors come from recorded workflow runs. Current phase: {workflow.current_stage} · workflow {workflow.status} · retries {workflow.retry_count}/{workflow.max_retries}.</p>
             )}
+
+            <div className="neural-event-panel">
+              <div className="neural-event-heading"><div><p className="eyebrow">EXECUTION TRACE</p><h4>Recent activity</h4></div><span>{executionEvents.length} recorded events</span></div>
+              {executionEvents.length ? <ol className="neural-event-list">
+                {executionEvents.slice(0, 12).map((event) => (
+                  <li key={event.id}>
+                    <span className={event.kind === "Workflow stage" ? "neural-event-marker stage" : "neural-event-marker"} />
+                    <div className="neural-event-copy"><small>{event.kind}</small><strong>{event.title}</strong>{event.detail ? <p>{event.detail}</p> : null}</div>
+                    <time dateTime={event.timestamp}>{formatTimestamp(event.timestamp)}</time>
+                  </li>
+                ))}
+              </ol> : <div className="activity-empty">No task audit events or workflow stage timestamps have been recorded for this run yet.</div>}
+            </div>
 
             {activeTask.pull_request ? <div className="activity-pr-card neural-pr-card">
               <div><strong>Pull request #{activeTask.pull_request.pr_number}</strong><span className={`activity-pr-status ${activeTask.pull_request.ci_status}`}>{activeTask.pull_request.ci_status === "success" ? "Checks passed" : activeTask.pull_request.ci_status === "failure" ? "Checks failing" : "Checks pending"}</span></div>
