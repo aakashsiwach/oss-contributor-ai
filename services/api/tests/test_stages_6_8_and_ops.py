@@ -410,8 +410,8 @@ def test_setup_activation_queues_one_initial_autonomous_discovery_job(
     db_session.commit()
     db_session.refresh(user)
 
-    api_client.app.dependency_overrides[auth_core.get_opportunity_owner] = (
-        lambda: auth_core.OpportunityOwner(user_id=user.id)
+    api_client.app.dependency_overrides[auth_core.get_opportunity_owner] = lambda: (
+        auth_core.OpportunityOwner(user_id=user.id)
     )
     monkeypatch.setattr(
         "app.routes.jobs.get_ready_agent_profile",
