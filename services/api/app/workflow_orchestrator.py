@@ -421,7 +421,11 @@ def fail_stage(
             workflow.retry_count += 1
         workflow.status = "queued"
         delay = min(max(retry_delay_seconds or 15, 1), 3600)
-        enqueue_current_stage(session, workflow, run_after=datetime.now(UTC) + timedelta(seconds=delay))
+        enqueue_current_stage(
+            session,
+            workflow,
+            run_after=datetime.now(UTC) + timedelta(seconds=delay),
+        )
     else:
         workflow.status = "failed"
         workflow.ended_at = datetime.now(UTC)
