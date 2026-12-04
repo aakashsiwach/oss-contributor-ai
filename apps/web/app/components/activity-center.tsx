@@ -128,6 +128,7 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, sync
     ? measuredDurations.reduce((total, duration) => total + duration, 0) / measuredDurations.length
     : null;
   const runningJobs = jobs.filter((job) => ["queued", "running"].includes(job.status));
+  const latestDiscoveryJob = jobs.find((job) => job.job_type === "autonomous_discovery");
   const [statusFilter, setStatusFilter] = useState("all");
   const [repositoryFilter, setRepositoryFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -250,6 +251,31 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, sync
         <div className="metric-failed"><strong>{failedTasks.length}</strong><span>Failed</span></div>
         <div className="metric-duration"><strong>{formatDuration(averageDuration)}</strong><span>Average duration · {measuredDurations.length} measured</span></div>
       </div>
+
+      {latestDiscoveryJob ? (
+        <div className="autonomous-queue-status" role="status" aria-live="polite">
+          <strong>
+            {latestDiscoveryJob.status === "queued"
+              ? "Autonomous discovery queued"
+              : latestDiscoveryJob.status === "running"
+                ? "Autonomous discovery running"
+                : latestDiscoveryJob.status === "succeeded"
+                  ? "Latest autonomous discovery completed"
+                  : `Autonomous discovery ${latestDiscoveryJob.status}`}
+          </strong>
+          {latestDiscoveryJob.status === "succeeded" && latestDiscoveryJob.result ? (
+            <span>
+              {String(latestDiscoveryJob.result.qualified_count ?? 0)} qualified issues ·{" "}
+              {String(latestDiscoveryJob.result.saved_repository_count ?? 0)} repositories saved ·{" "}
+              {latestDiscoveryJob.result.handoff_queued === true ? "workflow handoff queued" : "no workflow handoff"}
+            </span>
+          ) : latestDiscoveryJob.status === "failed" ? (
+            <span>{latestDiscoveryJob.error_detail ?? "The discovery job failed. Check Operations for details."}</span>
+          ) : (
+            <span>{runningJobs.length} background job(s) currently queued or running.</span>
+          )}
+        </div>
+      ) : null}
 
       <div className="neural-fleet-summary" aria-label="Repository fleet summary">
         {repoSummaries.length ? repoSummaries.map((repo) => (
