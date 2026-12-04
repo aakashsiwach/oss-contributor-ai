@@ -104,8 +104,14 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
 
   await page.getByRole("button", { name: "Check setup again" }).click();
   await expect(page.getByText("Setup complete")).toBeVisible();
+  // Completed onboarding must leave the main workspace available immediately.
+  await expect(page.locator(".setup-checklist-slot")).toBeHidden();
+  await expect(page.locator(".dashboard-welcome")).toHaveCount(0);
+  await expect(page.locator(".workspace-navigation")).toBeVisible();
+  await expect(page.locator(".dashboard-topbar")).toContainText("@e2e-user");
   await expect(page.getByRole("heading", { name: "Find your next contribution" })).toBeVisible();
   await expect(page.getByText("@e2e-user").first()).toBeVisible();
+  await expect(page.locator('link[rel="icon"]').first()).toHaveAttribute("href", /icon\.svg/);
 
   const sandboxHealth = await page.request.get("/vercel-sandbox/health", {
     headers: { Authorization: "Bearer e2e-sandbox-token" },
