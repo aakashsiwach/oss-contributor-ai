@@ -40,6 +40,24 @@ function statusForTask(state: string) {
   return "running";
 }
 
+type Incident = { id: string; source: string; category: string; title: string; detail: string; timestamp: string | null; severity: "critical" | "warning" };
+
+function classifyFailure(message: string) {
+  const value = message.toLowerCase();
+  if (/rate.?limit|too many requests|429/.test(value)) return "GitHub/API rate limit";
+  if (/permission|forbidden|unauthorized|401|403|access denied/.test(value)) return "Authentication / permissions";
+  if (/timeout|timed out|deadline/.test(value)) return "Timeout";
+  if (/provider|openai|anthropic|model|llm|token/.test(value)) return "AI provider";
+  if (/sandbox|container|environment|dependency|install/.test(value)) return "Execution environment";
+  if (/test|lint|type.?check|validation|assert/.test(value)) return "Validation";
+  if (/pull.?request|branch|commit|git push/.test(value)) return "Git / pull request";
+  if (/network|connection|dns|socket/.test(value)) return "Network";
+  return "Unclassified failure";
+}
+function evidenceEntries(value: Record<string, unknown> | null | undefined) {
+  return value ? Object.entries(value).filter(([, item]) => item !== null && item !== undefined && item !== "") : [];
+}
+
 function eventDescription(eventType: string, fromState: string | null, toState: string | null) {
   if (fromState && toState) return `Task moved from ${fromState.replaceAll("_", " ")} to ${toState.replaceAll("_", " ")}`;
   return eventType.replaceAll(/[._-]/g, " ").replace(/\\s+/g, " ").replace(/^\\w/, (letter) => letter.toUpperCase());
@@ -119,6 +137,28 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, onSe
       .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
   }, [activeTask, workflow]);
   const completedStageCount = workflow ? selectedStages.filter((stage) => stage.status === "succeeded" || stage.status === "skipped").length : 0;
+  const incidents = useMemo(() => {
+    const items: Incident[] = [];
+    if (activeTask?.error_detail) items.push({ id: "task-" + activeTask.id, source: "Task", category: classifyFailure(activeTask.error_detail), title: "Task reported an error", detail: activeTask.error_detail, timestamp: activeTask.updated_at, severity: "critical" });
+    for (const run of workflow?.stage_runs ?? []) {
+      if (run.status === "failed" || run.error_detail) {
+        const detail = run.error_detail ?? ("Stage " + run.stage_name + " reported status " + run.status);
+        items.push({ id: "stage-" + run.id, source: "Stage · " + run.stage_name, category: classifyFailure(detail), title: run.stage_name + " failed", detail, timestamp: run.ended_at ?? run.updated_at, severity: "critical" });
+      }
+    }
+    for (const job of jobs) {
+      if (job.status === "failed" || job.status === "dead_letter" || job.error_detail) {
+        const detail = job.error_detail ?? ("Background job status: " + job.status);
+        items.push({ id: "job-" + job.id, source: "Background job · " + job.job_type.replaceAll("_", " "), category: classifyFailure(detail), title: "Background job " + job.status.replaceAll("_", " "), detail, timestamp: job.completed_at ?? job.updated_at, severity: "critical" });
+      }
+    }
+    const lastSignal = [workflow?.updated_at, ...(workflow?.stage_runs ?? []).map((run) => run.updated_at)].filter((value): value is string => Boolean(value)).sort((a, b) => new Date(b).getTime() - new Date(a).getTime())[0];
+    if (workflow?.status === "running" && lastSignal) {
+      const ageMs = Date.now() - new Date(lastSignal).getTime();
+      if (Number.isFinite(ageMs) && ageMs > 10 * 60 * 1000) items.push({ id: "stalled-" + workflow.id, source: "Workflow monitor", category: "No recent recorded updates", title: "Possibly stalled run", detail: "No workflow update has been recorded for " + Math.floor(ageMs / 60000) + " minutes. This is a stale-update heuristic, not a worker-heartbeat signal.", timestamp: lastSignal, severity: "warning" });
+    }
+    return items.sort((a, b) => new Date(b.timestamp ?? 0).getTime() - new Date(a.timestamp ?? 0).getTime());
+  }, [activeTask, workflow, jobs]);
   const progressPercent = Math.round((completedStageCount / stages.length) * 100);
   const lastRecordedSignal = [activeTask?.updated_at, workflow?.updated_at, ...(workflow?.stage_runs ?? []).map((run) => run.updated_at)]
     .filter((value): value is string => Boolean(value))
@@ -219,6 +259,15 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, onSe
                     <small>{stage.detail}</small>
                     <em>{stage.status.replaceAll("_", " ")}</em>
                     {stage.error ? <span className="neural-stage-error" title={stage.error}>Stage error</span> : null}
+                    {(() => {
+                      const run = workflow?.stage_runs.slice().reverse().find((item) => stage.aliases.includes(item.stage_name as never));
+                      const evidence = evidenceEntries(run?.evidence);
+                      const outputs = evidenceEntries(run?.output_data);
+                      return run && (evidence.length || outputs.length) ? <details className="neural-stage-evidence">
+                        <summary>Evidence · {evidence.length + outputs.length}</summary>
+                        {[...evidence.map(([key, value]) => ["Evidence · " + key, value] as const), ...outputs.map(([key, value]) => ["Output · " + key, value] as const)].map(([key, value]) => <p key={key}><b>{key}:</b> {typeof value === "string" ? value : JSON.stringify(value)}</p>)}
+                      </details> : null;
+                    })()}
                   </div>
                   {index < selectedStages.length - 1 ? <div className={`neural-edge ${["succeeded", "skipped"].includes(stage.status) ? "complete" : ""}`}><i /></div> : null}
                 </div>
@@ -240,6 +289,16 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, onSe
             {!workflow ? <p className="neural-telemetry-note">No workflow stage records are available for this task yet. The highlighted phase is estimated from the task lifecycle state; it is not a live stage event.</p> : (
               <p className="neural-telemetry-note">Stage colors and errors come from recorded workflow runs. Current phase: {workflow.current_stage} · workflow {workflow.status} · retries {workflow.retry_count}/{workflow.max_retries}.</p>
             )}
+
+            <div className="neural-incident-panel">
+              <div className="neural-event-heading"><div><p className="eyebrow">FAILURE INTELLIGENCE</p><h4>Incident queue</h4></div><span>{incidents.length} open signals</span></div>
+              {incidents.length ? <ol className="neural-incident-list">
+                {incidents.map((incident) => <li key={incident.id} className={incident.severity}>
+                  <div className="neural-incident-top"><span>{incident.category}</span><small>{incident.source}</small></div>
+                  <strong>{incident.title}</strong><p>{incident.detail}</p><time>{formatTimestamp(incident.timestamp)}</time>
+                </li>)}
+              </ol> : <div className="activity-empty">No recorded failures or stale-update warnings for this selected run.</div>}
+            </div>
 
             <div className="neural-event-panel">
               <div className="neural-event-heading"><div><p className="eyebrow">EXECUTION TRACE</p><h4>Recent activity</h4></div><span>{executionEvents.length} recorded events</span></div>
