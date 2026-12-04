@@ -364,7 +364,7 @@ def test_rate_limit_retry_delay_is_bounded(db_session) -> None:  # type: ignore[
 
 
 def test_background_job_rate_limit_defers_without_consuming_attempt(db_session) -> None:  # type: ignore[no-untyped-def]
-    job, created = enqueue_job(
+    _job, created = enqueue_job(
         db_session,
         owner_id=None,
         job_type="scheduled_discovery",
