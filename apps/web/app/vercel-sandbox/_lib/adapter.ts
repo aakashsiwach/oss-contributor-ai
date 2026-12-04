@@ -310,9 +310,7 @@ export function validateSourceRepo(source?: {
   revision?: string;
   depth?: number;
 }): Record<string, unknown> | undefined {
-  if (!source) {
-    return undefined;
-  }
+  if (!source) return undefined;
   if (source.type !== "git" || typeof source.url !== "string") {
     throw new AdapterPolicyError("Only HTTPS GitHub repository sources are permitted.");
   }
@@ -322,20 +320,48 @@ export function validateSourceRepo(source?: {
   } catch {
     throw new AdapterPolicyError("Invalid repository source URL.");
   }
-  if (parsed.protocol !== "https:" || parsed.hostname.toLowerCase() !== "github.com") {
-    throw new AdapterPolicyError("Sandbox source URL must target https://github.com.");
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.hostname.toLowerCase() !== "github.com" ||
+    parsed.username ||
+    parsed.password ||
+    parsed.port ||
+    parsed.search ||
+    parsed.hash
+  ) {
+    throw new AdapterPolicyError(
+      "Sandbox source URL must be a credential-free HTTPS GitHub repository URL without query or fragment.",
+    );
   }
-  const out: Record<string, unknown> = {
-    type: "git",
-    url: source.url,
-    depth: Math.max(1, Math.min(5, Number(source.depth ?? 1))),
-  };
-  if (source.revision && /^[A-Za-z0-9._/-]{1,120}$/.test(source.revision)) {
-    out.revision = source.revision;
-  }
-  return out;
-}
 
+  const path = parsed.pathname;
+  if (path.includes("%") || path.includes("\\")) {
+    throw new AdapterPolicyError("Encoded or escaped repository source paths are prohibited.");
+  }
+  const segments = path.split("/").filter(Boolean);
+  const repoName = segments[1]?.replace(/\.git$/i, "");
+  if (
+    segments.length !== 2 ||
+    !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/.test(segments[0]) ||
+    !repoName ||
+    !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/.test(repoName)
+  ) {
+    throw new AdapterPolicyError("Sandbox source must identify exactly one GitHub owner/repository.");
+  }
+  if (typeof source.revision !== "string" || !/^[0-9a-f]{40}$/i.test(source.revision)) {
+    throw new AdapterPolicyError("Sandbox source revision must be a full 40-character Git commit SHA.");
+  }
+  const requestedDepth = Number(source.depth ?? 1);
+  if (!Number.isFinite(requestedDepth) || !Number.isInteger(requestedDepth)) {
+    throw new AdapterPolicyError("Sandbox source depth must be a finite integer.");
+  }
+  return {
+    type: "git",
+    url: parsed.toString(),
+    revision: source.revision.toLowerCase(),
+    depth: Math.max(1, Math.min(5, requestedDepth)),
+  };
+}
 export function truncateOutput(raw: string): { text: string; truncated: boolean } {
   if (raw.length <= MAX_OUTPUT_CHARS) {
     return { text: raw, truncated: false };

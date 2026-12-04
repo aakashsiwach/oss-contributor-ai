@@ -55,11 +55,11 @@ This guide configures the Option A control-plane adapter ([ADR-0008](../architec
    - `GET https://oss-contributor-ai-api-docker.onrender.com/ready` — confirm `database.status == "ok"`, `sandbox.status == "ok"`, `sandbox_provider == "vercel"`, `free_tier_mode == true`.
 
 
-## Vercel deployment branch policy
+## Repository source provenance
 
-The Vercel sandbox control project is rooted at `services/api`, where its Dockerfile
-and `pyproject.toml` are colocated. The project-level Ignored Build Step also allows
-builds only when `VERCEL_GIT_COMMIT_REF=main`. The checked-in
-`services/api/vercel.json` repeats the branch policy: all branches are disabled by
-default and `main` is explicitly enabled. This prevents feature-branch pushes from
-building or deploying the sandbox control project.
+Every sandbox Git source must use a credential-free HTTPS URL identifying exactly one
+GitHub owner/repository path and a full 40-character commit SHA. Branch names, tags,
+abbreviated SHAs, URL userinfo, query strings, fragments, encoded path separators,
+and extra path segments are rejected. This keeps the sandbox checkout tied to the
+commit inspected by the workflow and prevents credentials from being embedded in clone
+URLs. The source depth must be a finite integer and is clamped to the supported range.
