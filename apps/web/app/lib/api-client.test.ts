@@ -707,7 +707,7 @@ test("API client covers Stage 6 approval, Stage 7 draft PR/sync, Stage 8 prefs/j
         return new Response(JSON.stringify(samplePref), { status: 200 });
       }
       if (method === "POST" && url.endsWith("/api/v1/jobs/activate")) {
-        return new Response(JSON.stringify(sampleJob), { status: 202 });
+        return new Response(JSON.stringify({ ...sampleJob, job_type: "autonomous_discovery" }), { status: 202 });
       }
       if (method === "POST" && url.endsWith("/api/v1/jobs")) {
         return new Response(JSON.stringify(sampleJob), { status: 201 });
@@ -797,7 +797,7 @@ test("API client covers Stage 6 approval, Stage 7 draft PR/sync, Stage 8 prefs/j
   });
   assert.equal(pref.daily_task_limit, 5);
   const activated = await client.activateAutonomousWorkflow();
-  assert.equal(activated.job_type, "scheduled_discovery");
+  assert.equal(activated.job_type, "autonomous_discovery");
   const job = await client.enqueueJob({ job_type: "scheduled_discovery" });
   assert.equal(job.job_type, "scheduled_discovery");
   const ran = await client.runNextJob();
