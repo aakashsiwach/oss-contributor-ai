@@ -37,8 +37,8 @@ from app.discovery_engine import (
 )
 from app.discovery_scheduler import enqueue_due_discovery_jobs
 from app.github_client import GitHubAPIError, GitHubClient, GitHubRateLimitError
-from app.pr_tracking_scheduler import enqueue_due_pr_status_sync_jobs
 from app.job_queue import claim_next_job, enqueue_job, mark_job_failed, mark_job_succeeded
+from app.pr_tracking_scheduler import enqueue_due_pr_status_sync_jobs
 from app.models import (
     BackgroundJob,
     ContributionPullRequest,
