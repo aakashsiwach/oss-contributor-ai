@@ -39,7 +39,7 @@ def test_worker_tick_rejects_invalid_bearer_secret(api_client, authorization):
     assert response.json()["detail"] == "Invalid worker scheduler credentials."
 
 
-def test_worker_tick_enqueues_due_discovery_and_runs_one_job(api_client, monkeypatch):
+def test_worker_tick_drains_bounded_batch_of_jobs(api_client, monkeypatch):
     current = api_client.app.state.settings
     api_client.app.state.settings = replace(
         current,
@@ -55,6 +55,8 @@ def test_worker_tick_enqueues_due_discovery_and_runs_one_job(api_client, monkeyp
 
     async def run_once(**kwargs):
         executed.append(kwargs)
+        if len(executed) > 1:
+            return None
         return SimpleNamespace(
             id="job-123",
             job_type="scheduled_discovery",
@@ -75,8 +77,18 @@ def test_worker_tick_enqueues_due_discovery_and_runs_one_job(api_client, monkeyp
     assert response.status_code == 200
     assert response.json() == {
         "status": "succeeded",
+        "processed_count": 1,
+        "batch_limit": 5,
         "scheduled_jobs_enqueued": 1,
         "tracking_jobs_enqueued": 0,
+        "jobs": [
+            {
+                "id": "job-123",
+                "type": "scheduled_discovery",
+                "status": "succeeded",
+                "attempts": 1,
+            }
+        ],
         "job": {
             "id": "job-123",
             "type": "scheduled_discovery",
@@ -85,7 +97,7 @@ def test_worker_tick_enqueues_due_discovery_and_runs_one_job(api_client, monkeyp
         },
     }
     assert scheduled == ["scheduled-job"]
-    assert len(executed) == 1
+    assert len(executed) == 2  # One job, then one empty-queue check.
     assert executed[0]["settings"] is api_client.app.state.settings
     assert executed[0]["github_client"] is None
 
@@ -111,7 +123,10 @@ def test_worker_tick_returns_idle_when_queue_is_empty(api_client, monkeypatch):
     assert response.status_code == 200
     assert response.json() == {
         "status": "idle",
+        "processed_count": 0,
+        "batch_limit": 5,
         "scheduled_jobs_enqueued": 0,
         "tracking_jobs_enqueued": 0,
+        "jobs": [],
         "job": None,
     }
