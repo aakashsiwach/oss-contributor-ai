@@ -78,7 +78,17 @@ function WorkflowFlow({ workflow }: { workflow: WorkflowDetail }) {
     const latest = [...workflow.stage_runs].reverse().find((run) => run.stage_name === name);
     const isCurrent = workflow.current_stage === name && workflow.status === "running";
     const status = latest?.status ?? (isCurrent ? "running" : "queued");
-    return { name, status, error: latest?.error_detail ?? null };
+    const durationSeconds = latest?.started_at
+      ? ((latest.ended_at ? new Date(latest.ended_at).getTime() : status === "running" ? Date.now() : NaN) - new Date(latest.started_at).getTime()) / 1000
+      : null;
+    const duration = durationSeconds !== null && Number.isFinite(durationSeconds) && durationSeconds >= 0
+      ? durationSeconds < 60
+        ? `${Math.round(durationSeconds)}s`
+        : durationSeconds < 3600
+          ? `${Math.floor(durationSeconds / 60)}m ${Math.round(durationSeconds % 60)}s`
+          : `${Math.floor(durationSeconds / 3600)}h ${Math.floor((durationSeconds % 3600) / 60)}m`
+      : "Duration unavailable";
+    return { name, status, error: latest?.error_detail ?? null, duration };
   });
   const completed = stages.filter((stage) => stage.status === "succeeded" || stage.status === "skipped").length;
   const active = stages.find((stage) => stage.status === "running");
@@ -113,6 +123,7 @@ function WorkflowFlow({ workflow }: { workflow: WorkflowDetail }) {
                 </span>
                 <strong>{stage.name}</strong>
                 <small>{stage.status.replace("_", " ")}</small>
+                <span className="workflow-flow-duration">{stage.duration}</span>
                 {stage.error ? <span className="workflow-flow-error" title={stage.error}>Stage error</span> : null}
               </div>
               {index < stages.length - 1 ? (
