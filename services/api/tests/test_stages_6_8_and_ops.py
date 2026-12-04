@@ -5,6 +5,7 @@ import base64
 import json
 import uuid
 from dataclasses import replace
+from types import SimpleNamespace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -392,6 +393,47 @@ def test_only_github_pr_service_invokes_github_write_methods() -> None:
                 assert node.func.attr not in write_methods, (
                     f"{py_file} calls restricted GitHub write method '{node.func.attr}'"
                 )
+
+
+def test_setup_activation_queues_one_initial_autonomous_discovery_job(
+    api_client: TestClient,
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = User(
+        github_user_id=987654321,
+        github_login="autonomous-test",
+        access_status="approved",
+    )
+    db_session.add(user)
+    db_session.commit()
+    db_session.refresh(user)
+
+    api_client.app.dependency_overrides[auth_core.get_opportunity_owner] = (
+        lambda: auth_core.OpportunityOwner(user_id=user.id)
+    )
+    monkeypatch.setattr(
+        "app.routes.jobs.get_ready_agent_profile",
+        lambda session, user_id, role: SimpleNamespace(
+            allowed_tools={"repository.read", "sandbox.write"}
+        ),
+    )
+    try:
+        first = api_client.post("/api/v1/jobs/activate")
+        second = api_client.post("/api/v1/jobs/activate")
+    finally:
+        api_client.app.dependency_overrides.pop(auth_core.get_opportunity_owner, None)
+
+    assert first.status_code == 202
+    assert second.status_code == 202
+    assert first.json()["job_type"] == "autonomous_discovery"
+    assert first.json()["status"] == "queued"
+    assert second.json()["id"] == first.json()["id"]
+
+    preferences = api_client.get("/api/v1/preferences")
+    assert preferences.status_code == 200
+    assert preferences.json()["schedule_enabled"] is True
+    assert preferences.json()["autonomous_workflow_enabled"] is True
 
 
 def test_stage_8_preferences_duplicate_guard_quota_and_job_queue(
