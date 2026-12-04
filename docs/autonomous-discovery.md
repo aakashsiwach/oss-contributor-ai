@@ -201,3 +201,17 @@ after the owner approves its cost.
 Do not put the token in a workflow file, repository variable, URL, command-line
 argument, or log. Store it only as an API environment secret and GitHub Actions
 secret. Rotate both copies together if it is exposed.
+
+## Automatic contribution tracking
+
+The background worker also schedules owner-scoped `pr_status_sync` jobs for open
+contribution PRs whose last successful refresh is at least 15 minutes old. A
+single active sync job is allowed per owner, and each UTC interval slot has a
+stable idempotency key. The job reuses the existing GitHub status synchronizer to
+refresh PR state, combined CI status, draft state, and maintainer outcome.
+
+The scheduler performs no GitHub writes and never merges PRs. Closed and merged
+PRs stop being scheduled because only locally open PR records are eligible.
+Tracking runs through the same durable PostgreSQL queue and the same worker
+entrypoints as discovery. The refresh interval is currently a bounded
+implementation default (15 minutes), not a user preference.
