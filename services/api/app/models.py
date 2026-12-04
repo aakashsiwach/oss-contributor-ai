@@ -488,9 +488,9 @@ class UserPreference(Base):
     default_max_wall_seconds: Mapped[int] = mapped_column(
         Integer, default=600, server_default="600"
     )
-    schedule_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    schedule_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     autonomous_workflow_enabled: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default=false()
+        Boolean, default=True, server_default=true()
     )
     schedule_cron: Mapped[str] = mapped_column(
         String(64), default="0 9 * * *", server_default="0 9 * * *"
