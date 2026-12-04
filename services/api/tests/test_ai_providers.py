@@ -238,9 +238,9 @@ def test_openrouter_catalog_and_selected_model_validation_are_provider_scoped(
     assert validated.status_code == 200
     assert validated.json()["last_validation_status"] == "valid"
     with session_factory() as session:
-        coding_profile = session.query(UserAgentProfile).filter_by(
-            user_id=user.id, role="coding"
-        ).one()
+        coding_profile = (
+            session.query(UserAgentProfile).filter_by(user_id=user.id, role="coding").one()
+        )
         assert coding_profile.enabled is True
         assert coding_profile.provider == "openrouter"
         assert coding_profile.model == "provider/model-test"
