@@ -543,6 +543,7 @@ class TaskExecuteRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     agent: str | None = Field(default=None, max_length=64)
+    repair_context: str | None = Field(default=None, max_length=6000)
 
 
 class PatchMetadata(BaseModel):
