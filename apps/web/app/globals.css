@@ -1105,3 +1105,15 @@ footer { padding: 42px 0; font-size: 13px; }
     flex-wrap: nowrap !important;
   }
 }
+
+/* Stage timing and event-kind accents for the operations timeline. */
+.neural-stage-duration {
+  display: block;
+  margin-top: 5px;
+  color: #9db3ce;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.neural-event-marker.stage { background: #62b8ee; }
+.neural-event-marker.failure { background: #f07178; }
+.neural-event-marker.retry { background: #e6b85c; }
