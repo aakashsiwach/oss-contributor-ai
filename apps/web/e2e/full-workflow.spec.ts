@@ -233,8 +233,11 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
 
   // Verify that the selected task workspace reflects the worker-completed state,
   // not merely that the workflow API has reached a terminal state.
-  await expect(page.getByLabel("Durable contribution workflow")).toContainText(/End-to-end workflow · completed/i);
-  await expect(page.getByLabel("Durable contribution workflow")).toContainText(/All eight stages completed/i);
+  const durableWorkflowPanel = page.getByLabel("Durable contribution workflow");
+  await expect(durableWorkflowPanel).toContainText(/End-to-end workflow · completed/i);
+  await expect(durableWorkflowPanel).toContainText(/All eight stages completed/i);
+  await expect(durableWorkflowPanel.locator(".workflow-flow-step")).toHaveCount(8);
+  await expect(durableWorkflowPanel.locator(".workflow-flow-step.succeeded")).toHaveCount(8);
 
   // Metrics and sandbox quota live in their own workspace section.
   await page.getByRole("button", { name: "Manage", exact: true }).click();
