@@ -479,3 +479,42 @@ footer { padding: 42px 0; font-size: 13px; }
   .setup-checklist-steps { grid-template-columns: 1fr; }
   .setup-checklist .section-heading { flex-direction: column; }
 }
+
+/* Live, data-backed contribution workflow graph */
+.workflow-flow { margin-top: 18px; padding: 18px; border: 1px solid var(--border); border-radius: 14px; background: linear-gradient(145deg, #101a2c, #0c1423); }
+.workflow-flow-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; margin-bottom:18px; }
+.workflow-flow-kicker { color:var(--accent); font-size:10px; font-weight:800; letter-spacing:.14em; }
+.workflow-flow-heading h4 { margin:6px 0 4px; font-size:18px; }
+.workflow-flow-heading p,.workflow-flow-footnote { margin:0; color:var(--muted); font-size:11px; }
+.workflow-live-state { display:inline-flex; align-items:center; gap:7px; padding:6px 10px; border:1px solid var(--border); border-radius:999px; color:var(--muted); font-size:10px; text-transform:uppercase; font-weight:800; }
+.workflow-live-state i { width:7px; height:7px; border-radius:50%; background:currentColor; }
+.workflow-live-state.running { color:#70e0ad; border-color:#286448; }
+.workflow-live-state.running i { animation:workflow-pulse 1.4s ease-in-out infinite; }
+.workflow-live-state.failed { color:#ff8585; border-color:#713b43; }
+.workflow-live-state.completed { color:#70e0ad; border-color:#286448; }
+.workflow-flow-scroll { overflow-x:auto; padding:8px 2px 14px; }
+.workflow-flow-track { display:flex; align-items:center; min-width:880px; }
+.workflow-flow-step-wrap { display:flex; align-items:center; flex:1 0 0; min-width:0; }
+.workflow-flow-step { display:flex; flex-direction:column; align-items:center; justify-content:flex-start; gap:7px; width:88px; min-height:104px; text-align:center; color:var(--muted); }
+.workflow-flow-node { display:grid; place-items:center; width:42px; height:42px; border:2px solid #526078; border-radius:50%; background:#141e31; color:#aab7ca; font-size:13px; font-weight:800; transition:background .2s,border-color .2s,box-shadow .2s; }
+.workflow-flow-step strong { color:#dce5f2; font-size:10px; line-height:1.25; }
+.workflow-flow-step small { font-size:9px; text-transform:uppercase; letter-spacing:.04em; }
+.workflow-flow-step.succeeded .workflow-flow-node,.workflow-flow-step.skipped .workflow-flow-node { border-color:#42b883; background:#153c30; color:#83edbd; }
+.workflow-flow-step.succeeded small,.workflow-flow-step.skipped small { color:#75d9ac; }
+.workflow-flow-step.running .workflow-flow-node { border-color:#69d9ff; background:#15354a; color:#a5edff; box-shadow:0 0 0 5px #46c6ff20,0 0 22px #46c6ff70; animation:workflow-pulse 1.5s ease-in-out infinite; }
+.workflow-flow-step.running strong,.workflow-flow-step.running small { color:#a5edff; }
+.workflow-flow-step.failed .workflow-flow-node { border-color:#ff7272; background:#481f2a; color:#ffb0b0; }
+.workflow-flow-step.failed small,.workflow-flow-error { color:#ff9292; }
+.workflow-flow-error { font-size:9px; }
+.workflow-flow-link { position:relative; height:2px; flex:1; min-width:10px; margin:-34px 4px 0; background:#354258; }
+.workflow-flow-link::after { content:""; position:absolute; right:-1px; top:-4px; border-top:5px solid transparent; border-bottom:5px solid transparent; border-left:6px solid #526078; }
+.workflow-flow-link.done { background:#42b883; }
+.workflow-flow-link.done::after { border-left-color:#42b883; }
+.workflow-flow-link:not(.done) span { position:absolute; top:-3px; left:0; width:8px; height:8px; border-radius:50%; background:#6edcff; opacity:0; }
+.workflow-flow-step-wrap:has(.workflow-flow-step.running) .workflow-flow-link span { opacity:1; animation:workflow-travel 1.8s linear infinite; }
+.workflow-flow-last-error { margin:8px 0 0; padding:10px 12px; border:1px solid #713b43; border-radius:8px; color:#ffaaaa; background:#321b27; font-size:12px; }
+.workflow-flow-footnote { margin-top:4px; }
+@keyframes workflow-pulse { 0%,100% { opacity:1; } 50% { opacity:.62; } }
+@keyframes workflow-travel { from { left:0; } to { left:calc(100% - 8px); } }
+@media (prefers-reduced-motion: reduce) { .workflow-flow * { animation:none !important; transition:none !important; } }
+@media (max-width:600px) { .workflow-flow { padding:14px; } .workflow-flow-heading { flex-direction:column; } }
