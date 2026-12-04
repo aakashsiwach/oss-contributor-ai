@@ -6,7 +6,7 @@ import pytest
 from app.routes import jobs as jobs_routes
 
 
-def test_worker_tick_requires_configured_bearer_secret(api_client, monkeypatch):
+def test_worker_tick_requires_configured_bearer_secret(api_client):
     current = api_client.app.state.settings
     api_client.app.state.settings = replace(
         current,
