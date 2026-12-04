@@ -1,7 +1,5 @@
 from types import SimpleNamespace
 
-import pytest
-
 from app.config import ModelSettings
 from app.schemas import ExecutionBudget, StructuredTaskPlan
 from app.task_planner import generate_bounded_task_plan
