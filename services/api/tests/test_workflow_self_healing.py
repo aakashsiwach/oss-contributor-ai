@@ -36,8 +36,14 @@ def test_repair_context_includes_only_failed_check_diagnostics() -> None:
 def test_repair_context_fails_closed_for_secret_and_scope_findings() -> None:
     base = {"overall_status": "failed", "checks": [{"status": "failed"}]}
 
-    assert _build_validation_repair_context({**base, "secret_findings": [{"file_path": ".env"}]}) is None
-    assert _build_validation_repair_context({**base, "scope_findings": ["outside approved paths"]}) is None
+    assert (
+        _build_validation_repair_context({**base, "secret_findings": [{"file_path": ".env"}]})
+        is None
+    )
+    assert (
+        _build_validation_repair_context({**base, "scope_findings": ["outside approved paths"]})
+        is None
+    )
 
 
 def test_repair_context_is_not_created_for_passed_or_incomplete_validation() -> None:
