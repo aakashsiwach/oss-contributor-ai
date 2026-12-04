@@ -1,3 +1,14 @@
+### [2026-12-04] ChatGPT → Project — dashboard visual refinement (IN REVIEW)
+
+- **User request:** Review and modernize the dashboard screenshot, implement frontend improvements, preserve/synchronize backend-driven dashboard state, and keep the existing architecture.
+- **Lifecycle mapping:** Workspace setup, Discover, and Track contribution presentation. The existing UI is composed from `WorkspaceShell`, `SetupChecklist`, `ActivityCenter`, `DiscoveryDashboard`, and existing specialist panels; the existing ActivityCenter already reads task/workflow/job data and renders the canonical eight stages.
+- **Change:** Refined dashboard width and welcome hierarchy; strengthened the two-step setup card and completed state; clarified sticky navigation active states; improved visual grouping for live pipeline metrics, repository rail, workflow graph, recorded stage states, discovery result cards, focus states, responsive spacing, and reduced-motion behavior.
+- **File:** `apps/web/app/globals.css` only. No backend/API, data model, migration, workflow transition, auth, sandbox, or GitHub write behavior changed. No dependency added.
+- **Architecture:** Preserves Next.js 15 / React 19, FastAPI, PostgreSQL-backed job queue, current workflow/stage contracts, and existing sandbox boundary. No mock counters or invented endpoints. PRs are never auto-merged.
+- **Verification:** Source review completed against `AGENTS.md`, `docs/product-spec.md`, `docs/roadmap.md`, `docs/architecture/current-architecture.md`, `ADR-0008`, and existing dashboard components. CSS/build/browser checks were not run locally. GitHub Actions query returned no workflow runs for the PR head at inspection time. The Vercel commit status reported failure with a build-rate-limit/upgrade URL; treat this as a deployment-provider limit, not a confirmed code-test failure. Manual desktop/mobile comparison remains outstanding.
+- **Branch / PR:** `feat/dashboard-visual-polish`; [PR #68](https://github.com/aakashsiwach/oss-contributor-ai/pull/68), draft and intentionally unmerged.
+- **Next:** Run web lint/build and browser visual checks when CI capacity is available; inspect at desktop and mobile widths; adjust any regressions before marking the UX work complete. Do not merge or deploy without the required review/authorization.
+
 
 
 ### [2026-12-04 10:xx IST] ChatGPT → Project — authenticated scheduled worker dispatch (IN PROGRESS)
