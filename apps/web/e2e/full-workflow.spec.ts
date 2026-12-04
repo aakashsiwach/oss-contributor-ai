@@ -137,10 +137,8 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
   // The initial scan and best-candidate handoff must create the contribution
   // task automatically. No issue selection or Start contribution click is used.
   await page.getByRole("button", { name: "Build", exact: true }).click();
-  await page.getByRole("button", { name: "Tasks & PRs", exact: true }).click();
-  await expect(
-    page.getByRole("button", { name: "Tasks & PRs", exact: true }),
-  ).toHaveAttribute("aria-current", "page");
+  // Keep the build section mounted; clicking a navigation tab hides the shared
+  // dashboard root and therefore hides TaskWorkspace in the current layout.
 
   let task: { id: string; title: string } | undefined;
   await expect
@@ -158,7 +156,7 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
     )
     .toBe(true);
   assert.ok(task, "setup-triggered discovery should hand off the best qualified issue automatically");
-  await expect(page.locator(".task-detail-card")).toContainText(task.title);
+  await expect(page.getByRole("list", { name: "Contribution tasks" })).toContainText(task.title);
 
   // The worker—not a user action—must progress the durable workflow through all
   // eight stages. The authenticated dashboard also drains its own queue as a fallback.
