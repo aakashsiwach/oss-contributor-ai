@@ -197,6 +197,7 @@ export type ApiClient = {
     params?: { page?: number; perPage?: number },
     signal?: AbortSignal,
   ) => Promise<BackgroundJobListResponse>;
+  activateAutonomousWorkflow: (signal?: AbortSignal) => Promise<BackgroundJob>;
   enqueueJob: (
     payload: {
       job_type: BackgroundJob["job_type"];
@@ -949,6 +950,16 @@ export function createApiClient(options?: ApiClientOptions): ApiClient {
         "Background jobs",
       );
       return data as BackgroundJobListResponse;
+    },
+
+    async activateAutonomousWorkflow(signal) {
+      const data = await requestJson(
+        fetchImpl,
+        `${baseUrl}/api/v1/jobs/activate`,
+        { method: "POST", signal },
+        "Activate autonomous discovery",
+      );
+      return data as BackgroundJob;
     },
 
     async enqueueJob(payload, signal) {
