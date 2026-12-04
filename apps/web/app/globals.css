@@ -729,3 +729,53 @@ footer { padding: 42px 0; font-size: 13px; }
 .activity-jobs i{width:7px;height:7px;border-radius:50%;background:#7caeff}.activity-jobs i.running{background:#e9bd62}
 @media(max-width:760px){.activity-grid{grid-template-columns:1fr}.activity-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.activity-center{padding:15px}.activity-center-head{flex-direction:column}.activity-refresh{align-self:flex-start}}
 @media(max-width:420px){.activity-metrics>div{display:grid;gap:3px}.activity-task-copy strong{white-space:normal}}
+
+
+/* Neural execution graph: repository-first contribution observability */
+.neural-activity{padding:24px}
+.neural-layout{display:grid;grid-template-columns:minmax(230px,.72fr) minmax(0,2fr);gap:14px}
+.neural-repo-rail,.neural-graph-panel{min-width:0;padding:16px;border:1px solid #293a54;border-radius:14px;background:rgba(7,14,26,.62)}
+.neural-repo-task{align-items:flex-start;min-height:78px}
+.neural-repo-task.selected{border-color:#69d9ff;background:#102b3b;box-shadow:inset 3px 0 #69d9ff}
+.neural-repo-task .activity-task-copy small{white-space:normal;overflow-wrap:anywhere}
+.neural-task-state{text-transform:capitalize;color:#a9c0dc!important}
+.neural-graph-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;margin-bottom:20px}
+.neural-graph-heading h3{margin:5px 0;font-size:18px;letter-spacing:-.025em;overflow-wrap:anywhere}
+.neural-graph-heading p:not(.eyebrow){margin:4px 0 0;color:var(--muted);font-size:12px;line-height:1.5}
+.neural-run-state{display:inline-flex;align-items:center;gap:7px;flex:0 0 auto;padding:7px 10px;border:1px solid #38506a;border-radius:999px;background:#142237;color:#b9c9dd;font-size:10px;font-weight:800;text-transform:uppercase}
+.neural-run-state i{width:7px;height:7px;border-radius:50%;background:currentColor}
+.neural-run-state.running{color:#80ddff;border-color:#32627a}
+.neural-run-state.running i{animation:workflow-pulse 1.4s ease-in-out infinite}
+.neural-run-state.attention,.neural-run-state.failed,.neural-run-state.paused{color:#ff9696;border-color:#79434b;background:#351d29}
+.neural-run-state.completed{color:#81e0b3;border-color:#32694f}
+.neural-stage-canvas{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px 16px;padding:18px 8px 12px}
+.neural-stage-wrap{position:relative;min-width:0}
+.neural-stage-node{position:relative;display:flex;min-height:154px;flex-direction:column;align-items:flex-start;gap:7px;padding:12px;border:1px solid #3a4a64;border-radius:12px;background:linear-gradient(155deg,#17253a,#101a2b);color:#aebdd1}
+.neural-node-core{display:grid;place-items:center;width:30px;height:30px;border:1.5px solid #60728d;border-radius:50%;background:#1b2c43;color:#d9e7f8;font-size:12px;font-weight:850}
+.neural-stage-node strong{color:#eaf2ff;font-size:12px}
+.neural-stage-node small{min-height:31px;color:#9eacc3;font-size:10px;line-height:1.45}
+.neural-stage-node em{margin-top:auto;color:#8da0bb;font-size:9px;font-style:normal;font-weight:800;letter-spacing:.06em;text-transform:uppercase}
+.neural-stage-node.succeeded,.neural-stage-node.skipped{border-color:#34785b;background:linear-gradient(155deg,#153b30,#10271f)}
+.neural-stage-node.succeeded .neural-node-core,.neural-stage-node.skipped .neural-node-core{border-color:#54c995;background:#174b37;color:#a5f0ca}
+.neural-stage-node.succeeded em,.neural-stage-node.skipped em{color:#83dfb1}
+.neural-stage-node.running{border-color:#4aa9cf;background:linear-gradient(155deg,#15364a,#102334);box-shadow:0 0 0 2px #54cfff20,0 0 22px #54cfff22}
+.neural-stage-node.running .neural-node-core{border-color:#6cdbff;background:#16445a;color:#c1f3ff;box-shadow:0 0 14px #55d5ff66;animation:workflow-pulse 1.5s ease-in-out infinite}
+.neural-stage-node.running em{color:#8de6ff}
+.neural-stage-node.failed{border-color:#a64f5b;background:linear-gradient(155deg,#49232e,#281923)}
+.neural-stage-node.failed .neural-node-core{border-color:#ff777e;background:#602b37;color:#ffd0d0}
+.neural-stage-node.failed em,.neural-stage-error{color:#ff9a9e}
+.neural-stage-error{font-size:9px}
+.neural-edge{position:absolute;z-index:1;top:26px;right:-20px;width:22px;height:2px;background:#465b76}
+.neural-edge:after{position:absolute;right:0;top:-4px;content:"";border-top:5px solid transparent;border-bottom:5px solid transparent;border-left:6px solid #607b9b}
+.neural-edge.complete{background:#48bd89}
+.neural-edge.complete:after{border-left-color:#48bd89}
+.neural-edge i{position:absolute;left:0;top:-3px;width:8px;height:8px;border-radius:50%;background:#7be2ff;opacity:0}
+.neural-stage-wrap:has(.neural-stage-node.running) .neural-edge i{opacity:1;animation:workflow-travel 1.6s linear infinite}
+.neural-attention{margin:12px 0;padding:12px 14px;border:1px solid #82434d;border-radius:10px;background:#321d28}
+.neural-attention strong{color:#ffb4b4;font-size:12px}
+.neural-attention p{margin:6px 0 0;color:#f1c5ca;font-size:11px;line-height:1.55;overflow-wrap:anywhere}
+.neural-telemetry-note{margin:12px 0 0;color:#91a3bb;font-size:10px;line-height:1.6}
+.neural-pr-card{margin-top:14px}
+@media(max-width:900px){.neural-layout{grid-template-columns:1fr}.neural-repo-rail .activity-list{grid-template-columns:repeat(2,minmax(0,1fr));display:grid}}
+@media(max-width:640px){.neural-activity{padding:15px}.neural-stage-canvas{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 14px}.neural-edge{right:-17px;width:18px}.neural-repo-rail .activity-list{grid-template-columns:1fr}.neural-graph-heading{flex-direction:column}.neural-stage-node{min-height:145px;padding:10px}}
+@media(prefers-reduced-motion:reduce){.neural-stage-node,.neural-stage-node *,.neural-edge i{animation:none!important;transition:none!important}}
