@@ -302,6 +302,42 @@ def retry_workflow(
     return workflow
 
 
+
+def retry_failed_stage(
+    session: Session,
+    workflow: ContributionWorkflow,
+) -> ContributionWorkflow:
+    """Requeue only the failed checkpoint, preserving completed earlier stages."""
+    if workflow.status != "failed":
+        raise WorkflowConflictError(
+            f"Workflow stage can only be retried from 'failed' (current: '{workflow.status}')."
+        )
+    latest = session.scalars(
+        select(WorkflowStageRun)
+        .where(
+            WorkflowStageRun.workflow_id == workflow.id,
+            WorkflowStageRun.stage_name == workflow.current_stage,
+        )
+        .order_by(WorkflowStageRun.attempt.desc())
+        .limit(1)
+    ).first()
+    if latest is None or latest.status != "failed":
+        raise WorkflowConflictError(
+            "The current workflow checkpoint has no failed stage attempt to retry."
+        )
+    workflow.status = "queued"
+    workflow.retry_count = 0
+    workflow.last_error = None
+    workflow.ended_at = None
+    workflow.cancel_requested = False
+    workflow.pause_requested = False
+    session.flush()
+    enqueue_current_stage(session, workflow)
+    session.commit()
+    session.refresh(workflow)
+    return workflow
+
+
 def cancel_workflow(
     session: Session,
     workflow: ContributionWorkflow,

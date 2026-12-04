@@ -1,8 +1,11 @@
 name: CI
 
 on:
+  # Run validation on every branch push. This workflow is test-only; it does not deploy.
   push:
-    branches: [main]
+    branches:
+      - "**"
+  # Run the same checks for pull requests targeting the production branch.
   pull_request:
     branches: [main]
 

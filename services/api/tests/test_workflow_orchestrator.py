@@ -15,6 +15,7 @@ from app.workflow_orchestrator import (
     pause_workflow,
     resume_workflow,
     retry_workflow,
+    retry_failed_stage,
     start_workflow,
 )
 
@@ -259,3 +260,38 @@ def test_failed_workflow_can_be_explicitly_retried(db_session) -> None:  # type:
     jobs = list(db_session.query(BackgroundJob).all())
     assert len(jobs) == 2
     assert any(job.status == "queued" and job.payload["attempt"] == 2 for job in jobs)
+
+
+
+def test_manual_retry_requeues_only_failed_checkpoint(db_session) -> None:  # type: ignore[no-untyped-def]
+    task = _task(db_session)
+    workflow, _ = start_workflow(
+        db_session,
+        task=task,
+        owner_id=None,
+        autonomy_policy="autonomous_pr_submission",
+    )
+    first = begin_stage(db_session, workflow=workflow, stage="Discover", attempt=1)
+    complete_stage(db_session, workflow=workflow, run=first, output_data={"verified": True})
+    second = begin_stage(db_session, workflow=workflow, stage="Understand", attempt=1)
+    fail_stage(
+        db_session,
+        workflow=workflow,
+        run=second,
+        error_detail="Permanent failure after automatic retries",
+        retryable=False,
+    )
+
+    retry_failed_stage(db_session, workflow)
+
+    assert workflow.status == "queued"
+    assert workflow.current_stage == "Understand"
+    assert workflow.last_error is None
+    runs = list_stage_runs(db_session, workflow.id)
+    assert [(run.stage_name, run.attempt, run.status) for run in runs] == [
+        ("Discover", 1, "succeeded"),
+        ("Understand", 1, "failed"),
+    ]
+    jobs = list(db_session.query(BackgroundJob).all())
+    assert jobs[-1].payload["stage"] == "Understand"
+    assert jobs[-1].payload["attempt"] == 2
