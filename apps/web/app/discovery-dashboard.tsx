@@ -18,11 +18,11 @@ import type {
   ReadinessSummary,
   SandboxQuotaSummary,
   TaskDetail,
-  TERMINAL_TASK_STATES,
   WorkflowDetail,
   UserPreferences,
   UserPreferenceUpdatePayload,
 } from "./lib/tasks";
+import { TERMINAL_TASK_STATES } from "./lib/tasks";
 import {
   buildStructuredSearchSpec,
   collectRequestedLabels,
