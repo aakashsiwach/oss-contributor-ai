@@ -460,8 +460,14 @@ async def generate_bounded_task_plan(
                         "type": str(error.get("type", ""))[:80],
                     }
                     for error in validation_error.errors()
-                ] if isinstance(validation_error, ValidationError) else [
-                    {"location": "response", "message": str(validation_error)[:240], "type": "invalid_json"}
+                ]
+                if isinstance(validation_error, ValidationError)
+                else [
+                    {
+                        "location": "response",
+                        "message": str(validation_error)[:240],
+                        "type": "invalid_json",
+                    }
                 ],
                 "untrusted_previous_response_note": (
                     "The previous model response was invalid. Correct only the schema errors above. "
