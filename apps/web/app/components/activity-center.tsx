@@ -97,7 +97,19 @@ function workflowStages(workflow: WorkflowDetail | null, task: ContributionTask 
       else if (index === currentIndex && !["completed", "failed", "cancelled", "expired"].includes(task.state)) status = "running";
     }
     if (task?.state === "completed" && !run) status = "queued";
-    return { ...stage, status, error: run?.error_detail ?? null };
+    const startedAt = run?.started_at ?? null;
+    const endedAt = run?.ended_at ?? null;
+    const elapsedSeconds = startedAt
+      ? ((endedAt ? new Date(endedAt).getTime() : status === "running" ? Date.now() : NaN) - new Date(startedAt).getTime()) / 1000
+      : null;
+    return {
+      ...stage,
+      status,
+      error: run?.error_detail ?? null,
+      duration: elapsedSeconds !== null && Number.isFinite(elapsedSeconds) && elapsedSeconds >= 0
+        ? formatDuration(elapsedSeconds)
+        : "Duration unavailable",
+    };
   });
 }
 
@@ -152,16 +164,36 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, onSe
       detail: event.actor ? `Actor: ${event.actor}` : "",
       timestamp: event.created_at,
     }));
-    const stageEvents = (workflow?.stage_runs ?? []).map((run) => ({
-      id: `stage-${run.id}`,
-      kind: "Workflow stage",
-      title: `${run.stage_name} · ${run.status.replaceAll("_", " ")}`,
-      detail: run.error_detail ?? (run.attempt > 1 ? `Attempt ${run.attempt}` : "Recorded stage execution"),
-      timestamp: run.ended_at ?? run.started_at ?? run.updated_at ?? run.created_at,
-    }));
+    const stageEvents = (workflow?.stage_runs ?? []).flatMap((run) => {
+      const events = [];
+      if (run.started_at) {
+        events.push({
+          id: `stage-${run.id}-started`,
+          kind: run.attempt > 1 ? "Workflow retry" : "Stage started",
+          title: `${run.stage_name} · started`,
+          detail: run.attempt > 1 ? `Retry attempt ${run.attempt}` : "Stage execution started",
+          timestamp: run.started_at,
+        });
+      }
+      if (run.ended_at) {
+        const elapsed = run.started_at
+          ? (new Date(run.ended_at).getTime() - new Date(run.started_at).getTime()) / 1000
+          : null;
+        events.push({
+          id: `stage-${run.id}-ended`,
+          kind: run.status === "failed" ? "Stage failure" : "Stage completed",
+          title: `${run.stage_name} · ${run.status.replaceAll("_", " ")}`,
+          detail: run.error_detail ?? (elapsed !== null && Number.isFinite(elapsed)
+            ? `Duration ${formatDuration(elapsed)} · attempt ${run.attempt}`
+            : `Attempt ${run.attempt}`),
+          timestamp: run.ended_at,
+        });
+      }
+      return events;
+    });
     return [...audit, ...stageEvents]
       .filter((event) => Boolean(event.timestamp))
-      .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+      .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
   }, [activeTask, workflow]);
   const completedStageCount = workflow ? selectedStages.filter((stage) => stage.status === "succeeded" || stage.status === "skipped").length : 0;
   const incidents = useMemo(() => {
@@ -320,6 +352,7 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, onSe
                     <strong>{stage.name}</strong>
                     <small>{stage.detail}</small>
                     <em>{stage.status.replaceAll("_", " ")}</em>
+                    <span className="neural-stage-duration">{stage.duration}</span>
                     {stage.error ? <span className="neural-stage-error" title={stage.error}>Stage error</span> : null}
                     {(() => {
                       const run = workflow?.stage_runs.slice().reverse().find((item) => stage.aliases.includes(item.stage_name as never));
@@ -365,7 +398,7 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, onSe
             <div className="neural-event-panel">
               <div className="neural-event-heading"><div><p className="eyebrow">EXECUTION TRACE</p><h4>Recent activity</h4></div><span>{executionEvents.length} recorded events</span></div>
               {executionEvents.length ? <ol className="neural-event-list">
-                {executionEvents.slice(0, 12).map((event) => (
+                {executionEvents.slice(-12).map((event) => (
                   <li key={event.id}>
                     <span className={event.kind === "Workflow stage" ? "neural-event-marker stage" : "neural-event-marker"} />
                     <div className="neural-event-copy"><small>{event.kind}</small><strong>{event.title}</strong>{event.detail ? <p>{event.detail}</p> : null}</div>
