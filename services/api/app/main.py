@@ -176,7 +176,8 @@ def create_app() -> FastAPI:
             "/api/v1/auth/github/login",
             "/api/v1/auth/github/callback",
             "/api/v1/auth/logout",
-            # The worker endpoint is public only at the session layer; it requires a separate bearer secret.
+            # The worker endpoint is public only at the session layer; it still
+            # requires a separate bearer secret.
             "/api/v1/jobs/worker-tick",
         }
         # Browser CORS preflights intentionally carry no session cookie. Let the
