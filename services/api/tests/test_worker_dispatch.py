@@ -39,9 +39,7 @@ def test_worker_tick_rejects_invalid_bearer_secret(api_client, authorization):
     assert response.json()["detail"] == "Invalid worker scheduler credentials."
 
 
-def test_worker_tick_enqueues_due_discovery_and_runs_one_job(
-    api_client, monkeypatch
-):
+def test_worker_tick_enqueues_due_discovery_and_runs_one_job(api_client, monkeypatch):
     current = api_client.app.state.settings
     api_client.app.state.settings = replace(
         current,
@@ -78,6 +76,7 @@ def test_worker_tick_enqueues_due_discovery_and_runs_one_job(
     assert response.json() == {
         "status": "succeeded",
         "scheduled_jobs_enqueued": 1,
+        "tracking_jobs_enqueued": 0,
         "job": {
             "id": "job-123",
             "type": "scheduled_discovery",
@@ -113,5 +112,6 @@ def test_worker_tick_returns_idle_when_queue_is_empty(api_client, monkeypatch):
     assert response.json() == {
         "status": "idle",
         "scheduled_jobs_enqueued": 0,
+        "tracking_jobs_enqueued": 0,
         "job": None,
     }
