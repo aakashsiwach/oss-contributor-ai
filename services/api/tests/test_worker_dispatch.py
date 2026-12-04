@@ -39,9 +39,7 @@ def test_worker_tick_rejects_invalid_bearer_secret(api_client, authorization):
     assert response.json()["detail"] == "Invalid worker scheduler credentials."
 
 
-def test_worker_tick_enqueues_due_discovery_and_runs_one_job(
-    api_client, monkeypatch
-):
+def test_worker_tick_enqueues_due_discovery_and_runs_one_job(api_client, monkeypatch):
     current = api_client.app.state.settings
     api_client.app.state.settings = replace(
         current,
