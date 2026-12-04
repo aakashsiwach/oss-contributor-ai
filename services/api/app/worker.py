@@ -41,6 +41,7 @@ from app.job_queue import (
     claim_next_job,
     enqueue_job,
     mark_job_failed,
+    mark_job_rate_limited,
     mark_job_succeeded,
     renew_job_lease,
 )
@@ -102,6 +103,19 @@ async def execute_claimed_job(
             result = await _run_contribution_workflow(session, job, settings=settings)
         else:
             raise ValueError(f"Unsupported background job type '{job.job_type}'.")
+    except GitHubRateLimitError as exc:
+        logger.warning(
+            "Background job %s (%s) deferred by GitHub rate limit; retry_after=%s",
+            job.id,
+            job.job_type,
+            exc.retry_after,
+        )
+        return mark_job_rate_limited(
+            session,
+            job,
+            error_detail=str(exc),
+            retry_after=exc.retry_after,
+        )
     except (GitHubAPIError, ValueError) as exc:
         logger.warning("Background job %s (%s) failed: %s", job.id, job.job_type, exc)
         return mark_job_failed(session, job, error_detail=str(exc))
