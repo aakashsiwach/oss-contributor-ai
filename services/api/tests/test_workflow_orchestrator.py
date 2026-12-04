@@ -294,3 +294,63 @@ def test_manual_retry_requeues_only_failed_checkpoint(db_session) -> None:  # ty
     jobs = list(db_session.query(BackgroundJob).all())
     assert jobs[-1].payload["stage"] == "Understand"
     assert jobs[-1].payload["attempt"] == 2
+
+
+def test_rate_limited_stage_retry_respects_upstream_delay(db_session) -> None:  # type: ignore[no-untyped-def]
+    task = _task(db_session)
+    workflow, _ = start_workflow(
+        db_session,
+        task=task,
+        owner_id=None,
+        autonomy_policy="review_before_submit",
+    )
+    first_job = db_session.query(BackgroundJob).one()
+    first_job.status = "succeeded"
+    db_session.commit()
+    run = begin_stage(db_session, workflow=workflow, stage="Discover", attempt=1)
+    before = datetime.now(UTC)
+
+    fail_stage(
+        db_session,
+        workflow=workflow,
+        run=run,
+        error_detail="GitHub API rate limit exceeded. Retry after 57 seconds.",
+        retryable=True,
+        retry_delay_seconds=57,
+    )
+
+    db_session.refresh(workflow)
+    retry_job = db_session.query(BackgroundJob).filter(BackgroundJob.id != first_job.id).one()
+    assert run.status == "failed"
+    assert workflow.status == "queued"
+    assert workflow.current_stage == "Discover"
+    assert retry_job.status == "queued"
+    assert retry_job.payload["attempt"] == 2
+    assert retry_job.run_after >= before + timedelta(seconds=56)
+    assert retry_job.run_after <= datetime.now(UTC) + timedelta(seconds=58)
+
+
+def test_rate_limit_retry_delay_is_bounded(db_session) -> None:  # type: ignore[no-untyped-def]
+    task = _task(db_session)
+    workflow, _ = start_workflow(
+        db_session,
+        task=task,
+        owner_id=None,
+        autonomy_policy="review_before_submit",
+    )
+    first_job = db_session.query(BackgroundJob).one()
+    first_job.status = "succeeded"
+    db_session.commit()
+    run = begin_stage(db_session, workflow=workflow, stage="Discover", attempt=1)
+
+    fail_stage(
+        db_session,
+        workflow=workflow,
+        run=run,
+        error_detail="Rate limited",
+        retryable=True,
+        retry_delay_seconds=99_999,
+    )
+
+    retry_job = db_session.query(BackgroundJob).filter(BackgroundJob.id != first_job.id).one()
+    assert retry_job.run_after <= datetime.now(UTC) + timedelta(seconds=3601)
