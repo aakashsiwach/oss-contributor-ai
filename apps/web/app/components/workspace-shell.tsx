@@ -318,7 +318,7 @@ export default function WorkspaceShell() {
             githubConnected={authState.status === "connected"}
             githubWriteAuthorized={authState.user?.scopes?.includes("public_repo") === true || authState.user?.scopes?.includes("repo") === true}
             onReauthorizeGitHub={() => window.location.assign(loginUrl)}
-            onConfigureAgent={() => activateTab("#ai-agents", "#agent-profiles")}
+            onConfigureAgent={() => activateTab("#ai-agents", "#ai-agents")}
             onSetupStatusChange={handleSetupStatusChange}
           />
 
