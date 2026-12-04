@@ -29,6 +29,7 @@ from app.task_lifecycle import record_audit_event, transition_task_state
 from app.workflow_orchestrator import (
     complete_stage,
     fail_stage,
+    list_stage_runs,
 )
 
 
@@ -264,7 +265,15 @@ async def execute_workflow_stage(
         else:
             result = await validate_task(task.id, session, owner, request)
             report_data = _validation_report_data(result.validation_results)
-            repair_attempts = 0
+            prior_runs = [
+                previous
+                for previous in list_stage_runs(session, workflow.id)
+                if previous.stage_name == "Test" and previous.id != run.id
+            ]
+            repair_attempts = sum(
+                int((previous.input_data or {}).get("self_heal_attempts", 0))
+                for previous in prior_runs
+            ) + int((run.input_data or {}).get("self_heal_attempts", 0))
             max_repair_attempts = 2
 
             while report_data.get("overall_status") != "passed" and repair_attempts < max_repair_attempts:
@@ -302,6 +311,11 @@ async def execute_workflow_stage(
                 session.commit()
 
                 repair_attempts += 1
+                run.input_data = {
+                    **(run.input_data or {}),
+                    "self_heal_attempts": repair_attempts,
+                }
+                session.commit()
                 await execute_task(
                     current_task.id,
                     session,
