@@ -10,6 +10,14 @@ type Props = {
   workflow: WorkflowDetail | null;
   onSelectTask: (id: string) => void;
   onRefresh: () => void;
+  workflowBusy?: boolean;
+  onPauseWorkflow?: (taskId: string) => void;
+  onResumeWorkflow?: (taskId: string) => void;
+  onRetryWorkflow?: (taskId: string) => void;
+  onRetryTask?: (taskId: string) => void;
+  onCancelTask?: (taskId: string) => void;
+  onApproveTask?: (taskId: string, input: { patchSha256: string; comment: string; waiveValidation: boolean; waiverReason: string }) => void;
+  onRejectTask?: (taskId: string, comment: string) => void;
 };
 
 const stages = [
@@ -85,13 +93,13 @@ function workflowStages(workflow: WorkflowDetail | null, task: ContributionTask 
   });
 }
 
-export default function ActivityCenter({ tasks, jobs, activeTask, workflow, onSelectTask, onRefresh }: Props) {
+export default function ActivityCenter({ tasks, jobs, activeTask, workflow, onSelectTask, onRefresh, workflowBusy = false, onPauseWorkflow, onResumeWorkflow, onRetryWorkflow, onRetryTask, onCancelTask, onApproveTask, onRejectTask }: Props) {
   const active = tasks.filter((task) => !["completed", "rejected", "cancelled", "expired"].includes(task.state));
   const reviewTasks = tasks.filter((task) => task.state === "awaiting_review" || task.state === "revision_requested");
   const runningJobs = jobs.filter((job) => ["queued", "running"].includes(job.status));
   const [statusFilter, setStatusFilter] = useState("all");
   const [repositoryFilter, setRepositoryFilter] = useState("all");
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");\n  const [reviewComment, setReviewComment] = useState("");
   const repositories = useMemo(
     () => Array.from(new Set(tasks.map((task) => task.repository_full_name))).sort(),
     [tasks],
@@ -250,6 +258,26 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, onSe
           </div>
 
           {activeTask ? <>
+            <div className="neural-recovery-panel">
+              <div className="neural-event-heading"><div><p className="eyebrow">RECOVERY & HUMAN CONTROL</p><h4>Run controls</h4></div><span>{workflow?.status ?? activeTask.state.replaceAll("_", " ")}</span></div>
+              <div className="neural-recovery-actions">
+                {workflow?.status === "running" || workflow?.status === "queued" ? <button type="button" disabled={workflowBusy} onClick={() => onPauseWorkflow?.(activeTask.id)}>Pause workflow</button> : null}
+                {workflow?.status === "paused" ? <button type="button" disabled={workflowBusy} onClick={() => onResumeWorkflow?.(activeTask.id)}>Resume workflow</button> : null}
+                {workflow?.status === "failed" ? <button type="button" disabled={workflowBusy} onClick={() => onRetryWorkflow?.(activeTask.id)}>Retry current stage</button> : null}
+                {!workflow && (activeTask.state === "failed" || activeTask.state === "revision_requested") && activeTask.retry_count < activeTask.budget.max_retries ? <button type="button" disabled={workflowBusy} onClick={() => onRetryTask?.(activeTask.id)}>Retry task</button> : null}
+                {!["completed", "rejected", "cancelled", "expired"].includes(activeTask.state) ? <button type="button" className="danger" disabled={workflowBusy} onClick={() => onCancelTask?.(activeTask.id)}>Cancel run</button> : null}
+              </div>
+              {activeTask.state === "awaiting_review" && activeTask.patch_metadata && onApproveTask ? <div className="neural-human-approval">
+                <strong>Human approval required</strong>
+                <p>Approval applies to patch <code>{activeTask.patch_metadata.patch_sha256.slice(0, 16)}…</code>. Review the patch and validation evidence in the task workspace before deciding.</p>
+                <textarea aria-label="Review comment" value={reviewComment} onChange={(event) => setReviewComment(event.target.value)} placeholder="Add an approval or rejection note…" rows={2} />
+                <div className="neural-recovery-actions">
+                  <button type="button" disabled={workflowBusy || activeTask.validation_results?.overall_status !== "passed"} onClick={() => onApproveTask(activeTask.id, { patchSha256: activeTask.patch_metadata!.patch_sha256, comment: reviewComment.trim(), waiveValidation: false, waiverReason: "" })}>Approve validated patch</button>
+                  <button type="button" className="danger" disabled={workflowBusy || !reviewComment.trim()} onClick={() => onRejectTask?.(activeTask.id, reviewComment.trim())}>Reject patch</button>
+                </div>
+                {activeTask.validation_results?.overall_status !== "passed" ? <small>Approval is disabled until validation passes. Use the task workspace for any permitted validation waiver workflow.</small> : null}
+              </div> : null}
+            </div>
             <div className="neural-stage-canvas" role="list" aria-label="Repository contribution stages">
               {selectedStages.map((stage, index) => (
                 <div className="neural-stage-wrap" key={stage.name}>
