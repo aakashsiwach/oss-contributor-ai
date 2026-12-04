@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import AgentProfilesPanel from "./agent-profiles-panel";
 
 type Provider = "openrouter" | "ollama";
@@ -30,6 +30,20 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const agentSettingsRef = useRef<HTMLDetailsElement>(null);
+
+  useEffect(() => {
+    const openAgentSettings = () => {
+      const settings = agentSettingsRef.current;
+      if (!settings) return;
+      settings.open = true;
+      window.requestAnimationFrame(() => {
+        document.getElementById("agent-profiles")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    };
+    window.addEventListener("oss-contributor-ai:configure-agent", openAgentSettings);
+    return () => window.removeEventListener("oss-contributor-ai:configure-agent", openAgentSettings);
+  }, []);
 
   const load = useCallback(async () => {
     const response = await fetch(apiBaseUrl + "/api/v1/ai/providers", { credentials: "include" });
@@ -191,8 +205,8 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
         </article>)}
       </div>
       </section>
-      <details className="search-panel agent-advanced-settings">
-        <summary>Advanced agent settings (optional)</summary>
+      <details ref={agentSettingsRef} className="search-panel agent-advanced-settings">
+        <summary>Configure Coding agent · required for contribution workflows</summary>
         <p className="hint">
           The Coding agent is provisioned automatically after provider validation. Open these
           settings only if you want to customize role instructions, permissions, budgets, or
