@@ -1124,3 +1124,228 @@ footer { padding: 42px 0; font-size: 13px; }
   font-size: 10px;
   font-variant-numeric: tabular-nums;
 }
+
+/* Compact the completed-onboarding handoff into the contribution workspace. */
+.dashboard-page > .setup-checklist.is-complete {
+  margin-bottom: 8px;
+}
+.dashboard-page > .workspace-navigation {
+  min-height: 0;
+  margin: 0 0 12px;
+  padding-block: 5px 6px;
+  border-top: 1px solid #26324c;
+  border-bottom: 1px solid #26324c;
+}
+.dashboard-page > .workspace-navigation .workspace-nav {
+  min-height: 30px;
+  padding: 0;
+  margin: 0;
+  gap: 6px;
+}
+.dashboard-page > .workspace-navigation .workspace-nav-group {
+  display: inline-flex;
+  min-height: 28px;
+  align-items: center;
+  padding: 5px 10px;
+  line-height: 1.2;
+}
+.dashboard-page > .workspace-navigation .workspace-subnav {
+  min-height: 26px;
+  padding-top: 4px;
+  gap: 6px;
+}
+.dashboard-page > .workspace-navigation .workspace-subtab {
+  display: inline-flex;
+  min-height: 25px;
+  align-items: center;
+  padding: 4px 9px;
+  line-height: 1.2;
+}
+.dashboard-page > #discover {
+  margin-top: 0;
+}
+
+/* Dashboard visual refinement — clearer hierarchy without changing workflow behavior. */
+.dashboard-page {
+  --dashboard-surface: #111b2d;
+  --dashboard-surface-raised: #152238;
+  --dashboard-line: #2b3b56;
+  --dashboard-muted: #aab8cf;
+  width: min(1320px, calc(100% - 48px));
+  padding-bottom: 88px;
+}
+.dashboard-topbar {
+  min-height: 64px;
+  border-bottom-color: #202d43;
+}
+.dashboard-welcome {
+  padding: 38px 0 24px;
+}
+.dashboard-welcome h1 {
+  font-size: clamp(30px, 3.7vw, 42px);
+  letter-spacing: -.045em;
+}
+.dashboard-welcome p:not(.eyebrow) {
+  color: var(--dashboard-muted);
+  font-size: 14px;
+}
+.dashboard-secure-label {
+  border: 1px solid #285c4a;
+  border-radius: 999px;
+  background: #102a23;
+  color: #a8f0d1;
+  padding: 8px 12px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.dashboard-page .setup-checklist {
+  border-color: var(--dashboard-line);
+  background: linear-gradient(135deg, #142139 0%, #101a2b 72%);
+  box-shadow: 0 16px 38px rgba(0,0,0,.18);
+}
+.dashboard-page .setup-step {
+  border-color: #344660;
+  background: rgba(9,16,29,.46);
+}
+.dashboard-page .setup-step.complete {
+  border-color: #315d50;
+  background: rgba(16,43,36,.48);
+}
+.dashboard-page > .workspace-navigation {
+  top: 0;
+  margin-bottom: 20px;
+  border-color: #293b56;
+  border-radius: 0 0 14px 14px;
+  background: rgba(9,15,28,.96);
+  box-shadow: 0 14px 28px rgba(0,0,0,.2);
+}
+.dashboard-page .workspace-nav-group,
+.dashboard-page .workspace-subtab {
+  transition: background-color .16s ease, border-color .16s ease, color .16s ease;
+}
+.dashboard-page .workspace-nav-group.active {
+  border-color: #4b9279;
+  background: #15372e;
+  color: #a9f1d2;
+}
+.dashboard-page .workspace-subtab.active {
+  border-color: #4b9279;
+  background: #183b32;
+  color: #b4f1d9;
+}
+.dashboard-page .activity-center {
+  margin-top: 16px;
+  border-color: #30435f;
+  background: linear-gradient(145deg, #142139 0%, #101a2a 75%);
+  box-shadow: 0 18px 42px rgba(0,0,0,.22);
+}
+.dashboard-page .activity-metrics > div {
+  min-height: 76px;
+  border-color: #354762;
+  background: rgba(8,16,29,.52);
+}
+.dashboard-page .neural-repo-rail,
+.dashboard-page .neural-graph-panel,
+.dashboard-page .neural-incident-panel,
+.dashboard-page .neural-event-panel {
+  border-color: #30415c;
+  background-color: rgba(9,16,29,.42);
+}
+.dashboard-page .neural-stage-node {
+  border-color: #344964;
+  background: #111d30;
+}
+.dashboard-page .neural-stage-node.succeeded {
+  border-color: #34745d;
+  background: linear-gradient(145deg, #15372e, #11251f);
+}
+.dashboard-page .neural-stage-node.running {
+  border-color: #4d70a4;
+  background: linear-gradient(145deg, #192d49, #111e32);
+}
+.dashboard-page .neural-stage-node.failed {
+  border-color: #8b4659;
+  background: linear-gradient(145deg, #3a1c2a, #251622);
+}
+.dashboard-page .discovery .search-panel,
+.dashboard-page .search-panel {
+  border-color: #2d3e59;
+  background: linear-gradient(145deg, #131f34, #101827);
+}
+.dashboard-page .result-card {
+  border-color: #2e405b;
+  background: #101c2e;
+  transition: border-color .16s ease, transform .16s ease, box-shadow .16s ease;
+}
+.dashboard-page .result-card:hover {
+  border-color: #527b91;
+  transform: translateY(-1px);
+  box-shadow: 0 10px 24px rgba(0,0,0,.18);
+}
+.dashboard-page input:focus-visible,
+.dashboard-page select:focus-visible,
+.dashboard-page textarea:focus-visible,
+.dashboard-page button:focus-visible,
+.dashboard-page a:focus-visible {
+  outline-color: #8de4c1;
+  outline-offset: 3px;
+}
+.dashboard-page .section-heading h2 {
+  letter-spacing: -.045em;
+}
+.dashboard-page .workspace-credit {
+  border-top: 1px solid #26364f;
+  margin-top: 48px;
+  padding-top: 28px;
+}
+@media (max-width: 720px) {
+  .dashboard-page {
+    width: min(100% - 28px, 1320px);
+  }
+  .dashboard-page .dashboard-welcome {
+    padding-top: 28px;
+  }
+  .dashboard-page .dashboard-secure-label {
+    align-self: flex-start;
+  }
+  .dashboard-page > .workspace-navigation {
+    border-radius: 0 0 12px 12px;
+  }
+  .dashboard-page .activity-center {
+    padding: 16px;
+  }
+  .dashboard-page .activity-metrics > div {
+    min-height: 70px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-page *,
+  .dashboard-page *::before,
+  .dashboard-page *::after {
+    scroll-behavior: auto !important;
+    transition-duration: .01ms !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
+/* Live API synchronization states: distinguish fresh, partial, and unavailable data. */
+.backend-sync-indicator .backend-sync-dot.is-warning {
+  background: #e6b85c;
+  box-shadow: 0 0 0 3px rgba(230,184,92,.13);
+}
+.dashboard-page .backend-sync-indicator {
+  min-width: 0;
+}
+.dashboard-page .warning-text[role="status"] {
+  margin: 7px 0 12px;
+  padding: 10px 12px;
+  border: 1px solid rgba(230,184,92,.28);
+  border-radius: 10px;
+  background: rgba(83,61,22,.18);
+  color: #e8c77e;
+  font-size: 12px;
+  line-height: 1.5;
+}
+

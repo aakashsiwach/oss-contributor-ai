@@ -1,3 +1,35 @@
+### [2026-12-04] ChatGPT → Project — dashboard sync regression coverage (IN REVIEW)
+
+- Added a distinct contribution-sync warning in `ActivityCenter` so transient task/workflow refresh failures are visible without overwriting or clearing task-action errors.
+- Extended the existing full-stack Playwright journey to assert that the dashboard's eight-node contribution pipeline reflects eight succeeded backend stage records after workflow completion, and that Operations reports a successful backend sync after refresh.
+- **Files:** `apps/web/app/discovery-dashboard.tsx`, `apps/web/app/components/activity-center.tsx`, `apps/web/e2e/full-workflow.spec.ts`.
+- **Validation:** The new head's CI run #583 is in progress; no test result is claimed yet. Browser E2E is part of CI after API and web jobs pass. Manual visual review remains outstanding.
+- **PR:** [#67](https://github.com/aakashsiwach/oss-contributor-ai/pull/67), unmerged. No auto-merge.
+
+### [2026-12-04] ChatGPT → Project — dashboard backend reconciliation (IN PROGRESS)
+
+- **User acceptance scope:** Complete dashboard UX review/redesign, frontend implementation, backend synchronization for dashboard statuses/pipelines/actions, and architecture-preserving integration.
+- **Audit finding:** Before this unit, the workspace polled task list, selected task/workflow, background jobs, and metrics, but did not continuously refresh preferences, sandbox quota, or runtime readiness. The Operations sync indicator also displayed a fresh-sync timestamp even when every source request failed. Polling preferences as new objects could reset unsaved form edits.
+- **Implementation:** Expanded the existing Operations refresh path to report per-source success/failure for metrics, preferences, background jobs, sandbox quota, and runtime readiness. Failed sources retain last-known values and the UI explicitly reports partial/unavailable sync instead of claiming a successful sync. Active/idle polling now refreshes all five Operations API resources together with the contribution task list; selected task details and workflow stages continue to refresh from their existing endpoints. Polling remains paused in hidden tabs and backs off while idle.
+- **Form safety:** Preserve the existing preferences object identity when its normalized backend value is unchanged, preventing periodic polling from overwriting unsaved form edits.
+- **Action reconciliation:** Saving preferences, enqueuing jobs, and cancelling jobs trigger a quiet server refresh so the UI reconciles to persisted state after each action.
+- **Files:** `apps/web/app/discovery-dashboard.tsx`, `apps/web/app/components/operations-panel.tsx`, `apps/web/app/globals.css`. No backend API/schema/migration or new dependency was introduced; this unit fixes client-side synchronization against existing contracts.
+- **Validation:** The preceding PR #67 CI run #574 had web typecheck, sandbox adapter tests, lint, production build, and npm security gate passing; API lint, format, dependency audit, and SQLite tests passed, while PostgreSQL tests were still running at the last observation. This newer commit requires a fresh CI run. Browser verification is still outstanding.
+- **Branch / PR:** `fix/dashboard-setup-pipeline-spacing`; [PR #67](https://github.com/aakashsiwach/oss-contributor-ai/pull/67). PR #68 was closed unmerged after its visual changes were consolidated into #67.
+- **Architecture / safety:** Existing Next.js → FastAPI → PostgreSQL workflow and job architecture remains unchanged. No fabricated dashboard data, auto-merge, production deployment, or external contribution action.
+- **Next:** Verify fresh web/API CI for this head; inspect browser behavior at desktop/mobile sizes; add any regression tests indicated by CI/browser findings before requesting manual review.
+
+### [2026-12-04] ChatGPT → Project — dashboard visual refinement (IN REVIEW)
+
+- **User request:** Review and modernize the dashboard screenshot, implement frontend improvements, preserve/synchronize backend-driven dashboard state, and keep the existing architecture.
+- **Lifecycle mapping:** Workspace setup, Discover, and Track contribution presentation. The existing UI is composed from `WorkspaceShell`, `SetupChecklist`, `ActivityCenter`, `DiscoveryDashboard`, and existing specialist panels; the existing ActivityCenter already reads task/workflow/job data and renders the canonical eight stages.
+- **Change:** Refined dashboard width and welcome hierarchy; strengthened the two-step setup card and completed state; clarified sticky navigation active states; improved visual grouping for live pipeline metrics, repository rail, workflow graph, recorded stage states, discovery result cards, focus states, responsive spacing, and reduced-motion behavior.
+- **File:** `apps/web/app/globals.css` only. No backend/API, data model, migration, workflow transition, auth, sandbox, or GitHub write behavior changed. No dependency added.
+- **Architecture:** Preserves Next.js 15 / React 19, FastAPI, PostgreSQL-backed job queue, current workflow/stage contracts, and existing sandbox boundary. No mock counters or invented endpoints. PRs are never auto-merged.
+- **Verification:** Source review completed against `AGENTS.md`, `docs/product-spec.md`, `docs/roadmap.md`, `docs/architecture/current-architecture.md`, `ADR-0008`, and existing dashboard components. CSS/build/browser checks were not run locally. GitHub Actions query returned no workflow runs for the PR head at inspection time. The Vercel commit status reported failure with a build-rate-limit/upgrade URL; treat this as a deployment-provider limit, not a confirmed code-test failure. Manual desktop/mobile comparison remains outstanding.
+- **Branch / PR:** `feat/dashboard-visual-polish`; [PR #68](https://github.com/aakashsiwach/oss-contributor-ai/pull/68), draft and intentionally unmerged.
+- **Next:** Run web lint/build and browser visual checks when CI capacity is available; inspect at desktop and mobile widths; adjust any regressions before marking the UX work complete. Do not merge or deploy without the required review/authorization.
+
 
 
 ### [2026-12-04 10:xx IST] ChatGPT → Project — authenticated scheduled worker dispatch (IN PROGRESS)

@@ -6,6 +6,7 @@ import type { ContributionTask, BackgroundJob, TaskDetail, WorkflowDetail } from
 type Props = {
   tasks: ContributionTask[];
   jobs: BackgroundJob[];
+  syncError?: string | null;
   activeTask: TaskDetail | null;
   workflow: WorkflowDetail | null;
   onSelectTask: (id: string) => void;
@@ -113,7 +114,7 @@ function workflowStages(workflow: WorkflowDetail | null, task: ContributionTask 
   });
 }
 
-export default function ActivityCenter({ tasks, jobs, activeTask, workflow, onSelectTask, onRefresh, workflowBusy = false, onPauseWorkflow, onResumeWorkflow, onRetryWorkflow, onRetryFailedStage, onRetryTask, onCancelTask, onApproveTask, onRejectTask }: Props) {
+export default function ActivityCenter({ tasks, jobs, activeTask, workflow, syncError, onSelectTask, onRefresh, workflowBusy = false, onPauseWorkflow, onResumeWorkflow, onRetryWorkflow, onRetryFailedStage, onRetryTask, onCancelTask, onApproveTask, onRejectTask }: Props) {
   const active = tasks.filter((task) => !["completed", "rejected", "cancelled", "expired"].includes(task.state));
   const reviewTasks = tasks.filter((task) => task.state === "awaiting_review" || task.state === "revision_requested");
   const runningTasks = tasks.filter((task) => ["qualifying", "context_building", "analyzing", "planning", "executing", "validating"].includes(task.state));
@@ -232,6 +233,7 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, onSe
 
   return (
     <section className="activity-center neural-activity" aria-labelledby="activity-center-title">
+      {syncError ? <p className="warning-text" role="status">Live contribution sync issue: {syncError}. Showing the last known task and workflow data.</p> : null}
       <div className="activity-center-head">
         <div>
           <p className="eyebrow">AGENT CONTROL ROOM</p>

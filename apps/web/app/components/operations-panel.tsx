@@ -17,6 +17,7 @@ export type OperationsPanelProps = {
   preferences: UserPreferences | null;
   jobs: BackgroundJob[];
   lastBackendSyncAt?: string | null;
+  lastBackendSyncError?: string | null;
   loading: boolean;
   savingPrefs: boolean;
   runningJob: boolean;
@@ -34,6 +35,7 @@ export default function OperationsPanel({
   preferences,
   jobs,
   lastBackendSyncAt,
+  lastBackendSyncError,
   loading,
   savingPrefs,
   runningJob,
@@ -99,9 +101,18 @@ export default function OperationsPanel({
           <h3 id="operations-heading">Preferences, scheduled jobs & contribution metrics</h3>
         </div>
         <div className="backend-sync-indicator" role="status" aria-live="polite">
-          <span className="backend-sync-dot" aria-hidden="true" />
-          <span>{lastBackendSyncAt ? `Backend synced ${new Date(lastBackendSyncAt).toLocaleTimeString()}` : "Connecting to backend…"}</span>
+          <span className={lastBackendSyncError ? "backend-sync-dot is-warning" : "backend-sync-dot"} aria-hidden="true" />
+          <span>
+            {lastBackendSyncError
+              ? lastBackendSyncAt
+                ? `Partially synced ${new Date(lastBackendSyncAt).toLocaleTimeString()}`
+                : "Backend sync unavailable"
+              : lastBackendSyncAt
+                ? `Backend synced ${new Date(lastBackendSyncAt).toLocaleTimeString()}`
+                : "Connecting to backend…"}
+          </span>
         </div>
+        {lastBackendSyncError ? <p className="warning-text" role="status">{lastBackendSyncError}</p> : null}
         <button
           type="button"
           className="apply-filter-button"
