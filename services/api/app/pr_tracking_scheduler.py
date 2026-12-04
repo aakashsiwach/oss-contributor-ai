@@ -3,6 +3,7 @@
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import distinct, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import job_queue
@@ -61,17 +62,22 @@ def enqueue_due_pr_status_sync_jobs(
             continue
 
         idempotency_key = f"pr-status-sync:{owner_id}:{slot:%Y%m%d%H%M}"
-        job, created = job_queue.enqueue_job(
-            session,
-            owner_id=owner_id,
-            job_type="pr_status_sync",
-            payload={
-                "scheduled_for": slot.isoformat(),
-                "interval_minutes": interval_minutes,
-            },
-            idempotency_key=idempotency_key,
-            max_attempts=3,
-        )
+        try:
+            job, created = job_queue.enqueue_job(
+                session,
+                owner_id=owner_id,
+                job_type="pr_status_sync",
+                payload={
+                    "scheduled_for": slot.isoformat(),
+                    "interval_minutes": interval_minutes,
+                },
+                idempotency_key=idempotency_key,
+                max_attempts=3,
+            )
+        except IntegrityError:
+            # Concurrent scheduler ticks can race on the same owner/slot key.
+            session.rollback()
+            continue
         if created:
             enqueued.append(str(job.id))
 
