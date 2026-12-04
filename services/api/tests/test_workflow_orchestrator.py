@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 
-from app.job_queue import claim_next_job
+from app.job_queue import claim_next_job, enqueue_job, mark_job_rate_limited
 from app.models import BackgroundJob, ContributionTask
 from app.workflow_orchestrator import (
     LIFECYCLE_STAGES,
@@ -354,3 +354,55 @@ def test_rate_limit_retry_delay_is_bounded(db_session) -> None:  # type: ignore[
 
     retry_job = db_session.query(BackgroundJob).filter(BackgroundJob.id != first_job.id).one()
     assert retry_job.run_after <= datetime.now(UTC) + timedelta(seconds=3601)
+
+
+def test_background_job_rate_limit_defers_without_consuming_attempt(db_session) -> None:  # type: ignore[no-untyped-def]
+    job, created = enqueue_job(
+        db_session,
+        owner_id=None,
+        job_type="scheduled_discovery",
+        idempotency_key="rate-limit-test-job",
+        max_attempts=3,
+    )
+    assert created is True
+    claimed = claim_next_job(db_session, worker_id="test-worker")
+    assert claimed is not None
+    assert claimed.attempts == 1
+    before = datetime.now(UTC)
+
+    deferred = mark_job_rate_limited(
+        db_session,
+        claimed,
+        error_detail="GitHub API rate limit exceeded. Retry after 57 seconds.",
+        retry_after=57,
+    )
+
+    assert deferred.status == "queued"
+    assert deferred.attempts == 0
+    assert deferred.completed_at is None
+    assert deferred.worker_id is None
+    assert deferred.leased_until is None
+    assert deferred.run_after >= before + timedelta(seconds=56)
+    assert deferred.run_after <= datetime.now(UTC) + timedelta(seconds=58)
+
+
+def test_background_job_rate_limit_delay_uses_safe_default_and_cap(db_session) -> None:  # type: ignore[no-untyped-def]
+    job, _ = enqueue_job(
+        db_session,
+        owner_id=None,
+        job_type="scheduled_discovery",
+        idempotency_key="rate-limit-default-test-job",
+    )
+    claimed = claim_next_job(db_session, worker_id="test-worker")
+    assert claimed is not None and claimed.id == job.id
+    before = datetime.now(UTC)
+
+    deferred = mark_job_rate_limited(
+        db_session,
+        claimed,
+        error_detail="GitHub API rate limit exceeded.",
+        retry_after=99_999,
+    )
+
+    assert deferred.run_after >= before + timedelta(seconds=3599)
+    assert deferred.run_after <= datetime.now(UTC) + timedelta(seconds=3601)
