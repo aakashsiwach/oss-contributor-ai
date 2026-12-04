@@ -176,7 +176,7 @@ def create_app() -> FastAPI:
             "/api/v1/auth/github/login",
             "/api/v1/auth/github/callback",
             "/api/v1/auth/logout",
-        }
+            # The worker endpoint is public only at the session layer; it requires a separate bearer secret.\n            "/api/v1/jobs/worker-tick",\n        }
         # Browser CORS preflights intentionally carry no session cookie. Let the
         # inner CORSMiddleware validate Origin, requested method, and headers before
         # the actual state-changing request is subject to portal authentication.
