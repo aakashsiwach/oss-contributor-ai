@@ -162,6 +162,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
   const [jobs, setJobs] = useState<BackgroundJob[]>([]);
   const [opsLoading, setOpsLoading] = useState<boolean>(false);
   const [lastBackendSyncAt, setLastBackendSyncAt] = useState<string | null>(null);
+  const [lastBackendSyncError, setLastBackendSyncError] = useState<string | null>(null);
   const [savingPrefs, setSavingPrefs] = useState<boolean>(false);
   const [runningJob, setRunningJob] = useState<boolean>(false);
 
@@ -382,11 +383,11 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
     }
   }, [apiClient, loadWorkflow, onUnauthorized]);
 
-  const loadOperations = useCallback(async () => {
+  const loadOperations = useCallback(async (silent = false) => {
     opsAbortRef.current?.abort();
     const controller = new AbortController();
     opsAbortRef.current = controller;
-    setOpsLoading(true);
+    setOpsLoading(!silent);
     try {
       const [metricsRes, prefsRes, jobsRes, quotaRes, readyRes] = await Promise.allSettled([
         apiClient.getMetrics(controller.signal),
@@ -395,25 +396,53 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
         apiClient.getSandboxQuota(controller.signal),
         apiClient.getReadiness(controller.signal),
       ]);
-      if (controller.signal.aborted) {
-        return;
-      }
+      if (controller.signal.aborted) return;
+
+      const sources = [
+        ["metrics", metricsRes],
+        ["preferences", prefsRes],
+        ["background jobs", jobsRes],
+        ["sandbox quota", quotaRes],
+        ["runtime readiness", readyRes],
+      ] as const;
+      let successfulSources = 0;
+      const failedSources: string[] = [];
+
       if (metricsRes.status === "fulfilled") {
         setMetrics(metricsRes.value);
-      }
+        successfulSources += 1;
+      } else failedSources.push(sources[0][0]);
+
       if (prefsRes.status === "fulfilled") {
         setPreferences(prefsRes.value);
-      }
+        successfulSources += 1;
+      } else failedSources.push(sources[1][0]);
+
       if (jobsRes.status === "fulfilled") {
         setJobs(jobsRes.value.items);
-      }
+        successfulSources += 1;
+      } else failedSources.push(sources[2][0]);
+
       if (quotaRes.status === "fulfilled") {
         setSandboxQuota(quotaRes.value);
-      }
+        successfulSources += 1;
+      } else failedSources.push(sources[3][0]);
+
       if (readyRes.status === "fulfilled") {
         setReadiness(readyRes.value);
+        successfulSources += 1;
+      } else failedSources.push(sources[4][0]);
+
+      if (successfulSources > 0) {
+        setLastBackendSyncAt(new Date().toISOString());
       }
-      setLastBackendSyncAt(new Date().toISOString());
+      setLastBackendSyncError(
+        failedSources.length > 0
+          ? successfulSources > 0
+            ? `Partial backend sync. Could not refresh: ${failedSources.join(", ")}. Showing last known values for those sections.`
+            : "Backend sync failed. Showing the last known dashboard values; retry the refresh."
+          : null,
+      );
     } finally {
       if (opsAbortRef.current === controller) {
         setOpsLoading(false);
@@ -443,8 +472,8 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
 
   const hasActiveJobs = jobs.some((job) => job.status === "queued" || job.status === "running");
 
-  // Reconcile visible workspace state with the backend continuously.
-  // Faster polling while work runs; slower while idle; pause hidden tabs.
+  // Reconcile every live dashboard surface with the backend.
+  // Active workflows refresh quickly; idle workspaces back off; hidden tabs pause.
   useEffect(() => {
     let cancelled = false;
     let inFlight = false;
@@ -454,32 +483,39 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
       if (cancelled || inFlight || document.visibilityState !== "visible") return;
       inFlight = true;
       try {
-        const [taskList, jobList, metricSummary] = await Promise.allSettled([
+        const [taskList] = await Promise.allSettled([
           apiClient.listTasks({ page: 1, perPage: 20 }),
-          apiClient.listJobs({ page: 1, perPage: 20 }),
-          apiClient.getMetrics(),
+          loadOperations(true),
         ]);
         if (cancelled) return;
+
         if (taskList.status === "fulfilled") {
           setTasks(taskList.value.items);
+          setTaskError("");
           const selectedId = activeTaskIdRef.current;
           if (selectedId && taskList.value.items.some((task) => task.id === selectedId)) {
-            const detail = await apiClient.getTask(selectedId);
-            if (!cancelled) {
+            try {
+              const detail = await apiClient.getTask(selectedId);
+              if (cancelled) return;
               setActiveTask(detail);
               const workflow = await apiClient.getWorkflow(selectedId).catch((error) => {
                 if (error instanceof ApiClientError && error.isNotFound) return null;
                 throw error;
               });
               if (!cancelled) setActiveWorkflow(workflow);
+            } catch (error) {
+              if (cancelled || (error instanceof Error && error.name === "AbortError")) return;
+              setTaskError(error instanceof Error ? error.message : "Unable to refresh the selected contribution workflow.");
             }
+          } else if (selectedId) {
+            setActiveTask(null);
+            setActiveWorkflow(null);
           }
+        } else if (!(taskList.reason instanceof Error && taskList.reason.name === "AbortError")) {
+          setTaskError(taskList.reason instanceof Error
+            ? `Unable to refresh contribution task statuses: ${taskList.reason.message}`
+            : "Unable to refresh contribution task statuses.");
         }
-        if (jobList.status === "fulfilled" && !cancelled) setJobs(jobList.value.items);
-        if (metricSummary.status === "fulfilled" && !cancelled) setMetrics(metricSummary.value);
-        if (!cancelled) setLastBackendSyncAt(new Date().toISOString());
-      } catch {
-        // Keep last known server state on transient errors; retry on the next tick.
       } finally {
         inFlight = false;
       }
@@ -494,7 +530,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [apiClient, hasActiveJobs, activeWorkflow?.id, activeWorkflow?.status, activeTask?.id, activeTask?.state]);
+  }, [apiClient, loadOperations, hasActiveJobs, activeWorkflow?.id, activeWorkflow?.status, activeTask?.id, activeTask?.state]);
 
   useEffect(() => {
     if (retryCountdownSeconds <= 0) {
@@ -2181,6 +2217,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
         preferences={preferences}
         jobs={jobs}
         lastBackendSyncAt={lastBackendSyncAt}
+        lastBackendSyncError={lastBackendSyncError}
         loading={opsLoading}
         savingPrefs={savingPrefs}
         runningJob={runningJob}
