@@ -404,6 +404,7 @@ def fail_stage(
     error_detail: str,
     retryable: bool,
     retry_delay_seconds: int | None = None,
+    consume_retry: bool = True,
 ) -> None:
     run.error_detail = error_detail[:2000]
     run.ended_at = datetime.now(UTC)
@@ -415,8 +416,9 @@ def fail_stage(
         return
     run.status = "failed"
     workflow.last_error = error_detail[:2000]
-    if retryable and workflow.retry_count < workflow.max_retries:
-        workflow.retry_count += 1
+    if retryable and (not consume_retry or workflow.retry_count < workflow.max_retries):
+        if consume_retry:
+            workflow.retry_count += 1
         workflow.status = "queued"
         delay = min(max(retry_delay_seconds or 15, 1), 3600)
         enqueue_current_stage(session, workflow, run_after=datetime.now(UTC) + timedelta(seconds=delay))
