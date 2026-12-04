@@ -20,6 +20,7 @@ import {
   parseAndValidateCommand,
   sanitizeSandboxPath,
   validateSandboxImage,
+  validateSourceRepo,
 } from "./adapter";
 
 const AUTH_ENV: AdapterEnv = {
@@ -191,6 +192,45 @@ test("policy helpers reject path traversal, unsafe images, forbidden cmds, and u
   assert.throws(() => buildSafeNetworkPolicy("allow-all"));
 });
 
+test("repository sources require a canonical credential-free GitHub URL and pinned commit", () => {
+  const sha = "0123456789abcdef0123456789abcdef01234567";
+  assert.deepEqual(
+    validateSourceRepo({
+      type: "git",
+      url: "https://github.com/octocat/Hello-World.git",
+      revision: sha,
+      depth: 2,
+    }),
+    {
+      type: "git",
+      url: "https://github.com/octocat/Hello-World.git",
+      revision: sha,
+      depth: 2,
+    },
+  );
+
+  const invalidSources = [
+    { type: "git", url: "https://github.com/octocat/Hello-World.git" },
+    { type: "git", url: "https://github.com/octocat/Hello-World.git", revision: "main" },
+    { type: "git", url: "https://user:password@github.com/octocat/Hello-World.git", revision: sha },
+    { type: "git", url: "https://github.com/octocat/Hello-World.git?token=secret", revision: sha },
+    { type: "git", url: "https://github.com/octocat/Hello-World.git/extra", revision: sha },
+    { type: "git", url: "https://github.com/octocat%2Fother/Hello-World.git", revision: sha },
+  ];
+  for (const source of invalidSources) {
+    assert.throws(() => validateSourceRepo(source as Parameters<typeof validateSourceRepo>[0]));
+  }
+
+  assert.throws(() =>
+    validateSourceRepo({
+      type: "git",
+      url: "https://github.com/octocat/Hello-World.git",
+      revision: sha,
+      depth: Number.NaN,
+    }),
+  );
+});
+
 test("detached lifecycle: create -> runCommand -> poll status -> cancel -> stop/delete", async () => {
   let capturedPolicy: unknown = null;
   const runningSdk = createFakeSdk({
@@ -205,7 +245,12 @@ test("detached lifecycle: create -> runCommand -> poll status -> cancel -> stop/
       method: "POST",
       token: AUTH_ENV.runnerToken,
       body: {
-        source: { type: "git", url: "https://github.com/octocat/Hello-World.git", depth: 1 },
+        source: {
+          type: "git",
+          url: "https://github.com/octocat/Hello-World.git",
+          revision: "0123456789abcdef0123456789abcdef01234567",
+          depth: 1,
+        },
         files: [{ path: "patch.diff", content: "--- a/x\n+++ b/x\n" }],
         command: { cmd: "pytest", args: ["-q"] },
       },
