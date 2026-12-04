@@ -159,6 +159,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
   const [preferences, setPreferences] = useState<UserPreferences | null>(null);
   const [jobs, setJobs] = useState<BackgroundJob[]>([]);
   const [opsLoading, setOpsLoading] = useState<boolean>(false);
+  const [lastBackendSyncAt, setLastBackendSyncAt] = useState<string | null>(null);
   const [savingPrefs, setSavingPrefs] = useState<boolean>(false);
   const [runningJob, setRunningJob] = useState<boolean>(false);
 
@@ -410,6 +411,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
       if (readyRes.status === "fulfilled") {
         setReadiness(readyRes.value);
       }
+      setLastBackendSyncAt(new Date().toISOString());
     } finally {
       if (opsAbortRef.current === controller) {
         setOpsLoading(false);
@@ -439,46 +441,58 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
 
   const hasActiveJobs = jobs.some((job) => job.status === "queued" || job.status === "running");
 
-  // Keep the queue visible as workers claim and finish jobs. A manual refresh
-  // should not be required to see the pipeline move from queued to running.
+  // Reconcile visible workspace state with the backend continuously.
+  // Faster polling while work runs; slower while idle; pause hidden tabs.
   useEffect(() => {
-    if (!hasActiveJobs) return;
     let cancelled = false;
     let inFlight = false;
-    const refreshJobs = async () => {
-      if (inFlight) return;
+    const active = hasActiveJobs || Boolean(activeWorkflow && ["queued", "running"].includes(activeWorkflow.status)) ||
+      Boolean(activeTask && !TERMINAL_TASK_STATES.has(activeTask.state));
+    const refreshFromBackend = async () => {
+      if (cancelled || inFlight || document.visibilityState !== "visible") return;
       inFlight = true;
       try {
-        const page = await apiClient.listJobs({ page: 1, perPage: 20 });
-        if (!cancelled) setJobs(page.items);
+        const [taskList, jobList, metricSummary] = await Promise.allSettled([
+          apiClient.listTasks({ page: 1, perPage: 20 }),
+          apiClient.listJobs({ page: 1, perPage: 20 }),
+          apiClient.getMetrics(),
+        ]);
+        if (cancelled) return;
+        if (taskList.status === "fulfilled") {
+          setTasks(taskList.value.items);
+          const selectedId = activeTaskIdRef.current;
+          if (selectedId && taskList.value.items.some((task) => task.id === selectedId)) {
+            const detail = await apiClient.getTask(selectedId);
+            if (!cancelled) {
+              setActiveTask(detail);
+              const workflow = await apiClient.getWorkflow(selectedId).catch((error) => {
+                if (error instanceof ApiClientError && error.isNotFound) return null;
+                throw error;
+              });
+              if (!cancelled) setActiveWorkflow(workflow);
+            }
+          }
+        }
+        if (jobList.status === "fulfilled" && !cancelled) setJobs(jobList.value.items);
+        if (metricSummary.status === "fulfilled" && !cancelled) setMetrics(metricSummary.value);
+        if (!cancelled) setLastBackendSyncAt(new Date().toISOString());
       } catch {
-        // Preserve the last known queue state; manual refresh remains available.
+        // Keep last known server state on transient errors; retry on the next tick.
       } finally {
         inFlight = false;
       }
     };
-    const timer = window.setInterval(() => void refreshJobs(), 5000);
+    const interval = window.setInterval(() => void refreshFromBackend(), active ? 5000 : 30000);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void refreshFromBackend();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       cancelled = true;
-      window.clearInterval(timer);
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [apiClient, hasActiveJobs]);
-
-  useEffect(() => {
-    if (!activeWorkflow || !["queued", "running"].includes(activeWorkflow.status)) {
-      return;
-    }
-    const timer = window.setInterval(() => {
-      void apiClient.getWorkflow(activeWorkflow.task_id).then((workflow) => {
-        setActiveWorkflow(workflow);
-        return apiClient.getTask(activeWorkflow.task_id);
-      }).then((detail) => {
-        setActiveTask(detail);
-        setTasks((prev) => prev.map((task) => task.id === detail.id ? detail : task));
-      }).catch(() => undefined);
-    }, 5000);
-    return () => window.clearInterval(timer);
-  }, [apiClient, activeWorkflow?.id, activeWorkflow?.status, activeWorkflow?.task_id]);
+  }, [apiClient, hasActiveJobs, activeWorkflow?.id, activeWorkflow?.status, activeTask?.id, activeTask?.state]);
 
   useEffect(() => {
     if (retryCountdownSeconds <= 0) {
@@ -2146,6 +2160,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
         readiness={readiness}
         preferences={preferences}
         jobs={jobs}
+        lastBackendSyncAt={lastBackendSyncAt}
         loading={opsLoading}
         savingPrefs={savingPrefs}
         runningJob={runningJob}
