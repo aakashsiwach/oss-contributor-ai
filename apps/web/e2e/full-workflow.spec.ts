@@ -176,6 +176,13 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
     )
     .toBe("completed");
 
+  // The dashboard's repository pipeline must reconcile the same persisted
+  // stage records, not just the separate task-workspace progress component.
+  await expect(page.locator(".neural-stage-canvas .neural-stage-node.succeeded")).toHaveCount(8, {
+    timeout: 30_000,
+  });
+  await expect(page.locator(".neural-progress-copy")).toContainText("8 / 8 stages completed");
+
   const workflowResponse = await page.request.get(
     apiBase + `/api/v1/tasks/${task.id}/workflow`,
   );
@@ -246,6 +253,7 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
     page.getByRole("button", { name: "Operations & Settings", exact: true }),
   ).toHaveAttribute("aria-current", "page");
   await page.getByRole("button", { name: "Refresh metrics & jobs" }).click();
+  await expect(page.locator(".backend-sync-indicator")).toContainText("Backend synced");
   await expect(page.getByLabel("Sandbox provider and free-tier quota")).toBeVisible();
   await expect(page.getByText(/Isolated sandbox \(vercel\)/i)).toBeVisible();
 
