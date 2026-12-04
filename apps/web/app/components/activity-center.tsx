@@ -276,6 +276,13 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, onSe
             </div>
             <span className={`neural-run-state ${attention ? "attention" : workflow?.status ?? "idle"}`}><i />{selectedState}</span>
           </div>
+          {activeTask ? <div className="neural-run-meta" aria-label="Selected run details">
+            <span><small>Issue</small><strong>{activeTask.issue_number ? `#${activeTask.issue_number}` : "Not linked"}</strong></span>
+            <span><small>Agent</small><strong>{activeTask.agent_provider ?? "Not assigned"}{activeTask.agent_model ? ` · ${activeTask.agent_model}` : ""}</strong></span>
+            <span><small>Duration</small><strong>{formatDuration(activeTask.started_at ? ((activeTask.ended_at ? new Date(activeTask.ended_at).getTime() : Date.now()) - new Date(activeTask.started_at).getTime()) / 1000 : null)}</strong></span>
+            <span><small>Retries</small><strong>{activeTask.retry_count} / {activeTask.budget.max_retries}</strong></span>
+            <a href={activeTask.github_url} target="_blank" rel="noreferrer">Open issue ↗</a>
+          </div> : null}
 
           {activeTask ? <>
             <div className="neural-recovery-panel">
