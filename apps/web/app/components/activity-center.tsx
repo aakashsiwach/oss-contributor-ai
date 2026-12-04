@@ -252,7 +252,7 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, onSe
         <div className="neural-graph-panel">
           <div className="neural-graph-heading">
             <div>
-              <p className="eyebrow">LIVE EXECUTION GRAPH</p>
+              <p className="eyebrow">LINEAR EXECUTION PIPELINE</p>
               <h3>{activeTask?.repository_full_name ?? "Select a repository pipeline"}</h3>
               {activeTask ? <p>{activeTask.title}</p> : <p>Choose a repository run to inspect its agent journey.</p>}
             </div>
@@ -280,6 +280,13 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, onSe
                 {activeTask.validation_results?.overall_status !== "passed" ? <small>Approval is disabled until validation passes. Use the task workspace for any permitted validation waiver workflow.</small> : null}
               </div> : null}
             </div>
+            <div className="linear-pipeline-legend" aria-label="Pipeline status legend">
+              <span><i className="succeeded" />Completed</span>
+              <span><i className="running" />Running</span>
+              <span><i className="failed" />Failed / blocked</span>
+              <span><i className="queued" />Queued / not started</span>
+            </div>
+            <p className="linear-pipeline-caption">Stages run in sequence from discovery through contribution tracking. Each node reflects recorded stage data; colors are never inferred from layout alone.</p>
             <div className="neural-stage-canvas" role="list" aria-label="Repository contribution stages">
               {selectedStages.map((stage, index) => (
                 <div className="neural-stage-wrap" key={stage.name}>
