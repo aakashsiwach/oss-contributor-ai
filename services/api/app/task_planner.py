@@ -447,6 +447,7 @@ async def generate_bounded_task_plan(
     prompt_payload = _bound_prompt_context(prompt_payload, max_context_tokens=max_context_tokens)
     raw_plan: dict[str, Any] | None = None
     validation_error: Exception | None = None
+    provider_error: Exception | None = None
     for attempt in range(2):
         attempt_payload = prompt_payload
         if validation_error is not None:
@@ -487,9 +488,19 @@ async def generate_bounded_task_plan(
             raw_plan = None
         except ValueError as exc:
             if "JSON object" not in str(exc):
-                raise
+                provider_error = exc
+                raw_plan = None
+                break
             validation_error = exc
             raw_plan = None
+        except Exception as exc:  # noqa: BLE001
+            # Provider outages, exhausted fallback routes, malformed transport
+            # responses, and SDK errors must not strand an otherwise safe task.
+            # The deterministic plan is built only from inspected repository and
+            # qualification evidence; it does not grant broader permissions.
+            provider_error = exc
+            raw_plan = None
+            break
 
     if raw_plan is None:
         # Never fail an otherwise safe workflow solely because a provider ignored the
@@ -500,11 +511,20 @@ async def generate_bounded_task_plan(
                 "planner_provider": "deterministic-evidence-fallback",
                 "assumptions": [
                     *baseline.assumptions,
-                    "The configured model returned invalid structured output twice; this plan uses repository evidence only.",
+                    (
+                        "The configured model provider failed before producing a valid plan "
+                        f"({type(provider_error).__name__}); this plan uses repository evidence only."
+                        if provider_error is not None
+                        else "The configured model returned invalid structured output twice; this plan uses repository evidence only."
+                    ),
                 ],
                 "risks": [
                     *baseline.risks,
-                    "AI-generated planning suggestions were discarded because their output did not satisfy the required schema.",
+                    (
+                        "AI-generated planning suggestions were discarded because the provider failed."
+                        if provider_error is not None
+                        else "AI-generated planning suggestions were discarded because their output did not satisfy the required schema."
+                    ),
                 ],
             }
         )
