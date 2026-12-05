@@ -39,6 +39,7 @@ from app.provider_adapters import (
     describe_provider_error,
     fetch_model_catalog,
     parse_json_object,
+    parse_bedrock_credentials,
 )
 
 CSRF = {"X-Requested-With": "oss-contributor-ai"}
@@ -54,6 +55,31 @@ def test_registry_has_fixed_https_endpoints_for_hosted_providers() -> None:
             assert spec.base_url and spec.base_url.startswith("https://")
             assert spec.requires_api_key
     assert PROVIDERS["ollama"].requires_api_key is False
+
+
+def test_bedrock_registry_and_credential_bundle_validation() -> None:
+    assert PROVIDERS["bedrock"].kind == "bedrock"
+    assert PROVIDERS["bedrock"].requires_api_key is True
+    parsed = parse_bedrock_credentials(
+        json.dumps(
+            {
+                "access_key_id": "AKIAEXAMPLE",
+                "secret_access_key": "secret-value",
+                "region": "us-east-1",
+                "session_token": "temporary-session",
+            }
+        )
+    )
+    assert parsed == {
+        "aws_access_key_id": "AKIAEXAMPLE",
+        "aws_secret_access_key": "secret-value",
+        "region_name": "us-east-1",
+        "aws_session_token": "temporary-session",
+    }
+    with pytest.raises(ValueError, match="JSON object"):
+        parse_bedrock_credentials("not-json")
+    with pytest.raises(ValueError, match="require"):
+        parse_bedrock_credentials(json.dumps({"access_key_id": "only-one-field"}))
 
 
 # --- JSON parsing ------------------------------------------------------------------------
