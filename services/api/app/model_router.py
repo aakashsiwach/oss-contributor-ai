@@ -252,7 +252,7 @@ def load_user_model_targets(
             if spec.kind == "bedrock":
                 try:
                     credentials = parse_bedrock_credentials(key)
-                except ValueError:
+                except (ValueError, TypeError):
                     continue
                 adapter = BedrockConverseModelProvider(
                     credentials=credentials,
