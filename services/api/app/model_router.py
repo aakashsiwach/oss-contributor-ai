@@ -23,8 +23,9 @@ from app.provider_adapters import (
     OpenAICompatibleModelProvider,
     ProviderConnectionError,
     ProviderHTTPError,
-    parse_bedrock_credentials,
     get_spec,
+    parse_bedrock_credentials,
+    parse_json_object,
 )
 from app.provider_security import UnsafeProviderEndpoint, validate_ollama_base_url
 from app.task_planner import OllamaModelProvider
