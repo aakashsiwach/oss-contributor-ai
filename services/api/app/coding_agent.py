@@ -25,6 +25,8 @@ from app.sandbox_provider import VercelSandboxProvider
 from app.schemas import PatchMetadata
 from app.task_planner import DEFAULT_PROTECTED_PATHS, ModelProvider, select_model_provider
 
+logger = logging.getLogger(__name__)
+
 
 class ScopeViolationError(Exception):
     """Raised when an agent modifies files outside approved scope or protected paths."""
