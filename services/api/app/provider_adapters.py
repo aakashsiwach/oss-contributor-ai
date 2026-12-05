@@ -550,12 +550,14 @@ async def fetch_model_catalog(
                 for item in profiles.get("inferenceProfileSummaries", [])[:CATALOG_LIMIT]:
                     profile_id = item.get("inferenceProfileId")
                     if profile_id and all(model["id"] != profile_id for model in models):
-                        models.append({
-                            "id": profile_id,
-                            "name": item.get("inferenceProfileName") or profile_id,
-                            "free": None,
-                            "context_length": None,
-                        })
+                        models.append(
+                            {
+                                "id": profile_id,
+                                "name": item.get("inferenceProfileName") or profile_id,
+                                "free": None,
+                                "context_length": None,
+                            }
+                        )
             except (BotoCoreError, ClientError):
                 # Foundation models remain available even if optional profile
                 # listing is unavailable for this IAM principal.
