@@ -144,8 +144,17 @@ class BedrockConverseModelProvider:
     ) -> dict[str, Any]:
         def invoke() -> dict[str, Any]:
             import boto3
+            from botocore.config import Config
 
-            client = boto3.client("bedrock-runtime", **self._credentials)
+            client = boto3.client(
+                "bedrock-runtime",
+                config=Config(
+                    connect_timeout=3,
+                    read_timeout=self._timeout,
+                    retries={"max_attempts": 1, "mode": "standard"},
+                ),
+                **self._credentials,
+            )
             response = client.converse(
                 modelId=self._model_name,
                 system=[{"text": system_prompt + "\\n\\nReturn a single valid JSON object only."}],
