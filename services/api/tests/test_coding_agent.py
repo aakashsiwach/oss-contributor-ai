@@ -265,7 +265,8 @@ def test_retry_from_failed_planning_returns_to_created_and_allows_replan(
 
 def test_vercel_coding_agent_preserves_execution_error_when_cleanup_also_fails() -> None:
     class Model:
-        last_usage = {"total_tokens": 100, "cost_usd": 0.01}
+        def __init__(self):
+            self.last_usage = {"total_tokens": 100, "cost_usd": 0.01}
 
         async def generate_plan_json(self, **kwargs):
             return {"diff_text": VALID_DIFF, "summary": "test patch"}
@@ -312,8 +313,9 @@ def test_vercel_coding_agent_fails_when_successful_execution_cleanup_is_unverifi
     from app.sandbox_http import SandboxUnavailableError
 
     class Model:
-        last_usage = {"total_tokens": 100, "cost_usd": 0.01}
-        last_route = None
+        def __init__(self):
+            self.last_usage = {"total_tokens": 100, "cost_usd": 0.01}
+            self.last_route = None
 
         async def generate_plan_json(self, **kwargs):
             return {"diff_text": VALID_DIFF, "summary": "test patch"}
