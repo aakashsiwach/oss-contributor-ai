@@ -122,10 +122,11 @@ export default function OpportunityCard({
               {comments} {comments === 1 ? "comment" : "comments"}
             </span>
           )}
-          {updatedAt !== undefined && (
+          {/* Saved items have no source update time; show nothing rather than "Updated unknown". */}
+          {updatedAt && formatUpdatedDate(updatedAt) !== "unknown" && (
             <span>Updated {formatUpdatedDate(updatedAt)}</span>
           )}
-          {savedAt && <span>Saved {formatUpdatedDate(savedAt)}</span>}
+          {savedAt && formatUpdatedDate(savedAt) !== "unknown" && <span>Saved {formatUpdatedDate(savedAt)}</span>}
         </div>
 
         {(onSave || onRemove || onConfirmRemove || onQualify || onInspect) && (

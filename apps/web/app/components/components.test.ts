@@ -945,3 +945,28 @@ test("RepositoryAccessNotice explains a missing GitHub app installation", () => 
   assert.doesNotMatch(granted, /javascript:/);
   assert.match(granted, /Ask the workspace owner/);
 });
+
+test("saved opportunity card omits the Updated chip when the source time is unknown", () => {
+  const savedHtml = renderToStaticMarkup(
+    React.createElement(OpportunityCard, {
+      opportunityType: "issue",
+      title: "Fix parser",
+      htmlUrl: "https://github.com/example/repo/issues/1",
+      updatedAt: null,
+      savedAt: "2026-12-01T10:00:00Z",
+    }),
+  );
+  assert.doesNotMatch(savedHtml, /Updated/);
+  assert.doesNotMatch(savedHtml, /unknown/);
+  assert.match(savedHtml, /Saved /);
+
+  const liveHtml = renderToStaticMarkup(
+    React.createElement(OpportunityCard, {
+      opportunityType: "issue",
+      title: "Fix parser",
+      htmlUrl: "https://github.com/example/repo/issues/1",
+      updatedAt: "2026-11-30T10:00:00Z",
+    }),
+  );
+  assert.match(liveHtml, /Updated /);
+});
