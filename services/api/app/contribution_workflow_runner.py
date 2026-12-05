@@ -134,14 +134,14 @@ def _worker_model_http_transport(settings: Any) -> Any:
     return create_e2e_model_transport()
 
 
-def _worker_request(settings: Any, http_client: Any) -> Any:
+def _worker_request(settings: Any, http_client: Any, redis_client: Any = None) -> Any:
     state = SimpleNamespace(
         settings=settings,
         token_cipher=TokenCipher(settings.auth.token_encryption_keys),
         http_client=http_client,
         sandbox_http_client=http_client,
         model_http_transport=_worker_model_http_transport(settings),
-        redis_client=getattr(settings, "redis_client", None),
+        redis_client=redis_client,
     )
     return SimpleNamespace(app=SimpleNamespace(state=state))
 
@@ -160,13 +160,14 @@ async def execute_workflow_stage(
     run: WorkflowStageRun,
     settings: Any,
     http_client: Any,
+    redis_client: Any = None,
 ) -> dict[str, Any]:
     """Execute one stage; all stage outputs are metadata/evidence, not credentials."""
     from app.user_github_client import get_user_github_client
 
     task = _task(session, workflow)
     owner = OpportunityOwner(user_id=workflow.user_id)
-    request = _worker_request(settings, http_client)
+    request = _worker_request(settings, http_client, redis_client=redis_client)
     client: GitHubClient | None = None
     if workflow.user_id is not None:
         client = get_user_github_client(request, session, workflow.user_id)
