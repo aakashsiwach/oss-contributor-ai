@@ -47,3 +47,7 @@ temp/
 .workspaces/
 .sandbox/
 *.egg-info/
+
+# Next.js generated files
+next-env.d.ts
+*.tsbuildinfo
