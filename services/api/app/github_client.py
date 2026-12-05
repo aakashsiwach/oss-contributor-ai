@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import logging
 import re
 import time
@@ -214,12 +215,17 @@ class GitHubClient:
         api_url: str | None = None,
         token: str | None = None,
         timeout_seconds: float | None = None,
+        redis_client: Any | None = None,
     ) -> None:
         settings = load_settings()
         self._http_client = http_client
         self._api_url = (api_url or settings.github_api_url).rstrip("/")
         # Never inherit a server-wide PAT. Callers must pass a per-user OAuth token explicitly.
         self._token = token
+        self._redis_client = redis_client
+        self._rate_limit_key = "oca:github-cooldown:v1:" + hashlib.sha256(
+            (token or "anonymous").encode("utf-8")
+        ).hexdigest()
         self._timeout_seconds = (
             timeout_seconds if timeout_seconds is not None else settings.github_timeout_seconds
         )
@@ -244,6 +250,26 @@ class GitHubClient:
     ) -> dict[str, Any]:
         url = f"{self._api_url}{path}"
         headers = self._build_headers()
+
+        if self._redis_client is not None:
+            try:
+                cooldown = await self._redis_client.get(self._rate_limit_key)
+                if cooldown:
+                    ttl = await self._redis_client.ttl(self._rate_limit_key)
+                    raise GitHubRateLimitError(
+                        "GitHub API requests are paused by a shared rate-limit cooldown.",
+                        retry_after=max(1, int(ttl or 1)),
+                    )
+            except GitHubRateLimitError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                logger.error(
+                    "Shared GitHub rate-limit coordination unavailable (%s).",
+                    type(exc).__name__,
+                )
+                raise GitHubUpstreamError(
+                    "Shared GitHub rate-limit coordination is unavailable."
+                ) from exc
 
         try:
             if self._http_client is not None:
@@ -273,7 +299,20 @@ class GitHubClient:
             raise GitHubUpstreamError("Unable to reach GitHub API.") from exc
 
         if response.is_error:
-            self._raise_for_error_response(response, path)
+            try:
+                self._raise_for_error_response(response, path)
+            except GitHubRateLimitError as exc:
+                if self._redis_client is not None:
+                    try:
+                        await self._redis_client.set(
+                            self._rate_limit_key, "1", ex=max(1, int(exc.retry_after or 60))
+                        )
+                    except Exception as redis_exc:  # noqa: BLE001
+                        logger.error(
+                            "Failed to publish GitHub cooldown to Redis (%s).",
+                            type(redis_exc).__name__,
+                        )
+                raise
         if response.status_code == 204 or not response.content:
             return {}
 
