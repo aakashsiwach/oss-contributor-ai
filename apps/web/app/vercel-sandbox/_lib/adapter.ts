@@ -393,6 +393,29 @@ export function defaultSdkClient(): SandboxSdkClient {
   };
 }
 
+async function cleanupSandbox(
+  sandbox: SandboxInstanceLike,
+): Promise<{ verified: boolean; stopError?: string; deleteError?: string }> {
+  let stopError: string | undefined;
+  let deleteError: string | undefined;
+
+  try {
+    await sandbox.stop();
+  } catch (error) {
+    stopError = error instanceof Error ? error.message : "Sandbox stop failed.";
+  }
+
+  // Always attempt deletion, even when stop fails. Deletion is the final cleanup
+  // boundary and also removes orphan snapshots.
+  try {
+    await sandbox.delete({ deleteOrphanSnapshots: true });
+  } catch (error) {
+    deleteError = error instanceof Error ? error.message : "Sandbox deletion failed.";
+  }
+
+  return { verified: deleteError === undefined, stopError, deleteError };
+}
+
 function errorResult(detail: string, status: number): AdapterJsonResult {
   return { status, body: { detail } };
 }
@@ -567,16 +590,15 @@ export async function handleCreateSandbox(
       },
     };
   } catch (err) {
+    let cleanupDetail = "";
     if (sandbox) {
-      try {
-        await sandbox.stop();
-        await sandbox.delete({ deleteOrphanSnapshots: true });
-      } catch {
-        // Best-effort cleanup after creation/setup failure.
+      const cleanup = await cleanupSandbox(sandbox);
+      if (!cleanup.verified) {
+        cleanupDetail = " Sandbox deletion failed; cleanup is unverified.";
       }
     }
     const detail = err instanceof Error ? err.message : "Failed to initialize Vercel Sandbox.";
-    return errorResult(detail, 502);
+    return errorResult(`${detail}${cleanupDetail}`, 502);
   }
 }
 
@@ -858,15 +880,21 @@ export async function handleStopSandbox(
   try {
     const creds = resolveVercelCredentials(env);
     const sandbox = await sdk.get({ name, ...creds });
-    await sandbox.stop();
     const telemetry = extractTelemetry(sandbox);
-    await sandbox.delete({ deleteOrphanSnapshots: true });
+    const cleanup = await cleanupSandbox(sandbox);
+    if (!cleanup.verified) {
+      return errorResult(
+        `Sandbox '${name}' could not be deleted; cleanup is unverified.`,
+        502,
+      );
+    }
     return {
       status: 200,
       body: {
         sandboxName: name,
         status: "stopped",
         cleanupVerified: true,
+        ...(cleanup.stopError ? { stopWarning: cleanup.stopError } : {}),
         telemetry,
       },
     };
