@@ -275,6 +275,28 @@ def create_app() -> FastAPI:
                 db_check = ReadinessCheck(status="error", detail=type(exc).__name__)
                 db_failed = True
 
+        redis_client = getattr(request.app.state, "redis_client", None)
+        redis_configured = bool(app_settings.redis_url)
+        redis_available = False
+        redis_check = ReadinessCheck(
+            status="unconfigured",
+            detail="REDIS_URL is not configured; rate limits are process-local.",
+        )
+        if redis_configured:
+            try:
+                if redis_client is None:
+                    raise ConnectionError("Redis client is not initialized.")
+                await redis_client.ping()
+                redis_available = True
+                request.app.state.redis_available = True
+                redis_check = ReadinessCheck(status="ok")
+            except Exception as exc:  # noqa: BLE001
+                request.app.state.redis_available = False
+                redis_check = ReadinessCheck(
+                    status="error",
+                    detail=f"Distributed rate limiting unavailable ({type(exc).__name__}).",
+                )
+
         sandbox_cfg = app_settings.sandbox
         sandbox_check = ReadinessCheck(
             status="ok" if sandbox_cfg.configured else "unconfigured",
@@ -305,7 +327,7 @@ def create_app() -> FastAPI:
         overall_status = (
             "not_ready"
             if db_failed
-            else ("ready" if sandbox_cfg.configured and db_check.status == "ok" else "degraded")
+            else ("ready" if sandbox_cfg.configured and db_check.status == "ok" and (not redis_configured or redis_available) else "degraded")
         )
         payload = ReadinessResponse(
             status=overall_status,
@@ -313,6 +335,7 @@ def create_app() -> FastAPI:
             database=db_check,
             sandbox=sandbox_check,
             auth=auth_check,
+            redis=redis_check,
             sandbox_provider=sandbox_cfg.effective_provider,
             sandbox_configured=sandbox_cfg.configured,
             free_tier_mode=app_settings.free_tier_mode,
