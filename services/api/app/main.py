@@ -73,9 +73,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.session_factory = create_session_factory(engine) if engine is not None else None
     redis_client = None
     app.state.redis_client = None
+    app.state.redis_available = False
     if settings.redis_url:
-        # Redis is an optional shared backend. If it is temporarily unavailable,
-        # the API stays online and the rate limiter falls back to per-process memory.
         from redis.asyncio import Redis
 
         redis_client = Redis.from_url(
@@ -85,19 +84,25 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             socket_timeout=2,
             health_check_interval=30,
         )
+        # Keep the reconnecting client attached even when the initial probe fails.
+        # Requests requiring distributed limits will return 503 until Redis recovers;
+        # they must never silently downgrade to per-process buckets.
+        app.state.redis_client = redis_client
         try:
             await redis_client.ping()
-            app.state.redis_client = redis_client
+            app.state.redis_available = True
             logger.info("Redis connected; distributed rate limiting is enabled.")
         except Exception as exc:  # noqa: BLE001
-            logger.warning(
-                "Redis unavailable at startup (%s); using local rate-limit fallback.",
+            logger.error(
+                "Redis startup connectivity check failed (%s). Distributed-rate-limited "
+                "requests will fail closed until Redis is reachable.",
                 type(exc).__name__,
             )
-            await redis_client.aclose()
-            redis_client = None
     else:
-        logger.info("REDIS_URL is not set; using per-process rate-limit storage.")
+        logger.warning(
+            "REDIS_URL is not configured; using explicitly local, per-process rate limits. "
+            "This mode is not safe for multi-instance production deployments."
+        )
     try:
         async with httpx.AsyncClient(
             timeout=build_timeout(settings.github_timeout_seconds),
