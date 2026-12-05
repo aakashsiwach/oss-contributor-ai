@@ -39,8 +39,8 @@ from app.provider_adapters import (
     ProviderRefusalError,
     describe_provider_error,
     fetch_model_catalog,
-    parse_json_object,
     parse_bedrock_credentials,
+    parse_json_object,
 )
 
 CSRF = {"X-Requested-With": "oss-contributor-ai"}
