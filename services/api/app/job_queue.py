@@ -1,5 +1,6 @@
 """Stage 8 PostgreSQL-backed durable job queue & cooperative cancellation (ADR-0005)."""
 
+import random
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -227,7 +228,8 @@ def mark_job_failed(
         job.status = "dead_letter"
         job.completed_at = now
     else:
-        backoff_seconds = min(300, 15 * (2 ** max(job.attempts - 1, 0)))
+        base_delay = min(300, 15 * (2 ** max(job.attempts - 1, 0)))
+        backoff_seconds = max(1, int(base_delay * random.uniform(0.8, 1.2)))
         job.status = "queued"
         job.run_after = now + timedelta(seconds=backoff_seconds)
     session.commit()
