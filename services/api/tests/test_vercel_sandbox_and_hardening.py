@@ -48,6 +48,7 @@ def test_ready_endpoint_and_rate_limiting(
         assert ready_json["status"] == "ready"
         assert ready_json["sandbox_provider"] == "vercel"
         assert ready_json["sandbox_configured"] is True
+        assert ready_json["redis"]["status"] == "unconfigured"
 
         # Health/ready probes remain exempt from rate limits even after multiple calls
         assert api_client.get("/health").status_code == 200

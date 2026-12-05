@@ -15,3 +15,18 @@
 If a worker crashes mid-validation leaving a `sandbox_workspaces` row in `status="running"`, concurrency caps (`max_concurrent_sandboxes=2`) can block new runs:
 1. Inspect `GET /api/v1/sandbox/workspaces` for rows stuck in `status="running"`.
 2. Call `POST /api/v1/sandbox/workspaces/{id}/destroy` — this calls Vercel `/stop`, marks the DB row `status="destroyed"`, and frees the concurrency slot cleanly.
+
+
+## Redis and distributed rate-limit failures
+
+- Check `GET /ready`. The `redis` check is `ok` only when the configured Redis endpoint responds to a live ping.
+- If `REDIS_URL` is configured but Redis is unavailable, the API returns `503` for requests requiring distributed rate limiting. It does **not** silently switch to per-process buckets.
+- Verify the Render service's `REDIS_URL`, TLS scheme (`rediss://` for TLS endpoints), credentials, allowed network access, and provider connection limits. Never paste the full URL into logs or tickets.
+- If `REDIS_URL` is intentionally absent, `/ready` reports Redis as `unconfigured` and the API uses process-local limits. This mode is suitable only for a single API instance, not horizontally scaled production.
+- GitHub primary/secondary rate-limit responses publish a shared per-user cooldown. Background jobs are deferred using GitHub's `Retry-After` when supplied; generic transient failures use jittered exponential backoff.
+
+## Sandbox cleanup verification
+
+- The Vercel adapter attempts sandbox deletion even if the stop request fails.
+- A stop response with `cleanupVerified: false` or a `502` from the adapter means deletion could not be verified. Do not treat the workspace as cleaned or assume the concurrency slot is safe to reuse.
+- Retry the destroy endpoint and inspect the Vercel Sandbox dashboard for the named sandbox. Preserve the original execution error when investigating a run that also had a cleanup failure.

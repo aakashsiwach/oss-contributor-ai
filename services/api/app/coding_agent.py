@@ -9,6 +9,7 @@ Per ADR-0006 and ADR-0007:
 
 import hashlib
 import hmac
+import logging
 import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
@@ -23,6 +24,8 @@ from app.sandbox_http import SandboxHttpClient, SandboxUnavailableError
 from app.sandbox_provider import VercelSandboxProvider
 from app.schemas import PatchMetadata
 from app.task_planner import DEFAULT_PROTECTED_PATHS, ModelProvider, select_model_provider
+
+logger = logging.getLogger(__name__)
 
 
 class ScopeViolationError(Exception):
@@ -242,14 +245,28 @@ class VercelSandboxCodingAgent:
             pinned_commit_sha=task.pinned_commit_sha,
             diff_text=diff_text,
         )
+        execution_error: BaseException | None = None
         try:
             check_out = await self._provider.execute_validation(
                 workspace_id=ws_id,
                 sandbox_ref=created.sandbox_ref,
                 commands=["git apply --check .oss-contributor-patch.diff"],
             )
+        except BaseException as exc:
+            execution_error = exc
+            raise
         finally:
-            await self._provider.destroy_sandbox(ws_id, created.sandbox_ref)
+            try:
+                cleanup = await self._provider.destroy_sandbox(ws_id, created.sandbox_ref)
+                if cleanup.get("cleanup_verified") is not True:
+                    raise SandboxUnavailableError("Vercel Sandbox cleanup could not be verified.")
+            except Exception:
+                if execution_error is None:
+                    raise
+                logger.exception(
+                    "Sandbox cleanup failed after patch validation already failed; "
+                    "preserving the original execution error."
+                )
 
         checks = list(check_out.get("checks") or [])
         if not checks or checks[0].get("exit_code") != 0:

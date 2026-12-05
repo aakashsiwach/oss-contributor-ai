@@ -36,6 +36,7 @@ class ReadinessResponse(BaseModel):
     database: ReadinessCheck
     sandbox: ReadinessCheck
     auth: ReadinessCheck
+    redis: ReadinessCheck
     sandbox_provider: str
     sandbox_configured: bool
     free_tier_mode: bool = True

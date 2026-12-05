@@ -1,13 +1,22 @@
 """Tests for Stage 4.4-4.5 CodingAgent adapters, fail-closed sandbox, scope & budget controls."""
 
+import asyncio
+import uuid
 from dataclasses import replace
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app.coding_agent import ScopeViolationError, parse_and_validate_patch, verify_patch_digest
+from app.coding_agent import (
+    CodingAgentTaskInput,
+    ScopeViolationError,
+    VercelSandboxCodingAgent,
+    parse_and_validate_patch,
+    verify_patch_digest,
+)
 from app.config import SandboxSettings
+from app.sandbox_provider import SandboxCreateResult
 from tests.conftest import FakeGitHub, FakeOSV
 from tests.test_tasks_api import _seed_context
 
@@ -251,3 +260,98 @@ def test_retry_from_failed_planning_returns_to_created_and_allows_replan(
     replanned = api_client.post(f"/api/v1/tasks/{task_id}/plan", json={})
     assert replanned.status_code == 200
     assert replanned.json()["state"] == "awaiting_execution"
+
+
+def test_vercel_coding_agent_preserves_execution_error_when_cleanup_also_fails() -> None:
+    class Model:
+        def __init__(self):
+            self.last_usage = {"total_tokens": 100, "cost_usd": 0.01}
+
+        async def generate_plan_json(self, **kwargs):
+            return {"diff_text": VALID_DIFF, "summary": "test patch"}
+
+    class Provider:
+        async def create_sandbox(self, **kwargs):
+            return SandboxCreateResult(
+                provider="vercel",
+                sandbox_ref="sandbox-1",
+                status="running",
+            )
+
+        async def execute_validation(self, **kwargs):
+            raise RuntimeError("sandbox command polling failed")
+
+        async def destroy_sandbox(self, *args):
+            raise RuntimeError("sandbox cleanup failed")
+
+    agent = VercelSandboxCodingAgent.__new__(VercelSandboxCodingAgent)
+    agent.name = "mini-swe-agent"
+    agent._model_provider = Model()
+    agent._provider = Provider()
+    task = CodingAgentTaskInput(
+        task_id=str(uuid.uuid4()),
+        repository_full_name="example/demo",
+        pinned_commit_sha="a" * 40,
+        title="Fix empty string handling",
+        problem_statement="Handle empty query values.",
+        allowed_paths=["src/index.ts"],
+        protected_paths=[],
+        validation_commands=["npm test"],
+        max_tokens=1000,
+        max_wall_seconds=300,
+    )
+
+    async def run():
+        with pytest.raises(RuntimeError, match="sandbox command polling failed"):
+            await agent.start_task(task)
+
+    asyncio.run(run())
+
+
+def test_vercel_coding_agent_fails_when_successful_execution_cleanup_is_unverified() -> None:
+    from app.sandbox_http import SandboxUnavailableError
+
+    class Model:
+        def __init__(self):
+            self.last_usage = {"total_tokens": 100, "cost_usd": 0.01}
+            self.last_route = None
+
+        async def generate_plan_json(self, **kwargs):
+            return {"diff_text": VALID_DIFF, "summary": "test patch"}
+
+    class Provider:
+        async def create_sandbox(self, **kwargs):
+            return SandboxCreateResult(
+                provider="vercel",
+                sandbox_ref="sandbox-1",
+                status="running",
+            )
+
+        async def execute_validation(self, **kwargs):
+            return {"checks": [{"exit_code": 0}], "resource_usage": {}}
+
+        async def destroy_sandbox(self, *args):
+            return {"cleanup_verified": False}
+
+    agent = VercelSandboxCodingAgent.__new__(VercelSandboxCodingAgent)
+    agent.name = "mini-swe-agent"
+    agent._model_provider = Model()
+    agent._provider = Provider()
+    task = CodingAgentTaskInput(
+        task_id=str(uuid.uuid4()),
+        repository_full_name="example/demo",
+        pinned_commit_sha="a" * 40,
+        title="Fix empty string handling",
+        problem_statement="Handle empty query values.",
+        allowed_paths=["src/index.ts"],
+        protected_paths=[],
+        validation_commands=["npm test"],
+        max_tokens=1000,
+        max_wall_seconds=300,
+    )
+
+    async def run():
+        with pytest.raises(SandboxUnavailableError, match="cleanup could not be verified"):
+            await agent.start_task(task)
+
+    asyncio.run(run())

@@ -1,8 +1,8 @@
 """Shared sliding-window API rate limiting.
 
 Uses Redis sorted sets and a Lua script for atomic cross-instance decisions when
-REDIS_URL is configured. Falls back to bounded in-process storage if Redis is
-unconfigured or temporarily unavailable; PostgreSQL remains the durable job store.
+REDIS_URL is configured. In-memory buckets are an explicit single-instance mode only;
+a configured but unavailable Redis backend fails closed rather than weakening limits.
 """
 
 from __future__ import annotations
@@ -140,6 +140,16 @@ class RateLimitMiddleware:
         client_key = _client_key(request, runtime_cfg.trusted_proxy_hops)
         redis_client = getattr(app_state, "redis_client", None) if app_state is not None else None
         decision: tuple[bool, int, int] | None = None
+        redis_required = bool(getattr(getattr(app_state, "settings", None), "redis_url", None))
+
+        if redis_required and redis_client is None:
+            response = JSONResponse(
+                status_code=503,
+                content={"detail": "Distributed rate limiting is unavailable."},
+                headers={"Retry-After": "5"},
+            )
+            await response(scope, receive, send)
+            return
 
         if redis_client is not None:
             # Hash the address so Redis keys do not contain raw client IP addresses.
@@ -152,22 +162,34 @@ class RateLimitMiddleware:
                     limit=limit,
                     now_ms=time.time_ns() // 1_000_000,
                 )
+                if app_state is not None:
+                    app_state.redis_available = True
             except Exception as exc:  # noqa: BLE001
+                if app_state is not None:
+                    app_state.redis_available = False
                 if not self._redis_warning_logged:
-                    logger.warning(
-                        "Redis rate limiting failed (%s); falling back to local buckets.",
+                    logger.error(
+                        "Redis rate limiting failed (%s); rejecting requests until "
+                        "distributed coordination is restored.",
                         type(exc).__name__,
                     )
                     self._redis_warning_logged = True
-                if app_state is not None:
-                    app_state.redis_client = None
-                try:
-                    await redis_client.aclose()
-                except Exception as close_exc:  # noqa: BLE001
-                    logger.debug(
-                        "Failed to close Redis rate-limit client during fallback (%s).",
-                        type(close_exc).__name__,
-                    )
+                response = JSONResponse(
+                    status_code=503,
+                    content={"detail": "Distributed rate limiting is temporarily unavailable."},
+                    headers={"Retry-After": "5"},
+                )
+                await response(scope, receive, send)
+                return
+
+        if decision is None and redis_required:
+            response = JSONResponse(
+                status_code=503,
+                content={"detail": "Distributed rate limiting is unavailable."},
+                headers={"Retry-After": "5"},
+            )
+            await response(scope, receive, send)
+            return
 
         if decision is None:
             windows = self._windows

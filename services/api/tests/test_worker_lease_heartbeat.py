@@ -37,3 +37,25 @@ def test_lease_heartbeat_extends_only_the_current_workers_live_job(db_session) -
         worker_id="worker-b",
         lease_seconds=3900,
     )
+
+
+def test_claimed_job_cannot_be_claimed_again_while_lease_is_active(db_session) -> None:
+    from app.job_queue import claim_next_job, enqueue_job
+
+    job, created = enqueue_job(
+        db_session,
+        owner_id=None,
+        job_type="scheduled_discovery",
+        payload={"query": "is:issue"},
+    )
+    assert created is True
+
+    first = claim_next_job(db_session, worker_id="worker-a")
+    second = claim_next_job(db_session, worker_id="worker-b")
+
+    assert first is not None
+    assert first.id == job.id
+    assert second is None
+    db_session.refresh(job)
+    assert job.worker_id == "worker-a"
+    assert job.attempts == 1

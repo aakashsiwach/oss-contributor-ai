@@ -5,6 +5,7 @@ existing policy-aware services; this module never performs GitHub writes itself.
 """
 
 import logging
+import random
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -98,7 +99,10 @@ def _next_attempt(session: Session, workflow_id: uuid.UUID, stage: str) -> int:
 
 
 def _retry_delay_seconds(retry_count: int) -> int:
-    return min(STAGE_RETRY_MAX_SECONDS, STAGE_RETRY_BASE_SECONDS * (2 ** max(retry_count - 1, 0)))
+    base_delay = min(
+        STAGE_RETRY_MAX_SECONDS, STAGE_RETRY_BASE_SECONDS * (2 ** max(retry_count - 1, 0))
+    )
+    return max(1, int(base_delay * random.uniform(0.8, 1.2)))
 
 
 def _active_run(session: Session, workflow_id: uuid.UUID) -> WorkflowStageRun | None:
@@ -181,6 +185,9 @@ def begin_stage(
     attempt: int,
     input_data: dict[str, Any] | None = None,
 ) -> WorkflowStageRun:
+    # Serialize workers starting the same workflow checkpoint. PostgreSQL applies
+    # SELECT FOR UPDATE here; the unique idempotency constraint remains the final guard.
+    _reload(session, workflow)
     if workflow.status in {"paused", "cancelled", "completed", "failed"}:
         raise WorkflowConflictError(f"Workflow is not runnable (status: '{workflow.status}').")
     if stage != workflow.current_stage:

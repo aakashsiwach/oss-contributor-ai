@@ -75,6 +75,17 @@ async def execute_claimed_job(
     github_client: GitHubClient | None,
 ) -> BackgroundJob:
     """Execute one claimed job and record structured result or backoff failure."""
+    redis_client = None
+    if settings.redis_url:
+        from redis.asyncio import Redis
+
+        redis_client = Redis.from_url(
+            settings.redis_url,
+            decode_responses=True,
+            socket_connect_timeout=2,
+            socket_timeout=2,
+            health_check_interval=30,
+        )
     try:
         if (
             job.job_type in {"scheduled_discovery", "autonomous_discovery", "pr_status_sync"}
@@ -88,6 +99,7 @@ async def execute_claimed_job(
                         settings=settings,
                         token_cipher=TokenCipher(settings.auth.token_encryption_keys),
                         http_client=None,
+                        redis_client=redis_client,
                     )
                 )
             )
@@ -103,7 +115,9 @@ async def execute_claimed_job(
         elif job.job_type == "retention_cleanup":
             result = _run_retention_cleanup(session, job)
         elif job.job_type == "contribution_workflow":
-            result = await _run_contribution_workflow(session, job, settings=settings)
+            result = await _run_contribution_workflow(
+                session, job, settings=settings, redis_client=redis_client
+            )
         else:
             raise ValueError(f"Unsupported background job type '{job.job_type}'.")
     except GitHubRateLimitError as exc:
@@ -125,9 +139,11 @@ async def execute_claimed_job(
     except Exception as exc:  # noqa: BLE001
         logger.warning("Unexpected error in background job %s: %s", job.id, type(exc).__name__)
         return mark_job_failed(session, job, error_detail=f"{type(exc).__name__}: failed")
+    finally:
+        if redis_client is not None:
+            await redis_client.aclose()
 
     return mark_job_succeeded(session, job, result=result)
-
 
 async def _run_scheduled_discovery(
     session: Session,
@@ -419,6 +435,7 @@ async def _run_contribution_workflow(
     job: BackgroundJob,
     *,
     settings: Settings,
+    redis_client: Any = None,
 ) -> dict[str, Any]:
     """Run one durable lifecycle stage and enqueue the next checkpoint."""
     from uuid import UUID
@@ -472,6 +489,7 @@ async def _run_contribution_workflow(
                 run=run,
                 settings=settings,
                 http_client=http_client,
+                redis_client=redis_client,
             )
     except Exception as exc:  # noqa: BLE001
         session.rollback()

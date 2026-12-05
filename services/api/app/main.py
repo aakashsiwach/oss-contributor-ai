@@ -73,9 +73,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.session_factory = create_session_factory(engine) if engine is not None else None
     redis_client = None
     app.state.redis_client = None
+    app.state.redis_available = False
     if settings.redis_url:
-        # Redis is an optional shared backend. If it is temporarily unavailable,
-        # the API stays online and the rate limiter falls back to per-process memory.
         from redis.asyncio import Redis
 
         redis_client = Redis.from_url(
@@ -85,19 +84,25 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             socket_timeout=2,
             health_check_interval=30,
         )
+        # Keep the reconnecting client attached even when the initial probe fails.
+        # Requests requiring distributed limits will return 503 until Redis recovers;
+        # they must never silently downgrade to per-process buckets.
+        app.state.redis_client = redis_client
         try:
             await redis_client.ping()
-            app.state.redis_client = redis_client
+            app.state.redis_available = True
             logger.info("Redis connected; distributed rate limiting is enabled.")
         except Exception as exc:  # noqa: BLE001
-            logger.warning(
-                "Redis unavailable at startup (%s); using local rate-limit fallback.",
+            logger.error(
+                "Redis startup connectivity check failed (%s). Distributed-rate-limited "
+                "requests will fail closed until Redis is reachable.",
                 type(exc).__name__,
             )
-            await redis_client.aclose()
-            redis_client = None
     else:
-        logger.info("REDIS_URL is not set; using per-process rate-limit storage.")
+        logger.warning(
+            "REDIS_URL is not configured; using explicitly local, per-process rate limits. "
+            "This mode is not safe for multi-instance production deployments."
+        )
     try:
         async with httpx.AsyncClient(
             timeout=build_timeout(settings.github_timeout_seconds),
@@ -270,6 +275,28 @@ def create_app() -> FastAPI:
                 db_check = ReadinessCheck(status="error", detail=type(exc).__name__)
                 db_failed = True
 
+        redis_client = getattr(request.app.state, "redis_client", None)
+        redis_configured = bool(app_settings.redis_url)
+        redis_available = False
+        redis_check = ReadinessCheck(
+            status="unconfigured",
+            detail="REDIS_URL is not configured; rate limits are process-local.",
+        )
+        if redis_configured:
+            try:
+                if redis_client is None:
+                    raise ConnectionError("Redis client is not initialized.")
+                await redis_client.ping()
+                redis_available = True
+                request.app.state.redis_available = True
+                redis_check = ReadinessCheck(status="ok")
+            except Exception as exc:  # noqa: BLE001
+                request.app.state.redis_available = False
+                redis_check = ReadinessCheck(
+                    status="error",
+                    detail=f"Distributed rate limiting unavailable ({type(exc).__name__}).",
+                )
+
         sandbox_cfg = app_settings.sandbox
         sandbox_check = ReadinessCheck(
             status="ok" if sandbox_cfg.configured else "unconfigured",
@@ -300,7 +327,13 @@ def create_app() -> FastAPI:
         overall_status = (
             "not_ready"
             if db_failed
-            else ("ready" if sandbox_cfg.configured and db_check.status == "ok" else "degraded")
+            else (
+                "ready"
+                if sandbox_cfg.configured
+                and db_check.status == "ok"
+                and (not redis_configured or redis_available)
+                else "degraded"
+            )
         )
         payload = ReadinessResponse(
             status=overall_status,
@@ -308,6 +341,7 @@ def create_app() -> FastAPI:
             database=db_check,
             sandbox=sandbox_check,
             auth=auth_check,
+            redis=redis_check,
             sandbox_provider=sandbox_cfg.effective_provider,
             sandbox_configured=sandbox_cfg.configured,
             free_tier_mode=app_settings.free_tier_mode,
