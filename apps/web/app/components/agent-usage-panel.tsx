@@ -82,9 +82,9 @@ export default function AgentUsagePanel({ apiBaseUrl }: { apiBaseUrl: string }) 
         <div>
           <p className="eyebrow">OBSERVABILITY · PERSISTED RUN RECORDS</p>
           <h2 id="agent-usage-title">Agent Usage & Analytics</h2>
-          <p>Usage is calculated from saved agent test-run records. Empty states mean no recorded test runs yet; no synthetic metrics are generated.</p>
+          <p>This view reports persisted agent test-run usage. Production workflow token budgets are tracked separately in Operations; per-role production-run attribution is not yet available. Empty states are real, not synthetic.</p>
         </div>
-        <button className="secondary-button" type="button" onClick={() => void load()} disabled={loading}>{loading ? "Refreshing…" : "Refresh usage"}</button>
+        <button className="auth-button" type="button" onClick={() => void load()} disabled={loading}>{loading ? "Refreshing…" : "Refresh usage"}</button>
       </div>
       {error ? <p className="notice error" role="alert">{error}</p> : null}
       {loading ? <p className="hint" role="status">Loading persisted agent usage…</p> : (
