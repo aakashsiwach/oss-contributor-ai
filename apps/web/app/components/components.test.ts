@@ -718,11 +718,15 @@ test("TaskWorkspace renders Stage 4 bounded plan, scope controls, and audit trai
         accounting_note: "Vercel Hobby usage remains authoritative.",
       },
       readiness: {
-        status: "ready",
+        status: "degraded",
         service: "oss-contributor-api",
         database: { status: "ok" },
         sandbox: { status: "ok" },
         auth: { status: "ok" },
+        redis: {
+          status: "error",
+          detail: "Redis unreachable (ConnectionError); using process-local rate limits until it reconnects.",
+        },
         sandbox_provider: "vercel",
         sandbox_configured: true,
         free_tier_mode: true,
@@ -775,6 +779,8 @@ test("TaskWorkspace renders Stage 4 bounded plan, scope controls, and audit trai
   assert.match(opsHtml, /Isolated sandbox \(vercel\)/);
   assert.match(opsHtml, /12,000 \/ 14,400,000 ms/);
   assert.match(opsHtml, /FREE_TIER_MODE active/);
+  assert.match(opsHtml, /Rate limiting \(Redis\): <strong>error<\/strong>/);
+  assert.match(opsHtml, /using process-local rate limits until it reconnects/);
   assert.match(opsHtml, /scheduled_discovery/);
   assert.match(opsHtml, /Save preferences/);
 });

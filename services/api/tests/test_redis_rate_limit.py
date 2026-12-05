@@ -43,36 +43,65 @@ def test_redis_rate_limit_decision_rejects_and_returns_retry_after():
     assert count == 10
 
 
-def test_configured_redis_failure_does_not_fall_back_to_local_buckets():
+class BrokenRedis:
+    def __init__(self):
+        self.pings = 0
+
+    async def ping(self):
+        self.pings += 1
+        raise ConnectionError("redis unavailable")
+
+    async def eval(self, *args):
+        raise ConnectionError("redis unavailable")
+
+
+class RecoveringRedis:
+    """Fails until ``healthy`` is flipped, then behaves like a permissive Redis."""
+
+    def __init__(self):
+        self.healthy = False
+        self.pings = 0
+        self.evals = 0
+
+    async def ping(self):
+        self.pings += 1
+        if not self.healthy:
+            raise ConnectionError("redis unavailable")
+        return True
+
+    async def eval(self, *args):
+        if not self.healthy:
+            raise ConnectionError("redis unavailable")
+        self.evals += 1
+        return [1, 0, 1]
+
+
+def _state(redis_client, **rate_limit_overrides):
     from types import SimpleNamespace
 
     from app.config import RateLimitSettings
-    from app.rate_limit import RateLimitMiddleware
 
-    class BrokenRedis:
-        async def eval(self, *args):
-            raise ConnectionError("redis unavailable")
-
-    async def app(scope, receive, send):
-        await send({"type": "http.response.start", "status": 204, "headers": []})
-        await send({"type": "http.response.body", "body": b""})
-
-    middleware = RateLimitMiddleware(app, RateLimitSettings())
-    state = SimpleNamespace(
+    return SimpleNamespace(
         settings=SimpleNamespace(
-            rate_limit=RateLimitSettings(),
+            rate_limit=RateLimitSettings(**rate_limit_overrides),
             redis_url="rediss://shared.example",
         ),
-        redis_client=BrokenRedis(),
+        redis_client=redis_client,
+        redis_available=False,
     )
+
+
+def _call(middleware, state, path="/api/v1/opportunities", method="GET"):
+    from types import SimpleNamespace
+
     scope = {
         "type": "http",
         "asgi": {"version": "3.0"},
         "http_version": "1.1",
-        "method": "GET",
+        "method": method,
         "scheme": "http",
-        "path": "/api/v1/opportunities",
-        "raw_path": b"/api/v1/opportunities",
+        "path": path,
+        "raw_path": path.encode(),
         "query_string": b"",
         "headers": [],
         "client": ("127.0.0.1", 1234),
@@ -88,8 +117,90 @@ def test_configured_redis_failure_does_not_fall_back_to_local_buckets():
         sent.append(message)
 
     asyncio.run(middleware(scope, receive, send))
-    assert sent[0]["status"] == 503
-    assert (b"retry-after", b"5") in sent[0]["headers"]
+    return sent[0]
+
+
+async def _ok_app(scope, receive, send):
+    await send({"type": "http.response.start", "status": 200, "headers": []})
+    await send({"type": "http.response.body", "body": b""})
+
+
+def _middleware():
+    from app.config import RateLimitSettings
+    from app.rate_limit import RateLimitMiddleware
+
+    return RateLimitMiddleware(_ok_app, RateLimitSettings())
+
+
+def test_load_settings_reads_require_redis(monkeypatch):
+    monkeypatch.delenv("RATE_LIMIT_REQUIRE_REDIS", raising=False)
+    assert load_settings().rate_limit.require_redis is False
+    monkeypatch.setenv("RATE_LIMIT_REQUIRE_REDIS", "true")
+    assert load_settings().rate_limit.require_redis is True
+
+
+def test_redis_down_without_require_falls_back_to_local_limits(caplog):
+    middleware = _middleware()
+    state = _state(BrokenRedis(), read_per_minute=2)
+
+    with caplog.at_level("WARNING", logger="app.rate_limit"):
+        first = _call(middleware, state)
+        second = _call(middleware, state)
+        third = _call(middleware, state)
+
+    assert first["status"] == 200
+    assert second["status"] == 200
+    # Process-local buckets still enforce the limit while Redis is down.
+    assert third["status"] == 429
+    assert state.redis_available is False
+    warnings = [r for r in caplog.records if "Redis unavailable" in r.getMessage()]
+    assert len(warnings) == 1
+
+
+def test_redis_down_with_require_fails_closed_except_bootstrap_paths():
+    middleware = _middleware()
+    state = _state(BrokenRedis(), require_redis=True)
+
+    blocked = _call(middleware, state, "/api/v1/opportunities")
+    assert blocked["status"] == 503
+    assert (b"retry-after", b"5") in blocked["headers"]
+    for path in ("/api/v1/auth/config", "/api/v1/auth/me", "/health", "/ready"):
+        assert _call(middleware, state, path)["status"] == 200, path
+
+
+def test_reconnect_probe_is_rate_limited_and_recovers():
+    middleware = _middleware()
+    redis = RecoveringRedis()
+    state = _state(redis, redis_retry_seconds=30.0)
+
+    assert _call(middleware, state)["status"] == 200
+    assert redis.pings == 1
+    # Within the backoff window no new probe is attempted.
+    redis.healthy = True
+    assert _call(middleware, state)["status"] == 200
+    assert redis.pings == 1
+    assert redis.evals == 0
+
+    # After the backoff elapses the limiter reconnects and uses Redis again.
+    state.redis_next_probe_at = 0.0
+    assert _call(middleware, state)["status"] == 200
+    assert redis.pings == 2
+    assert redis.evals == 1
+    assert state.redis_available is True
+
+
+def test_missing_client_after_startup_failure_is_rebuilt_lazily(monkeypatch):
+    from app import rate_limit
+
+    rebuilt = RecoveringRedis()
+    rebuilt.healthy = True
+    monkeypatch.setattr(rate_limit, "build_redis_client", lambda url: rebuilt)
+    middleware = _middleware()
+    state = _state(None, require_redis=True)
+
+    assert _call(middleware, state)["status"] == 200
+    assert state.redis_client is rebuilt
+    assert rebuilt.evals == 1
 
 
 def test_github_rate_limit_publishes_and_honors_shared_cooldown():

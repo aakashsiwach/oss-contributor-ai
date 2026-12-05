@@ -1,8 +1,13 @@
 """Shared sliding-window API rate limiting.
 
 Uses Redis sorted sets and a Lua script for atomic cross-instance decisions when
-REDIS_URL is configured. In-memory buckets are an explicit single-instance mode only;
-a configured but unavailable Redis backend fails closed rather than weakening limits.
+REDIS_URL is configured. When Redis is configured but unreachable the behaviour is
+governed by ``RATE_LIMIT_REQUIRE_REDIS``:
+
+* ``false`` (default): degrade to process-local buckets, log one warning per outage,
+  and keep probing Redis at most every ``redis_retry_seconds``.
+* ``true``: fail closed (503) for every request except health probes and the auth
+  bootstrap endpoints, so the UI can still render an actionable error.
 """
 
 from __future__ import annotations
@@ -13,6 +18,8 @@ import logging
 import math
 import time
 from collections import OrderedDict, deque
+from types import SimpleNamespace
+from typing import Any
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
@@ -23,6 +30,11 @@ from app.config import RateLimitSettings
 logger = logging.getLogger(__name__)
 
 _EXEMPT_PATHS = frozenset({"/health", "/ready"})
+# Paths that must keep working when distributed limiting fails closed, so the web app can
+# still bootstrap sign-in and explain the outage. They remain subject to local limits.
+_FAIL_CLOSED_EXEMPT_PATHS = frozenset(
+    {"/health", "/ready", "/api/v1/auth/config", "/api/v1/auth/me"}
+)
 _HEAVY_SUFFIXES = ("/plan", "/execute", "/validate", "/inspect", "/pull-request")
 _WINDOW_SECONDS = 60.0
 _WINDOW_MS = int(_WINDOW_SECONDS * 1000)
@@ -116,7 +128,7 @@ class RateLimitMiddleware:
         self.app = app
         self.settings = settings or RateLimitSettings()
         self._windows: OrderedDict[tuple[str, str], deque[float]] = OrderedDict()
-        self._redis_warning_logged = False
+        self._local_state = SimpleNamespace()
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -132,48 +144,35 @@ class RateLimitMiddleware:
             return
 
         request = Request(scope, receive=receive)
-        if request.url.path in _EXEMPT_PATHS or request.method.upper() == "OPTIONS":
+        path = request.url.path
+        if path in _EXEMPT_PATHS or request.method.upper() == "OPTIONS":
             await self.app(scope, receive, send)
             return
 
-        bucket_name, limit = _bucket_limit(request.method, request.url.path, runtime_cfg)
+        bucket_name, limit = _bucket_limit(request.method, path, runtime_cfg)
         client_key = _client_key(request, runtime_cfg.trusted_proxy_hops)
-        redis_client = getattr(app_state, "redis_client", None) if app_state is not None else None
+        state = app_state if app_state is not None else self._local_state
+        redis_configured = bool(getattr(getattr(app_state, "settings", None), "redis_url", None))
         decision: tuple[bool, int, int] | None = None
-        redis_required = bool(getattr(getattr(app_state, "settings", None), "redis_url", None))
 
-        if redis_required and redis_client is None:
-            response = JSONResponse(
-                status_code=503,
-                content={"detail": "Distributed rate limiting is unavailable."},
-                headers={"Retry-After": "5"},
-            )
-            await response(scope, receive, send)
-            return
-
-        if redis_client is not None:
-            # Hash the address so Redis keys do not contain raw client IP addresses.
-            client_digest = hashlib.sha256(client_key.encode("utf-8")).hexdigest()
-            redis_key = f"oca:rate-limit:v1:{bucket_name}:{client_digest}"
-            try:
-                decision = await _redis_window_decision(
-                    redis_client,
-                    key=redis_key,
-                    limit=limit,
-                    now_ms=time.time_ns() // 1_000_000,
-                )
-                if app_state is not None:
-                    app_state.redis_available = True
-            except Exception as exc:  # noqa: BLE001
-                if app_state is not None:
-                    app_state.redis_available = False
-                if not self._redis_warning_logged:
-                    logger.error(
-                        "Redis rate limiting failed (%s); rejecting requests until "
-                        "distributed coordination is restored.",
-                        type(exc).__name__,
+        if redis_configured:
+            redis_client = await ensure_redis_available(state, runtime_cfg)
+            if redis_client is not None:
+                # Hash the address so Redis keys do not contain raw client IP addresses.
+                client_digest = hashlib.sha256(client_key.encode("utf-8")).hexdigest()
+                redis_key = f"oca:rate-limit:v1:{bucket_name}:{client_digest}"
+                try:
+                    decision = await _redis_window_decision(
+                        redis_client,
+                        key=redis_key,
+                        limit=limit,
+                        now_ms=time.time_ns() // 1_000_000,
                     )
-                    self._redis_warning_logged = True
+                except Exception as exc:  # noqa: BLE001
+                    mark_redis_unavailable(state, runtime_cfg, exc)
+
+            fail_closed = runtime_cfg.require_redis and path not in _FAIL_CLOSED_EXEMPT_PATHS
+            if decision is None and fail_closed:
                 response = JSONResponse(
                     status_code=503,
                     content={"detail": "Distributed rate limiting is temporarily unavailable."},
@@ -182,42 +181,8 @@ class RateLimitMiddleware:
                 await response(scope, receive, send)
                 return
 
-        if decision is None and redis_required:
-            response = JSONResponse(
-                status_code=503,
-                content={"detail": "Distributed rate limiting is unavailable."},
-                headers={"Retry-After": "5"},
-            )
-            await response(scope, receive, send)
-            return
-
         if decision is None:
-            windows = self._windows
-            if app_state is not None:
-                shared = getattr(app_state, "_rate_limit_windows", None)
-                if shared is None:
-                    shared = OrderedDict()
-                    app_state._rate_limit_windows = shared
-                windows = shared
-
-            key = (client_key, bucket_name)
-            now = time.monotonic()
-            window_start = now - _WINDOW_SECONDS
-            dq = windows.get(key)
-            if dq is None:
-                _evict(windows, window_start, runtime_cfg.max_tracked_clients)
-                dq = deque()
-                windows[key] = dq
-            else:
-                windows.move_to_end(key)
-            while dq and dq[0] <= window_start:
-                dq.popleft()
-            if len(dq) >= limit:
-                retry_after = max(1, math.ceil(_WINDOW_SECONDS - (now - dq[0])))
-                decision = (False, retry_after, len(dq))
-            else:
-                dq.append(now)
-                decision = (True, 0, len(dq))
+            decision = self._local_decision(state, client_key, bucket_name, limit, runtime_cfg)
 
         allowed, retry_after, current_count = decision
         remaining = max(0, limit - current_count)
@@ -247,3 +212,100 @@ class RateLimitMiddleware:
             await send(message)
 
         await self.app(scope, receive, send_with_headers)
+
+    def _local_decision(
+        self,
+        state: object,
+        client_key: str,
+        bucket_name: str,
+        limit: int,
+        runtime_cfg: RateLimitSettings,
+    ) -> tuple[bool, int, int]:
+        windows = getattr(state, "_rate_limit_windows", None)
+        if windows is None:
+            windows = self._windows
+            try:
+                state._rate_limit_windows = windows  # type: ignore[attr-defined]
+            except AttributeError:
+                pass
+        key = (client_key, bucket_name)
+        now = time.monotonic()
+        window_start = now - _WINDOW_SECONDS
+        dq = windows.get(key)
+        if dq is None:
+            _evict(windows, window_start, runtime_cfg.max_tracked_clients)
+            dq = deque()
+            windows[key] = dq
+        else:
+            windows.move_to_end(key)
+        while dq and dq[0] <= window_start:
+            dq.popleft()
+        if len(dq) >= limit:
+            retry_after = max(1, math.ceil(_WINDOW_SECONDS - (now - dq[0])))
+            return (False, retry_after, len(dq))
+        dq.append(now)
+        return (True, 0, len(dq))
+
+
+def build_redis_client(redis_url: str) -> Any:
+    """Create a reconnecting asyncio Redis client with short socket timeouts."""
+    from redis.asyncio import Redis
+
+    return Redis.from_url(
+        redis_url,
+        decode_responses=True,
+        socket_connect_timeout=2,
+        socket_timeout=2,
+        health_check_interval=30,
+    )
+
+
+def mark_redis_unavailable(state: Any, cfg: RateLimitSettings, exc: BaseException) -> None:
+    """Record a Redis outage, schedule the next probe and warn once per outage."""
+    was_available = getattr(state, "redis_available", None)
+    state.redis_available = False
+    state.redis_next_probe_at = time.monotonic() + cfg.redis_retry_seconds
+    if was_available is not False or not getattr(state, "redis_outage_logged", False):
+        mode = (
+            "rejecting non-exempt requests (RATE_LIMIT_REQUIRE_REDIS=true)"
+            if cfg.require_redis
+            else "falling back to process-local rate limits"
+        )
+        logger.warning(
+            "Redis unavailable (%s); %s. Reconnect is retried at most every %.0fs.",
+            type(exc).__name__,
+            mode,
+            cfg.redis_retry_seconds,
+        )
+        state.redis_outage_logged = True
+
+
+async def ensure_redis_available(state: Any, cfg: RateLimitSettings) -> Any | None:
+    """Return a usable Redis client, lazily (re)connecting with a probe backoff.
+
+    Returns ``None`` while Redis is unavailable. A client that failed to construct at
+    startup is rebuilt here, so a boot-time outage never leaves a permanently dead
+    limiter.
+    """
+    client = getattr(state, "redis_client", None)
+    if getattr(state, "redis_available", False) and client is not None:
+        return client
+    if time.monotonic() < getattr(state, "redis_next_probe_at", 0.0):
+        return None
+    try:
+        if client is None:
+            redis_url = getattr(getattr(state, "settings", None), "redis_url", None)
+            if not redis_url:
+                return None
+            client = build_redis_client(redis_url)
+            state.redis_client = client
+        await client.ping()
+    except Exception as exc:  # noqa: BLE001
+        mark_redis_unavailable(state, cfg, exc)
+        return None
+    if getattr(state, "redis_outage_logged", False):
+        logger.info("Redis reconnected; distributed rate limiting is restored.")
+    state.redis_available = True
+    state.redis_outage_logged = False
+    state.redis_next_probe_at = 0.0
+    return client

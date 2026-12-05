@@ -292,6 +292,8 @@ export type ReadinessSummary = {
   database: { status: string; detail?: string | null };
   sandbox: { status: string; detail?: string | null };
   auth: { status: string; detail?: string | null };
+  /** Shared rate-limit backend. Optional for compatibility with older API builds. */
+  redis?: { status: string; detail?: string | null };
   sandbox_provider: string;
   sandbox_configured: boolean;
   free_tier_mode: boolean;

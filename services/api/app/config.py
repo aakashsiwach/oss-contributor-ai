@@ -79,6 +79,12 @@ class RateLimitSettings:
     trusted_proxy_hops: int = 0
     # Upper bound on tracked client buckets; least-recently-used buckets are evicted.
     max_tracked_clients: int = 50_000
+    # When REDIS_URL is set but Redis is unreachable: False (default) degrades to
+    # process-local buckets and logs a warning; True fails closed with 503 for every
+    # path except health probes and the auth bootstrap endpoints.
+    require_redis: bool = False
+    # Minimum seconds between reconnect probes while Redis is unavailable.
+    redis_retry_seconds: float = 30.0
 
 
 @dataclass(frozen=True)
@@ -303,6 +309,7 @@ def load_rate_limit_settings() -> RateLimitSettings:
         max_tracked_clients=_parse_int(
             os.getenv("RATE_LIMIT_MAX_TRACKED_CLIENTS"), 50_000, minimum=1_000, maximum=1_000_000
         ),
+        require_redis=_parse_bool(os.getenv("RATE_LIMIT_REQUIRE_REDIS"), False),
     )
 
 

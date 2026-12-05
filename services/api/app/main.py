@@ -22,7 +22,7 @@ from app.db import create_db_engine, create_session_factory
 from app.e2e_model_transport import create_e2e_model_transport
 from app.errors import MaxBodySizeMiddleware, UnhandledErrorMiddleware, database_error_handler
 from app.github_client import build_timeout
-from app.rate_limit import RateLimitMiddleware
+from app.rate_limit import RateLimitMiddleware, build_redis_client, mark_redis_unavailable
 from app.routes.admin_access import router as admin_access_router
 from app.routes.ai_agents import router as ai_agents_router
 from app.routes.ai_providers import router as ai_providers_router
@@ -75,29 +75,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.redis_client = None
     app.state.redis_available = False
     if settings.redis_url:
-        from redis.asyncio import Redis
-
-        redis_client = Redis.from_url(
-            settings.redis_url,
-            decode_responses=True,
-            socket_connect_timeout=2,
-            socket_timeout=2,
-            health_check_interval=30,
-        )
-        # Keep the reconnecting client attached even when the initial probe fails.
-        # Requests requiring distributed limits will return 503 until Redis recovers;
-        # they must never silently downgrade to per-process buckets.
-        app.state.redis_client = redis_client
+        # Keep the reconnecting client attached even when the initial probe fails. The
+        # rate limiter re-probes with backoff and, unless RATE_LIMIT_REQUIRE_REDIS=true,
+        # serves process-local limits meanwhile instead of rejecting every request.
         try:
+            redis_client = build_redis_client(settings.redis_url)
+            app.state.redis_client = redis_client
             await redis_client.ping()
             app.state.redis_available = True
             logger.info("Redis connected; distributed rate limiting is enabled.")
         except Exception as exc:  # noqa: BLE001
-            logger.error(
-                "Redis startup connectivity check failed (%s). Distributed-rate-limited "
-                "requests will fail closed until Redis is reachable.",
-                type(exc).__name__,
-            )
+            mark_redis_unavailable(app.state, settings.rate_limit, exc)
     else:
         logger.warning(
             "REDIS_URL is not configured; using explicitly local, per-process rate limits. "
@@ -111,8 +99,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             app.state.http_client = client
             yield
     finally:
-        if redis_client is not None:
-            await redis_client.aclose()
+        # The limiter may have rebuilt the client lazily; close whichever is attached.
+        active_redis = getattr(app.state, "redis_client", None) or redis_client
+        if active_redis is not None:
+            await active_redis.aclose()
         if engine is not None:
             engine.dispose()
 
@@ -291,10 +281,15 @@ def create_app() -> FastAPI:
                 request.app.state.redis_available = True
                 redis_check = ReadinessCheck(status="ok")
             except Exception as exc:  # noqa: BLE001
-                request.app.state.redis_available = False
+                mark_redis_unavailable(request.app.state, app_settings.rate_limit, exc)
+                fallback = (
+                    "non-exempt requests are rejected (RATE_LIMIT_REQUIRE_REDIS=true)"
+                    if app_settings.rate_limit.require_redis
+                    else "using process-local rate limits until it reconnects"
+                )
                 redis_check = ReadinessCheck(
                     status="error",
-                    detail=f"Distributed rate limiting unavailable ({type(exc).__name__}).",
+                    detail=f"Redis unreachable ({type(exc).__name__}); {fallback}.",
                 )
 
         sandbox_cfg = app_settings.sandbox

@@ -197,7 +197,18 @@ export default function OperationsPanel({
             Database: <strong>{readiness.database.status}</strong> · Auth:{" "}
             <strong>{readiness.auth.status}</strong> · Sandbox ({readiness.sandbox_provider}):{" "}
             <strong>{readiness.sandbox.status}</strong>
+            {readiness.redis && (
+              <>
+                {" "}
+                · Rate limiting (Redis): <strong>{readiness.redis.status}</strong>
+              </>
+            )}
           </p>
+          {readiness.redis?.status === "error" && readiness.redis.detail && (
+            <p className="warning-text" role="status">
+              {readiness.redis.detail}
+            </p>
+          )}
         </div>
       )}
 
