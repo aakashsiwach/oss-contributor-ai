@@ -1,3 +1,4 @@
+import { AUTHOR_GITHUB_URL, AUTHOR_LINKEDIN_URL, PROJECT_REPOSITORY_URL } from "./lib/site-links";
 import type { Metadata } from "next";
 import Link from "next/link";
 
@@ -105,7 +106,7 @@ export default function MarketingHome() {
         <nav aria-label="Main navigation">
           <a href="#features">Features</a>
           <a href="#how-it-works">How it works</a>
-          <a href="https://github.com/aakashsiwach/oss-contributor-ai" target="_blank" rel="noreferrer">GitHub</a>
+          <a href={PROJECT_REPOSITORY_URL} target="_blank" rel="noreferrer">GitHub</a>
         </nav>
         <Link className="auth-button marketing-login" href="/dashboard">Sign in</Link>
       </header>
@@ -199,11 +200,11 @@ export default function MarketingHome() {
         <Link className="brand" href="/">OSS Contributor AI</Link>
         <span>Human-reviewed contributions. Respect for maintainers. Built for open source.</span>
         <span>© {new Date().getFullYear()} Aakash Siwach · MIT License</span>
-        <span>Developed by <a href="https://github.com/aakashsiwach" target="_blank" rel="noreferrer">Aakash Siwach</a> · Powered by open-source technologies</span>
+        <span>Developed by <a href={AUTHOR_GITHUB_URL} target="_blank" rel="noreferrer">Aakash Siwach</a> · Powered by open-source technologies</span>
         <span className="marketing-footer-links">
-          <a href="https://github.com/aakashsiwach" target="_blank" rel="noreferrer">GitHub profile ↗</a>
-          <a href="https://www.linkedin.com/search/results/people/?keywords=Aakash%20Siwach" target="_blank" rel="noreferrer">LinkedIn ↗</a>
-          <a href="https://github.com/aakashsiwach/oss-contributor-ai" target="_blank" rel="noreferrer">Source ↗</a>
+          <a href={AUTHOR_GITHUB_URL} target="_blank" rel="noreferrer">GitHub profile ↗</a>
+          <a href={AUTHOR_LINKEDIN_URL} target="_blank" rel="noreferrer">LinkedIn ↗</a>
+          <a href={PROJECT_REPOSITORY_URL} target="_blank" rel="noreferrer">Source ↗</a>
         </span>
       </footer>
     </main>

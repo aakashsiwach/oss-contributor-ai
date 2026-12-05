@@ -1,5 +1,6 @@
 "use client";
 
+import { AUTHOR_GITHUB_URL, AUTHOR_LINKEDIN_URL, PROJECT_REPOSITORY_URL } from "../lib/site-links";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import DiscoveryDashboard from "../discovery-dashboard";
@@ -322,7 +323,7 @@ export default function WorkspaceShell() {
           <p className="eyebrow">SETUP REQUIRED</p>
           <h1>GitHub sign-in is not configured</h1>
           <p>{authState.note}</p>
-          <a className="secondary" href="https://github.com/aakashsiwach/oss-contributor-ai/blob/main/docs/github-connected-app.md" target="_blank" rel="noreferrer">View setup requirements</a>
+          <a className="secondary" href={`${PROJECT_REPOSITORY_URL}/blob/main/docs/github-connected-app.md`} target="_blank" rel="noreferrer">View setup requirements</a>
           <button className="auth-button" type="button" onClick={retrySessionNow}>Check again</button>
         </section>
       ) : null}
@@ -468,12 +469,12 @@ export default function WorkspaceShell() {
           ) : null}
           <footer className="workspace-credit">
             <span>© {new Date().getFullYear()} Aakash Siwach. MIT License.</span>
-            <span>Developed by <a href="https://github.com/aakashsiwach" target="_blank" rel="noreferrer">Aakash Siwach</a></span>
+            <span>Developed by <a href={AUTHOR_GITHUB_URL} target="_blank" rel="noreferrer">Aakash Siwach</a></span>
             <span>Powered by open-source technologies and GitHub APIs</span>
             <span className="workspace-credit-links">
-              <a href="https://github.com/aakashsiwach" target="_blank" rel="noreferrer">GitHub profile</a>
-              <a href="https://www.linkedin.com/search/results/people/?keywords=Aakash%20Siwach" target="_blank" rel="noreferrer">LinkedIn</a>
-              <a href="https://github.com/aakashsiwach/oss-contributor-ai" target="_blank" rel="noreferrer">Project repository</a>
+              <a href={AUTHOR_GITHUB_URL} target="_blank" rel="noreferrer">GitHub profile</a>
+              <a href={AUTHOR_LINKEDIN_URL} target="_blank" rel="noreferrer">LinkedIn</a>
+              <a href={PROJECT_REPOSITORY_URL} target="_blank" rel="noreferrer">Project repository</a>
             </span>
           </footer>
         </>
