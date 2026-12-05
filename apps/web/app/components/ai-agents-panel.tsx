@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import AgentProfilesPanel from "./agent-profiles-panel";
 
-type Provider = "openrouter" | "ollama";
+type Provider = string;
+type ProviderDefinition = { id: Provider; label: string; requires_api_key: boolean; key_placeholder: string; default_model: string; description: string };
 type CatalogItem = { id: string; name: string; free?: boolean | null; context_length?: number | null };
 type ProviderStatus = {
   provider: Provider;
@@ -21,6 +22,7 @@ const csrf = { "X-Requested-With": "oss-contributor-ai" };
 
 export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: { apiBaseUrl?: string }) {
   const [items, setItems] = useState<ProviderStatus[]>([]);
+  const [registry, setRegistry] = useState<ProviderDefinition[]>([]);
   const [provider, setProvider] = useState<Provider>("openrouter");
   const [apiKey, setApiKey] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
@@ -46,10 +48,16 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
   }, []);
 
   const load = useCallback(async () => {
-    const response = await fetch(apiBaseUrl + "/api/v1/ai/providers", { credentials: "include" });
-    if (!response.ok) throw new Error("Could not load your provider connections.");
+    const [response, registryResponse] = await Promise.all([
+      fetch(apiBaseUrl + "/api/v1/ai/providers", { credentials: "include" }),
+      fetch(apiBaseUrl + "/api/v1/ai/providers/registry", { credentials: "include" }),
+    ]);
+    if (!response.ok || !registryResponse.ok) throw new Error("Could not load provider registry and connections.");
     const data = await response.json() as { items: ProviderStatus[] };
+    const registryData = await registryResponse.json() as { items: ProviderDefinition[] };
     setItems(data.items);
+    setRegistry(registryData.items);
+    if (!registryData.items.some(item => item.id === provider) && registryData.items[0]) setProvider(registryData.items[0].id);
   }, [apiBaseUrl]);
 
   useEffect(() => { void load().catch((error: Error) => setMessage(error.message)); }, [load]);
@@ -62,8 +70,8 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
       setPriority(current.priority);
       setBaseUrl(current.base_url || "");
     } else {
-      setModel(nextProvider === "openrouter" ? "openai/gpt-4o-mini" : "llama3.1");
-      setPriority(nextProvider === "openrouter" ? 0 : 100);
+      setModel(registry.find(item => item.id === nextProvider)?.default_model ?? "");
+      setPriority(100);
       setBaseUrl("");
     }
   }
@@ -89,7 +97,7 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
     try {
       const body = {
         provider,
-        api_key: provider === "openrouter" ? apiKey || undefined : undefined,
+        api_key: apiKey || undefined,
         base_url: provider === "ollama" ? baseUrl : undefined,
         selected_model: model,
         priority,
@@ -170,12 +178,10 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
       </div>
       <div className="search-panel">
         <div className="tabs" role="tablist" aria-label="AI provider">
-          <button type="button" className={provider === "openrouter" ? "tab active" : "tab"} onClick={() => selectProvider("openrouter")}>OpenRouter</button>
-          <button type="button" className={provider === "ollama" ? "tab active" : "tab"} onClick={() => selectProvider("ollama")}>Ollama</button>
+          {registry.map(item => <button type="button" key={item.id} className={provider === item.id ? "tab active" : "tab"} onClick={() => selectProvider(item.id)}>{item.label}</button>)}
         </div>
         <div className="search-controls">
-          {provider === "openrouter" ? <label className="control-group">API key <input type="password" autoComplete="new-password" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder="sk-or-…" /></label> :
-            <label className="control-group">Ollama HTTPS URL <input value={baseUrl} onChange={e => setBaseUrl(e.target.value)} placeholder="https://ollama.example.com" /></label>}
+          {registry.find(item => item.id === provider)?.requires_api_key ? <label className="control-group">{provider === "bedrock" ? "AWS credentials (JSON)" : "API key / credentials"} <input type="password" autoComplete="new-password" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder={registry.find(item => item.id === provider)?.key_placeholder ?? "Provider credentials"} />{provider === "bedrock" ? <span className="hint">Use access_key_id, secret_access_key, region, and optional session_token. Prefer temporary IAM credentials.</span> : null}</label> : <label className="control-group">Provider endpoint URL <input value={baseUrl} onChange={e => setBaseUrl(e.target.value)} placeholder="https://ollama.example.com" /></label>}
           <label className="control-group">Primary model
             {catalog.length ? <select value={model} onChange={e => setModel(e.target.value)}>
               {catalog.map(item => <option key={item.id} value={item.id}>{item.name}{item.free === true ? " · free" : item.free === false ? " · paid" : ""}</option>)}
@@ -189,10 +195,10 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
               <option value={200}>Last resort (200)</option>
             </select>
           </label>
-          <button className="search-button" type="button" disabled={busy || (provider === "openrouter" && !apiKey && !items.some(x => x.provider === provider && x.configured))} onClick={() => void saveAndValidate()}>{busy ? "Working…" : "Save & test connection"}</button>
+          <button className="search-button" type="button" disabled={busy || (Boolean(registry.find(item => item.id === provider)?.requires_api_key) && !apiKey && !items.some(x => x.provider === provider && x.configured))} onClick={() => void saveAndValidate()}>{busy ? "Working…" : "Save & test connection"}</button>
         </div>
         {catalogLoading ? <p role="status" className="hint">Loading available models…</p> : null}
-        <p className="hint">The catalog is fetched from your connected provider. Free/paid labels appear only when the provider supplies pricing metadata. Enabled providers are used in the server fallback order.</p>
+        <p className="hint">Provider options and model catalogs are loaded from the server registry. Free/paid labels appear only when the provider supplies pricing metadata. Enabled providers are used in the server fallback order.</p>
         {message ? <p role="status" className="hint">{message}</p> : null}
       </div>
       <div className="results-list">
