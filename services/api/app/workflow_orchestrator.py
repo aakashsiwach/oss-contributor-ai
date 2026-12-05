@@ -99,7 +99,9 @@ def _next_attempt(session: Session, workflow_id: uuid.UUID, stage: str) -> int:
 
 
 def _retry_delay_seconds(retry_count: int) -> int:
-    base_delay = min(STAGE_RETRY_MAX_SECONDS, STAGE_RETRY_BASE_SECONDS * (2 ** max(retry_count - 1, 0)))
+    base_delay = min(
+        STAGE_RETRY_MAX_SECONDS, STAGE_RETRY_BASE_SECONDS * (2 ** max(retry_count - 1, 0))
+    )
     return max(1, int(base_delay * random.uniform(0.8, 1.2)))
 
 
