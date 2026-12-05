@@ -571,7 +571,8 @@ test("TaskWorkspace renders Stage 4 bounded plan, scope controls, and audit trai
     onDeleteTask: () => {},
     }),
   );
-  assert.match(failedHtml, /Retry task/);
+  assert.match(failedHtml, /Retry from failed stage/);
+  assert.doesNotMatch(failedHtml, /Cancel run/);
   assert.doesNotMatch(failedHtml, /Run coding agent/);
   assert.match(failedHtml, /Agent exceeded budget\./);
 
@@ -616,9 +617,9 @@ test("TaskWorkspace renders Stage 4 bounded plan, scope controls, and audit trai
     onDeleteTask: () => {},
     }),
   );
-  assert.doesNotMatch(cancelledHtml, /Cancel task/);
+  assert.doesNotMatch(cancelledHtml, /Cancel run/);
   assert.doesNotMatch(cancelledHtml, /Regenerate plan/);
-  assert.doesNotMatch(cancelledHtml, /Retry task/);
+  assert.doesNotMatch(cancelledHtml, /Retry from failed stage/);
   assert.match(cancelledHtml, /Delete task/);
 
   const reviewHtml = renderToStaticMarkup(

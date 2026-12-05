@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test": "node --test --import ./app/lib/test-loader.mjs app/lib/discovery.test.ts app/lib/opportunities.test.ts app/lib/intelligence.test.ts app/lib/api-client.test.ts app/components/components.test.ts app/vercel-sandbox/_lib/adapter.test.ts",
+    "test": "node --test --import ./app/lib/test-loader.mjs app/lib/discovery.test.ts app/lib/opportunities.test.ts app/lib/intelligence.test.ts app/lib/api-client.test.ts app/lib/run-status.test.ts app/components/components.test.ts app/vercel-sandbox/_lib/adapter.test.ts",
     "test:e2e": "playwright test"
   },
   "dependencies": {

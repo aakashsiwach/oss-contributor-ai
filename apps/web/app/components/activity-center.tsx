@@ -2,6 +2,18 @@
 
 import { useMemo, useState } from "react";
 import type { ContributionTask, BackgroundJob, TaskDetail, WorkflowDetail } from "../lib/tasks";
+import {
+  PIPELINE_STAGES,
+  RUN_ACTION_LABELS,
+  availableRunActions,
+  completedStageCount as countCompletedStages,
+  formatDuration,
+  isTaskActive,
+  runDurationSeconds,
+  runRetries,
+  stageViews,
+  workflowForTask,
+} from "../lib/run-status";
 
 type Props = {
   tasks: ContributionTask[];
@@ -15,29 +27,10 @@ type Props = {
   onPauseWorkflow?: (taskId: string) => void;
   onResumeWorkflow?: (taskId: string) => void;
   onRetryWorkflow?: (taskId: string) => void;
-  onRetryFailedStage?: (taskId: string) => void;
   onRetryTask?: (taskId: string) => void;
   onCancelTask?: (taskId: string) => void;
   onApproveTask?: (taskId: string, input: { patchSha256: string; comment: string; waiveValidation: boolean; waiverReason: string }) => void;
   onRejectTask?: (taskId: string, comment: string) => void;
-};
-
-const stages = [
-  { name: "Discover", detail: "Find candidate repositories and issues", aliases: ["Discover", "discovery"] },
-  { name: "Understand", detail: "Fetch repository files, README and context", aliases: ["Understand", "context"] },
-  { name: "Qualify", detail: "Check issue fit, scope and eligibility", aliases: ["Qualify", "qualification"] },
-  { name: "Plan", detail: "Analyze issue and prepare implementation plan", aliases: ["Plan", "planning", "analysis"] },
-  { name: "Develop", detail: "Create changes in an isolated workspace", aliases: ["Develop", "execution"] },
-  { name: "Test", detail: "Run checks and validate the patch", aliases: ["Test", "validation"] },
-  { name: "Submit PR", detail: "Create branch, commit and open pull request", aliases: ["Submit PR", "pull_request", "pr_submission"] },
-  { name: "Track", detail: "Monitor CI and maintainer review", aliases: ["Track contribution", "Track", "pr_status_sync", "review"] },
-] as const;
-
-const taskStage: Record<string, number> = {
-  created: 0, qualifying: 2, context_building: 1, analyzing: 3, planning: 3,
-  awaiting_execution: 4, executing: 4, validating: 5, awaiting_review: 7,
-  approved: 7, revision_requested: 4, rejected: 7, completed: 7,
-  failed: 0, cancelled: 0, expired: 0,
 };
 
 function statusForTask(state: string) {
@@ -80,43 +73,10 @@ function formatTimestamp(value: string | null | undefined) {
   return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date);
 }
 
-function formatDuration(seconds: number | null) {
-  if (seconds === null || !Number.isFinite(seconds) || seconds < 0) return "—";
-  if (seconds < 60) return `${Math.round(seconds)}s`;
-  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${Math.round(seconds % 60)}s`;
-  return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
-}
-
-function workflowStages(workflow: WorkflowDetail | null, task: ContributionTask | null) {
-  const currentIndex = task ? taskStage[task.state] ?? 0 : 0;
-  return stages.map((stage, index) => {
-    const run = workflow?.stage_runs.slice().reverse().find((item) => stage.aliases.includes(item.stage_name as never));
-    let status = run?.status ?? "queued";
-    if (run?.status === "failed" && workflow?.status === "queued" && workflow.current_stage === stage.name) status = "queued";
-    if (!run && workflow?.status === "running" && stage.aliases.includes(workflow.current_stage as never)) status = "running";
-    if (!workflow && task) {
-      if (index < currentIndex) status = "succeeded";
-      else if (index === currentIndex && !["completed", "failed", "cancelled", "expired"].includes(task.state)) status = "running";
-    }
-    if (task?.state === "completed" && !run) status = "queued";
-    const startedAt = run?.started_at ?? null;
-    const endedAt = run?.ended_at ?? null;
-    const elapsedSeconds = startedAt
-      ? ((endedAt ? new Date(endedAt).getTime() : status === "running" ? Date.now() : NaN) - new Date(startedAt).getTime()) / 1000
-      : null;
-    return {
-      ...stage,
-      status,
-      error: run?.error_detail ?? null,
-      duration: elapsedSeconds !== null && Number.isFinite(elapsedSeconds) && elapsedSeconds >= 0
-        ? formatDuration(elapsedSeconds)
-        : "Duration unavailable",
-    };
-  });
-}
-
-export default function ActivityCenter({ tasks, jobs, activeTask, workflow, syncError, onSelectTask, onRefresh, workflowBusy = false, onPauseWorkflow, onResumeWorkflow, onRetryWorkflow, onRetryFailedStage, onRetryTask, onCancelTask, onApproveTask, onRejectTask }: Props) {
-  const active = tasks.filter((task) => !["completed", "rejected", "cancelled", "expired"].includes(task.state));
+export default function ActivityCenter({ tasks, jobs, activeTask, workflow: workflowProp, syncError, onSelectTask, onRefresh, workflowBusy = false, onPauseWorkflow, onResumeWorkflow, onRetryWorkflow, onRetryTask, onCancelTask, onApproveTask, onRejectTask }: Props) {
+  // Never pair a task with another task's workflow (e.g. mid-selection or after a failed fetch).
+  const workflow = workflowForTask(activeTask, workflowProp);
+  const active = tasks.filter(isTaskActive);
   const reviewTasks = tasks.filter((task) => task.state === "awaiting_review" || task.state === "revision_requested");
   const runningTasks = tasks.filter((task) => ["qualifying", "context_building", "analyzing", "planning", "executing", "validating"].includes(task.state));
   const failedTasks = tasks.filter((task) => task.state === "failed");
@@ -163,7 +123,7 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, sync
       review: repoTasks.filter((task) => statusForTask(task.state) === "review").length,
     };
   }), [repositories, tasks]);
-  const selectedStages = workflowStages(workflow, activeTask);
+  const selectedStages = stageViews(workflow);
   const executionEvents = useMemo(() => {
     if (!activeTask) return [];
     const audit = activeTask.audit_events.map((event) => ({
@@ -204,7 +164,10 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, sync
       .filter((event) => Boolean(event.timestamp))
       .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
   }, [activeTask, workflow]);
-  const completedStageCount = workflow ? selectedStages.filter((stage) => stage.status === "succeeded" || stage.status === "skipped").length : 0;
+  const completedStageCount = workflow ? countCompletedStages(selectedStages) : 0;
+  const stages = PIPELINE_STAGES;
+  const retries = activeTask ? runRetries(activeTask, workflow) : null;
+  const runActions = activeTask ? availableRunActions(activeTask, workflow) : [];
   const incidents = useMemo(() => {
     const items: Incident[] = [];
     if (activeTask?.error_detail) items.push({ id: "task-" + activeTask.id, source: "Task", category: classifyFailure(activeTask.error_detail), title: "Task reported an error", detail: activeTask.error_detail, timestamp: activeTask.updated_at, severity: "critical" });
@@ -353,8 +316,8 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, sync
           {activeTask ? <div className="neural-run-meta" aria-label="Selected run details">
             <span><small>Issue</small><strong>{activeTask.issue_number ? `#${activeTask.issue_number}` : "Not linked"}</strong></span>
             <span><small>Agent</small><strong>{activeTask.agent_provider ?? "Not assigned"}{activeTask.agent_model ? ` · ${activeTask.agent_model}` : ""}</strong></span>
-            <span><small>Duration</small><strong>{formatDuration(activeTask.started_at ? ((activeTask.ended_at ? new Date(activeTask.ended_at).getTime() : Date.now()) - new Date(activeTask.started_at).getTime()) / 1000 : null)}</strong></span>
-            <span><small>Retries</small><strong>{activeTask.retry_count} / {activeTask.budget.max_retries}</strong></span>
+            <span><small>Duration</small><strong>{formatDuration(runDurationSeconds(activeTask, workflow))}</strong></span>
+            <span><small>Retries</small><strong>{retries ? `${retries.used} / ${retries.max}` : "—"}</strong></span>
             <a href={activeTask.github_url} target="_blank" rel="noreferrer">Open issue ↗</a>
           </div> : null}
 
@@ -362,11 +325,23 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, sync
             <div className="neural-recovery-panel">
               <div className="neural-event-heading"><div><p className="eyebrow">RECOVERY & HUMAN CONTROL</p><h4>Run controls</h4></div><span>{workflow?.status ?? activeTask.state.replaceAll("_", " ")}</span></div>
               <div className="neural-recovery-actions">
-                {workflow?.status === "running" || workflow?.status === "queued" ? <button type="button" disabled={workflowBusy} onClick={() => onPauseWorkflow?.(activeTask.id)}>Pause workflow</button> : null}
-                {workflow?.status === "paused" ? <button type="button" disabled={workflowBusy} onClick={() => onResumeWorkflow?.(activeTask.id)}>Resume workflow</button> : null}
-                {workflow?.status === "failed" ? <button type="button" disabled={workflowBusy || !onRetryFailedStage} onClick={() => onRetryFailedStage?.(activeTask.id)}>Retry failed stage</button> : null}
-                {!workflow && (activeTask.state === "failed" || activeTask.state === "revision_requested") && activeTask.retry_count < activeTask.budget.max_retries ? <button type="button" disabled={workflowBusy} onClick={() => onRetryTask?.(activeTask.id)}>Retry task</button> : null}
-                {!["completed", "rejected", "cancelled", "expired"].includes(activeTask.state) ? <button type="button" className="danger" disabled={workflowBusy} onClick={() => onCancelTask?.(activeTask.id)}>Cancel run</button> : null}
+                {runActions.map((action) => (
+                  <button
+                    key={action}
+                    type="button"
+                    className={action === "cancel" ? "danger" : undefined}
+                    disabled={workflowBusy}
+                    onClick={() => {
+                      if (action === "pause") onPauseWorkflow?.(activeTask.id);
+                      else if (action === "resume") onResumeWorkflow?.(activeTask.id);
+                      else if (action === "retry") (workflow ? onRetryWorkflow : onRetryTask)?.(activeTask.id);
+                      else onCancelTask?.(activeTask.id);
+                    }}
+                  >
+                    {RUN_ACTION_LABELS[action]}
+                  </button>
+                ))}
+                {!runActions.length ? <span className="hint">No actions available for a {workflow?.status ?? activeTask.state.replaceAll("_", " ")} run.</span> : null}
               </div>
               {activeTask.state === "awaiting_review" && activeTask.patch_metadata && onApproveTask ? <div className="neural-human-approval">
                 <strong>Human approval required</strong>
@@ -397,7 +372,7 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, sync
                     <span className="neural-stage-duration">{stage.duration}</span>
                     {stage.error ? <span className="neural-stage-error" title={stage.error}>Stage error</span> : null}
                     {(() => {
-                      const run = workflow?.stage_runs.slice().reverse().find((item) => stage.aliases.includes(item.stage_name as never));
+                      const run = stage.run;
                       const evidence = evidenceEntries(run?.evidence);
                       const outputs = evidenceEntries(run?.output_data);
                       return run && (evidence.length || outputs.length) ? <details className="neural-stage-evidence">
@@ -423,8 +398,8 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow, sync
               <strong>{workflow?.status === "paused" ? "Pipeline paused" : "Pipeline needs attention"}</strong>
               <p>{failedStage?.error ?? workflow?.last_error ?? activeTask.error_detail ?? "A workflow stage failed. Inspect the stage run and retry or resolve the issue from the task workspace."}</p>
             </div> : null}
-            {!workflow ? <p className="neural-telemetry-note">No workflow stage records are available for this task yet. The highlighted phase is estimated from the task lifecycle state; it is not a live stage event.</p> : (
-              <p className="neural-telemetry-note">Stage colors and errors come from recorded workflow runs. Current phase: {workflow.current_stage} · workflow {workflow.status} · retries {workflow.retry_count}/{workflow.max_retries}.</p>
+            {!workflow ? <p className="neural-telemetry-note">No workflow stage records are available for this task yet. Stages show as not started until the workflow records them.</p> : (
+              <p className="neural-telemetry-note">Stage colors and errors come from recorded workflow runs. Current phase: {workflow.current_stage} · workflow {workflow.status} · retries {retries?.used ?? workflow.retry_count}/{retries?.max ?? workflow.max_retries}.</p>
             )}
 
             <div className="neural-incident-panel">

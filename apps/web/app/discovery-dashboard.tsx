@@ -173,6 +173,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
   const tasksAbortRef = useRef<AbortController | null>(null);
   const opsAbortRef = useRef<AbortController | null>(null);
   const activeTaskIdRef = useRef<string | null>(null);
+  const selectionSeqRef = useRef(0);
   const inspectAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -353,10 +354,21 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
         const targetId = currentId && response.items.some((t) => t.id === currentId)
           ? currentId
           : response.items[0].id;
-        const detail = await apiClient.getTask(targetId, controller.signal);
-        if (!controller.signal.aborted) {
+        activeTaskIdRef.current = targetId;
+        const sequence = selectionSeqRef.current;
+        const [detail, workflow] = await Promise.all([
+          apiClient.getTask(targetId, controller.signal),
+          apiClient.getWorkflow(targetId, controller.signal).catch((error) => {
+            if (error instanceof ApiClientError && error.isNotFound) return null;
+            // Keep the last known workflow for this task rather than claiming it has none.
+            return undefined;
+          }),
+        ]);
+        if (!controller.signal.aborted && sequence === selectionSeqRef.current) {
           setActiveTask(detail);
-          void loadWorkflow(targetId).catch(() => setActiveWorkflow(null));
+          setActiveWorkflow((previous) =>
+            workflow !== undefined ? workflow : previous?.task_id === targetId ? previous : null,
+          );
         }
       } else {
         setActiveTask(null);
@@ -382,7 +394,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
         setTasksLoading(false);
       }
     }
-  }, [apiClient, loadWorkflow, onUnauthorized]);
+  }, [apiClient, onUnauthorized]);
 
   const loadOperations = useCallback(async (silent = false) => {
     opsAbortRef.current?.abort();
@@ -516,15 +528,19 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
           const selectedId = activeTaskIdRef.current ?? taskList.value.items[0]?.id ?? null;
           if (selectedId && !activeTaskIdRef.current) activeTaskIdRef.current = selectedId;
           if (selectedId && taskList.value.items.some((task) => task.id === selectedId)) {
+            const sequence = selectionSeqRef.current;
             try {
-              const detail = await apiClient.getTask(selectedId);
-              if (cancelled) return;
+              const [detail, workflow] = await Promise.all([
+                apiClient.getTask(selectedId),
+                apiClient.getWorkflow(selectedId).catch((error) => {
+                  if (error instanceof ApiClientError && error.isNotFound) return null;
+                  throw error;
+                }),
+              ]);
+              // Skip if the user selected another run while this refresh was in flight.
+              if (cancelled || sequence !== selectionSeqRef.current || activeTaskIdRef.current !== selectedId) return;
               setActiveTask(detail);
-              const workflow = await apiClient.getWorkflow(selectedId).catch((error) => {
-                if (error instanceof ApiClientError && error.isNotFound) return null;
-                throw error;
-              });
-              if (!cancelled) setActiveWorkflow(workflow);
+              setActiveWorkflow(workflow);
             } catch (error) {
               if (cancelled || (error instanceof Error && error.name === "AbortError")) return;
               setTaskSyncError(error instanceof Error ? error.message : "Unable to refresh the selected contribution workflow.");
@@ -1061,11 +1077,24 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
 
   async function handleSelectTask(taskId: string) {
     setTaskError("");
+    // Point the background poller at the new selection immediately, and drop any
+    // response that arrives after the user has selected a different run.
+    activeTaskIdRef.current = taskId;
+    const sequence = ++selectionSeqRef.current;
     try {
-      const detail = await apiClient.getTask(taskId);
+      const [detail, workflow] = await Promise.all([
+        apiClient.getTask(taskId),
+        apiClient.getWorkflow(taskId).catch((error) => {
+          if (error instanceof ApiClientError && error.isNotFound) return null;
+          throw error;
+        }),
+      ]);
+      if (sequence !== selectionSeqRef.current) return;
+      // Commit task and workflow together so no render pairs a task with a stale workflow.
       setActiveTask(detail);
-      await loadWorkflow(taskId);
+      setActiveWorkflow(workflow);
     } catch (err) {
+      if (sequence !== selectionSeqRef.current) return;
       if (err instanceof ApiClientError && err.isUnauthorized) {
         onUnauthorized?.();
       }
@@ -1205,24 +1234,10 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
     setWorkflowBusy(true);
     try {
       setActiveWorkflow(await apiClient.retryWorkflow(taskId));
-      pushToast({ kind: "success", message: "Contribution workflow retry queued." });
-    } catch (err) {
-      setTaskError(err instanceof Error ? err.message : "Could not retry contribution workflow.");
-    } finally {
-      setWorkflowBusy(false);
-    }
-  }
-
-  async function handleRetryFailedStage(taskId: string) {
-    if (workflowBusy) return;
-    setWorkflowBusy(true);
-    setTaskError("");
-    try {
-      setActiveWorkflow(await apiClient.retryFailedWorkflowStage(taskId));
-      pushToast({ kind: "success", message: "Failed workflow stage retry queued; completed earlier stages were preserved." });
+      pushToast({ kind: "success", message: "Retry queued from the failed stage; completed stages were kept." });
       void loadOperations();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Could not retry the failed workflow stage.";
+      const msg = err instanceof Error ? err.message : "Could not retry contribution workflow.";
       setTaskError(msg);
       pushToast({ kind: "error", message: msg });
     } finally {
@@ -1543,7 +1558,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
       data-active-section={activeSection}
       hidden={!["#discover", "#saved", "#contexts", "#tasks", "#operations"].includes(activeSection)}
     >
-      <ActivityCenter tasks={tasks} jobs={jobs} activeTask={activeTask} workflow={activeWorkflow} syncError={taskSyncError} workflowBusy={workflowBusy} onPauseWorkflow={(id) => void handlePauseWorkflow(id)} onResumeWorkflow={(id) => void handleResumeWorkflow(id)} onRetryWorkflow={(id) => void handleRetryWorkflow(id)} onRetryFailedStage={(id) => void handleRetryFailedStage(id)} onRetryTask={(id) => void handleRetryTask(id)} onCancelTask={(id) => void handleCancelTask(id)} onApproveTask={(id, input) => void handleApproveTask(id, input)} onRejectTask={(id, comment) => void handleRejectTask(id, comment)} onSelectTask={(id) => void handleSelectTask(id)} onRefresh={() => { void loadTasks(); void loadOperations(); }} />
+      <ActivityCenter tasks={tasks} jobs={jobs} activeTask={activeTask} workflow={activeWorkflow} syncError={taskSyncError} workflowBusy={workflowBusy} onPauseWorkflow={(id) => void handlePauseWorkflow(id)} onResumeWorkflow={(id) => void handleResumeWorkflow(id)} onRetryWorkflow={(id) => void handleRetryWorkflow(id)} onRetryTask={(id) => void handleRetryTask(id)} onCancelTask={(id) => void handleCancelTask(id)} onApproveTask={(id, input) => void handleApproveTask(id, input)} onRejectTask={(id, comment) => void handleRejectTask(id, comment)} onSelectTask={(id) => void handleSelectTask(id)} onRefresh={() => { void loadTasks(); void loadOperations(); }} />
       {activeSection === "#discover" && (
         <AutonomousDiscoveryPanel onSaved={() => void loadSavedOpportunities()} />
       )}

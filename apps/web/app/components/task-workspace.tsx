@@ -4,6 +4,14 @@ import { FormEvent, useEffect, useState } from "react";
 import { isSafeHttpUrl } from "../lib/discovery";
 import type { RepoContextBundle } from "../lib/intelligence";
 import {
+  RUN_ACTION_LABELS,
+  availableRunActions,
+  completedStageCount,
+  runRetries,
+  stageViews,
+  workflowForTask,
+} from "../lib/run-status";
+import {
   type ContributionTask,
   TERMINAL_TASK_STATES,
   type TaskDetail,
@@ -68,36 +76,17 @@ export type TaskWorkspaceProps = {
   onRefreshTasks: () => void;
 };
 
-const WORKFLOW_STAGES = [
-  "Discover", "Understand", "Qualify", "Plan",
-  "Develop", "Test", "Submit PR", "Track contribution",
-] as const;
-
 function WorkflowFlow({ workflow }: { workflow: WorkflowDetail }) {
-  const stages = WORKFLOW_STAGES.map((name) => {
-    const latest = [...workflow.stage_runs].reverse().find((run) => run.stage_name === name);
-    const isCurrent = workflow.current_stage === name && workflow.status === "running";
-    const status = latest?.status ?? (isCurrent ? "running" : "queued");
-    const durationSeconds = latest?.started_at
-      ? ((latest.ended_at ? new Date(latest.ended_at).getTime() : status === "running" ? Date.now() : NaN) - new Date(latest.started_at).getTime()) / 1000
-      : null;
-    const duration = durationSeconds !== null && Number.isFinite(durationSeconds) && durationSeconds >= 0
-      ? durationSeconds < 60
-        ? `${Math.round(durationSeconds)}s`
-        : durationSeconds < 3600
-          ? `${Math.floor(durationSeconds / 60)}m ${Math.round(durationSeconds % 60)}s`
-          : `${Math.floor(durationSeconds / 3600)}h ${Math.floor((durationSeconds % 3600) / 60)}m`
-      : "Duration unavailable";
-    return { name, status, error: latest?.error_detail ?? null, duration };
-  });
-  const completed = stages.filter((stage) => stage.status === "succeeded" || stage.status === "skipped").length;
+  const stages = stageViews(workflow);
+  const completed = completedStageCount(stages);
   const active = stages.find((stage) => stage.status === "running");
+  const failed = stages.find((stage) => stage.status === "failed");
   const headline = workflow.status === "running"
     ? (active ? `Running · ${active.name}` : `Running · ${workflow.current_stage}`)
     : workflow.status === "queued" ? "Queued · waiting for a worker"
       : workflow.status === "paused" ? "Paused"
         : workflow.status === "completed" ? "Completed"
-          : workflow.status === "failed" ? "Failed"
+          : workflow.status === "failed" ? `Failed${failed ? ` at ${failed.name}` : ""}`
             : "Cancelled";
 
   return (
@@ -112,7 +101,7 @@ function WorkflowFlow({ workflow }: { workflow: WorkflowDetail }) {
           <i aria-hidden="true" />{workflow.status}
         </span>
       </div>
-      <div className="workflow-flow-scroll" tabIndex={0} aria-label="Workflow stages, scroll horizontally on small screens">
+      <div className="workflow-flow-scroll" tabIndex={0} aria-label="Workflow stages">
         <div className="workflow-flow-track">
           {stages.map((stage, index) => (
             <div className="workflow-flow-step-wrap" key={stage.name}>
@@ -156,7 +145,7 @@ export default function TaskWorkspace({
   deletingTaskId,
   retryingTaskId,
   cancellingTaskId,
-  workflow,
+  workflow: workflowProp,
   workflowBusy = false,
   error,
   onSelectTask,
@@ -231,6 +220,9 @@ export default function TaskWorkspace({
     setAllowedPathsInput("");
   }
 
+  const workflow = workflowForTask(activeTask, workflowProp ?? null);
+  const runActions = activeTask ? availableRunActions(activeTask, workflow) : [];
+  const retries = activeTask ? runRetries(activeTask, workflow) : null;
   const plan = activeTask?.execution_plan ?? null;
   const isTerminal = activeTask ? TERMINAL_TASK_STATES.has(activeTask.state) : false;
   const isPlanning = activeTask ? planningTaskId === activeTask.id : false;
@@ -256,13 +248,8 @@ export default function TaskWorkspace({
     Boolean(onValidateTask) &&
     !workflow &&
     activeTask?.state === "validating";
-  const canRetry =
-    Boolean(onRetryTask) &&
-    Boolean(
-      activeTask &&
-        (activeTask.state === "failed" || activeTask.state === "revision_requested") &&
-        activeTask.retry_count < activeTask.budget.max_retries,
-    );
+  const canRetry = Boolean(onRetryTask) && !workflow && runActions.includes("retry");
+  const canCancel = runActions.includes("cancel");
 
   return (
     <section id="tasks" className="task-workspace" aria-labelledby="task-workspace-heading">
@@ -397,7 +384,7 @@ export default function TaskWorkspace({
                 {activeTask.budget.used_tokens.toLocaleString()}/
                 {activeTask.budget.max_tokens.toLocaleString()} · Time{" "}
                 {activeTask.budget.used_seconds}/{activeTask.budget.max_wall_seconds}s · Retries{" "}
-                {activeTask.retry_count}/{activeTask.budget.max_retries}
+                {retries?.used ?? 0}/{retries?.max ?? 0}
               </span>
             </div>
             <div className="card-actions">
@@ -421,33 +408,34 @@ export default function TaskWorkspace({
                   >
                     Refresh workflow
                   </button>
-                  {workflow.status === "failed" && onRetryWorkflow ? (
+                  {runActions.includes("retry") && onRetryWorkflow ? (
                     <button
                       type="button"
                       className="save-button"
                       disabled={workflowBusy}
                       onClick={() => onRetryWorkflow(activeTask.id)}
                     >
-                      {workflowBusy ? "Retrying…" : "Retry workflow"}
+                      {workflowBusy ? "Retrying…" : RUN_ACTION_LABELS.retry}
                     </button>
                   ) : null}
-                  {workflow.status === "paused" ? (
+                  {runActions.includes("resume") ? (
                     <button
                       type="button"
                       className="save-button"
                       disabled={workflowBusy || !onResumeWorkflow}
                       onClick={() => onResumeWorkflow?.(activeTask.id)}
                     >
-                      {workflowBusy ? "Resuming…" : "Resume workflow"}
+                      {workflowBusy ? "Resuming…" : RUN_ACTION_LABELS.resume}
                     </button>
-                  ) : workflow.status === "queued" || workflow.status === "running" ? (
+                  ) : null}
+                  {runActions.includes("pause") ? (
                     <button
                       type="button"
                       className="apply-filter-button"
                       disabled={workflowBusy || !onPauseWorkflow}
                       onClick={() => onPauseWorkflow?.(activeTask.id)}
                     >
-                      {workflowBusy ? "Pausing…" : "Pause workflow"}
+                      {workflowBusy ? "Pausing…" : RUN_ACTION_LABELS.pause}
                     </button>
                   ) : null}
                 </>
@@ -489,17 +477,17 @@ export default function TaskWorkspace({
                   disabled={isRetrying}
                   onClick={() => onRetryTask?.(activeTask.id)}
                 >
-                  {isRetrying ? "Retrying…" : "Retry task"}
+                  {isRetrying ? "Retrying…" : RUN_ACTION_LABELS.retry}
                 </button>
               )}
-              {!isTerminal && (
+              {canCancel && (
                 <button
                   type="button"
                   className="remove-button"
                   disabled={isCancelling}
                   onClick={() => onCancelTask(activeTask.id)}
                 >
-                  {isCancelling ? "Cancelling…" : "Cancel task"}
+                  {isCancelling ? "Cancelling…" : RUN_ACTION_LABELS.cancel}
                 </button>
               )}
               {isTerminal && onDeleteTask && (
@@ -525,7 +513,6 @@ export default function TaskWorkspace({
                   ? "Autonomous PR submission (never merge)"
                   : "Review before PR submission"}</strong>
                 {" "}· Correlation ID <code>{workflow.correlation_id.slice(0, 12)}</code>
-                {" "}· Retries {workflow.retry_count}/{workflow.max_retries}
               </p>
               <WorkflowFlow workflow={workflow} />
               {workflow.status === "completed" ? (
