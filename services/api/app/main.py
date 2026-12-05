@@ -171,6 +171,7 @@ def create_app() -> FastAPI:
             "/ready",
             "/api/v1/auth/config",
             "/api/v1/auth/me",
+            "/api/v1/auth/session",
             "/api/v1/auth/github/login",
             "/api/v1/auth/github/callback",
             "/api/v1/auth/logout",

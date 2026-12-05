@@ -433,6 +433,13 @@ class UserResponse(BaseModel):
     github_write_authorized: bool = False
 
 
+class SessionResponse(BaseModel):
+    """Session introspection that is 200 whether or not the caller is signed in."""
+
+    authenticated: bool
+    user: UserResponse | None = None
+
+
 # --- Stage 4: AI Task Lifecycle & Bounded Planning ----------------------------------
 
 TaskState = Literal[

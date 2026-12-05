@@ -610,36 +610,55 @@ export function createApiClient(options?: ApiClientOptions): ApiClient {
     },
 
     async getCurrentUser(signal) {
-      const url = `${baseUrl}/api/v1/auth/me`;
-      let response: Response;
-      try {
-        response = await fetchImpl(url, buildRequestInit({ method: "GET", signal }));
-      } catch (err) {
-        if (err instanceof Error && err.name === "AbortError") {
-          throw err;
+      const fetchSession = async (path: string) => {
+        try {
+          return await fetchImpl(`${baseUrl}${path}`, buildRequestInit({ method: "GET", signal }));
+        } catch (err) {
+          if (err instanceof Error && err.name === "AbortError") {
+            throw err;
+          }
+          throw new ApiClientError(formatNetworkFailureMessage(err, "Current user session"), {
+            isNetworkError: true,
+          });
         }
-        throw new ApiClientError(formatNetworkFailureMessage(err, "Current user session"), {
-          isNetworkError: true,
-        });
+      };
+      const normalizeUser = (data: Partial<AuthenticatedUser> | null | undefined): AuthenticatedUser => {
+        if (!data || typeof data.id !== "string" || typeof data.github_login !== "string") {
+          throw new ApiClientError("API returned an unexpected user session response.");
+        }
+        return {
+          id: data.id,
+          github_login: data.github_login,
+          avatar_url: typeof data.avatar_url === "string" ? data.avatar_url : null,
+          access_status: data.access_status === "pending" || data.access_status === "rejected" ? data.access_status : "approved",
+          is_admin: data.is_admin === true,
+          github_write_authorized: data.github_write_authorized === true,
+        };
+      };
+
+      // /auth/session answers 200 with user=null when signed out, so an anonymous
+      // visit does not log a 401 in the browser console.
+      const sessionResponse = await fetchSession("/api/v1/auth/session");
+      if (sessionResponse.status !== 404) {
+        if (!sessionResponse.ok) {
+          throw await parseErrorResponse(sessionResponse, "Current user session");
+        }
+        const session = (await sessionResponse.json()) as {
+          authenticated?: boolean;
+          user?: Partial<AuthenticatedUser> | null;
+        };
+        return session?.authenticated && session.user ? normalizeUser(session.user) : null;
       }
+
+      // Older API builds without /auth/session.
+      const response = await fetchSession("/api/v1/auth/me");
       if (response.status === 401) {
         return null;
       }
       if (!response.ok) {
         throw await parseErrorResponse(response, "Current user session");
       }
-      const data = (await response.json()) as Partial<AuthenticatedUser>;
-      if (!data || typeof data.id !== "string" || typeof data.github_login !== "string") {
-        throw new ApiClientError("API returned an unexpected user session response.");
-      }
-      return {
-        id: data.id,
-        github_login: data.github_login,
-        avatar_url: typeof data.avatar_url === "string" ? data.avatar_url : null,
-        access_status: data.access_status === "pending" || data.access_status === "rejected" ? data.access_status : "approved",
-        is_admin: data.is_admin === true,
-        github_write_authorized: data.github_write_authorized === true,
-      };
+      return normalizeUser((await response.json()) as Partial<AuthenticatedUser>);
     },
 
     async logout(signal) {

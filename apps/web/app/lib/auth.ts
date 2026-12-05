@@ -19,6 +19,8 @@ export type GitHubAuthStatus =
   | "pending_approval"
   | "rejected"
   | "disabled"
+  /** The workspace API could not be reached (network error, 5xx, 503). Not a setup problem. */
+  | "error"
   | "pending_contract";
 
 export type GitHubUserSummary = {
@@ -70,3 +72,8 @@ export const DEFAULT_GITHUB_AUTH_STATE: GitHubAuthState = {
   required: false,
   note: "Public discovery is available now. The project owner must register the GitHub App once and configure its server-side credentials. After that, users can connect with one GitHub authorization click; no personal access token is needed.",
 };
+
+/** Backoff for automatic session re-checks after a transient failure: 2s, 4s, 8s … capped at 30s. */
+export function authRetryDelayMs(attempt: number): number {
+  return Math.min(30_000, 2_000 * 2 ** Math.max(0, attempt));
+}

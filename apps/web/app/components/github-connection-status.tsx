@@ -6,10 +6,13 @@ import { isSafeHttpUrl } from "../lib/discovery";
 
 export type GitHubConnectionStatusProps = {
   integration?: GitHubAuthIntegration;
+  /** Hide the header sign-in button when the page body already shows a sign-in gate. */
+  showSignIn?: boolean;
 };
 
 export default function GitHubConnectionStatus({
   integration,
+  showSignIn = true,
 }: GitHubConnectionStatusProps) {
   const [showDetails, setShowDetails] = useState(false);
   const auth = integration?.state ?? DEFAULT_GITHUB_AUTH_STATE;
@@ -67,7 +70,7 @@ export default function GitHubConnectionStatus({
           <span className="dot" />{" "}
           {auth.required ? "Sign-in required" : "Public discovery"}
         </span>
-        {loginUrl ? (
+        {!showSignIn ? null : loginUrl ? (
           <a className="auth-button" href={loginUrl}>
             Sign in with GitHub
           </a>
@@ -85,11 +88,22 @@ export default function GitHubConnectionStatus({
     );
   }
 
+  if (auth.status === "error" || auth.status === "disabled") {
+    // The page body explains the problem; keep the header compact and in-flow safe.
+    return (
+      <div className="auth-status">
+        <span className="status">
+          <span className="dot" /> {auth.status === "error" ? "Service unavailable" : "Sign-in unavailable"}
+        </span>
+      </div>
+    );
+  }
+
   return (
     <div className="auth-status-wrapper">
       <div className="auth-status">
         <span className="status">
-          <span className="dot" /> {auth.status === "disabled" ? "Sign-in unavailable" : "Public discovery"}
+          <span className="dot" /> Public discovery
           <span className="sr-only">GitHub auth status</span>
         </span>
         <button
@@ -99,17 +113,9 @@ export default function GitHubConnectionStatus({
           aria-controls="github-auth-readiness-note"
           onClick={() => setShowDetails((prev) => !prev)}
         >
-          {auth.status === "disabled" ? "GitHub setup required" : "Connect GitHub"}
+          Connect GitHub
         </button>
       </div>
-      {auth.status === "disabled" && (
-        <div className="auth-popover" role="status">
-          <p>{auth.note}</p>
-          <a className="auth-button" href="https://github.com/aakashsiwach/oss-contributor-ai/blob/main/docs/github-connected-app.md" target="_blank" rel="noopener noreferrer">
-            View one-time app setup
-          </a>
-        </div>
-      )}
       {showDetails && (
         <p id="github-auth-readiness-note" className="auth-popover" role="status">
           {auth.note}

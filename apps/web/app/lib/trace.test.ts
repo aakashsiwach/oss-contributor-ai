@@ -42,3 +42,8 @@ test("recentItems shows the latest page unless expanded", () => {
   assert.equal(recentItems(items, true).length, 43);
   assert.deepEqual(recentItems([1, 2], false), [1, 2]);
 });
+
+test("session re-check backoff grows and is capped", async () => {
+  const { authRetryDelayMs } = await import("./auth");
+  assert.deepEqual([0, 1, 2, 3, 4, 10].map(authRetryDelayMs), [2000, 4000, 8000, 16000, 30000, 30000]);
+});

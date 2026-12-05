@@ -364,6 +364,27 @@ def test_me_without_session_returns_401(client: TestClient) -> None:
     assert response.json() == {"detail": "Authentication required."}
 
 
+def test_session_without_cookie_is_200_with_null_user(client: TestClient) -> None:
+    response = client.get("/api/v1/auth/session")
+    assert response.status_code == 200
+    assert response.json() == {"authenticated": False, "user": None}
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_session_returns_signed_in_user(client: TestClient, github: FakeGitHubOAuth) -> None:
+    sign_in(client, github, user_id=43, login="monalisa")
+    body = client.get("/api/v1/auth/session").json()
+    assert body["authenticated"] is True
+    assert body["user"]["github_login"] == "monalisa"
+    assert body["user"] == client.get("/api/v1/auth/me").json()
+
+
+def test_session_is_reachable_when_auth_is_required(strict_client: TestClient) -> None:
+    response = strict_client.get("/api/v1/auth/session")
+    assert response.status_code == 200
+    assert response.json()["authenticated"] is False
+
+
 @pytest.mark.parametrize("cookie", ["forged-token", "x" * 500, ""])
 def test_unknown_or_malformed_session_cookie_is_rejected(client: TestClient, cookie: str) -> None:
     client.cookies.set(auth_core.SESSION_COOKIE, cookie)

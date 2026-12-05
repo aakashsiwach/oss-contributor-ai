@@ -6,6 +6,7 @@ import DiscoveryDashboard from "../discovery-dashboard";
 import { createApiClient } from "../lib/api-client";
 import {
   DEFAULT_GITHUB_AUTH_STATE,
+  authRetryDelayMs,
   formatAuthError,
   type GitHubAuthIntegration,
   type GitHubAuthState,
@@ -37,6 +38,9 @@ export default function WorkspaceShell() {
   });
   const [authEpoch, setAuthEpoch] = useState(0);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [sessionRetryAttempt, setSessionRetryAttempt] = useState(0);
+  const [nextSessionRetryAt, setNextSessionRetryAt] = useState<number | null>(null);
+  const [retryCountdown, setRetryCountdown] = useState(0);
   const [authErrorMessage, setAuthErrorMessage] = useState<string | null>(null);
   const [setupComplete, setSetupComplete] = useState(false);
   const [setupChecked, setSetupChecked] = useState(false);
@@ -97,16 +101,50 @@ export default function WorkspaceShell() {
           note: "Sign in with your own GitHub account to open your private workspace.",
         });
       }
+      setSessionRetryAttempt(0);
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") return;
+      // A 503, timeout or network blip is not a setup problem: keep it distinct from
+      // "disabled" (config.enabled === false) and retry automatically.
       setAuthState({
-        ...DEFAULT_GITHUB_AUTH_STATE,
-        status: "disabled",
+        status: "error",
+        user: null,
         required: true,
-        note: "Could not verify your session. Check the API connection and retry.",
+        note:
+          err instanceof Error && err.message
+            ? err.message
+            : "The workspace service did not respond.",
       });
     }
   }, [apiClient]);
+
+  // Automatic retry with backoff while the session check is failing.
+  useEffect(() => {
+    if (authState.status !== "error") {
+      setNextSessionRetryAt(null);
+      return;
+    }
+    const delay = authRetryDelayMs(sessionRetryAttempt);
+    setNextSessionRetryAt(Date.now() + delay);
+    const timer = window.setTimeout(() => {
+      setSessionRetryAttempt((attempt) => attempt + 1);
+      void refreshSession();
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [authState.status, sessionRetryAttempt, refreshSession]);
+
+  useEffect(() => {
+    if (nextSessionRetryAt === null) return;
+    const tick = () => setRetryCountdown(Math.max(0, Math.ceil((nextSessionRetryAt - Date.now()) / 1000)));
+    tick();
+    const interval = window.setInterval(tick, 1000);
+    return () => window.clearInterval(interval);
+  }, [nextSessionRetryAt]);
+
+  const retrySessionNow = useCallback(() => {
+    setAuthState((previous) => ({ ...previous, status: "loading", note: "Checking session…" }));
+    void refreshSession();
+  }, [refreshSession]);
 
   useEffect(() => {
     // Deep link (#tasks) wins over the last tab remembered in this browser.
@@ -256,7 +294,8 @@ export default function WorkspaceShell() {
         <Link className="brand" href="/">OSS Contributor AI</Link>
         <div className="dashboard-topbar-actions">
           <Link className="marketing-return" href="/">Website</Link>
-          <GitHubConnectionStatus integration={authIntegration} />
+          {/* The access gate below already offers sign-in; don't repeat it in the header. */}
+          <GitHubConnectionStatus integration={authIntegration} showSignIn={false} />
         </div>
       </header>
 
@@ -281,10 +320,26 @@ export default function WorkspaceShell() {
       {authState.status === "disabled" ? (
         <section className="access-gate">
           <p className="eyebrow">SETUP REQUIRED</p>
-          <h1>GitHub sign-in is unavailable</h1>
+          <h1>GitHub sign-in is not configured</h1>
           <p>{authState.note}</p>
-          <a className="secondary" href="https://github.com/aakashsiwach/oss-contributor-ai/blob/main/docs/production-readiness.md" target="_blank" rel="noreferrer">View setup requirements</a>
-          <button className="auth-button" type="button" onClick={() => void refreshSession()}>Retry connection</button>
+          <a className="secondary" href="https://github.com/aakashsiwach/oss-contributor-ai/blob/main/docs/github-connected-app.md" target="_blank" rel="noreferrer">View setup requirements</a>
+          <button className="auth-button" type="button" onClick={retrySessionNow}>Check again</button>
+        </section>
+      ) : null}
+
+      {authState.status === "error" ? (
+        <section className="access-gate" role="alert">
+          <p className="eyebrow">CONNECTION PROBLEM</p>
+          <h1>We couldn&apos;t reach the workspace service</h1>
+          <p>Your GitHub sign-in is fine; the workspace API did not answer. This is usually temporary.</p>
+          <button className="primary" type="button" onClick={retrySessionNow}>Retry now</button>
+          <p className="hint" aria-live="polite">
+            {retryCountdown > 0 ? `Retrying automatically in ${retryCountdown}s.` : "Retrying…"}
+          </p>
+          <details className="raw-error">
+            <summary>Technical details</summary>
+            <code>{authState.note}</code>
+          </details>
         </section>
       ) : null}
 

@@ -241,8 +241,28 @@ test("DiscoveryDashboard and GitHubConnectionStatus render structured filters, s
   assert.match(dashboardHtml, /Saved opportunities/);
 
   const defaultAuthHtml = renderToStaticMarkup(React.createElement(GitHubConnectionStatus));
-  assert.match(defaultAuthHtml, /Public discovery/);
-  assert.match(defaultAuthHtml, /GitHub auth status/);
+  // Setup-required state stays compact: no in-flow popover pushing the brand down.
+  assert.match(defaultAuthHtml, /Sign-in unavailable/);
+  assert.doesNotMatch(defaultAuthHtml, /auth-popover/);
+
+  const serviceErrorHtml = renderToStaticMarkup(
+    React.createElement(GitHubConnectionStatus, {
+      integration: { state: { status: "error", user: null, required: true, note: "503: Service Unavailable" } },
+    }),
+  );
+  assert.match(serviceErrorHtml, /Service unavailable/);
+  assert.doesNotMatch(serviceErrorHtml, /setup/i);
+
+  const gatedHtml = renderToStaticMarkup(
+    React.createElement(GitHubConnectionStatus, {
+      showSignIn: false,
+      integration: {
+        state: { status: "disconnected", user: null, required: true, note: "Sign in" },
+        loginUrl: "http://localhost:8000/api/v1/auth/github/login",
+      },
+    }),
+  );
+  assert.doesNotMatch(gatedHtml, /Sign in with GitHub/);
 
   const disconnectedHtml = renderToStaticMarkup(
     React.createElement(GitHubConnectionStatus, {

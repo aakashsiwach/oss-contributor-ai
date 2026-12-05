@@ -10,11 +10,9 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
   assert.ok(mockBase, "E2E_MOCK_URL must be configured by run-e2e.mjs");
 
   page.on("console", (msg) => {
-    if (msg.type() !== "error") return;
-    // The dashboard probes /auth/me before sign-in; that anonymous 401 is expected.
-    const isAnonymousSessionProbe =
-      msg.location().url.endsWith("/api/v1/auth/me") && msg.text().includes("401");
-    if (!isAnonymousSessionProbe) consoleErrors.push(msg.text());
+    // The signed-out session probe (/auth/session) answers 200, so an anonymous
+    // visit must not log any console error.
+    if (msg.type() === "error") consoleErrors.push(msg.text());
   });
   page.on("pageerror", (err) => pageErrors.push(err.message));
 

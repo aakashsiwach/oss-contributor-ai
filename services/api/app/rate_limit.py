@@ -33,7 +33,7 @@ _EXEMPT_PATHS = frozenset({"/health", "/ready"})
 # Paths that must keep working when distributed limiting fails closed, so the web app can
 # still bootstrap sign-in and explain the outage. They remain subject to local limits.
 _FAIL_CLOSED_EXEMPT_PATHS = frozenset(
-    {"/health", "/ready", "/api/v1/auth/config", "/api/v1/auth/me"}
+    {"/health", "/ready", "/api/v1/auth/config", "/api/v1/auth/me", "/api/v1/auth/session"}
 )
 _HEAVY_SUFFIXES = ("/plan", "/execute", "/validate", "/inspect", "/pull-request")
 _WINDOW_SECONDS = 60.0

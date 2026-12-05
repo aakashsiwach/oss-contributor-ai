@@ -435,10 +435,14 @@ test("API client handles C-AUTH-1 config, session, CSRF header, credentials, 401
   meStatus = 401;
   assert.equal(await client.getCurrentUser(), null);
 
+  // Legacy API (no /auth/session -> 404) falls back to /auth/me.
+  assert.ok(recorded.some((entry) => entry.url.endsWith("/api/v1/auth/session")));
+
   await client.logout();
-  assert.equal(recorded[3].method, "POST");
-  assert.equal(recorded[3].credentials, "include");
-  assert.equal(recorded[3].csrf, CSRF_HEADER_VALUE);
+  const logoutCall = recorded[recorded.length - 1];
+  assert.equal(logoutCall.method, "POST");
+  assert.equal(logoutCall.credentials, "include");
+  assert.equal(logoutCall.csrf, CSRF_HEADER_VALUE);
 
   logoutStatus = 403;
   await assert.rejects(
@@ -811,4 +815,36 @@ test("API client covers Stage 6 approval, Stage 7 draft PR/sync, Stage 8 prefs/j
   assert.equal(ready.status, "ready");
   assert.equal(ready.free_tier_mode, true);
   await client.deleteTask("task-1");
+});
+
+
+test("current user is read from /auth/session without a 401 when signed out", async () => {
+  const urls: string[] = [];
+  let session: unknown = { authenticated: false, user: null };
+  const client = createApiClient({
+    baseUrl: "http://localhost:8000",
+    fetchImpl: async (input) => {
+      urls.push(String(input));
+      if (String(input).endsWith("/api/v1/auth/session")) {
+        return new Response(JSON.stringify(session), { status: 200 });
+      }
+      return new Response(null, { status: 500 });
+    },
+  });
+
+  assert.equal(await client.getCurrentUser(), null);
+  session = {
+    authenticated: true,
+    user: { id: "u-1", github_login: "octocat", avatar_url: null, access_status: "pending", is_admin: true, github_write_authorized: true },
+  };
+  assert.deepEqual(await client.getCurrentUser(), {
+    id: "u-1",
+    github_login: "octocat",
+    avatar_url: null,
+    access_status: "pending",
+    is_admin: true,
+    github_write_authorized: true,
+  });
+  // Never fell back to /auth/me.
+  assert.ok(urls.every((url) => url.endsWith("/api/v1/auth/session")));
 });

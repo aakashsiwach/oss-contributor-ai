@@ -25,7 +25,7 @@ from app.github_oauth import (
 )
 from app.github_permissions import has_public_repository_write_scope
 from app.models import User
-from app.schemas import AuthConfigResponse, ErrorResponse, UserResponse
+from app.schemas import AuthConfigResponse, ErrorResponse, SessionResponse, UserResponse
 from app.user_store import store_credentials, upsert_user
 
 logger = logging.getLogger(__name__)
@@ -199,15 +199,35 @@ def me(
     session: DbSession,
 ) -> UserResponse:
     response.headers["Cache-Control"] = "no-store"
-    write_authorized = has_public_repository_write_scope(session, user.id)
+    return _user_response(session, user)
+
+
+def _user_response(session: Session, user: User) -> UserResponse:
     return UserResponse(
         id=user.id,
         github_login=user.github_login,
         avatar_url=user.avatar_url,
         access_status=user.access_status,
         is_admin=user.is_admin,
-        github_write_authorized=write_authorized,
+        github_write_authorized=has_public_repository_write_scope(session, user.id),
     )
+
+
+@router.get("/session", response_model=SessionResponse)
+def current_session(
+    user: Annotated[User | None, Depends(auth_core.get_optional_user)],
+    response: Response,
+    session: DbSession,
+) -> SessionResponse:
+    """Like ``/me`` but returns 200 with ``user: null`` when signed out.
+
+    The web app bootstraps from this endpoint so an anonymous visit does not produce a
+    401 (which browsers always log as a console error).
+    """
+    response.headers["Cache-Control"] = "no-store"
+    if user is None:
+        return SessionResponse(authenticated=False, user=None)
+    return SessionResponse(authenticated=True, user=_user_response(session, user))
 
 
 @router.post(
