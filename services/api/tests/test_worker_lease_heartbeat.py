@@ -39,7 +39,6 @@ def test_lease_heartbeat_extends_only_the_current_workers_live_job(db_session) -
     )
 
 
-
 def test_claimed_job_cannot_be_claimed_again_while_lease_is_active(db_session) -> None:
     from app.job_queue import claim_next_job, enqueue_job
 
