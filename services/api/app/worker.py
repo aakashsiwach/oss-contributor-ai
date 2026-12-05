@@ -463,16 +463,32 @@ async def _run_contribution_workflow(
     if run.status == "succeeded":
         return {"workflow_id": str(workflow.id), "stage": stage, "status": "succeeded"}
     try:
-        async with httpx.AsyncClient(
-            timeout=httpx.Timeout(3600.0), follow_redirects=False
-        ) as http_client:
-            result = await execute_workflow_stage(
-                session,
-                workflow=workflow,
-                run=run,
-                settings=settings,
-                http_client=http_client,
+        redis_client = None
+        if settings.redis_url:
+            from redis.asyncio import Redis
+
+            redis_client = Redis.from_url(
+                settings.redis_url,
+                decode_responses=True,
+                socket_connect_timeout=2,
+                socket_timeout=2,
+                health_check_interval=30,
             )
+        try:
+            async with httpx.AsyncClient(
+                timeout=httpx.Timeout(3600.0), follow_redirects=False
+            ) as http_client:
+                result = await execute_workflow_stage(
+                    session,
+                    workflow=workflow,
+                    run=run,
+                    settings=settings,
+                    http_client=http_client,
+                    redis_client=redis_client,
+                )
+        finally:
+            if redis_client is not None:
+                await redis_client.aclose()
     except Exception as exc:  # noqa: BLE001
         session.rollback()
         session.refresh(workflow)
