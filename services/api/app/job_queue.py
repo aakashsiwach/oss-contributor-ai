@@ -139,19 +139,38 @@ def claim_next_job(
     if session.bind is not None and session.bind.dialect.name == "postgresql":
         stmt = stmt.with_for_update(skip_locked=True)
 
-    job = session.scalars(stmt).first()
-    if job is None:
+    candidate = session.scalars(stmt).first()
+    if candidate is None:
         if expired_jobs:
             session.commit()
         return None
 
-    job.status = "running"
-    job.attempts += 1
-    job.worker_id = worker_id
-    job.leased_until = now + timedelta(seconds=lease_seconds)
+    # The row lock protects PostgreSQL workers; the conditional UPDATE is also
+    # required for dialects without SELECT FOR UPDATE (including SQLite tests).
+    # Only one worker can move a queued row to running and acquire its lease.
+    claimed = session.execute(
+        update(BackgroundJob)
+        .where(
+            BackgroundJob.id == candidate.id,
+            BackgroundJob.status == "queued",
+            BackgroundJob.cancel_requested.is_(False),
+            BackgroundJob.run_after <= now,
+        )
+        .values(
+            status="running",
+            attempts=BackgroundJob.attempts + 1,
+            worker_id=worker_id,
+            leased_until=now + timedelta(seconds=lease_seconds),
+        )
+        .execution_options(synchronize_session=False)
+    )
+    if claimed.rowcount != 1:
+        session.rollback()
+        return None
+
     session.commit()
-    session.refresh(job)
-    return job
+    session.expire_all()
+    return session.get(BackgroundJob, candidate.id)
 
 
 def renew_job_lease(
