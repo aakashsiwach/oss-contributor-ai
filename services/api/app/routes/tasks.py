@@ -236,18 +236,22 @@ async def plan_task(
             )
 
     actor = actor_label(owner.user_id)
-    try:
-        transition_task_state(
-            session,
-            task,
-            "planning",
-            event_type="planning_started",
-            actor=actor,
-            user_id=owner.user_id,
-        )
-    except InvalidStateTransitionError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    session.commit()
+    # A worker retry may resume after the previous attempt committed the
+    # planning transition but failed before persisting the plan. Treat an
+    # already-planning task as a resume, not as a second state transition.
+    if task.state != "planning":
+        try:
+            transition_task_state(
+                session,
+                task,
+                "planning",
+                event_type="planning_started",
+                actor=actor,
+                user_id=owner.user_id,
+            )
+        except InvalidStateTransitionError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        session.commit()
 
     context_row = (
         context_store.get_repo_context(session, task.context_id, owner_id=owner.user_id)
