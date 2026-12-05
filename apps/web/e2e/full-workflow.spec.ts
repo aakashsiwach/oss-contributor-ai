@@ -134,7 +134,7 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
   await page.getByRole("tab", { name: "Open issues" }).click();
   await page.locator("#discovery-query").fill("empty query");
   await page.getByRole("button", { name: "Search GitHub" }).click();
-  await expect(page.getByText("Handle empty query strings safely")).toBeVisible();
+  await expect(page.locator("#workspace-panel-discover .results-list").getByRole("link", { name: "Handle empty query strings safely" })).toBeVisible();
   // The initial scan and best-candidate handoff must create the contribution
   // task automatically. No issue selection or Start contribution click is used.
 
