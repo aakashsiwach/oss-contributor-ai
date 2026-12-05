@@ -263,7 +263,6 @@ def test_validation_failure_records_failed_workspace_status_and_deleted_test_blo
         api_client.app.state.sandbox_http_client = prev_client  # type: ignore[attr-defined]
 
 
-
 def test_vercel_sandbox_provision_timeout_reconciles_by_deterministic_name() -> None:
     import asyncio
     import uuid
