@@ -14,6 +14,7 @@ import GitHubConnectionStatus from "./github-connection-status";
 import ConnectedGitHubRepositories from "./connected-github-repositories";
 import AdminAccessRequests from "./admin-access-requests";
 import AIAgentsPanel from "./ai-agents-panel";
+import AgentUsagePanel from "./agent-usage-panel";
 import SetupChecklist from "./setup-checklist";
 
 const workspaceTabs = [
@@ -22,7 +23,8 @@ const workspaceTabs = [
   { href: "#saved", label: "Saved opportunities", group: "Discover" },
   { href: "#contexts", label: "Repository contexts", group: "Analyze" },
   { href: "#tasks", label: "Tasks & PRs", group: "Build" },
-  { href: "#ai-agents", label: "AI Agents", group: "Build" },
+  { href: "#ai-agents", label: "Agent Management", group: "Build" },
+  { href: "#agent-usage", label: "Agent Usage", group: "Build" },
   { href: "#operations", label: "Operations & Settings", group: "Manage" },
 ] as const;
 
@@ -30,7 +32,7 @@ const workspaceGroups = [
   { id: "Workspace", label: "Workspace", tabs: ["#repositories"] },
   { id: "Discover", label: "Discover", tabs: ["#discover", "#saved"] },
   { id: "Analyze", label: "Analyze", tabs: ["#contexts"] },
-  { id: "Build", label: "Build", tabs: ["#tasks", "#ai-agents"] },
+  { id: "Build", label: "Build", tabs: ["#tasks", "#ai-agents", "#agent-usage"] },
   { id: "Manage", label: "Manage", tabs: ["#operations"] },
 ] as const;
 
@@ -424,6 +426,7 @@ export default function WorkspaceShell() {
             onNavigateSection={activateTab}
           /> : null}
           {!setupComplete || activeTab === "#ai-agents" ? <AIAgentsPanel apiBaseUrl={apiClient.baseUrl} /> : null}
+          {setupComplete && activeTab === "#agent-usage" ? <AgentUsagePanel apiBaseUrl={apiClient.baseUrl} /> : null}
           <footer className="workspace-credit">
             <span>© {new Date().getFullYear()} Aakash Siwach. MIT License.</span>
             <span>Developed by <a href="https://github.com/aakashsiwach" target="_blank" rel="noreferrer">Aakash Siwach</a></span>

@@ -223,31 +223,40 @@ async def plan_task(
 
     agent_profile: UserAgentProfile | None = None
     if owner.user_id is not None:
-        agent_profile = get_ready_agent_profile(session, user_id=owner.user_id, role="coding")
+        # Planning and coding are separate agent roles. Keep compatibility with
+        # existing workspaces by falling back to the validated Coding profile
+        # until the user configures a dedicated Planning profile.
+        agent_profile = get_ready_agent_profile(session, user_id=owner.user_id, role="planning")
+        if agent_profile is None:
+            agent_profile = get_ready_agent_profile(session, user_id=owner.user_id, role="coding")
         if agent_profile is None:
             raise HTTPException(
                 status_code=409,
-                detail="Configure and successfully test the Coding agent before planning a contribution.",
+                detail="Configure and successfully test a Planning or Coding agent before planning a contribution.",
             )
         if "repository.read" not in agent_profile.allowed_tools:
             raise HTTPException(
                 status_code=403,
-                detail="The Coding agent profile does not allow repository.read.",
+                detail="The selected Planning agent profile does not allow repository.read.",
             )
 
     actor = actor_label(owner.user_id)
-    try:
-        transition_task_state(
-            session,
-            task,
-            "planning",
-            event_type="planning_started",
-            actor=actor,
-            user_id=owner.user_id,
-        )
-    except InvalidStateTransitionError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    session.commit()
+    # A worker retry may resume after the previous attempt committed the
+    # planning transition but failed before persisting the plan. Treat an
+    # already-planning task as a resume, not as a second state transition.
+    if task.state != "planning":
+        try:
+            transition_task_state(
+                session,
+                task,
+                "planning",
+                event_type="planning_started",
+                actor=actor,
+                user_id=owner.user_id,
+            )
+        except InvalidStateTransitionError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        session.commit()
 
     context_row = (
         context_store.get_repo_context(session, task.context_id, owner_id=owner.user_id)
@@ -330,9 +339,7 @@ async def plan_task(
             remaining_wall = max(1, budget.max_wall_seconds - budget.used_seconds)
             user_router = FallbackModelProvider(
                 targets,
-                max_attempts=(
-                    len(targets) if agent_profile and agent_profile.fallback_enabled else 1
-                ),
+                max_attempts=1,
                 max_total_seconds=min(
                     90.0,
                     float(remaining_wall),
@@ -603,11 +610,7 @@ async def execute_task(
                 )
             coding_provider = FallbackModelProvider(
                 targets,
-                max_attempts=(
-                    len(targets)
-                    if agent_profile is not None and agent_profile.fallback_enabled
-                    else 1
-                ),
+                max_attempts=1,
                 max_total_seconds=min(
                     90.0,
                     float(remaining_wall_seconds),

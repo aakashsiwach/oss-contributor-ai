@@ -24,7 +24,7 @@ from typing import Any, Literal
 import anthropic
 import httpx
 
-ProviderKind = Literal["openai_compatible", "anthropic", "ollama"]
+ProviderKind = Literal["openai_compatible", "anthropic", "ollama", "bedrock"]
 
 JSON_INSTRUCTION = (
     "\n\nRespond with a single valid JSON object only. Do not wrap it in Markdown "
@@ -151,6 +151,17 @@ PROVIDERS: dict[str, ProviderSpec] = {
             description="Hosted open-weight models (Llama, Qwen, DeepSeek and more).",
         ),
         ProviderSpec(
+            id="bedrock",
+            label="Amazon Bedrock",
+            kind="bedrock",
+            base_url=None,
+            requires_api_key=True,
+            key_placeholder='{"access_key_id":"...","secret_access_key":"...","region":"us-east-1"}',
+            key_url="https://console.aws.amazon.com/bedrock/",
+            default_model="",
+            description="AWS Bedrock using IAM access key, secret key, optional session token, and region. Credentials are encrypted at rest.",
+        ),
+        ProviderSpec(
             id="ollama",
             label="Ollama (self-hosted)",
             kind="ollama",
@@ -177,6 +188,7 @@ ProviderName = Literal[
     "deepseek",
     "xai",
     "together",
+    "bedrock",
     "ollama",
 ]
 
@@ -458,6 +470,34 @@ class AnthropicModelProvider:
 # --- Model catalogs ----------------------------------------------------------------------
 
 
+def parse_bedrock_credentials(api_key: str) -> dict[str, str]:
+    """Parse an AWS credential bundle without exposing secret values in errors."""
+    try:
+        value = json.loads(api_key)
+    except (TypeError, json.JSONDecodeError):
+        raise ValueError("Amazon Bedrock credentials must be a JSON object.") from None
+    if not isinstance(value, dict):
+        raise TypeError("Amazon Bedrock credentials must be a JSON object.")
+    access, secret, region, token = (
+        value.get("access_key_id"),
+        value.get("secret_access_key"),
+        value.get("region"),
+        value.get("session_token"),
+    )
+    if not all(isinstance(item, str) and item.strip() for item in (access, secret, region)):
+        raise ValueError("Bedrock credentials require access_key_id, secret_access_key and region.")
+    if token is not None and (not isinstance(token, str) or not token.strip()):
+        raise ValueError("Bedrock session_token must be a non-empty string when provided.")
+    if len(access) > 256 or len(secret) > 4096 or len(region) > 64 or (token and len(token) > 4096):
+        raise ValueError("Bedrock credential field exceeds the supported length.")
+    return {
+        "aws_access_key_id": access.strip(),
+        "aws_secret_access_key": secret.strip(),
+        "region_name": region.strip(),
+        **({"aws_session_token": token.strip()} if token else {}),
+    }
+
+
 async def fetch_model_catalog(
     provider: str,
     *,
@@ -472,6 +512,72 @@ async def fetch_model_catalog(
     Ollama and must already have passed ``validate_ollama_base_url``.
     """
     spec = get_spec(provider)
+    if spec.kind == "bedrock":
+        if not api_key:
+            raise ProviderHTTPError(provider, 401)
+        credentials = parse_bedrock_credentials(api_key)
+
+        def list_bedrock_models() -> list[dict[str, Any]]:
+            import boto3
+            from botocore.config import Config
+            from botocore.exceptions import BotoCoreError, ClientError
+
+            client = boto3.client(
+                "bedrock",
+                config=Config(
+                    connect_timeout=3,
+                    read_timeout=5,
+                    retries={"max_attempts": 1, "mode": "standard"},
+                ),
+                **credentials,
+            )
+            response = client.list_foundation_models(byOutputModality="TEXT")
+            raw = response.get("modelSummaries", [])[:CATALOG_LIMIT]
+            models = [
+                {
+                    "id": item["modelId"],
+                    "name": item.get("modelName") or item["modelId"],
+                    "free": None,
+                    "context_length": None,
+                }
+                for item in raw
+                if item.get("modelId")
+            ]
+            # Inference profile IDs are invokable model identifiers too and are
+            # required for some cross-region / on-demand Bedrock models.
+            try:
+                profiles = client.list_inference_profiles(typeEquals="SYSTEM_DEFINED")
+                for item in profiles.get("inferenceProfileSummaries", [])[:CATALOG_LIMIT]:
+                    profile_id = item.get("inferenceProfileId")
+                    if profile_id and all(model["id"] != profile_id for model in models):
+                        models.append(
+                            {
+                                "id": profile_id,
+                                "name": item.get("inferenceProfileName") or profile_id,
+                                "free": None,
+                                "context_length": None,
+                            }
+                        )
+            except (BotoCoreError, ClientError):
+                # Foundation models remain available even if optional profile
+                # listing is unavailable for this IAM principal.
+                return models[:CATALOG_LIMIT]
+            return models[:CATALOG_LIMIT]
+
+        try:
+            import asyncio
+
+            return await asyncio.wait_for(asyncio.to_thread(list_bedrock_models), timeout=8.0)
+        except TimeoutError as exc:
+            raise ProviderConnectionError(provider, timed_out=True) from exc
+        except Exception as exc:
+            status_code = (
+                getattr(exc, "response", {}).get("ResponseMetadata", {}).get("HTTPStatusCode")
+            )
+            if status_code:
+                raise ProviderHTTPError(provider, int(status_code)) from exc
+            raise ProviderConnectionError(provider, timed_out=False) from exc
+
     if spec.kind == "anthropic":
         if not api_key:
             raise ProviderHTTPError(provider, 401)

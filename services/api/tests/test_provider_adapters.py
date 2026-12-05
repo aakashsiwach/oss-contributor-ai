@@ -23,6 +23,7 @@ from app.auth import require_user
 from app.crypto import TokenCipher
 from app.main import app
 from app.model_router import (
+    BedrockConverseModelProvider,
     ModelTarget,
     is_retryable_provider_error,
     load_user_model_targets,
@@ -38,6 +39,7 @@ from app.provider_adapters import (
     ProviderRefusalError,
     describe_provider_error,
     fetch_model_catalog,
+    parse_bedrock_credentials,
     parse_json_object,
 )
 
@@ -54,6 +56,31 @@ def test_registry_has_fixed_https_endpoints_for_hosted_providers() -> None:
             assert spec.base_url and spec.base_url.startswith("https://")
             assert spec.requires_api_key
     assert PROVIDERS["ollama"].requires_api_key is False
+
+
+def test_bedrock_registry_and_credential_bundle_validation() -> None:
+    assert PROVIDERS["bedrock"].kind == "bedrock"
+    assert PROVIDERS["bedrock"].requires_api_key is True
+    parsed = parse_bedrock_credentials(
+        json.dumps(
+            {
+                "access_key_id": "AKIAEXAMPLE",
+                "secret_access_key": "secret-value",
+                "region": "us-east-1",
+                "session_token": "temporary-session",
+            }
+        )
+    )
+    assert parsed == {
+        "aws_access_key_id": "AKIAEXAMPLE",
+        "aws_secret_access_key": "secret-value",
+        "region_name": "us-east-1",
+        "aws_session_token": "temporary-session",
+    }
+    with pytest.raises(ValueError, match="JSON object"):
+        parse_bedrock_credentials("not-json")
+    with pytest.raises(ValueError, match="require"):
+        parse_bedrock_credentials(json.dumps({"access_key_id": "only-one-field"}))
 
 
 # --- JSON parsing ------------------------------------------------------------------------
@@ -407,22 +434,34 @@ def test_router_builds_adapters_for_every_hosted_provider(
         user = User(github_user_id=77001, github_login="multi", access_status="approved")
         session.add(user)
         session.flush()
-        for priority, provider in enumerate(["anthropic", "openai", "gemini"]):
+        for priority, provider in enumerate(["anthropic", "openai", "gemini", "bedrock"]):
+            credential = (
+                json.dumps(
+                    {
+                        "access_key_id": "AKIAEXAMPLE",
+                        "secret_access_key": "aws-secret",
+                        "region": "us-east-1",
+                    }
+                )
+                if provider == "bedrock"
+                else f"{provider}-secret-key"
+            )
             session.add(
                 UserAIProvider(
                     user_id=user.id,
                     provider=provider,
                     selected_model=f"{provider}-model",
                     priority=priority,
-                    encrypted_api_key=cipher.encrypt(f"{provider}-secret-key"),
+                    encrypted_api_key=cipher.encrypt(credential),
                     last_validation_status="valid",
                 )
             )
         session.commit()
         targets = load_user_model_targets(session, user_id=user.id, cipher=cipher)
-    assert [t.provider for t in targets] == ["anthropic", "openai", "gemini"]
+    assert [t.provider for t in targets] == ["anthropic", "openai", "gemini", "bedrock"]
     assert isinstance(targets[0].adapter, AnthropicModelProvider)
     assert isinstance(targets[1].adapter, OpenAICompatibleModelProvider)
+    assert isinstance(targets[3].adapter, BedrockConverseModelProvider)
 
 
 # --- API: registry and preview -----------------------------------------------------------
