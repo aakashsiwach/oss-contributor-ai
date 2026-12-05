@@ -204,6 +204,81 @@ def connected_account(request: Request, user: CurrentUser, session: DbSession) -
     }
 
 
+# GitHub App user-to-server tokens only see repositories where the App is installed;
+# OAuth App tokens (``gho_``) see everything their scopes allow via ``/user/repos``.
+GITHUB_APP_USER_TOKEN_PREFIX = "ghu_"
+# Upper bound on repositories aggregated across installations for one listing.
+MAX_INSTALLATION_REPOSITORIES = 1000
+_SORT_KEYS = {
+    "created": lambda item: item.get("created_at") or "",
+    "updated": lambda item: item.get("updated_at") or "",
+    "pushed": lambda item: item.get("pushed_at") or "",
+    "full_name": lambda item: (item.get("full_name") or "").lower(),
+}
+
+
+def _repository_summary(item: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": item.get("id"),
+        "full_name": item.get("full_name"),
+        "name": item.get("name"),
+        "owner": (item.get("owner") or {}).get("login"),
+        "description": item.get("description"),
+        "html_url": item.get("html_url"),
+        "private": bool(item.get("private")),
+        "default_branch": item.get("default_branch"),
+        "language": item.get("language"),
+        "stargazers_count": item.get("stargazers_count", 0),
+        "open_issues_count": item.get("open_issues_count", 0),
+        "updated_at": item.get("updated_at"),
+        "permissions": item.get("permissions") or {},
+        "topics": item.get("topics") or [],
+    }
+
+
+def _app_install_url(settings: Settings) -> str | None:
+    slug = settings.auth.github_app_slug
+    if not slug:
+        return None
+    return f"https://github.com/apps/{quote(slug, safe='')}/installations/new"
+
+
+def _installation_repositories(
+    request: Request, token: str
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Return (installations, repositories) visible to a GitHub App user token."""
+    installations_payload = _github_request(
+        request, token, "GET", "/user/installations", params={"per_page": 100}
+    )
+    installations = [
+        item
+        for item in (installations_payload or {}).get("installations") or []
+        if isinstance(item, dict) and item.get("id") is not None
+    ]
+    repositories: dict[Any, dict[str, Any]] = {}
+    for installation in installations:
+        installation_id = int(installation["id"])
+        page = 1
+        while len(repositories) < MAX_INSTALLATION_REPOSITORIES:
+            payload = _github_request(
+                request,
+                token,
+                "GET",
+                f"/user/installations/{installation_id}/repositories",
+                params={"per_page": 100, "page": page},
+            )
+            batch = [
+                item for item in (payload or {}).get("repositories") or [] if isinstance(item, dict)
+            ]
+            for item in batch:
+                repositories.setdefault(item.get("id"), item)
+            total = int((payload or {}).get("total_count") or 0)
+            if len(batch) < 100 or page * 100 >= total:
+                break
+            page += 1
+    return installations, list(repositories.values())
+
+
 @router.get("/repositories")
 def list_connected_repositories(
     request: Request,
@@ -218,6 +293,10 @@ def list_connected_repositories(
     sort: Annotated[str, Query(pattern="^(created|updated|pushed|full_name)$")] = "updated",
 ) -> dict[str, Any]:
     token = _access_token(request, user, session)
+    if token.startswith(GITHUB_APP_USER_TOKEN_PREFIX):
+        return _list_app_installation_repositories(
+            request, token, page=page, per_page=per_page, visibility=visibility, sort=sort
+        )
     repositories = _github_request(
         request,
         token,
@@ -233,29 +312,51 @@ def list_connected_repositories(
         },
     )
     return {
-        "items": [
-            {
-                "id": item.get("id"),
-                "full_name": item.get("full_name"),
-                "name": item.get("name"),
-                "owner": (item.get("owner") or {}).get("login"),
-                "description": item.get("description"),
-                "html_url": item.get("html_url"),
-                "private": bool(item.get("private")),
-                "default_branch": item.get("default_branch"),
-                "language": item.get("language"),
-                "stargazers_count": item.get("stargazers_count", 0),
-                "open_issues_count": item.get("open_issues_count", 0),
-                "updated_at": item.get("updated_at"),
-                "permissions": item.get("permissions") or {},
-                "topics": item.get("topics") or [],
-            }
-            for item in repositories
-            if isinstance(item, dict)
-        ],
+        "items": [_repository_summary(item) for item in repositories if isinstance(item, dict)],
         "page": page,
         "per_page": per_page,
     }
+
+
+def _list_app_installation_repositories(
+    request: Request, token: str, *, page: int, per_page: int, visibility: str, sort: str
+) -> dict[str, Any]:
+    settings: Settings = auth_core.get_settings(request)
+    installations, repositories = _installation_repositories(request, token)
+    if not installations:
+        return {
+            "items": [],
+            "page": page,
+            "per_page": per_page,
+            "total_count": 0,
+            "reason": "app_not_installed",
+            "install_url": _app_install_url(settings),
+        }
+    if visibility != "all":
+        want_private = visibility == "private"
+        repositories = [item for item in repositories if bool(item.get("private")) == want_private]
+    repositories.sort(key=_SORT_KEYS[sort], reverse=sort != "full_name")
+    start = (page - 1) * per_page
+    result: dict[str, Any] = {
+        "items": [_repository_summary(item) for item in repositories[start : start + per_page]],
+        "page": page,
+        "per_page": per_page,
+        "total_count": len(repositories),
+    }
+    if not repositories:
+        # Installed, but no repository was granted to the App (e.g. "Only select
+        # repositories" with none selected). Point at the installation settings.
+        configure_url = next(
+            (
+                str(item["html_url"])
+                for item in installations
+                if str(item.get("html_url") or "").startswith("https://github.com/")
+            ),
+            None,
+        )
+        result["reason"] = "no_repositories_granted"
+        result["install_url"] = configure_url or _app_install_url(settings)
+    return result
 
 
 def _repo_path(owner: str, repo: str) -> str:

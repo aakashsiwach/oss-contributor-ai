@@ -11,6 +11,7 @@ import ContextWorkspace from "./context-workspace";
 import OperationsPanel from "./operations-panel";
 import TaskWorkspace from "./task-workspace";
 import ToastRegion from "./toast-region";
+import { RepositoryAccessNotice } from "./connected-github-repositories";
 import DiscoveryDashboard from "../discovery-dashboard";
 import { formatAuthError } from "../lib/auth";
 import type { RepoContextBundle } from "../lib/intelligence";
@@ -849,4 +850,26 @@ test("SetupChecklist renders exactly the two required setup activities", () => {
   assert.match(html, /Set up your AI agent/);
   assert.match(html, /Configure AI agent/);
   assert.equal((html.match(/class="setup-step(?: complete)?"/g) || []).length, 2);
+});
+
+
+test("RepositoryAccessNotice explains a missing GitHub app installation", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(RepositoryAccessNotice, {
+      reason: "app_not_installed",
+      installUrl: "https://github.com/apps/oss-contributor-ai/installations/new",
+    }),
+  );
+  assert.match(html, /Install the GitHub app on your repositories/);
+  assert.match(html, /href="https:\/\/github.com\/apps\/oss-contributor-ai\/installations\/new"/);
+
+  const granted = renderToStaticMarkup(
+    React.createElement(RepositoryAccessNotice, {
+      reason: "no_repositories_granted",
+      installUrl: "javascript:alert(1)",
+    }),
+  );
+  assert.match(granted, /Grant the GitHub app access to repositories/);
+  assert.doesNotMatch(granted, /javascript:/);
+  assert.match(granted, /Ask the workspace owner/);
 });

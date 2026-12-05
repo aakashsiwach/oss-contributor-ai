@@ -21,6 +21,53 @@ const API_BASE =
     ? ""
     : (process.env.NEXT_PUBLIC_API_BASE_URL ?? "").replace(/\/$/, "");
 
+export type RepositoryAccessReason = "app_not_installed" | "no_repositories_granted";
+
+type RepositoryListResponse = {
+  items: GitHubRepo[];
+  reason?: RepositoryAccessReason | null;
+  install_url?: string | null;
+};
+
+/** Only follow GitHub-hosted links returned by the API. */
+function safeGitHubUrl(url: string | null | undefined): string | null {
+  return url && url.startsWith("https://github.com/") ? url : null;
+}
+
+export function RepositoryAccessNotice({
+  reason,
+  installUrl,
+}: {
+  reason: RepositoryAccessReason;
+  installUrl?: string | null;
+}) {
+  const href = safeGitHubUrl(installUrl);
+  const notInstalled = reason === "app_not_installed";
+  return (
+    <div className="connector-notice" role="status">
+      <div>
+        <strong>
+          {notInstalled
+            ? "Install the GitHub app on your repositories"
+            : "Grant the GitHub app access to repositories"}
+        </strong>
+        <p className="hint">
+          {notInstalled
+            ? "You're signed in, but the OSS Contributor AI GitHub app isn't installed on your account or organizations yet. GitHub only shares repositories where the app is installed."
+            : "The GitHub app is installed, but no repositories are selected. Choose “All repositories” or add the ones you want to use, then refresh."}
+        </p>
+      </div>
+      {href ? (
+        <a className="auth-button" href={href} target="_blank" rel="noreferrer">
+          {notInstalled ? "Install the GitHub app" : "Choose repositories"}
+        </a>
+      ) : (
+        <span className="hint">Ask the workspace owner for the GitHub app install link.</span>
+      )}
+    </div>
+  );
+}
+
 async function api<T>(path: string): Promise<T> {
   const response = await fetch(`${API_BASE}/api/v1/github/connected${path}`, {
     credentials: "include",
@@ -38,6 +85,10 @@ export default function ConnectedGitHubRepositories() {
   const [connected, setConnected] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [access, setAccess] = useState<{
+    reason: RepositoryAccessReason;
+    installUrl: string | null;
+  } | null>(null);
   const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState<GitHubRepo | null>(null);
   const [files, setFiles] = useState<Array<{ name: string; path: string; type: string; html_url?: string }>>([]);
@@ -49,10 +100,13 @@ export default function ConnectedGitHubRepositories() {
     try {
       const [account, result] = await Promise.all([
         api<{ connected: boolean }>("/account"),
-        api<{ items: GitHubRepo[] }>("/repositories?per_page=100&visibility=all"),
+        api<RepositoryListResponse>("/repositories?per_page=100&visibility=all"),
       ]);
       setConnected(account.connected);
       setRepos(result.items);
+      setAccess(
+        result.reason ? { reason: result.reason, installUrl: result.install_url ?? null } : null,
+      );
     } catch (err) {
       setConnected(false);
       setError(err instanceof Error ? err.message : "Could not load GitHub repositories.");
@@ -117,7 +171,10 @@ export default function ConnectedGitHubRepositories() {
           </button>
         </div>
       ) : null}
-      {!loading && connected ? (
+      {!loading && connected && access ? (
+        <RepositoryAccessNotice reason={access.reason} installUrl={access.installUrl} />
+      ) : null}
+      {!loading && connected && !access ? (
         <>
           <div className="connected-toolbar">
             <input

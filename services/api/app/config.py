@@ -97,6 +97,9 @@ class AuthSettings:
     frontend_url: str | None = None
     token_encryption_keys: tuple[str, ...] = field(default=(), repr=False)
     oauth_url: str = DEFAULT_GITHUB_OAUTH_URL
+    # Public slug of the GitHub App used for sign-in (github.com/apps/<slug>). Only used
+    # to build the "install the app" link; optional for OAuth Apps.
+    github_app_slug: str | None = None
     session_ttl_seconds: int = DEFAULT_SESSION_TTL_SECONDS
     cookie_secure: bool = True
     cookie_samesite: str = "none"
@@ -194,6 +197,7 @@ def load_auth_settings() -> AuthSettings:
         frontend_url=frontend_url.rstrip("/") if frontend_url else None,
         token_encryption_keys=keys,
         oauth_url=oauth_url,
+        github_app_slug=_optional("GITHUB_APP_SLUG"),
         session_ttl_seconds=_parse_session_ttl(os.getenv("SESSION_TTL_SECONDS")),
         cookie_secure=_parse_bool(os.getenv("SESSION_COOKIE_SECURE"), True),
         cookie_samesite=samesite,

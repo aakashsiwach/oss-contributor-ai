@@ -262,6 +262,18 @@ footer { padding: 42px 0; font-size: 13px; }
 .connected-files { list-style: none; padding: 0; margin: 14px 0 0; }
 .connected-files li { display: flex; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--border); color: var(--muted); font-size: 13px; }
 .connector-error { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px; border: 1px solid #69433a; border-radius: 10px; color: #ffcfbf; }
+.connector-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid #3f5a86;
+  border-radius: 10px;
+  background: rgba(63, 90, 134, 0.12);
+}
+.connector-notice p { margin: 4px 0 0; max-width: 62ch; }
 @media (max-width: 720px) { .connected-layout { grid-template-columns: 1fr; } .connected-toolbar, .connected-heading { align-items: stretch; flex-direction: column; } .connected-repo-list, .connected-file-panel { max-height: 340px; } }
 
 

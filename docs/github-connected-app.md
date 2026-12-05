@@ -42,6 +42,44 @@ All routes below require a valid application session created by `/api/v1/auth/gi
 
 Existing task approval and contribution routes remain the guarded path for creating contribution branches and draft pull requests. Do not add direct push/merge actions to agent tools without an explicit approval record.
 
+### `GET /repositories` and GitHub App installations
+
+The sign-in credential is a **GitHub App user-to-server token** (`ghu_…`, 8-hour expiry with a refresh token). GitHub returns only repositories where the App is **installed** for these tokens, whatever the user's own access is. The endpoint therefore:
+
+- For `ghu_` tokens, lists `GET /user/installations`, then aggregates `GET /user/installations/{id}/repositories` (de-duplicated, capped at 1,000 repositories). It applies `visibility`, `sort` and `page`/`per_page` server-side. `affiliation` is ignored because installations already scope the result.
+- For OAuth App tokens (`gho_…`), keeps the original `GET /user/repos` listing.
+
+Additive response fields (older clients can ignore them):
+
+```json
+{ "items": [], "page": 1, "per_page": 100, "total_count": 0,
+  "reason": "app_not_installed",
+  "install_url": "https://github.com/apps/oss-contributor-ai/installations/new" }
+```
+
+| `reason` | Meaning | `install_url` |
+|---|---|---|
+| `app_not_installed` | The user has no installation of the App | `https://github.com/apps/$GITHUB_APP_SLUG/installations/new`, or `null` when `GITHUB_APP_SLUG` is unset |
+| `no_repositories_granted` | Installed, but no repositories are selected | The installation's settings page (`https://github.com/settings/installations/{id}`) |
+
+`reason` is absent when repositories are returned. The web app shows an "Install the GitHub app on your repositories" call to action instead of the generic empty state.
+
+Optional API setting: `GITHUB_APP_SLUG`, the public slug from `https://github.com/apps/<slug>`.
+
+### Owner action: give this project its own GitHub App
+
+On 2026-12-05 the GitHub authorize screen said "continue to **Artificial Human - Sky**". This project is reusing another project's GitHub App, which is not installed on the owner's repositories, so the connected repository list was empty. Engineers must not create, rename or reconfigure the App or rotate its secrets. The owner does these steps:
+
+1. GitHub → Settings → Developer settings → GitHub Apps → **New GitHub App**. Name: **OSS Contributor AI**.
+2. Homepage URL: the web origin. Callback URL: exactly `GITHUB_OAUTH_REDIRECT_URI` (`https://<api-host>/api/v1/auth/github/callback`). Turn on **Request user authorization (OAuth) during installation** and keep **Expire user authorization tokens** on.
+3. Webhook: turn it off unless a webhook receiver is deployed.
+4. Repository permissions (least privilege): Metadata: read; Contents: read & write; Issues: read & write; Pull requests: read & write. Account permissions: none.
+5. "Where can this GitHub App be installed?": **Any account**, if other users will sign in; otherwise **Only on this account**.
+6. Create the App, generate a client secret, then set these on the API service: `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` and `GITHUB_APP_SLUG` (for example `oss-contributor-ai`). Existing users must sign in again, because tokens from the old App will not work with the new one.
+7. Install the App on your account (`https://github.com/apps/<slug>/installations/new`) and choose **All repositories** or the ones you want to use.
+8. Verify: `GET /api/v1/github/connected/repositories?per_page=100&visibility=all` returns your repositories without a `reason`.
+9. After confirming nothing else depends on it, remove this deployment's callback URL from the "Artificial Human - Sky" App.
+
 ## Security model
 
 - Access and refresh tokens are encrypted at rest with `TOKEN_ENCRYPTION_KEY`.
