@@ -34,5 +34,9 @@ def get_user_github_client(
         api_url=settings.github_api_url,
         token=token,
         timeout_seconds=settings.github_timeout_seconds,
-        redis_client=getattr(request.app.state, "redis_client", None),
+        # Skip the shared cooldown while Redis is known to be down, so each GitHub call
+        # does not wait on a Redis timeout; the rate limiter re-probes and restores it.
+        redis_client=getattr(request.app.state, "redis_client", None)
+        if getattr(request.app.state, "redis_available", False)
+        else None,
     )

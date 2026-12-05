@@ -249,3 +249,32 @@ def test_github_rate_limit_publishes_and_honors_shared_cooldown():
 
     asyncio.run(scenario())
     assert calls == 1
+
+
+def test_user_github_client_skips_redis_while_unavailable(monkeypatch):
+    from types import SimpleNamespace
+
+    from app import user_github_client
+
+    captured = {}
+
+    class FakeGitHubClient:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+
+    monkeypatch.setattr(user_github_client, "GitHubClient", FakeGitHubClient)
+    monkeypatch.setattr(user_github_client, "_access_token", lambda request, user, session: "t")
+    monkeypatch.setattr(
+        user_github_client.auth_core,
+        "get_settings",
+        lambda request: SimpleNamespace(
+            github_api_url="https://api.github.com", github_timeout_seconds=5
+        ),
+    )
+    redis = object()
+    for available, expected in ((False, None), (True, redis)):
+        state = SimpleNamespace(http_client=None, redis_client=redis, redis_available=available)
+        request = SimpleNamespace(app=SimpleNamespace(state=state))
+        session = SimpleNamespace(get=lambda model, key: object())
+        user_github_client.get_user_github_client(request, session, user_id="u")  # type: ignore[arg-type]
+        assert captured["redis_client"] is expected

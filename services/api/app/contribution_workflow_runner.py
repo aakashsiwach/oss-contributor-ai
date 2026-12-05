@@ -142,6 +142,8 @@ def _worker_request(settings: Any, http_client: Any, redis_client: Any = None) -
         sandbox_http_client=http_client,
         model_http_transport=_worker_model_http_transport(settings),
         redis_client=redis_client,
+        # The worker has no availability probe; GitHubClient already tolerates Redis errors.
+        redis_available=redis_client is not None,
     )
     return SimpleNamespace(app=SimpleNamespace(state=state))
 
