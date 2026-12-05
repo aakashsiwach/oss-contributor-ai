@@ -327,7 +327,13 @@ def create_app() -> FastAPI:
         overall_status = (
             "not_ready"
             if db_failed
-            else ("ready" if sandbox_cfg.configured and db_check.status == "ok" and (not redis_configured or redis_available) else "degraded")
+            else (
+                "ready"
+                if sandbox_cfg.configured
+                and db_check.status == "ok"
+                and (not redis_configured or redis_available)
+                else "degraded"
+            )
         )
         payload = ReadinessResponse(
             status=overall_status,
