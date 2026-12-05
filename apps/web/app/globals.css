@@ -1284,3 +1284,4 @@ html { scroll-padding-top: 148px; }
   .neural-stage-canvas { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .neural-stage-wrap:nth-child(2n) .neural-edge { display: none; }
 }
+.dot.dot-warning { background: #ffb86b; }

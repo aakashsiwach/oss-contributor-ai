@@ -93,7 +93,7 @@ export default function GitHubConnectionStatus({
     return (
       <div className="auth-status">
         <span className="status">
-          <span className="dot" /> {auth.status === "error" ? "Service unavailable" : "Sign-in unavailable"}
+          <span className="dot dot-warning" aria-hidden="true" /> {auth.status === "error" ? "Service unavailable" : "Sign-in unavailable"}
         </span>
       </div>
     );

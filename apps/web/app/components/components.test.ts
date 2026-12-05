@@ -252,6 +252,7 @@ test("DiscoveryDashboard and GitHubConnectionStatus render structured filters, s
     }),
   );
   assert.match(serviceErrorHtml, /Service unavailable/);
+  assert.match(serviceErrorHtml, /dot dot-warning/);
   assert.doesNotMatch(serviceErrorHtml, /setup/i);
 
   const gatedHtml = renderToStaticMarkup(
