@@ -41,7 +41,7 @@ _KNOWN = {item["id"] for item in public_registry()}
 class ProviderUpsert(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     provider: ProviderName
-    api_key: str | None = Field(default=None, min_length=8, max_length=4096)
+    api_key: str | None = Field(default=None, min_length=8, max_length=8192)
     base_url: str | None = Field(default=None, max_length=500)
     selected_model: str = Field(min_length=1, max_length=200)
     priority: int = Field(default=100, ge=0, le=1000)
