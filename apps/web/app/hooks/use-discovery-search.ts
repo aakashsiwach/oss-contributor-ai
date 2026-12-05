@@ -30,6 +30,8 @@ type UseDiscoverySearchOptions = {
  * pagination, results and rate-limit countdown. Extracted from DiscoveryDashboard
  * without behaviour change.
  */
+export type DiscoverySearch = ReturnType<typeof useDiscoverySearch>;
+
 export function useDiscoverySearch({ apiClient, pushToast }: UseDiscoverySearchOptions) {
   const [mode, setMode] = useState<SearchMode>("issues");
   const [query, setQuery] = useState<string>(DEFAULT_QUERY_BY_MODE.issues);

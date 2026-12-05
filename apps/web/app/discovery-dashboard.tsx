@@ -5,9 +5,10 @@ import ContextWorkspace from "./components/context-workspace";
 import AutonomousDiscoveryPanel from "./components/autonomous-discovery-panel";
 import OperationsPanel from "./components/operations-panel";
 import ActivityCenter from "./components/activity-center";
-import OpportunityCard from "./components/opportunity-card";
 import SavedOpportunitiesPanel from "./components/saved-opportunities-panel";
 import TaskWorkspace from "./components/task-workspace";
+import GitHubSearchPanel from "./components/github-search-panel";
+import DiscoveryResultsList from "./components/discovery-results-list";
 import ToastRegion, { type ToastItem } from "./components/toast-region";
 import { type ApiClient, ApiClientError, createApiClient } from "./lib/api-client";
 import type { GitHubAuthState } from "./lib/auth";
@@ -28,28 +29,13 @@ import { isTaskActive } from "./lib/run-status";
 import { panelId, resolveWorkspaceTab, tabId } from "./lib/workspace-tabs";
 import { useDiscoverySearch } from "./hooks/use-discovery-search";
 import {
-  composeDiscoveryQuery,
   computeMaxPage,
-  countActiveFilters,
-  EXAMPLE_QUERIES,
-  extractRepoFullName,
-  hasActiveFilters,
-  ISSUE_LABEL_OPTIONS,
-  type IssueSort,
-  LANGUAGE_OPTIONS,
-  MIN_STARS_OPTIONS,
-  type RepositorySort,
-  sanitizeLabelFilter,
-  SORT_OPTIONS_BY_MODE,
-  type SortOrder,
 } from "./lib/discovery";
 import {
   type CreateOpportunityRequest,
   findSavedOpportunityMatch,
   getOpportunityKey,
-  issueToOpportunityRequest,
   type OpportunityFilter,
-  repositoryToOpportunityRequest,
   type SavedOpportunity,
 } from "./lib/opportunities";
 
@@ -199,17 +185,11 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
     [dismissToast],
   );
 
+  const search = useDiscoverySearch({ apiClient, pushToast });
   const {
     mode,
-    query,
-    setQuery,
-    filters,
-    setFilters,
     perPage,
     page,
-    setPage,
-    sort,
-    order,
     repositories,
     issues,
     total,
@@ -221,21 +201,10 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
     isRateLimited,
     retryCountdownSeconds,
     searchAbortRef,
-    queryInputRef,
     executeSearch,
-    handleSubmit,
-    handleModeChange,
-    handleExampleClick,
     handleBrowseStarter,
-    updateFilters,
-    handleToggleIssueLabel,
-    handleApplyCustomLabel,
-    handleResetFilters,
-    handleSortChange,
-    handleOrderChange,
-    handlePerPageChange,
     handlePageChange,
-  } = useDiscoverySearch({ apiClient, pushToast });
+  } = search;
 
   const loadSavedOpportunities = useCallback(
     async (options?: { appendPage?: number }) => {
@@ -1301,10 +1270,6 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
   ).length;
   const activeItems = mode === "issues" ? issues : repositories;
   const maxPage = computeMaxPage(total, perPage);
-  const sortOptions = SORT_OPTIONS_BY_MODE[mode];
-  const filtersActive = hasActiveFilters(filters, mode);
-  const activeFilterCount = countActiveFilters(filters, mode);
-  const previewQuery = composeDiscoveryQuery(query, mode, filters);
   const isCheckingInitialSaved = savedLoading && !savedHydrated && !savedError;
 
   return (
@@ -1397,362 +1362,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
       </div>
 
       <div hidden={discoverMode !== "github"}>
-      <div className="search-panel">
-        <div className="tabs" role="tablist" aria-label="Search type">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === "issues"}
-            className={mode === "issues" ? "tab active" : "tab"}
-            onClick={() => handleModeChange("issues")}
-          >
-            Open issues
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === "repositories"}
-            className={mode === "repositories" ? "tab active" : "tab"}
-            onClick={() => handleModeChange("repositories")}
-          >
-            Repositories
-          </button>
-        </div>
-
-        <form className="search-form" onSubmit={handleSubmit} noValidate>
-          <label className="sr-only" htmlFor="discovery-query">
-            GitHub search query
-          </label>
-          <input
-            ref={queryInputRef}
-            id="discovery-query"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            minLength={2}
-            maxLength={200}
-            required
-            placeholder={
-              mode === "issues"
-                ? "Try memory leak, type error, documentation..."
-                : "Try fastapi, cli, machine learning..."
-            }
-          />
-          <button className="search-button" type="submit" disabled={loading}>
-            {loading && <span className="spinner spinner-dark" aria-hidden="true" />}
-            <span>{loading ? "Searching…" : "Search GitHub"}</span>
-          </button>
-        </form>
-
-        <div className="search-controls">
-          <div className="control-group">
-            <label htmlFor="discovery-language">Language</label>
-            <select
-              id="discovery-language"
-              value={filters.language}
-              disabled={loading}
-              onChange={(event) =>
-                updateFilters({ ...filters, language: event.target.value })
-              }
-            >
-              {LANGUAGE_OPTIONS.map((option) => (
-                <option key={option.value || "all"} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {mode === "repositories" && (
-            <>
-              <div className="control-group">
-                <label htmlFor="discovery-min-stars">Stars</label>
-                <select
-                  id="discovery-min-stars"
-                  value={filters.minStars}
-                  disabled={loading}
-                  onChange={(event) =>
-                    updateFilters({ ...filters, minStars: event.target.value })
-                  }
-                >
-                  {MIN_STARS_OPTIONS.map((option) => (
-                    <option key={option.value || "any"} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="control-group">
-                <label htmlFor="discovery-topic">Topic</label>
-                <input
-                  id="discovery-topic"
-                  type="text"
-                  value={filters.topic}
-                  disabled={loading}
-                  maxLength={50}
-                  placeholder="e.g. fastapi"
-                  onChange={(event) =>
-                    setFilters((prev) => ({
-                      ...prev,
-                      topic: event.target.value.toLowerCase(),
-                    }))
-                  }
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      event.preventDefault();
-                      setPage(1);
-                      void executeSearch({ page: 1 });
-                    }
-                  }}
-                />
-              </div>
-            </>
-          )}
-
-          {mode === "issues" && (
-            <div className="control-group">
-              <label htmlFor="discovery-repo">Repository</label>
-              <input
-                id="discovery-repo"
-                type="text"
-                value={filters.repo}
-                disabled={loading}
-                maxLength={140}
-                placeholder="owner/repo"
-                onChange={(event) =>
-                  setFilters((prev) => ({ ...prev, repo: event.target.value }))
-                }
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    setPage(1);
-                    void executeSearch({ page: 1 });
-                  }
-                }}
-              />
-            </div>
-          )}
-
-          <div className="control-group">
-            <label htmlFor="discovery-sort">Sort by</label>
-            <select
-              id="discovery-sort"
-              value={sort}
-              disabled={loading}
-              onChange={(event) =>
-                handleSortChange(event.target.value as RepositorySort | IssueSort)
-              }
-            >
-              {sortOptions.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="control-group">
-            <label htmlFor="discovery-order">Order</label>
-            <select
-              id="discovery-order"
-              value={order}
-              disabled={loading}
-              onChange={(event) => handleOrderChange(event.target.value as SortOrder)}
-            >
-              <option value="desc">Descending</option>
-              <option value="asc">Ascending</option>
-            </select>
-          </div>
-
-          <div className="control-group">
-            <label htmlFor="discovery-per-page">Per page</label>
-            <select
-              id="discovery-per-page"
-              value={perPage}
-              disabled={loading}
-              onChange={(event) => handlePerPageChange(Number(event.target.value))}
-            >
-              <option value={10}>10</option>
-              <option value={20}>20</option>
-              <option value={30}>30</option>
-            </select>
-          </div>
-        </div>
-
-        <div className="filter-bar">
-          {mode === "issues" ? (
-            <>
-              <div className="filter-chips" role="group" aria-label="Issue label filters">
-                <span className="filter-label">Labels:</span>
-                {ISSUE_LABEL_OPTIONS.map((labelOption) => {
-                  const active = filters.labels.some(
-                    (selected) =>
-                      selected.toLowerCase() === labelOption.value.toLowerCase(),
-                  );
-                  return (
-                    <button
-                      key={labelOption.value}
-                      type="button"
-                      className={active ? "chip active" : "chip"}
-                      aria-pressed={active}
-                      disabled={loading}
-                      onClick={() => handleToggleIssueLabel(labelOption.value)}
-                    >
-                      {labelOption.label}
-                    </button>
-                  );
-                })}
-                {filters.labels
-                  .filter(
-                    (label) =>
-                      !ISSUE_LABEL_OPTIONS.some(
-                        (preset) => preset.value.toLowerCase() === label.toLowerCase(),
-                      ),
-                  )
-                  .map((custom) => (
-                    <button
-                      key={custom}
-                      type="button"
-                      className="chip active"
-                      aria-pressed={true}
-                      disabled={loading}
-                      onClick={() => handleToggleIssueLabel(custom)}
-                      title="Remove custom label filter"
-                    >
-                      {custom} ×
-                    </button>
-                  ))}
-                <button
-                  type="button"
-                  className={filters.noAssignee ? "chip active" : "chip"}
-                  aria-pressed={filters.noAssignee}
-                  disabled={loading}
-                  onClick={() =>
-                    updateFilters({ ...filters, noAssignee: !filters.noAssignee })
-                  }
-                >
-                  Unclaimed only
-                </button>
-              </div>
-
-              <div className="control-group custom-label-group">
-                <label htmlFor="discovery-custom-label">Custom label</label>
-                <input
-                  id="discovery-custom-label"
-                  type="text"
-                  value={filters.customLabel}
-                  disabled={loading}
-                  maxLength={50}
-                  placeholder="e.g. hacktoberfest"
-                  onChange={(event) =>
-                    setFilters((prev) => ({
-                      ...prev,
-                      customLabel: sanitizeLabelFilter(event.target.value),
-                    }))
-                  }
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      event.preventDefault();
-                      handleApplyCustomLabel();
-                    }
-                  }}
-                />
-                <button
-                  type="button"
-                  className="apply-filter-button"
-                  disabled={loading || !filters.customLabel.trim()}
-                  onClick={handleApplyCustomLabel}
-                >
-                  Add
-                </button>
-              </div>
-            </>
-          ) : (
-            <div
-              className="filter-chips"
-              role="group"
-              aria-label="Repository contribution filters"
-            >
-              <span className="filter-label">Filters:</span>
-              <button
-                type="button"
-                className={filters.excludeArchived ? "chip active" : "chip"}
-                aria-pressed={filters.excludeArchived}
-                disabled={loading}
-                onClick={() =>
-                  updateFilters({
-                    ...filters,
-                    excludeArchived: !filters.excludeArchived,
-                  })
-                }
-              >
-                Exclude archived
-              </button>
-              <button
-                type="button"
-                className={filters.goodFirstIssuesOnly ? "chip active" : "chip"}
-                aria-pressed={filters.goodFirstIssuesOnly}
-                disabled={loading}
-                onClick={() =>
-                  updateFilters({
-                    ...filters,
-                    goodFirstIssuesOnly: !filters.goodFirstIssuesOnly,
-                  })
-                }
-              >
-                Has good first issues
-              </button>
-              <button
-                type="button"
-                className={filters.helpWantedOnly ? "chip active" : "chip"}
-                aria-pressed={filters.helpWantedOnly}
-                disabled={loading}
-                onClick={() =>
-                  updateFilters({
-                    ...filters,
-                    helpWantedOnly: !filters.helpWantedOnly,
-                  })
-                }
-              >
-                Has help wanted
-              </button>
-            </div>
-          )}
-
-          {filtersActive && (
-            <button
-              type="button"
-              className="reset-filters-button"
-              disabled={loading}
-              onClick={handleResetFilters}
-            >
-              Reset filters ({activeFilterCount})
-            </button>
-          )}
-        </div>
-
-        {filtersActive && previewQuery && (
-          <p className="query-preview">
-            Active search: <code>{previewQuery}</code>
-          </p>
-        )}
-
-        <p className="hint">
-          Examples:{" "}
-          {EXAMPLE_QUERIES.map((example, index) => (
-            <span key={example.label}>
-              {index > 0 ? " · " : ""}
-              <button
-                type="button"
-                disabled={loading}
-                onClick={() => handleExampleClick(example)}
-              >
-                {example.label}
-              </button>
-            </span>
-          ))}
-        </p>
-      </div>
+      <GitHubSearchPanel search={search} />
 
       {error && (
         <div className="notice error" role="alert">
@@ -1823,117 +1433,24 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
             )}
           </div>
 
-          <div className="results-list">
-            {mode === "repositories" &&
-              repositories.map((repo) => {
-                const key = getOpportunityKey("repository", repo.id);
-                const savedMatch = findSavedOpportunityMatch(
-                  savedItems,
-                  "repository",
-                  repo.id,
-                );
-                const isPending = pendingKeys.has(key);
-
-                return (
-                  <OpportunityCard
-                    key={repo.id}
-                    opportunityType="repository"
-                    title={repo.full_name}
-                    htmlUrl={repo.html_url}
-                    description={repo.description}
-                    badgeText={repo.language || "Language not specified"}
-                    stars={repo.stargazers_count}
-                    openIssuesCount={repo.open_issues_count}
-                    updatedAt={repo.updated_at}
-                    isSaved={Boolean(savedMatch)}
-                    isPending={isPending}
-                    isCheckingSaved={isCheckingInitialSaved}
-                    pendingLabel={savedMatch ? "Removing…" : "Saving…"}
-                    isConfirmingRemove={confirmingKey === key}
-                    isQualifying={qualifyingKeys.has(key)}
-                    qualification={qualifications.get(key) ?? null}
-                    qualificationError={qualificationErrors.get(key) ?? null}
-                    isInspecting={inspectingKey === key}
-                    onSave={() =>
-                      void handleSaveOpportunity(repositoryToOpportunityRequest(repo))
-                    }
-                    onRemove={
-                      savedMatch
-                        ? () => void handleRemoveOpportunity(savedMatch)
-                        : undefined
-                    }
-                    onRequestConfirmRemove={
-                      savedMatch ? () => setConfirmingKey(key) : undefined
-                    }
-                    onCancelConfirmRemove={() => setConfirmingKey(null)}
-                    onConfirmRemove={
-                      savedMatch
-                        ? () => void handleRemoveOpportunity(savedMatch)
-                        : undefined
-                    }
-                    onQualify={() => void handleQualifyTarget(key, repo.html_url)}
-                    onInspect={() =>
-                      void handleInspectRepository(key, repo.html_url, savedMatch?.id)
-                    }
-                  />
-                );
-              })}
-
-            {mode === "issues" &&
-              issues.map((issue) => {
-                const key = getOpportunityKey("issue", issue.id);
-                const savedMatch = findSavedOpportunityMatch(
-                  savedItems,
-                  "issue",
-                  issue.id,
-                );
-                const isPending = pendingKeys.has(key);
-
-                return (
-                  <OpportunityCard
-                    key={issue.id}
-                    opportunityType="issue"
-                    title={issue.title}
-                    htmlUrl={issue.html_url}
-                    subtitle={extractRepoFullName(issue.repository_url)}
-                    badgeText={`#${issue.number}`}
-                    labels={issue.labels}
-                    comments={issue.comments}
-                    updatedAt={issue.updated_at}
-                    isSaved={Boolean(savedMatch)}
-                    isPending={isPending}
-                    isCheckingSaved={isCheckingInitialSaved}
-                    pendingLabel={savedMatch ? "Removing…" : "Saving…"}
-                    isConfirmingRemove={confirmingKey === key}
-                    isQualifying={qualifyingKeys.has(key)}
-                    qualification={qualifications.get(key) ?? null}
-                    qualificationError={qualificationErrors.get(key) ?? null}
-                    isInspecting={inspectingKey === key}
-                    onSave={() =>
-                      void handleSaveOpportunity(issueToOpportunityRequest(issue))
-                    }
-                    onRemove={
-                      savedMatch
-                        ? () => void handleRemoveOpportunity(savedMatch)
-                        : undefined
-                    }
-                    onRequestConfirmRemove={
-                      savedMatch ? () => setConfirmingKey(key) : undefined
-                    }
-                    onCancelConfirmRemove={() => setConfirmingKey(null)}
-                    onConfirmRemove={
-                      savedMatch
-                        ? () => void handleRemoveOpportunity(savedMatch)
-                        : undefined
-                    }
-                    onQualify={() => void handleQualifyTarget(key, issue.html_url)}
-                    onInspect={() =>
-                      void handleInspectRepository(key, issue.html_url, savedMatch?.id)
-                    }
-                  />
-                );
-              })}
-          </div>
+          <DiscoveryResultsList
+            mode={mode}
+            repositories={repositories}
+            issues={issues}
+            savedItems={savedItems}
+            pendingKeys={pendingKeys}
+            isCheckingSaved={isCheckingInitialSaved}
+            confirmingKey={confirmingKey}
+            qualifyingKeys={qualifyingKeys}
+            qualifications={qualifications}
+            qualificationErrors={qualificationErrors}
+            inspectingKey={inspectingKey}
+            onSave={(payload) => void handleSaveOpportunity(payload)}
+            onRemove={(item) => void handleRemoveOpportunity(item)}
+            onSetConfirmingKey={setConfirmingKey}
+            onQualify={(key, url) => void handleQualifyTarget(key, url)}
+            onInspect={(key, url, savedId) => void handleInspectRepository(key, url, savedId)}
+          />
 
           {maxPage > 1 && (
             <nav className="pagination" aria-label="Search results pagination">
