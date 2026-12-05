@@ -193,7 +193,9 @@ class BedrockConverseModelProvider:
         except (ValueError, TypeError):
             raise
         except Exception as exc:
-            status_code = getattr(exc, "response", {}).get("ResponseMetadata", {}).get("HTTPStatusCode")
+            status_code = (
+                getattr(exc, "response", {}).get("ResponseMetadata", {}).get("HTTPStatusCode")
+            )
             if status_code:
                 raise ProviderHTTPError("bedrock", int(status_code)) from exc
             raise ProviderConnectionError("bedrock", timed_out=False) from exc
