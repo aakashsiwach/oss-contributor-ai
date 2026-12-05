@@ -12,6 +12,7 @@ governed by ``RATE_LIMIT_REQUIRE_REDIS``:
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import ipaddress
 import logging
@@ -280,16 +281,58 @@ def mark_redis_unavailable(state: Any, cfg: RateLimitSettings, exc: BaseExceptio
         state.redis_outage_logged = True
 
 
+# How long the request that triggers a reconnect probe waits for it. A healthy Redis
+# answers well within this; an unreachable one (connect timeout ~2s, longer on Windows)
+# finishes in the background so no request is held up by an outage.
+_PROBE_INLINE_WAIT_SECONDS = 0.05
+
+
+async def _probe_redis(state: Any, cfg: RateLimitSettings) -> bool:
+    try:
+        client = getattr(state, "redis_client", None)
+        if client is None:
+            redis_url = getattr(getattr(state, "settings", None), "redis_url", None)
+            if not redis_url:
+                return False
+            client = build_redis_client(redis_url)
+            state.redis_client = client
+        await client.ping()
+    except Exception as exc:  # noqa: BLE001
+        mark_redis_unavailable(state, cfg, exc)
+        return False
+    if getattr(state, "redis_outage_logged", False):
+        logger.info("Redis reconnected; distributed rate limiting is restored.")
+    state.redis_available = True
+    state.redis_outage_logged = False
+    state.redis_next_probe_at = 0.0
+    return True
+
+
 async def ensure_redis_available(state: Any, cfg: RateLimitSettings) -> Any | None:
     """Return a usable Redis client, lazily (re)connecting with a probe backoff.
 
     Returns ``None`` while Redis is unavailable. A client that failed to construct at
     startup is rebuilt here, so a boot-time outage never leaves a permanently dead
-    limiter.
+    limiter. At most one probe runs at a time and requests never wait on a slow one:
+    the request that claims the probe waits briefly, every other request (and that one,
+    if the probe is slow) proceeds with the fallback immediately.
     """
     client = getattr(state, "redis_client", None)
     if getattr(state, "redis_available", False) and client is not None:
         return client
+    if time.monotonic() < getattr(state, "redis_next_probe_at", 0.0):
+        return None
+    running = getattr(state, "redis_probe_task", None)
+    if running is not None and not running.done():
+        return None
+    # Claim the probe slot before awaiting so concurrent requests skip it.
+    state.redis_next_probe_at = time.monotonic() + cfg.redis_retry_seconds
+    task = asyncio.ensure_future(_probe_redis(state, cfg))
+    state.redis_probe_task = task
+    done, _ = await asyncio.wait({task}, timeout=_PROBE_INLINE_WAIT_SECONDS)
+    if task in done and task.result():
+        return getattr(state, "redis_client", None)
+    return None
     if time.monotonic() < getattr(state, "redis_next_probe_at", 0.0):
         return None
     try:

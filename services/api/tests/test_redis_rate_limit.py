@@ -278,3 +278,44 @@ def test_user_github_client_skips_redis_while_unavailable(monkeypatch):
         session = SimpleNamespace(get=lambda model, key: object())
         user_github_client.get_user_github_client(request, session, user_id="u")  # type: ignore[arg-type]
         assert captured["redis_client"] is expected
+
+
+def test_slow_reconnect_probe_never_delays_requests():
+    """Regression: once the backoff expired, every concurrent request ran its own
+    probe against the dead Redis and they serialised (2s, 4s, 6s ...)."""
+    import time
+    from types import SimpleNamespace
+
+    from app.config import RateLimitSettings
+    from app.rate_limit import ensure_redis_available
+
+    class HangingRedis:
+        pings = 0
+
+        async def ping(self):
+            HangingRedis.pings += 1
+            await asyncio.sleep(1.0)
+            raise TimeoutError("Timeout connecting to server")
+
+    state = SimpleNamespace(
+        settings=SimpleNamespace(redis_url="redis://127.0.0.1:1/0"),
+        redis_client=HangingRedis(),
+        redis_available=False,
+        redis_next_probe_at=0.0,
+    )
+    cfg = RateLimitSettings(redis_retry_seconds=30.0)
+
+    async def scenario():
+        started = time.monotonic()
+        results = await asyncio.gather(*(ensure_redis_available(state, cfg) for _ in range(5)))
+        elapsed = time.monotonic() - started
+        # Let the single background probe finish and record the outage.
+        await state.redis_probe_task
+        return results, elapsed
+
+    results, elapsed = asyncio.run(scenario())
+    assert results == [None] * 5
+    assert elapsed < 0.5
+    assert HangingRedis.pings == 1
+    assert state.redis_available is False
+    assert state.redis_next_probe_at > 0
