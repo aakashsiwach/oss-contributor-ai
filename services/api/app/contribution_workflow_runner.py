@@ -4,23 +4,27 @@ import os
 from types import SimpleNamespace
 from typing import Any
 
+import httpx
 from fastapi import Response
+from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.orm import Session
 
 from app import context_store, github_pr_service, review_service, task_store
 from app.auth import OpportunityOwner
 from app.crypto import TokenCipher
-from app.github_client import GitHubAPIError, GitHubClient, GitHubRateLimitError
+from app.github_client import GitHubClient, GitHubRateLimitError
 from app.models import (
     ContributionTask,
     ContributionWorkflow,
     WorkflowStageRun,
 )
 from app.qualifier import qualify_github_target
+from app.repo_inspector import inspect_repository
 from app.routes.contributions import create_task_pull_request
 from app.routes.tasks import execute_task, plan_task, validate_task
 from app.schemas import (
     CreatePullRequestRequest,
+    ExecutionBudget,
     TaskApprovalRequest,
     TaskExecuteRequest,
     TaskPlanRequest,
@@ -76,6 +80,46 @@ def _build_validation_repair_context(report: dict[str, Any]) -> str | None:
         "Do not weaken, remove, skip, or rewrite tests to make them pass.\n"
         + "\n".join(diagnostics)
     )[:6000]
+
+
+def _recover_failed_task_for_coding(
+    session: Session,
+    *,
+    task: ContributionTask,
+    workflow: ContributionWorkflow,
+) -> None:
+    """Return a task left ``failed`` by an earlier attempt to ``awaiting_execution``.
+
+    ``failed -> executing`` is not a legal transition, so without this step every
+    Develop retry would hit a 409 and the workflow could never recover from a transient
+    sandbox or model outage. Recovery is bounded by the task's own retry budget.
+    """
+    if task.state != "failed" or task.execution_plan is None:
+        return
+    budget = ExecutionBudget.model_validate(task.budget)
+    if task.retry_count >= budget.max_retries:
+        raise ValueError(
+            f"Task has reached its maximum coding retries ({budget.max_retries}); "
+            "review the failure before retrying."
+        )
+    transition_task_state(
+        session,
+        task,
+        "awaiting_execution",
+        event_type="task_retried",
+        actor="contribution-orchestrator",
+        user_id=workflow.user_id,
+        details={
+            "retry_count": task.retry_count + 1,
+            "workflow_id": str(workflow.id),
+            "correlation_id": workflow.correlation_id,
+        },
+    )
+    task.retry_count += 1
+    task.error_detail = None
+    task.patch_metadata = None
+    task.validation_results = None
+    session.commit()
 
 
 def _worker_model_http_transport(settings: Any) -> Any:
@@ -151,8 +195,27 @@ async def execute_workflow_stage(
             else None
         )
         if context is None:
-            raise ValueError("Repository context is missing; inspect the repository again.")
-        if context.commit_sha != task.pinned_commit_sha:
+            # Rebuild the zero-execution context bundle at the pinned commit instead of
+            # dead-ending the workflow (e.g. after retention cleanup removed the context).
+            if client is None:
+                raise ValueError("GitHub authentication is required to inspect the repository.")
+            owner_name, repo_name = task.repository_full_name.split("/", 1)
+            inspected = await inspect_repository(
+                owner_name, repo_name, client, ref=task.pinned_commit_sha
+            )
+            if inspected.get("status") != "ready":
+                raise ValueError("Repository inspection did not produce a ready context bundle.")
+            if inspected.get("commit_sha") != task.pinned_commit_sha:
+                raise ValueError("Repository context does not match the task's pinned commit.")
+            context = context_store.create_repo_context(
+                session,
+                opportunity_id=task.opportunity_id,
+                inspected=inspected,
+                owner_id=workflow.user_id,
+            )
+            task.context_id = context.id
+            session.flush()
+        elif context.commit_sha != task.pinned_commit_sha:
             raise ValueError("Repository context does not match the task's pinned commit.")
         output = {
             "repository_full_name": context.repository_full_name,
@@ -228,6 +291,7 @@ async def execute_workflow_stage(
             }
             evidence = {"sandbox_execution": True, "reconciled": True}
         else:
+            _recover_failed_task_for_coding(session, task=task, workflow=workflow)
             result = await execute_task(task.id, session, owner, request, TaskExecuteRequest())
             if result.state != "validating":
                 raise ValueError(
@@ -503,6 +567,38 @@ async def execute_workflow_stage(
     return {"stage": stage, "status": "succeeded", "workflow_id": str(workflow.id)}
 
 
+_TRANSIENT_ERRORS: tuple[type[BaseException], ...] = (
+    httpx.TransportError,
+    TimeoutError,
+    ConnectionError,
+    OperationalError,
+)
+
+
+def is_retryable_stage_error(error: BaseException) -> bool:
+    """Classify a stage failure: transient infrastructure faults retry, policy faults stop."""
+    if isinstance(error, _TRANSIENT_ERRORS):
+        return True
+    if isinstance(error, DBAPIError) and error.connection_invalidated:
+        return True
+    status_code = getattr(error, "status_code", None)
+    if not isinstance(status_code, int):
+        return False
+    if status_code == 429:
+        # Exhausted model/cost budgets are a policy stop, not rate limiting; retrying
+        # would only spend more of the user's money.
+        detail = str(getattr(error, "detail", "") or error).lower()
+        return "budget" not in detail
+    return status_code >= 500
+
+
+def _error_message(error: BaseException) -> str:
+    detail = getattr(error, "detail", None)
+    if isinstance(detail, str) and detail:
+        return detail
+    return str(error) or type(error).__name__
+
+
 def record_workflow_stage_failure(
     session: Session,
     *,
@@ -510,17 +606,22 @@ def record_workflow_stage_failure(
     run: WorkflowStageRun,
     error: Exception,
 ) -> None:
-    status_code = getattr(error, "status_code", None)
-    retryable = (
-        isinstance(error, GitHubAPIError) and (error.status_code == 429 or error.status_code >= 500)
-    ) or (status_code is not None and (status_code == 429 or status_code >= 500))
-    retry_delay = error.retry_after if isinstance(error, GitHubRateLimitError) else None
+    retryable = is_retryable_stage_error(error)
+    rate_limited = isinstance(error, GitHubRateLimitError)
+    retry_stage: str | None = None
+    if run.stage_name == "Test" and retryable:
+        task = task_store.get_task(session, workflow.task_id, owner_id=workflow.user_id)
+        if task is not None and task.state == "failed":
+            # The validation runner failed the task; its patch must be regenerated
+            # before validation can run again.
+            retry_stage = "Develop"
     fail_stage(
         session,
         workflow=workflow,
         run=run,
-        error_detail=str(error),
+        error_detail=_error_message(error),
         retryable=retryable,
-        retry_delay_seconds=retry_delay,
-        consume_retry=not isinstance(error, GitHubRateLimitError),
+        retry_delay_seconds=error.retry_after if rate_limited else None,
+        consume_retry=not rate_limited,
+        retry_stage=retry_stage,
     )

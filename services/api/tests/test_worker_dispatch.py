@@ -81,6 +81,7 @@ def test_worker_tick_drains_bounded_batch_of_jobs(api_client, monkeypatch):
         "batch_limit": 5,
         "scheduled_jobs_enqueued": 1,
         "tracking_jobs_enqueued": 0,
+        "recovered_workflows": 0,
         "jobs": [
             {
                 "id": "job-123",
@@ -127,6 +128,59 @@ def test_worker_tick_returns_idle_when_queue_is_empty(api_client, monkeypatch):
         "batch_limit": 5,
         "scheduled_jobs_enqueued": 0,
         "tracking_jobs_enqueued": 0,
+        "recovered_workflows": 0,
         "jobs": [],
         "job": None,
     }
+
+
+def test_worker_tick_runs_stalled_workflow_supervisor(api_client, monkeypatch):
+    api_client.app.state.settings = replace(
+        api_client.app.state.settings, worker_trigger_token="worker-secret"
+    )
+    monkeypatch.setattr(jobs_routes, "enqueue_due_discovery_jobs", lambda session: [])
+    monkeypatch.setattr(
+        jobs_routes.workflow_orchestrator,
+        "recover_stalled_workflows",
+        lambda session: [{"workflow_id": "w", "stage": "Plan", "action": "redispatched"}],
+    )
+
+    async def run_once(**kwargs):
+        return None
+
+    monkeypatch.setattr(jobs_routes.worker, "run_worker_once", run_once)
+
+    response = api_client.post(
+        "/api/v1/jobs/worker-tick", headers={"Authorization": "Bearer worker-secret"}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["recovered_workflows"] == 1
+
+
+def test_worker_tick_still_drains_queue_when_supervisor_fails(api_client, monkeypatch):
+    api_client.app.state.settings = replace(
+        api_client.app.state.settings, worker_trigger_token="worker-secret"
+    )
+    monkeypatch.setattr(jobs_routes, "enqueue_due_discovery_jobs", lambda session: [])
+
+    def broken_supervisor(session):
+        raise RuntimeError("database blip")
+
+    monkeypatch.setattr(
+        jobs_routes.workflow_orchestrator, "recover_stalled_workflows", broken_supervisor
+    )
+    drained: list[bool] = []
+
+    async def run_once(**kwargs):
+        drained.append(True)
+
+    monkeypatch.setattr(jobs_routes.worker, "run_worker_once", run_once)
+
+    response = api_client.post(
+        "/api/v1/jobs/worker-tick", headers={"Authorization": "Bearer worker-secret"}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["recovered_workflows"] == 0
+    assert drained == [True]

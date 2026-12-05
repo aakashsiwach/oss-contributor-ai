@@ -59,9 +59,12 @@ from app.schemas import DiscoveryQueueRequest, ExecutionBudget, OpportunityCreat
 from app.search_filters import build_issue_query
 from app.task_lifecycle import TERMINAL_STATES
 from app.user_github_client import get_user_github_client
-from app.workflow_orchestrator import begin_stage
+from app.workflow_orchestrator import WorkflowConflictError, begin_stage
 
 logger = logging.getLogger(__name__)
+
+SUPERVISOR_INTERVAL_SECONDS = float(os.getenv("WORKER_SUPERVISOR_INTERVAL_SECONDS", "60"))
+WORKER_ERROR_BACKOFF_MAX_SECONDS = 60.0
 
 
 async def execute_claimed_job(
@@ -434,13 +437,31 @@ async def _run_contribution_workflow(
 
     stage = str(job.payload.get("stage") or "")
     attempt = int(job.payload.get("attempt") or 1)
-    run = begin_stage(
-        session,
-        workflow=workflow,
-        stage=stage,
-        attempt=attempt,
-        input_data={"task_id": str(workflow.task_id), "correlation_id": workflow.correlation_id},
-    )
+    if stage != workflow.current_stage:
+        # A superseded dispatch (the checkpoint already moved on). Acknowledge it as a
+        # no-op instead of failing it into the dead-letter queue.
+        return {"workflow_id": str(workflow.id), "stage": stage, "status": "stale"}
+    try:
+        run = begin_stage(
+            session,
+            workflow=workflow,
+            stage=stage,
+            attempt=attempt,
+            input_data={
+                "task_id": str(workflow.task_id),
+                "correlation_id": workflow.correlation_id,
+            },
+        )
+    except WorkflowConflictError as exc:
+        session.rollback()
+        return {
+            "workflow_id": str(workflow.id),
+            "stage": stage,
+            "status": "stale",
+            "reason": str(exc),
+        }
+    if run.status == "succeeded":
+        return {"workflow_id": str(workflow.id), "stage": stage, "status": "succeeded"}
     try:
         async with httpx.AsyncClient(
             timeout=httpx.Timeout(3600.0), follow_redirects=False
@@ -764,12 +785,30 @@ async def worker_loop(poll_interval: float | None = None) -> None:  # pragma: no
         raise RuntimeError("DATABASE_URL must be configured to run the Stage 8 background worker.")
     engine = create_db_engine(settings.database_url)
     session_factory = create_session_factory(engine)
+    loop = asyncio.get_running_loop()
+    next_supervision = 0.0
+    consecutive_errors = 0
     try:
         while True:
-            with session_factory() as session:
-                enqueue_due_discovery_jobs(session)
-                enqueue_due_pr_status_sync_jobs(session)
-                ran = await run_worker_once(session=session, settings=settings, github_client=None)
+            # The loop itself must survive database blips and handler bugs: a crashed
+            # worker strands every in-flight workflow until an operator notices.
+            try:
+                with session_factory() as session:
+                    if loop.time() >= next_supervision:
+                        workflow_orchestrator.recover_stalled_workflows(session)
+                        next_supervision = loop.time() + SUPERVISOR_INTERVAL_SECONDS
+                    enqueue_due_discovery_jobs(session)
+                    enqueue_due_pr_status_sync_jobs(session)
+                    ran = await run_worker_once(
+                        session=session, settings=settings, github_client=None
+                    )
+                consecutive_errors = 0
+            except Exception:
+                consecutive_errors += 1
+                delay = min(WORKER_ERROR_BACKOFF_MAX_SECONDS, poll_interval * 2**consecutive_errors)
+                logger.exception("Worker iteration failed; retrying in %.0fs", delay)
+                await asyncio.sleep(delay)
+                continue
             if ran is None:
                 await asyncio.sleep(poll_interval)
     finally:

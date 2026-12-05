@@ -1,6 +1,7 @@
 """Routes for Stage 8 PostgreSQL-backed background jobs, scheduling, and cancellation."""
 
 import hmac
+import logging
 import os
 import uuid
 from typing import Annotated
@@ -10,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import job_queue, preferences_store, worker
+from app import job_queue, preferences_store, worker, workflow_orchestrator
 from app.agent_profile_store import get_ready_agent_profile
 from app.auth import OpportunityOwner, auth_common_responses, get_opportunity_owner, get_settings
 from app.db import get_db_session
@@ -26,6 +27,8 @@ from app.schemas import (
     DiscoveryQueueRequest,
     ErrorResponse,
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/jobs", tags=["jobs"])
 
@@ -136,6 +139,14 @@ async def run_worker_tick(
     ):
         raise HTTPException(status_code=401, detail="Invalid worker scheduler credentials.")
 
+    try:
+        # The scheduler tick is the production worker, so it also runs the supervisor
+        # that heals workflows stranded without a live dispatch job.
+        recovered = workflow_orchestrator.recover_stalled_workflows(session)
+    except Exception:  # supervision must never block draining the queue
+        session.rollback()
+        logger.exception("Stalled-workflow supervision failed during worker tick")
+        recovered = []
     scheduled = enqueue_due_discovery_jobs(session)
     tracked = enqueue_due_pr_status_sync_jobs(session)
     try:
@@ -169,6 +180,7 @@ async def run_worker_tick(
         "batch_limit": batch_limit,
         "scheduled_jobs_enqueued": len(scheduled),
         "tracking_jobs_enqueued": len(tracked),
+        "recovered_workflows": len(recovered),
         "jobs": processed,
         # Keep the former single-job field during the API transition.
         "job": processed[-1] if processed else None,

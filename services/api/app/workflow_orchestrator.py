@@ -4,11 +4,13 @@ The worker executes one persisted stage per job. External effects must remain be
 existing policy-aware services; this module never performs GitHub writes itself.
 """
 
+import logging
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth import owned_by
@@ -31,6 +33,12 @@ LIFECYCLE_STAGES = (
     "Track contribution",
 )
 AUTONOMY_POLICIES = frozenset({"review_before_submit", "autonomous_pr_submission"})
+ACTIVE_WORKFLOW_STATUSES = ("queued", "running")
+ACTIVE_JOB_STATUSES = ("queued", "running")
+STAGE_RETRY_BASE_SECONDS = 15
+STAGE_RETRY_MAX_SECONDS = 300
+
+logger = logging.getLogger(__name__)
 
 
 class WorkflowConflictError(ValueError):
@@ -76,7 +84,39 @@ def _next_attempt(session: Session, workflow_id: uuid.UUID, stage: str) -> int:
         .order_by(WorkflowStageRun.attempt.desc())
         .limit(1)
     ).first()
-    return (latest.attempt + 1) if latest else 1
+    attempt = (latest.attempt + 1) if latest else 1
+    # A dispatched job can die (dead letter, cancelled) before it ever records a stage
+    # run. Skip attempt numbers whose idempotency key is already taken; otherwise the
+    # idempotent enqueue would silently return that dead job and the workflow would stall.
+    while session.scalars(
+        select(BackgroundJob.id).where(
+            BackgroundJob.idempotency_key == _stage_job_key(workflow_id, stage, attempt)
+        )
+    ).first():
+        attempt += 1
+    return attempt
+
+
+def _retry_delay_seconds(retry_count: int) -> int:
+    return min(STAGE_RETRY_MAX_SECONDS, STAGE_RETRY_BASE_SECONDS * (2 ** max(retry_count - 1, 0)))
+
+
+def _active_run(session: Session, workflow_id: uuid.UUID) -> WorkflowStageRun | None:
+    return session.scalars(
+        select(WorkflowStageRun).where(
+            WorkflowStageRun.workflow_id == workflow_id,
+            WorkflowStageRun.status == "running",
+        )
+    ).first()
+
+
+def _reload(session: Session, workflow: ContributionWorkflow) -> None:
+    """Re-read control flags written by API requests (pause/cancel) in other sessions.
+
+    Sessions use ``expire_on_commit=False``, so without this the worker would decide
+    the next checkpoint from stale flags and overwrite a concurrent pause or cancel.
+    """
+    session.refresh(workflow, with_for_update=True)
 
 
 def enqueue_current_stage(
@@ -194,6 +234,7 @@ def complete_stage(
     output_data: dict[str, Any],
     evidence: dict[str, Any] | None = None,
 ) -> None:
+    _reload(session, workflow)
     if run.status != "running" or run.stage_name != workflow.current_stage:
         raise WorkflowConflictError(
             "Stage completion does not match the active workflow checkpoint."
@@ -282,9 +323,15 @@ def resume_workflow(
         raise WorkflowConflictError(f"Workflow cannot resume from '{workflow.status}'.")
     workflow.pause_requested = False
     workflow.cancel_requested = False
-    workflow.status = "queued"
-    enqueue_current_stage(session, workflow)
-    session.commit()
+    if _active_run(session, workflow.id) is not None:
+        # The stage paused mid-flight is still executing; it advances the workflow at its
+        # checkpoint. Dispatching another attempt would run the same stage twice.
+        workflow.status = "running"
+        session.commit()
+    else:
+        workflow.status = "queued"
+        enqueue_current_stage(session, workflow)
+        session.commit()
     session.refresh(workflow)
     return workflow
 
@@ -405,7 +452,14 @@ def fail_stage(
     retryable: bool,
     retry_delay_seconds: int | None = None,
     consume_retry: bool = True,
+    retry_stage: str | None = None,
 ) -> None:
+    """Record a failed attempt; retry with exponential backoff while budget remains.
+
+    ``retry_stage`` rewinds the checkpoint to an earlier stage when the failed stage
+    cannot be repeated on its own (e.g. validation whose patch must be regenerated).
+    """
+    _reload(session, workflow)
     run.error_detail = error_detail[:2000]
     run.ended_at = datetime.now(UTC)
     if workflow.cancel_requested:
@@ -419,14 +473,120 @@ def fail_stage(
     if retryable and (not consume_retry or workflow.retry_count < workflow.max_retries):
         if consume_retry:
             workflow.retry_count += 1
-        workflow.status = "queued"
-        delay = min(max(retry_delay_seconds or 15, 1), 3600)
-        enqueue_current_stage(
-            session,
-            workflow,
-            run_after=datetime.now(UTC) + timedelta(seconds=delay),
-        )
+        if retry_stage is not None:
+            if retry_stage not in LIFECYCLE_STAGES or LIFECYCLE_STAGES.index(
+                retry_stage
+            ) > LIFECYCLE_STAGES.index(run.stage_name):
+                raise WorkflowConflictError("Workflows can only rewind to an earlier stage.")
+            workflow.current_stage = retry_stage
+        if workflow.pause_requested:
+            workflow.status = "paused"
+        else:
+            workflow.status = "queued"
+            delay = min(
+                max(retry_delay_seconds or _retry_delay_seconds(workflow.retry_count), 1), 3600
+            )
+            session.flush()
+            enqueue_current_stage(
+                session,
+                workflow,
+                run_after=datetime.now(UTC) + timedelta(seconds=delay),
+            )
     else:
         workflow.status = "failed"
         workflow.ended_at = datetime.now(UTC)
     session.commit()
+
+
+def recover_stalled_workflows(
+    session: Session,
+    *,
+    stale_after_seconds: int = 120,
+    limit: int = 50,
+) -> list[dict[str, str]]:
+    """Supervisor: heal active workflows that no longer have a live dispatch job.
+
+    A workflow should never be ``queued``/``running`` without a queued or running job.
+    That invariant breaks when a worker dies and its job dead-letters, when a job is
+    cancelled out from under a workflow, or after an operator intervention. Each stalled
+    workflow is driven to a well-defined state: re-dispatched, retried (an orphaned
+    attempt counts against the retry budget, so a stage that kills workers cannot loop
+    forever), or finalized as paused/cancelled/failed. Human approval gates are untouched:
+    paused workflows are never resumed here.
+    """
+    cutoff = datetime.now(UTC) - timedelta(seconds=stale_after_seconds)
+    statement = (
+        select(ContributionWorkflow)
+        .where(
+            ContributionWorkflow.status.in_(ACTIVE_WORKFLOW_STATUSES),
+            ContributionWorkflow.updated_at <= cutoff,
+        )
+        .order_by(ContributionWorkflow.updated_at.asc())
+        .limit(limit)
+    )
+    if session.bind is not None and session.bind.dialect.name == "postgresql":
+        statement = statement.with_for_update(skip_locked=True)
+    candidates = list(session.scalars(statement))
+    if not candidates:
+        session.commit()
+        return []
+
+    live_ids = {
+        str(payload.get("workflow_id"))
+        for payload in session.scalars(
+            select(BackgroundJob.payload).where(
+                BackgroundJob.job_type == "contribution_workflow",
+                BackgroundJob.status.in_(ACTIVE_JOB_STATUSES),
+            )
+        )
+        if isinstance(payload, dict)
+    }
+    session.commit()
+
+    recovered: list[dict[str, str]] = []
+    for workflow in candidates:
+        if str(workflow.id) in live_ids:
+            continue
+        try:
+            session.refresh(workflow, with_for_update=True)
+            if workflow.status not in ACTIVE_WORKFLOW_STATUSES:
+                session.commit()
+                continue
+            orphan = _active_run(session, workflow.id)
+            if orphan is not None:
+                fail_stage(
+                    session,
+                    workflow=workflow,
+                    run=orphan,
+                    error_detail="Stage worker was lost before reaching a checkpoint.",
+                    retryable=True,
+                )
+                action = workflow.status
+            elif workflow.cancel_requested:
+                workflow.status = "cancelled"
+                workflow.ended_at = datetime.now(UTC)
+                session.commit()
+                action = "cancelled"
+            elif workflow.pause_requested:
+                workflow.status = "paused"
+                session.commit()
+                action = "paused"
+            else:
+                workflow.status = "queued"
+                session.flush()
+                enqueue_current_stage(session, workflow)
+                action = "redispatched"
+        except IntegrityError:
+            # Another supervisor dispatched the same attempt concurrently.
+            session.rollback()
+            continue
+        logger.warning(
+            "Recovered stalled contribution workflow %s at stage %s (%s)",
+            workflow.id,
+            workflow.current_stage,
+            action,
+        )
+        recovered.append(
+            {"workflow_id": str(workflow.id), "stage": workflow.current_stage, "action": action}
+        )
+    return recovered
