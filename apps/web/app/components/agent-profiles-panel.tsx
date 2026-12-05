@@ -54,6 +54,24 @@ type FormState = {
 };
 
 const csrf = { "X-Requested-With": "oss-contributor-ai" };
+function toFormState(profile?: AgentProfile): FormState {
+  if (!profile) return { ...defaults, allowed_tools: [] };
+
+  return {
+    enabled: profile.enabled,
+    provider: profile.provider ?? "",
+    model: profile.model ?? "",
+    instructions: profile.instructions,
+    allowed_tools: [...profile.allowed_tools],
+    context_budget: profile.context_budget,
+    max_output_tokens: profile.max_output_tokens,
+    max_wall_seconds: profile.max_wall_seconds,
+    max_cost_usd: profile.max_cost_usd,
+    fallback_enabled: profile.fallback_enabled,
+    autonomy_policy: profile.autonomy_policy,
+  };
+}
+
 const defaults: FormState = {
   enabled: false,
   provider: "",
@@ -91,7 +109,7 @@ export default function AgentProfilesPanel({
     const [agentResponse, providerResponse, runResponse] = await Promise.all([
       fetch(apiBaseUrl + "/api/v1/ai/agents", { credentials: "include" }),
       fetch(apiBaseUrl + "/api/v1/ai/providers", { credentials: "include" }),
-      fetch(apiBaseUrl + "/api/v1/ai/agents/" + role + "/runs", { credentials: "include" }),
+      fetch(apiBaseUrl + "/api/v1/ai/agents/" + encodeURIComponent(role) + "/runs", { credentials: "include" }),
     ]);
     if (!agentResponse.ok || !providerResponse.ok || !runResponse.ok) {
       throw new Error("Could not load agent profiles or provider settings.");
@@ -102,22 +120,7 @@ export default function AgentProfilesPanel({
     setProfiles(agentData.items);
     setProviders(providerData.items);
     setRuns(runData.items);
-    const selected = agentData.items.find(profile => profile.role === role);
-    if (selected) {
-      setForm({
-        enabled: selected.enabled,
-        provider: selected.provider || "",
-        model: selected.model || "",
-        instructions: selected.instructions,
-        allowed_tools: selected.allowed_tools,
-        context_budget: selected.context_budget,
-        max_output_tokens: selected.max_output_tokens,
-        max_wall_seconds: selected.max_wall_seconds,
-        max_cost_usd: selected.max_cost_usd,
-        fallback_enabled: selected.fallback_enabled,
-        autonomy_policy: selected.autonomy_policy,
-      });
-    }
+    setForm(toFormState(agentData.items.find(profile => profile.role === role)));
   }, [apiBaseUrl, role]);
 
   useEffect(() => {
@@ -134,24 +137,7 @@ export default function AgentProfilesPanel({
   function selectRole(nextRole: string) {
     setRole(nextRole);
     setOutputPreview("");
-    const profile = profiles.find(item => item.role === nextRole);
-    if (profile) {
-      setForm({
-        enabled: profile.enabled,
-        provider: profile.provider || "",
-        model: profile.model || "",
-        instructions: profile.instructions,
-        allowed_tools: profile.allowed_tools,
-        context_budget: profile.context_budget,
-        max_output_tokens: profile.max_output_tokens,
-        max_wall_seconds: profile.max_wall_seconds,
-        max_cost_usd: profile.max_cost_usd,
-        fallback_enabled: profile.fallback_enabled,
-        autonomy_policy: profile.autonomy_policy,
-      });
-    } else {
-      setForm(defaults);
-    }
+    setForm(toFormState(profiles.find(item => item.role === nextRole)));
   }
 
   function updateForm(patch: Partial<FormState>) {
@@ -224,7 +210,9 @@ export default function AgentProfilesPanel({
     }
   }
 
-  const readyProviders = providers.filter(item => item.enabled && item.configured && item.last_validation_status === "valid");
+  const readyProviders = providers.filter(
+    item => item.enabled && item.configured && item.last_validation_status === "valid",
+  );
 
   return (
     <section id="agent-profiles" className="discovery" aria-labelledby="agent-profiles-title">
