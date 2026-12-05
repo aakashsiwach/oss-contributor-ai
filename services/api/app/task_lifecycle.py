@@ -4,6 +4,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app.models import TASK_STATES, ContributionTask, TaskAuditEvent
@@ -110,10 +111,34 @@ def transition_task_state(
 
     previous_state = task.state
     now = datetime.now(UTC)
-    task.state = target_state
+    updates: dict[str, Any] = {"state": target_state}
     if target_state in ACTIVE_STATES and task.started_at is None:
-        task.started_at = now
+        updates["started_at"] = now
     if target_state in TERMINAL_STATES:
+        updates["ended_at"] = now
+    if error_detail is not None:
+        updates["error_detail"] = error_detail[:2000]
+
+    # Persist unrelated task edits first, then compare-and-set the lifecycle state.
+    # This prevents two workers holding stale ORM objects from both advancing one task.
+    session.flush()
+    changed = session.execute(
+        update(ContributionTask)
+        .where(
+            ContributionTask.id == task.id,
+            ContributionTask.state == previous_state,
+        )
+        .values(**updates)
+        .execution_options(synchronize_session=False)
+    )
+    if changed.rowcount != 1:
+        session.refresh(task, attribute_names=["state"])
+        raise InvalidStateTransitionError(previous_state, target_state)
+
+    task.state = target_state
+    if "started_at" in updates:
+        task.started_at = now
+    if "ended_at" in updates:
         task.ended_at = now
     if error_detail is not None:
         task.error_detail = error_detail[:2000]
