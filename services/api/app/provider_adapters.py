@@ -470,6 +470,34 @@ class AnthropicModelProvider:
 # --- Model catalogs ----------------------------------------------------------------------
 
 
+def parse_bedrock_credentials(api_key: str) -> dict[str, str]:
+    """Parse an AWS credential bundle without exposing secret values in errors."""
+    try:
+        value = json.loads(api_key)
+    except (TypeError, json.JSONDecodeError):
+        raise ValueError("Amazon Bedrock credentials must be a JSON object.") from None
+    if not isinstance(value, dict):
+        raise ValueError("Amazon Bedrock credentials must be a JSON object.")
+    access, secret, region, token = (
+        value.get("access_key_id"),
+        value.get("secret_access_key"),
+        value.get("region"),
+        value.get("session_token"),
+    )
+    if not all(isinstance(item, str) and item.strip() for item in (access, secret, region)):
+        raise ValueError("Bedrock credentials require access_key_id, secret_access_key and region.")
+    if token is not None and (not isinstance(token, str) or not token.strip()):
+        raise ValueError("Bedrock session_token must be a non-empty string when provided.")
+    if len(access) > 256 or len(secret) > 4096 or len(region) > 64 or (token and len(token) > 4096):
+        raise ValueError("Bedrock credential field exceeds the supported length.")
+    return {
+        "aws_access_key_id": access.strip(),
+        "aws_secret_access_key": secret.strip(),
+        "region_name": region.strip(),
+        **({"aws_session_token": token.strip()} if token else {}),
+    }
+
+
 async def fetch_model_catalog(
     provider: str,
     *,
@@ -484,6 +512,40 @@ async def fetch_model_catalog(
     Ollama and must already have passed ``validate_ollama_base_url``.
     """
     spec = get_spec(provider)
+    if spec.kind == "bedrock":
+        if not api_key:
+            raise ProviderHTTPError(provider, 401)
+        credentials = parse_bedrock_credentials(api_key)
+
+        def list_bedrock_models() -> list[dict[str, Any]]:
+            import boto3
+
+            client = boto3.client("bedrock", **credentials)
+            response = client.list_foundation_models(byOutputModality="TEXT")
+            raw = response.get("modelSummaries", [])[:CATALOG_LIMIT]
+            return [
+                {
+                    "id": item["modelId"],
+                    "name": item.get("modelName") or item["modelId"],
+                    "free": None,
+                    "context_length": None,
+                }
+                for item in raw
+                if item.get("modelId")
+            ]
+
+        try:
+            import asyncio
+
+            return await asyncio.wait_for(asyncio.to_thread(list_bedrock_models), timeout=8.0)
+        except TimeoutError as exc:
+            raise ProviderConnectionError(provider, timed_out=True) from exc
+        except Exception as exc:
+            status_code = getattr(exc, "response", {}).get("ResponseMetadata", {}).get("HTTPStatusCode")
+            if status_code:
+                raise ProviderHTTPError(provider, int(status_code)) from exc
+            raise ProviderConnectionError(provider, timed_out=False) from exc
+
     if spec.kind == "anthropic":
         if not api_key:
             raise ProviderHTTPError(provider, 401)
