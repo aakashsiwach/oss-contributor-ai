@@ -2333,6 +2333,10 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
         onEnqueueJob={(jobType) => void handleEnqueueJob(jobType)}
         onRunNextJob={() => void handleRunNextJob()}
         onCancelJob={(jobId) => void handleCancelJob(jobId)}
+        onOpenTask={(taskId) => {
+          void handleSelectTask(taskId);
+          onNavigateSection?.("#tasks");
+        }}
       />
       </div>
     </div>

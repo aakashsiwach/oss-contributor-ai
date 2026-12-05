@@ -9,6 +9,16 @@ import type {
   UserPreferences,
   UserPreferenceUpdatePayload,
 } from "../lib/tasks";
+import { describeCron, formatCpuTime, jobStatusLabel } from "../lib/schedule";
+
+const JOB_PAGE_SIZE = 10;
+
+function formatJobTime(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date);
+}
 
 export type OperationsPanelProps = {
   metrics: MetricsSummary | null;
@@ -26,6 +36,8 @@ export type OperationsPanelProps = {
   onEnqueueJob: (jobType: BackgroundJob["job_type"]) => void;
   onRunNextJob: () => void;
   onCancelJob: (jobId: string) => void;
+  /** Open a contribution task (used to link workflow jobs to their task). */
+  onOpenTask?: (taskId: string) => void;
 };
 
 export default function OperationsPanel({
@@ -44,7 +56,9 @@ export default function OperationsPanel({
   onEnqueueJob,
   onRunNextJob,
   onCancelJob,
+  onOpenTask,
 }: OperationsPanelProps) {
+  const [visibleJobCount, setVisibleJobCount] = useState(JOB_PAGE_SIZE);
   const [languagesInput, setLanguagesInput] = useState("");
   const [topicsInput, setTopicsInput] = useState("");
   const [excludedInput, setExcludedInput] = useState("");
@@ -97,7 +111,7 @@ export default function OperationsPanel({
     <section id="operations" className="task-workspace" aria-labelledby="operations-heading">
       <div className="saved-header">
         <div>
-          <p className="eyebrow">MANAGE · PREFERENCES, JOBS & METRICS</p>
+          <p className="eyebrow">SETTINGS · PREFERENCES, JOBS & METRICS</p>
           <h3 id="operations-heading">Preferences, scheduled jobs & contribution metrics</h3>
         </div>
         <div className="backend-sync-indicator" role="status" aria-live="polite">
@@ -162,9 +176,8 @@ export default function OperationsPanel({
           </div>
           <p className="detail-meta">
             Active CPU used:{" "}
-            <strong>
-              {sandboxQuota.used_cpu_ms.toLocaleString()} /{" "}
-              {sandboxQuota.monthly_cpu_limit_ms.toLocaleString()} ms
+            <strong title={`${sandboxQuota.used_cpu_ms.toLocaleString()} / ${sandboxQuota.monthly_cpu_limit_ms.toLocaleString()} ms`}>
+              {formatCpuTime(sandboxQuota.used_cpu_ms)} / {formatCpuTime(sandboxQuota.monthly_cpu_limit_ms)}
             </strong>{" "}
             · Runs: {sandboxQuota.total_runs_this_month}/{sandboxQuota.monthly_run_limit} · Active VMs:{" "}
             {sandboxQuota.active_sandboxes}/{sandboxQuota.max_concurrent_sandboxes}
@@ -179,7 +192,10 @@ export default function OperationsPanel({
               Approaching monthly free-tier Sandbox CPU/run threshold.
             </p>
           )}
-          <p className="field-hint">{sandboxQuota.accounting_note}</p>
+          <details className="advanced-details">
+            <summary>Advanced</summary>
+            <p className="field-hint">{sandboxQuota.accounting_note}</p>
+          </details>
         </div>
       )}
 
@@ -190,7 +206,7 @@ export default function OperationsPanel({
               Runtime readiness · <strong>{readiness.status}</strong>
             </h4>
             <span className="pill">
-              {readiness.free_tier_mode ? "FREE_TIER_MODE active" : "Custom limits"}
+              {readiness.free_tier_mode ? "Free-tier limits apply" : "Custom limits"}
             </span>
           </div>
           <p className="detail-meta">
@@ -209,6 +225,13 @@ export default function OperationsPanel({
               {readiness.redis.detail}
             </p>
           )}
+          <details className="advanced-details">
+            <summary>Advanced</summary>
+            <p className="field-hint">
+              Service {readiness.service} · sandbox provider {readiness.sandbox_provider} ·{" "}
+              {readiness.free_tier_mode ? "FREE_TIER_MODE active" : "FREE_TIER_MODE off"}
+            </p>
+          </details>
         </div>
       )}
 
@@ -274,9 +297,10 @@ export default function OperationsPanel({
                 checked={scheduleEnabled}
                 onChange={(e) => setScheduleEnabled(e.target.checked)}
               />{" "}
-              Enable scheduled public discovery ({scheduleCron})
+              Enable scheduled public discovery · {describeCron(scheduleCron)}
               <span className="field-hint">
-                Search and save ranked public-repository opportunities on this UTC schedule.
+                Search and save ranked public-repository opportunities on this schedule
+                (cron <code>{scheduleCron}</code>, UTC).
               </span>
             </label>
             <label className="checkbox-row">
@@ -329,16 +353,39 @@ export default function OperationsPanel({
               {runningJob ? "Running job…" : "Run next queued job"}
             </button>
           </div>
+          <p className="field-hint">
+            A job&apos;s status says whether the background job ran, not whether the contribution
+            succeeded. Open the task to see the contribution&apos;s outcome.
+          </p>
           {jobs.length === 0 ? (
             <p className="empty-state">No background jobs queued yet.</p>
           ) : (
+            <>
             <ul>
-              {jobs.slice(0, 6).map((job) => (
+              {jobs.slice(0, visibleJobCount).map((job) => {
+                const taskId = typeof job.payload?.task_id === "string" ? job.payload.task_id : null;
+                const stage = typeof job.payload?.stage === "string" ? job.payload.stage : null;
+                const finishedAt = formatJobTime(job.completed_at);
+                const createdAt = formatJobTime(job.created_at);
+                return (
                 <li key={job.id} className="job-row">
                   <span>
-                    <code>{job.job_type}</code> · <strong>{job.status}</strong> (attempts{" "}
+                    <code>{job.job_type.replaceAll("_", " ")}</code>
+                    {stage ? <> · {stage}</> : null} · <strong>{jobStatusLabel(job.status)}</strong> (attempt{" "}
                     {job.attempts}/{job.max_attempts})
                   </span>
+                  <span className="field-hint job-times">
+                    {createdAt ? <>Queued {createdAt}</> : null}
+                    {finishedAt ? <> · finished {finishedAt}</> : null}
+                    {job.status === "queued" && formatJobTime(job.run_after) && new Date(job.run_after).getTime() > Date.now()
+                      ? <> · runs after {formatJobTime(job.run_after)}</>
+                      : null}
+                  </span>
+                  {taskId && onOpenTask ? (
+                    <button type="button" className="link-button" onClick={() => onOpenTask(taskId)}>
+                      Open task →
+                    </button>
+                  ) : null}
                   {job.job_type === "autonomous_discovery" && job.result && (
                     <>
                       <p className="field-hint">
@@ -397,8 +444,15 @@ export default function OperationsPanel({
                     </button>
                   )}
                 </li>
-              ))}
+                );
+              })}
             </ul>
+            {jobs.length > visibleJobCount ? (
+              <button type="button" className="link-button" onClick={() => setVisibleJobCount((count) => count + JOB_PAGE_SIZE)}>
+                Show {Math.min(JOB_PAGE_SIZE, jobs.length - visibleJobCount)} more of {jobs.length - visibleJobCount} older jobs
+              </button>
+            ) : null}
+            </>
           )}
         </div>
       </div>

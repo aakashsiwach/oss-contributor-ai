@@ -64,6 +64,8 @@ def test_workflow_start_is_idempotent_and_persists_first_job(db_session) -> None
     jobs = list(db_session.query(BackgroundJob).all())
     assert len(jobs) == 1
     assert jobs[0].job_type == "contribution_workflow"
+    # The dashboard links job rows to their task through this payload field.
+    assert jobs[0].payload["task_id"] == str(workflow.task_id)
     assert jobs[0].payload["stage"] == "Discover"
 
 

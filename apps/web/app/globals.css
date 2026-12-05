@@ -1255,3 +1255,8 @@ html { scroll-padding-top: 148px; }
 /* Header auth details never push the brand down: float the popover. */
 .auth-status-wrapper { position: relative; }
 .auth-status-wrapper .auth-popover { position: absolute; top: calc(100% + 6px); right: 0; z-index: 120; width: max-content; }
+
+/* Settings: operator detail behind an "Advanced" disclosure; job timestamps. */
+.advanced-details { margin-top: 8px; }
+.advanced-details summary { cursor: pointer; color: #9eacc3; font-size: 12px; }
+.job-row .job-times { display: block; margin-top: 2px; }

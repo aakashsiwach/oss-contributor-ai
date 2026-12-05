@@ -833,14 +833,17 @@ test("TaskWorkspace renders Stage 4 bounded plan, scope controls, and audit trai
       onCancelJob: () => {},
     }),
   );
-  assert.match(opsHtml, /MANAGE · PREFERENCES, JOBS &amp; METRICS/);
+  assert.match(opsHtml, /SETTINGS · PREFERENCES, JOBS &amp; METRICS/);
   assert.match(opsHtml, /2\/4 completed/);
   assert.match(opsHtml, /Isolated sandbox \(vercel\)/);
-  assert.match(opsHtml, /12,000 \/ 14,400,000 ms/);
+  assert.match(opsHtml, /12 s \/ 4 h/);
+  assert.match(opsHtml, /Daily at 09:00 UTC/);
+  assert.match(opsHtml, /not whether the contribution\s+succeeded/);
+  assert.match(opsHtml, /<summary>Advanced<\/summary>/);
   assert.match(opsHtml, /FREE_TIER_MODE active/);
   assert.match(opsHtml, /Rate limiting \(Redis\): <strong>error<\/strong>/);
   assert.match(opsHtml, /using process-local rate limits until it reconnects/);
-  assert.match(opsHtml, /scheduled_discovery/);
+  assert.match(opsHtml, /scheduled discovery/);
   assert.match(opsHtml, /Save preferences/);
 });
 

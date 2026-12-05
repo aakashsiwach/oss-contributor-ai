@@ -136,6 +136,8 @@ def enqueue_current_stage(
         job_type="contribution_workflow",
         payload={
             "workflow_id": str(workflow.id),
+            # Lets the dashboard link a job row to its contribution task.
+            "task_id": str(workflow.task_id),
             "stage": workflow.current_stage,
             "attempt": attempt,
         },
