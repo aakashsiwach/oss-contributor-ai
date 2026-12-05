@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import shlex
 import time
 import uuid
@@ -14,6 +15,8 @@ import httpx
 from app.config import SandboxSettings
 from app.sandbox_http import SandboxHttpClient, SandboxUnavailableError
 from app.task_planner import is_policy_safe_command
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -153,27 +156,46 @@ class VercelSandboxProvider:
         files = []
         if diff_text.strip():
             files.append({"path": ".oss-contributor-patch.diff", "content": diff_text})
-        out = await self._client.request(
-            "POST",
-            f"{self._prefix}/sandboxes",
-            json={
-                "name": f"oss-{workspace_id.hex[:20]}",
-                "image": self._settings.vercel_image,
-                "timeoutMs": self._settings.max_session_timeout_seconds * 1000,
-                "vcpus": 1,
-                "networkMode": "deny-all",
-                "source": {
-                    "type": "git",
-                    "url": f"https://github.com/{repository_full_name}.git",
-                    "revision": pinned_commit_sha,
-                    "depth": 1,
+        sandbox_ref = f"oss-{workspace_id.hex[:20]}"
+        try:
+            out = await self._client.request(
+                "POST",
+                f"{self._prefix}/sandboxes",
+                json={
+                    "name": sandbox_ref,
+                    "image": self._settings.vercel_image,
+                    "timeoutMs": self._settings.max_session_timeout_seconds * 1000,
+                    "vcpus": 1,
+                    "networkMode": "deny-all",
+                    "source": {
+                        "type": "git",
+                        "url": f"https://github.com/{repository_full_name}.git",
+                        "revision": pinned_commit_sha,
+                        "depth": 1,
+                    },
+                    "files": files,
                 },
-                "files": files,
-            },
-        )
+            )
+        except Exception:
+            # The control-plane request may time out after Vercel created the sandbox
+            # but before the API received its name. Reconcile by the deterministic name.
+            try:
+                cleanup = await asyncio.shield(self.stop_sandbox(sandbox_ref))
+                if cleanup.get("cleanup_verified") is not True:
+                    logger.error(
+                        "Sandbox provisioning failed and cleanup was not verified for %s.",
+                        sandbox_ref,
+                    )
+            except Exception:
+                logger.exception(
+                    "Sandbox provisioning failed and orphan cleanup could not be verified for %s.",
+                    sandbox_ref,
+                )
+            raise
+
         return SandboxCreateResult(
             provider=self.name,
-            sandbox_ref=str(out.get("sandboxName") or f"oss-{workspace_id.hex[:20]}"),
+            sandbox_ref=str(out.get("sandboxName") or sandbox_ref),
             status=str(out.get("status", "running")),
             telemetry=dict(out.get("telemetry") or {}),
         )
