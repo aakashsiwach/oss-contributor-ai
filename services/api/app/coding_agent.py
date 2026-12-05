@@ -259,9 +259,7 @@ class VercelSandboxCodingAgent:
             try:
                 cleanup = await self._provider.destroy_sandbox(ws_id, created.sandbox_ref)
                 if cleanup.get("cleanup_verified") is not True:
-                    raise SandboxUnavailableError(
-                        "Vercel Sandbox cleanup could not be verified."
-                    )
+                    raise SandboxUnavailableError("Vercel Sandbox cleanup could not be verified.")
             except Exception:
                 if execution_error is None:
                     raise
