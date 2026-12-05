@@ -76,11 +76,12 @@ async def execute_claimed_job(
 ) -> BackgroundJob:
     """Execute one claimed job and record structured result or backoff failure."""
     redis_client = None
-    if settings.redis_url:
+    redis_url = getattr(settings, "redis_url", None)
+    if redis_url:
         from redis.asyncio import Redis
 
         redis_client = Redis.from_url(
-            settings.redis_url,
+            redis_url,
             decode_responses=True,
             socket_connect_timeout=2,
             socket_timeout=2,
