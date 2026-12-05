@@ -43,7 +43,6 @@ def test_redis_rate_limit_decision_rejects_and_returns_retry_after():
     assert count == 10
 
 
-
 def test_configured_redis_failure_does_not_fall_back_to_local_buckets():
     from types import SimpleNamespace
 
