@@ -610,11 +610,7 @@ async def execute_task(
                 )
             coding_provider = FallbackModelProvider(
                 targets,
-                max_attempts=(
-                    len(targets)
-                    if agent_profile is not None and agent_profile.fallback_enabled
-                    else 1
-                ),
+                max_attempts=1,
                 max_total_seconds=min(
                     90.0,
                     float(remaining_wall_seconds),
