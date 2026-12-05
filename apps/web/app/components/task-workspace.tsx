@@ -268,7 +268,7 @@ export default function TaskWorkspace({
     <section id="tasks" className="task-workspace" aria-labelledby="task-workspace-heading">
       <div className="saved-header">
         <div>
-          <p className="eyebrow">STAGE 4 · BOUNDED TASK PLANNING</p>
+          <p className="eyebrow">BUILD · TASK PLANNING</p>
           <h3 id="task-workspace-heading">AI task plans & scope controls</h3>
         </div>
         <button

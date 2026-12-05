@@ -73,7 +73,7 @@ export default function SavedOpportunitiesPanel({
     <section id="saved" className="saved-section" aria-labelledby="saved-opportunities-title">
       <div className="section-heading saved-heading">
         <div>
-          <p className="eyebrow">STAGE 1 · SAVED OPPORTUNITIES</p>
+          <p className="eyebrow">DISCOVER · SAVED</p>
           <h2 id="saved-opportunities-title">
             Saved opportunities ({resolvedTotal})
           </h2>

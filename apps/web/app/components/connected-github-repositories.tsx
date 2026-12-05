@@ -149,7 +149,13 @@ export default function ConnectedGitHubRepositories() {
                   ) : null}
                 </button>
               ))}
-              {!visible.length ? <p className="hint">No repositories match this filter.</p> : null}
+              {!visible.length ? (
+                <p className="hint">
+                  {repos.length === 0
+                    ? "GitHub did not share any repositories with this connection. Check which repositories the GitHub app can access, then refresh."
+                    : "No repositories match this filter."}
+                </p>
+              ) : null}
             </div>
             <div className="connected-file-panel">
               {selected ? (

@@ -1578,14 +1578,13 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
 
       <div className="section-heading">
         <div>
-          <p className="eyebrow">STAGE 1 · LIVE DISCOVERY</p>
+          <p className="eyebrow">DISCOVER · GITHUB SEARCH</p>
           <h2 id="discovery-title">Find your next contribution</h2>
           <p>
             Search public GitHub repositories and open issues, apply structured
             filters, and save opportunities to revisit later.
           </p>
         </div>
-        <span className="api-note">API: {apiClient.baseUrl}</span>
       </div>
 
       <div className="search-panel">
@@ -1952,7 +1951,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
             {isRateLimited && retryCountdownSeconds > 0
               ? ` Retry will unlock in ${retryCountdownSeconds}s.`
               : !isRateLimited
-                ? " Make sure the FastAPI service is running and NEXT_PUBLIC_API_BASE_URL points to it."
+                ? " The workspace service may be temporarily unavailable. Try again in a moment."
                 : ""}
           </p>
           <button

@@ -218,7 +218,7 @@ export default function AgentProfilesPanel({
     <section id="agent-profiles" className="discovery" aria-labelledby="agent-profiles-title">
       <div className="section-heading">
         <div>
-          <p className="eyebrow">MILESTONE 2 · AGENT CONFIGURATION</p>
+          <p className="eyebrow">AGENT CONFIGURATION</p>
           <h2 id="agent-profiles-title">Agent Profiles</h2>
           <p>Assign a user-owned model, bounded instructions and a role-specific tool allowlist to each agent.</p>
         </div>

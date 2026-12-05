@@ -65,7 +65,7 @@ export default function GitHubConnectionStatus({
       <div className="auth-status">
         <span className="status">
           <span className="dot" />{" "}
-          {auth.required ? "Sign-in required" : "Stage 1 · Public discovery"}
+          {auth.required ? "Sign-in required" : "Public discovery"}
         </span>
         {loginUrl ? (
           <a className="auth-button" href={loginUrl}>
@@ -89,7 +89,7 @@ export default function GitHubConnectionStatus({
     <div className="auth-status-wrapper">
       <div className="auth-status">
         <span className="status">
-          <span className="dot" /> Stage 1 · Public discovery
+          <span className="dot" /> {auth.status === "disabled" ? "Sign-in unavailable" : "Public discovery"}
           <span className="sr-only">GitHub auth status</span>
         </span>
         <button
@@ -105,7 +105,7 @@ export default function GitHubConnectionStatus({
       {auth.status === "disabled" && (
         <div className="auth-popover" role="status">
           <p>{auth.note}</p>
-          <a className="auth-button" href="https://github.com/aakashsiwach/oss-contributor-ai/blob/feat/github-connected-app/docs/github-connected-app.md" target="_blank" rel="noopener noreferrer">
+          <a className="auth-button" href="https://github.com/aakashsiwach/oss-contributor-ai/blob/main/docs/github-connected-app.md" target="_blank" rel="noopener noreferrer">
             View one-time app setup
           </a>
         </div>

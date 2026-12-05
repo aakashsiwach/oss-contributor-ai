@@ -455,10 +455,11 @@ footer { padding: 42px 0; font-size: 13px; }
 #discover[data-active-section="#discover"] > #operations {
   display: none !important;
 }
-#discover[data-active-section="#saved"] > :not(#saved),
-#discover[data-active-section="#contexts"] > :not(#contexts),
-#discover[data-active-section="#tasks"] > :not(#tasks),
-#discover[data-active-section="#operations"] > :not(#operations) {
+/* Toasts and auth banners must stay visible on every section. */
+#discover[data-active-section="#saved"] > :not(#saved):not(.toast-region):not(.auth-banner),
+#discover[data-active-section="#contexts"] > :not(#contexts):not(.toast-region):not(.auth-banner),
+#discover[data-active-section="#tasks"] > :not(#tasks):not(.toast-region):not(.auth-banner),
+#discover[data-active-section="#operations"] > :not(#operations):not(.toast-region):not(.auth-banner) {
   display: none !important;
 }
 
@@ -1498,3 +1499,12 @@ html { scroll-padding-top: 148px; }
     width: calc(100% - 28px);
   }
 }
+
+/* Checkbox rows in preference forms: the generic input rule above made them full-width 40px boxes. */
+.task-budget-row label.checkbox-row { flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: 4px 10px; flex-basis: 100%; font-weight: 600; color: var(--text); }
+.task-budget-row label.checkbox-row input[type="checkbox"] { width: 16px; height: 16px; min-height: 0; margin: 2px 0 0; padding: 0; flex: 0 0 auto; accent-color: var(--accent); }
+.task-budget-row label.checkbox-row .field-hint { flex-basis: 100%; padding-left: 26px; font-weight: 400; color: var(--muted); }
+
+/* Dismissible activation notice */
+.autonomous-activation-notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.autonomous-activation-notice .dismiss-button { flex-shrink: 0; }

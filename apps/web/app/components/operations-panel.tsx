@@ -97,7 +97,7 @@ export default function OperationsPanel({
     <section id="operations" className="task-workspace" aria-labelledby="operations-heading">
       <div className="saved-header">
         <div>
-          <p className="eyebrow">STAGES 8 & 9 · PREFERENCES, QUEUE & METRICS</p>
+          <p className="eyebrow">MANAGE · PREFERENCES, JOBS & METRICS</p>
           <h3 id="operations-heading">Preferences, scheduled jobs & contribution metrics</h3>
         </div>
         <div className="backend-sync-indicator" role="status" aria-live="polite">
@@ -257,7 +257,7 @@ export default function OperationsPanel({
                 onChange={(e) => setRetentionDays(Number(e.target.value) || 90)}
               />
             </label>
-            <label>
+            <label className="checkbox-row">
               <input
                 type="checkbox"
                 checked={scheduleEnabled}
@@ -268,7 +268,7 @@ export default function OperationsPanel({
                 Search and save ranked public-repository opportunities on this UTC schedule.
               </span>
             </label>
-            <label>
+            <label className="checkbox-row">
               <input
                 type="checkbox"
                 checked={autonomousWorkflowEnabled}
@@ -286,7 +286,7 @@ export default function OperationsPanel({
         </form>
 
         <div className="context-box">
-          <h4>PostgreSQL background job queue (ADR-0005)</h4>
+          <h4>Background jobs</h4>
           <div className="card-actions" style={{ marginBottom: "0.65rem" }}>
             <button
               type="button"

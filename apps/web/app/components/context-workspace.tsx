@@ -46,7 +46,7 @@ export default function ContextWorkspace({
     <section id="contexts" className="context-section" aria-labelledby="context-workspace-title">
       <div className="section-heading saved-heading">
         <div>
-          <p className="eyebrow">STAGE 2 &amp; 3 · REPOSITORY CONTEXT &amp; OSV INTELLIGENCE</p>
+          <p className="eyebrow">ANALYZE · REPOSITORY CONTEXT &amp; SECURITY</p>
           <h2 id="context-workspace-title">Repository inspection &amp; security findings</h2>
           <p>
             Inspect any repository at a pinned commit SHA without cloning or executing untrusted

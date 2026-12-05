@@ -54,6 +54,7 @@ export default function WorkspaceShell() {
   const [setupChecked, setSetupChecked] = useState(false);
   const [activationNotice, setActivationNotice] = useState<string | null>(null);
   const activationRequestedRef = useRef(false);
+  const previousSetupCompleteRef = useRef<boolean | null>(null);
   const [activeTab, setActiveTab] = useState<string>("#discover");
   const [activeGroup, setActiveGroup] = useState<string>("Discover");
   const pendingTabScrollRef = useRef<string | null>(null);
@@ -173,6 +174,8 @@ export default function WorkspaceShell() {
 
   const canEnterWorkspace = authState.status === "connected";
   const handleSetupStatusChange = useCallback((complete: boolean, checked: boolean) => {
+    const wasComplete = previousSetupCompleteRef.current;
+    previousSetupCompleteRef.current = complete;
     setSetupComplete(complete);
     setSetupChecked(checked);
 
@@ -203,7 +206,9 @@ export default function WorkspaceShell() {
     }
 
     // Completing setup from the Coding profile must enter the actual workspace.
-    if (complete && activeTab === "#ai-agents") {
+    // Only redirect on the incomplete -> complete transition; setup is re-checked on
+    // every window focus and must not pull users away from Agent Management.
+    if (complete && wasComplete === false && activeTab === "#ai-agents") {
       setActiveTab("#discover");
       setActiveGroup("Discover");
       window.localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, "#discover");
@@ -394,9 +399,17 @@ export default function WorkspaceShell() {
           ) : null}
 
           {activationNotice ? (
-            <p className="autonomous-activation-notice" role="status" aria-live="polite">
-              {activationNotice}
-            </p>
+            <div className="autonomous-activation-notice" role="status" aria-live="polite">
+              <span>{activationNotice}</span>
+              <button
+                type="button"
+                className="dismiss-button"
+                aria-label="Dismiss discovery status"
+                onClick={() => setActivationNotice(null)}
+              >
+                Dismiss
+              </button>
+            </div>
           ) : null}
 
           {authErrorMessage ? (

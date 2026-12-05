@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 type ProviderStatus = {
   provider: string;
@@ -75,6 +75,9 @@ export default function SetupChecklist({
   const [providersReady, setProvidersReady] = useState(false);
   const [agentsReady, setAgentsReady] = useState(false);
   const [error, setError] = useState("");
+  // Last successfully verified result. A transient API failure (rate limit, cold start,
+  // network blip) must not lock an already-configured user out of the workspace.
+  const lastVerifiedCompleteRef = useRef<boolean | null>(null);
 
   const refresh = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -102,11 +105,14 @@ export default function SetupChecklist({
       setProvidersReady(readyProviders.length > 0);
       setAgentsReady(agentsReady);
       setError("");
-      onSetupStatusChange(githubConnected && githubWriteAuthorized && readyProviders.length > 0 && agentsReady, true);
+      const verifiedComplete = githubConnected && githubWriteAuthorized && readyProviders.length > 0 && agentsReady;
+      lastVerifiedCompleteRef.current = verifiedComplete;
+      onSetupStatusChange(verifiedComplete, true);
     } catch (cause) {
       if (cause instanceof Error && cause.name === "AbortError") return;
       setError(cause instanceof Error ? cause.message : "Could not verify setup.");
-      onSetupStatusChange(false, true);
+      // Keep the last verified state; only report incomplete if setup was never verified.
+      if (lastVerifiedCompleteRef.current !== true) onSetupStatusChange(false, true);
     } finally {
       if (!signal?.aborted) setLoading(false);
     }
@@ -171,7 +177,16 @@ export default function SetupChecklist({
         </li>
       </ol>
 
-      {error ? <p className="notice error" role="alert">{error}</p> : null}
+      {error ? (
+        <div className="notice error" role="alert">
+          <p>{error}</p>
+          {aiSetupComplete ? (
+            <button className="secondary" type="button" onClick={() => void refresh()}>
+              Check setup again
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {!githubWriteAuthorized ? (
         <div className="actions">
           <button className="primary" type="button" onClick={onReauthorizeGitHub}>

@@ -538,7 +538,7 @@ test("TaskWorkspace renders Stage 4 bounded plan, scope controls, and audit trai
     }),
   );
 
-  assert.match(html, /STAGE 4 · BOUNDED TASK PLANNING/);
+  assert.match(html, /BUILD · TASK PLANNING/);
   assert.match(html, /awaiting_execution/);
   assert.match(html, /Confirmed facts/);
   assert.match(html, /Assumptions \(unverified\)/);
@@ -770,7 +770,7 @@ test("TaskWorkspace renders Stage 4 bounded plan, scope controls, and audit trai
       onCancelJob: () => {},
     }),
   );
-  assert.match(opsHtml, /STAGES 8 &amp; 9 · PREFERENCES, QUEUE &amp; METRICS/);
+  assert.match(opsHtml, /MANAGE · PREFERENCES, JOBS &amp; METRICS/);
   assert.match(opsHtml, /2\/4 completed/);
   assert.match(opsHtml, /Isolated sandbox \(vercel\)/);
   assert.match(opsHtml, /12,000 \/ 14,400,000 ms/);
