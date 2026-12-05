@@ -262,7 +262,6 @@ def test_retry_from_failed_planning_returns_to_created_and_allows_replan(
     assert replanned.json()["state"] == "awaiting_execution"
 
 
-
 def test_vercel_coding_agent_preserves_execution_error_when_cleanup_also_fails() -> None:
     class Model:
         def __init__(self):
