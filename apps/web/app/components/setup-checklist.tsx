@@ -63,6 +63,14 @@ type SetupChecklistProps = {
   onSetupStatusChange: (complete: boolean, checked: boolean) => void;
 };
 
+/** Window focus re-checks are skipped within this long of the last successful check. */
+export const FOCUS_REFRESH_COOLDOWN_MS = 60_000;
+
+/** True when a window-focus refresh should run (explicit "setup-updated" events always run). */
+export function shouldRefreshOnFocus(lastSuccessAt: number | null, now: number): boolean {
+  return lastSuccessAt === null || now - lastSuccessAt >= FOCUS_REFRESH_COOLDOWN_MS;
+}
+
 export default function SetupChecklist({
   apiBaseUrl,
   githubConnected,
@@ -78,6 +86,7 @@ export default function SetupChecklist({
   // Last successfully verified result. A transient API failure (rate limit, cold start,
   // network blip) must not lock an already-configured user out of the workspace.
   const lastVerifiedCompleteRef = useRef<boolean | null>(null);
+  const lastSuccessAtRef = useRef<number | null>(null);
 
   const refresh = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -107,6 +116,7 @@ export default function SetupChecklist({
       setError("");
       const verifiedComplete = githubConnected && githubWriteAuthorized && readyProviders.length > 0 && agentsReady;
       lastVerifiedCompleteRef.current = verifiedComplete;
+      lastSuccessAtRef.current = Date.now();
       onSetupStatusChange(verifiedComplete, true);
     } catch (cause) {
       if (cause instanceof Error && cause.name === "AbortError") return;
@@ -121,13 +131,17 @@ export default function SetupChecklist({
   useEffect(() => {
     const controller = new AbortController();
     void refresh(controller.signal);
-    const refreshOnReturn = () => void refresh();
-    window.addEventListener("focus", refreshOnReturn);
-    window.addEventListener("oss-contributor-ai:setup-updated", refreshOnReturn);
+    // Alt-tabbing back should not re-fetch providers/agents every time.
+    const refreshOnFocus = () => {
+      if (shouldRefreshOnFocus(lastSuccessAtRef.current, Date.now())) void refresh();
+    };
+    const refreshOnUpdate = () => void refresh();
+    window.addEventListener("focus", refreshOnFocus);
+    window.addEventListener("oss-contributor-ai:setup-updated", refreshOnUpdate);
     return () => {
       controller.abort();
-      window.removeEventListener("focus", refreshOnReturn);
-      window.removeEventListener("oss-contributor-ai:setup-updated", refreshOnReturn);
+      window.removeEventListener("focus", refreshOnFocus);
+      window.removeEventListener("oss-contributor-ai:setup-updated", refreshOnUpdate);
     };
   }, [refresh]);
 

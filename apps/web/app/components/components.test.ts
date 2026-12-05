@@ -3,7 +3,7 @@ import test from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import AgentProfilesPanel from "./agent-profiles-panel";
-import SetupChecklist, { hasReadyAgent, isProviderReady } from "./setup-checklist";
+import SetupChecklist, { FOCUS_REFRESH_COOLDOWN_MS, hasReadyAgent, isProviderReady, shouldRefreshOnFocus } from "./setup-checklist";
 import GitHubConnectionStatus from "./github-connection-status";
 import OpportunityCard from "./opportunity-card";
 import SavedOpportunitiesPanel from "./saved-opportunities-panel";
@@ -985,4 +985,11 @@ test("saved opportunity card omits the Updated chip when the source time is unkn
     }),
   );
   assert.match(liveHtml, /Updated /);
+});
+
+test("setup checklist ignores window focus within 60s of the last successful check", () => {
+  assert.equal(FOCUS_REFRESH_COOLDOWN_MS, 60_000);
+  assert.equal(shouldRefreshOnFocus(null, 1_000), true);
+  assert.equal(shouldRefreshOnFocus(100_000, 100_000 + 59_999), false);
+  assert.equal(shouldRefreshOnFocus(100_000, 100_000 + 60_000), true);
 });
