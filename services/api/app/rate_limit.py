@@ -164,7 +164,11 @@ class RateLimitMiddleware:
                     limit=limit,
                     now_ms=time.time_ns() // 1_000_000,
                 )
+                if app_state is not None:
+                    app_state.redis_available = True
             except Exception as exc:  # noqa: BLE001
+                if app_state is not None:
+                    app_state.redis_available = False
                 if not self._redis_warning_logged:
                     logger.error(
                         "Redis rate limiting failed (%s); rejecting requests until "
