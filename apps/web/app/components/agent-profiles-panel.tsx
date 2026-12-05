@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-type Provider = "openrouter" | "ollama";
+type Provider = string;
 type ProviderStatus = {
   provider: Provider;
   configured: boolean;
