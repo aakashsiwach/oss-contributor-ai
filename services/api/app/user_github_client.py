@@ -34,4 +34,5 @@ def get_user_github_client(
         api_url=settings.github_api_url,
         token=token,
         timeout_seconds=settings.github_timeout_seconds,
+        redis_client=getattr(request.app.state, "redis_client", None),
     )
