@@ -223,9 +223,10 @@ class GitHubClient:
         # Never inherit a server-wide PAT. Callers must pass a per-user OAuth token explicitly.
         self._token = token
         self._redis_client = redis_client
-        self._rate_limit_key = "oca:github-cooldown:v1:" + hashlib.sha256(
-            (token or "anonymous").encode("utf-8")
-        ).hexdigest()
+        self._rate_limit_key = (
+            "oca:github-cooldown:v1:"
+            + hashlib.sha256((token or "anonymous").encode("utf-8")).hexdigest()
+        )
         self._timeout_seconds = (
             timeout_seconds if timeout_seconds is not None else settings.github_timeout_seconds
         )
