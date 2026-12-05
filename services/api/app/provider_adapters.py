@@ -523,7 +523,7 @@ async def fetch_model_catalog(
             client = boto3.client("bedrock", **credentials)
             response = client.list_foundation_models(byOutputModality="TEXT")
             raw = response.get("modelSummaries", [])[:CATALOG_LIMIT]
-            return [
+            models = [
                 {
                     "id": item["modelId"],
                     "name": item.get("modelName") or item["modelId"],
@@ -533,6 +533,24 @@ async def fetch_model_catalog(
                 for item in raw
                 if item.get("modelId")
             ]
+            # Inference profile IDs are invokable model identifiers too and are
+            # required for some cross-region / on-demand Bedrock models.
+            try:
+                profiles = client.list_inference_profiles(typeEquals="SYSTEM_DEFINED")
+                for item in profiles.get("inferenceProfileSummaries", [])[:CATALOG_LIMIT]:
+                    profile_id = item.get("inferenceProfileId")
+                    if profile_id and all(model["id"] != profile_id for model in models):
+                        models.append({
+                            "id": profile_id,
+                            "name": item.get("inferenceProfileName") or profile_id,
+                            "free": None,
+                            "context_length": None,
+                        })
+            except Exception:
+                # Foundation models remain available even if this IAM role
+                # does not grant the optional inference-profile listing action.
+                pass
+            return models[:CATALOG_LIMIT]
 
         try:
             import asyncio
