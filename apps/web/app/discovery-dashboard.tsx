@@ -24,6 +24,8 @@ import type {
   UserPreferenceUpdatePayload,
 } from "./lib/tasks";
 import { TERMINAL_TASK_STATES } from "./lib/tasks";
+import { isTaskActive } from "./lib/run-status";
+import { panelId, resolveWorkspaceTab, tabId } from "./lib/workspace-tabs";
 import {
   buildStructuredSearchSpec,
   collectRequestedLabels,
@@ -59,6 +61,8 @@ import {
   repositoryToOpportunityRequest,
   type SavedOpportunity,
 } from "./lib/opportunities";
+
+const DISCOVER_MODE_STORAGE_KEY = "oss-contributor-ai:discover-mode";
 
 const SUCCESS_TOAST_TIMEOUT_MS = 5000;
 
@@ -174,6 +178,15 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
   const opsAbortRef = useRef<AbortController | null>(null);
   const activeTaskIdRef = useRef<string | null>(null);
   const selectionSeqRef = useRef(0);
+  const [discoverMode, setDiscoverMode] = useState<"ai" | "github">("ai");
+  useEffect(() => {
+    const stored = window.localStorage.getItem(DISCOVER_MODE_STORAGE_KEY);
+    if (stored === "ai" || stored === "github") setDiscoverMode(stored);
+  }, []);
+  const changeDiscoverMode = useCallback((next: "ai" | "github") => {
+    setDiscoverMode(next);
+    window.localStorage.setItem(DISCOVER_MODE_STORAGE_KEY, next);
+  }, []);
   const inspectAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -1542,6 +1555,12 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
     }
   }
 
+  const section = resolveWorkspaceTab(activeSection) ?? "discover";
+  const activePipelineCount = tasks.filter(isTaskActive).length;
+  const failedPipelineCount = tasks.filter((task) => task.state === "failed").length;
+  const reviewPipelineCount = tasks.filter(
+    (task) => task.state === "awaiting_review" || task.state === "revision_requested",
+  ).length;
   const activeItems = mode === "issues" ? issues : repositories;
   const maxPage = computeMaxPage(total, perPage);
   const sortOptions = SORT_OPTIONS_BY_MODE[mode];
@@ -1551,17 +1570,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
   const isCheckingInitialSaved = savedLoading && !savedHydrated && !savedError;
 
   return (
-    <section
-      id="discover"
-      className="discovery"
-      aria-labelledby="discovery-title"
-      data-active-section={activeSection}
-      hidden={!["#discover", "#saved", "#contexts", "#tasks", "#operations"].includes(activeSection)}
-    >
-      <ActivityCenter tasks={tasks} jobs={jobs} activeTask={activeTask} workflow={activeWorkflow} syncError={taskSyncError} workflowBusy={workflowBusy} onPauseWorkflow={(id) => void handlePauseWorkflow(id)} onResumeWorkflow={(id) => void handleResumeWorkflow(id)} onRetryWorkflow={(id) => void handleRetryWorkflow(id)} onRetryTask={(id) => void handleRetryTask(id)} onCancelTask={(id) => void handleCancelTask(id)} onApproveTask={(id, input) => void handleApproveTask(id, input)} onRejectTask={(id, comment) => void handleRejectTask(id, comment)} onSelectTask={(id) => void handleSelectTask(id)} onRefresh={() => { void loadTasks(); void loadOperations(); }} currentUserLogin={authState?.user?.login ?? null} />
-      {activeSection === "#discover" && (
-        <AutonomousDiscoveryPanel onSaved={() => void loadSavedOpportunities()} />
-      )}
+    <div className="discovery" data-active-section={activeSection}>
       <ToastRegion toasts={toasts} onDismiss={dismissToast} />
 
       {authErrorMessage && (
@@ -1591,17 +1600,65 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
         </div>
       )}
 
-      <div className="section-heading">
+      <div
+        role="tabpanel"
+        id={panelId("activity")}
+        aria-labelledby={tabId("activity")}
+        hidden={section !== "activity"}
+      >
+        <ActivityCenter tasks={tasks} jobs={jobs} activeTask={activeTask} workflow={activeWorkflow} syncError={taskSyncError} workflowBusy={workflowBusy} onPauseWorkflow={(id) => void handlePauseWorkflow(id)} onResumeWorkflow={(id) => void handleResumeWorkflow(id)} onRetryWorkflow={(id) => void handleRetryWorkflow(id)} onRetryTask={(id) => void handleRetryTask(id)} onCancelTask={(id) => void handleCancelTask(id)} onApproveTask={(id, input) => void handleApproveTask(id, input)} onRejectTask={(id, comment) => void handleRejectTask(id, comment)} onSelectTask={(id) => void handleSelectTask(id)} onRefresh={() => { void loadTasks(); void loadOperations(); }} currentUserLogin={authState?.user?.login ?? null} />
+      </div>
+
+      <div
+        role="tabpanel"
+        id={panelId("discover")}
+        aria-labelledby={tabId("discover")}
+        hidden={section !== "discover"}
+      >
+      <div className="section-heading discover-heading">
         <div>
-          <p className="eyebrow">DISCOVER · GITHUB SEARCH</p>
+          <p className="eyebrow">DISCOVER</p>
           <h2 id="discovery-title">Find your next contribution</h2>
           <p>
-            Search public GitHub repositories and open issues, apply structured
-            filters, and save opportunities to revisit later.
+            {discoverMode === "ai"
+              ? "AI-ranked: search open issues, check repository health and competing pull requests, then rank the strongest opportunities. No code runs during discovery."
+              : "GitHub search: search public repositories and open issues with structured filters, and save opportunities to revisit later."}
           </p>
+        </div>
+        <div className="segmented-toggle" role="group" aria-label="Discovery mode">
+          <button
+            type="button"
+            aria-pressed={discoverMode === "ai"}
+            className={discoverMode === "ai" ? "active" : undefined}
+            onClick={() => changeDiscoverMode("ai")}
+          >
+            AI-ranked
+          </button>
+          <button
+            type="button"
+            aria-pressed={discoverMode === "github"}
+            className={discoverMode === "github" ? "active" : undefined}
+            onClick={() => changeDiscoverMode("github")}
+          >
+            GitHub search
+          </button>
         </div>
       </div>
 
+      <div className="pipeline-summary-strip" role="status">
+        <span><strong>{activePipelineCount}</strong> active pipeline{activePipelineCount === 1 ? "" : "s"}</span>
+        <span><strong>{failedPipelineCount}</strong> failed</span>
+        <span><strong>{reviewPipelineCount}</strong> awaiting review</span>
+        <button type="button" className="link-button" onClick={() => onNavigateSection?.("#activity")}>
+          Open activity →
+        </button>
+      </div>
+
+      <div hidden={discoverMode !== "ai"}>
+        <AutonomousDiscoveryPanel embedded onSaved={() => void loadSavedOpportunities()} />
+      </div>
+
+      <div hidden={discoverMode !== "github"}>
       <div className="search-panel">
         <div className="tabs" role="tablist" aria-label="Search type">
           <button
@@ -2165,7 +2222,10 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
           )}
         </>
       )}
+      </div>
+      </div>
 
+      <div role="tabpanel" id={panelId("saved")} aria-labelledby={tabId("saved")} hidden={section !== "saved"}>
       <SavedOpportunitiesPanel
         items={savedItems}
         totalCount={savedTotal}
@@ -2191,7 +2251,9 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
         onDismissFeedback={() => {}}
         onBrowseStarter={handleBrowseStarter}
       />
+      </div>
 
+      <div role="tabpanel" id={panelId("contexts")} aria-labelledby={tabId("contexts")} hidden={section !== "contexts"}>
       <ContextWorkspace
         contexts={contexts}
         activeContext={activeContext}
@@ -2210,7 +2272,9 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
         onDeleteContext={(id) => void handleDeleteContext(id)}
         onRefreshContexts={() => void loadContexts()}
       />
+      </div>
 
+      <div role="tabpanel" id={panelId("tasks")} aria-labelledby={tabId("tasks")} hidden={section !== "tasks"}>
       <TaskWorkspace
         currentUserLogin={authState?.user?.login ?? null}
         activeContext={activeContext}
@@ -2250,7 +2314,9 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
         onRetryWorkflow={(id) => void handleRetryWorkflow(id)}
         onRefreshTasks={() => void loadTasks()}
       />
+      </div>
 
+      <div role="tabpanel" id={panelId("settings")} aria-labelledby={tabId("settings")} hidden={section !== "settings"}>
       <OperationsPanel
         metrics={metrics}
         sandboxQuota={sandboxQuota}
@@ -2268,6 +2334,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
         onRunNextJob={() => void handleRunNextJob()}
         onCancelJob={(jobId) => void handleCancelJob(jobId)}
       />
-    </section>
+      </div>
+    </div>
   );
 }

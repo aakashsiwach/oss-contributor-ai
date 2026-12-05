@@ -130,15 +130,15 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
 
   // Browse the opportunity feed, but do not save, select, or start a task
   // manually. Setup completion must drive the contribution workflow.
+  // Discover is one surface with an AI-ranked / GitHub search mode toggle.
+  await expect(page.getByRole("tab", { name: "Discover", exact: true })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("button", { name: "GitHub search", exact: true }).click();
   await page.getByRole("tab", { name: "Open issues" }).click();
   await page.locator("#discovery-query").fill("empty query");
   await page.getByRole("button", { name: "Search GitHub" }).click();
   await expect(page.getByText("Handle empty query strings safely")).toBeVisible();
   // The initial scan and best-candidate handoff must create the contribution
   // task automatically. No issue selection or Start contribution click is used.
-  await page.getByRole("button", { name: "Build", exact: true }).click();
-  // Keep the build section mounted; clicking a navigation tab hides the shared
-  // dashboard root and therefore hides TaskWorkspace in the current layout.
 
   let task: { id: string; title: string } | undefined;
   await expect
@@ -158,9 +158,10 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
   assert.ok(task, "setup-triggered discovery should hand off the best qualified issue automatically");
   // The task list belongs to the Build section; select it before asserting its
   // dashboard details and live workflow visualization.
-  await page.getByRole("button", { name: "Build", exact: true }).click();
-  await page.getByRole("button", { name: "Tasks & PRs", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Tasks & PRs", exact: true })).toHaveAttribute("aria-current", "page");
+  const tasksTab = page.getByRole("tab", { name: "Tasks & PRs", exact: true });
+  await tasksTab.click();
+  await expect(tasksTab).toHaveAttribute("aria-selected", "true");
+  await expect(page).toHaveURL(/#tasks$/);
   const contributionTasks = page.getByRole("list", { name: "Contribution tasks" });
   await expect(contributionTasks).toContainText(task.title);
   // Automatic handoff creates the task; selecting its row only opens the details.
@@ -260,12 +261,48 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
   await expect(durableWorkflowPanel.locator(".workflow-flow-step")).toHaveCount(8);
   await expect(durableWorkflowPanel.locator(".workflow-flow-step.succeeded")).toHaveCount(8);
 
+  // Toasts stay visible on the Tasks tab (not only on Discover).
+  await page.getByRole("button", { name: "Sync PR & CI status" }).click();
+  await expect(page.locator(".toast-region")).toContainText(/PR #77 synced/);
+  await expect(page.locator(".toast-region").getByText(/PR #77 synced/)).toBeVisible();
+
+  // Tabs deep-link through the URL hash and work with the back button. Load a
+  // different document first so this is a real page load, not a hash change.
+  await page.goto("/");
+  await page.goto("/dashboard#tasks");
+  await expect(page.getByRole("tab", { name: "Tasks & PRs", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(".task-detail-card")).toBeVisible();
+  await page.getByRole("tab", { name: "Activity", exact: true }).click();
+  await expect(page).toHaveURL(/#activity$/);
+  await expect(page.locator(".activity-center")).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/#tasks$/);
+  await expect(page.getByRole("tab", { name: "Tasks & PRs", exact: true })).toHaveAttribute("aria-selected", "true");
+  // Arrow keys move between tabs.
+  await page.getByRole("tab", { name: "Tasks & PRs", exact: true }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("tab", { name: "Agents", exact: true })).toHaveAttribute("aria-selected", "true");
+
+  // Re-checking setup on window focus must not pull the user off the Agents tab.
+  await expect(page).toHaveURL(/#agents$/);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.waitForTimeout(1500);
+  await expect(page).toHaveURL(/#agents$/);
+  await expect(page.getByRole("tab", { name: "Agents", exact: true })).toHaveAttribute("aria-selected", "true");
+
+  // Redis is deliberately unreachable in this run (run-e2e.mjs): the API must keep
+  // serving with process-local rate limits and report the degraded backend.
+  const readyResponse = await page.request.get(apiBase + "/ready");
+  assert.equal(readyResponse.status(), 200);
+  const ready = (await readyResponse.json()) as { redis: { status: string; detail: string | null } };
+  assert.equal(ready.redis.status, "error");
+  assert.match(ready.redis.detail ?? "", /process-local rate limits/);
+
   // Metrics and sandbox quota live in their own workspace section.
-  await page.getByRole("button", { name: "Manage", exact: true }).click();
-  await page.getByRole("button", { name: "Operations & Settings", exact: true }).click();
-  await expect(
-    page.getByRole("button", { name: "Operations & Settings", exact: true }),
-  ).toHaveAttribute("aria-current", "page");
+  const settingsTab = page.getByRole("tab", { name: "Settings", exact: true });
+  await settingsTab.click();
+  await expect(settingsTab).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByLabel("Deployment readiness status")).toContainText(/Rate limiting \(Redis\): error/);
   await page.getByRole("button", { name: "Refresh metrics & jobs" }).click();
   await expect(page.locator(".backend-sync-indicator")).toContainText("Backend synced");
   await expect(page.getByLabel("Sandbox provider and free-tier quota")).toBeVisible();

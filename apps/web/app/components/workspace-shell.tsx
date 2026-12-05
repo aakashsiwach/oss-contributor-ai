@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import DiscoveryDashboard from "../discovery-dashboard";
 import { createApiClient } from "../lib/api-client";
 import {
@@ -16,29 +16,17 @@ import AdminAccessRequests from "./admin-access-requests";
 import AIAgentsPanel from "./ai-agents-panel";
 import AgentUsagePanel from "./agent-usage-panel";
 import SetupChecklist from "./setup-checklist";
-
-const workspaceTabs = [
-  { href: "#repositories", label: "Repositories", group: "Workspace" },
-  { href: "#discover", label: "Discover", group: "Discover" },
-  { href: "#saved", label: "Saved opportunities", group: "Discover" },
-  { href: "#contexts", label: "Repository contexts", group: "Analyze" },
-  { href: "#tasks", label: "Tasks & PRs", group: "Build" },
-  { href: "#ai-agents", label: "Agent Management", group: "Build" },
-  { href: "#agent-usage", label: "Agent Usage", group: "Build" },
-  { href: "#operations", label: "Operations & Settings", group: "Manage" },
-] as const;
-
-const workspaceGroups = [
-  { id: "Workspace", label: "Workspace", tabs: ["#repositories"] },
-  { id: "Discover", label: "Discover", tabs: ["#discover", "#saved"] },
-  { id: "Analyze", label: "Analyze", tabs: ["#contexts"] },
-  { id: "Build", label: "Build", tabs: ["#tasks", "#ai-agents", "#agent-usage"] },
-  { id: "Manage", label: "Manage", tabs: ["#operations"] },
-] as const;
+import {
+  DEFAULT_WORKSPACE_TAB,
+  WORKSPACE_TABS,
+  nextTabForKey,
+  panelId,
+  resolveWorkspaceTab,
+  tabId,
+  type WorkspaceTabKey,
+} from "../lib/workspace-tabs";
 
 const ACTIVE_TAB_STORAGE_KEY = "oss-contributor-ai:active-tab";
-const ACTIVE_GROUP_STORAGE_KEY = "oss-contributor-ai:active-group";
-
 
 export default function WorkspaceShell() {
   const apiClient = useMemo(() => createApiClient(), []);
@@ -55,9 +43,8 @@ export default function WorkspaceShell() {
   const [activationNotice, setActivationNotice] = useState<string | null>(null);
   const activationRequestedRef = useRef(false);
   const previousSetupCompleteRef = useRef<boolean | null>(null);
-  const [activeTab, setActiveTab] = useState<string>("#discover");
-  const [activeGroup, setActiveGroup] = useState<string>("Discover");
-  const pendingTabScrollRef = useRef<string | null>(null);
+  const [activeTab, setActiveTab] = useState<WorkspaceTabKey>(DEFAULT_WORKSPACE_TAB);
+  const navigationRef = useRef<HTMLDivElement | null>(null);
   const loginUrl = apiClient.getGitHubLoginUrl();
 
   const refreshSession = useCallback(async (signal?: AbortSignal) => {
@@ -122,18 +109,16 @@ export default function WorkspaceShell() {
   }, [apiClient]);
 
   useEffect(() => {
-    const storedTab = window.localStorage.getItem(ACTIVE_TAB_STORAGE_KEY);
-    const storedGroup = window.localStorage.getItem(ACTIVE_GROUP_STORAGE_KEY);
-    // Migrate the previous welcome-screen tab to the real dashboard landing area.
-    const restoredTab = storedTab === "#overview" ? "#discover" : storedTab;
-    if (restoredTab && workspaceTabs.some((tab) => tab.href === restoredTab)) {
-      setActiveTab(restoredTab);
-      const group = workspaceTabs.find((tab) => tab.href === restoredTab)?.group;
-      if (group) setActiveGroup(group);
-      if (restoredTab !== storedTab) {
-        window.localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, restoredTab);
-        window.localStorage.setItem(ACTIVE_GROUP_STORAGE_KEY, group ?? "Discover");
-      }
+    // Deep link (#tasks) wins over the last tab remembered in this browser.
+    const initialTab =
+      resolveWorkspaceTab(window.location.hash) ??
+      resolveWorkspaceTab(window.localStorage.getItem(ACTIVE_TAB_STORAGE_KEY)) ??
+      DEFAULT_WORKSPACE_TAB;
+    setActiveTab(initialTab);
+    window.localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, initialTab);
+    if (window.location.hash && window.location.hash !== `#${initialTab}`) {
+      // Normalise legacy hashes such as #operations to their current tab name.
+      window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#${initialTab}`);
     }
 
     const url = new URL(window.location.href);
@@ -208,56 +193,55 @@ export default function WorkspaceShell() {
     // Completing setup from the Coding profile must enter the actual workspace.
     // Only redirect on the incomplete -> complete transition; setup is re-checked on
     // every window focus and must not pull users away from Agent Management.
-    if (complete && wasComplete === false && activeTab === "#ai-agents") {
-      setActiveTab("#discover");
-      setActiveGroup("Discover");
-      window.localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, "#discover");
-      window.localStorage.setItem(ACTIVE_GROUP_STORAGE_KEY, "Discover");
-      pendingTabScrollRef.current = "#discover";
+    if (complete && wasComplete === false && activeTab === "agents") {
+      setActiveTab("discover");
+      window.localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, "discover");
+      window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#discover`);
     }
   }, [activeTab, apiClient]);
 
-  const activateTab = useCallback((href: string, scrollTarget: string = href) => {
-    const tab = workspaceTabs.find((item) => item.href === href);
-    if (!tab) return;
-    setActiveTab(href);
-    setActiveGroup(tab.group);
-    window.localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, href);
-    window.localStorage.setItem(ACTIVE_GROUP_STORAGE_KEY, tab.group);
-    pendingTabScrollRef.current = scrollTarget;
+  /** Switch tabs, keep the URL hash in sync (back button works) and remember the tab. */
+  const activateTab = useCallback((target: string, options: { history?: "push" | "replace" | "none" } = {}) => {
+    const key = resolveWorkspaceTab(target);
+    if (!key) return;
+    setActiveTab(key);
+    window.localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, key);
+    const mode = options.history ?? "push";
+    const nextUrl = `${window.location.pathname}${window.location.search}#${key}`;
+    if (mode !== "none" && window.location.hash !== `#${key}`) {
+      if (mode === "push") window.history.pushState(null, "", nextUrl);
+      else window.history.replaceState(null, "", nextUrl);
+    }
+    // Tabs replace content in place; if the page is scrolled past the tab bar,
+    // bring the top of the new panel back into view.
+    const nav = navigationRef.current;
+    if (nav) {
+      const navTop = nav.getBoundingClientRect().top + window.scrollY;
+      if (window.scrollY > navTop) window.scrollTo({ top: navTop, behavior: "auto" });
+    }
   }, []);
 
-  const activateGroup = useCallback((groupId: string) => {
-    setActiveGroup(groupId);
-    window.localStorage.setItem(ACTIVE_GROUP_STORAGE_KEY, groupId);
-    const group = workspaceGroups.find((item) => item.id === groupId);
-    const firstTab = group?.tabs[0];
-    if (firstTab) activateTab(firstTab);
+  // Back/forward buttons and manual hash edits switch tabs without adding history.
+  useEffect(() => {
+    const onHashChange = () => {
+      const key = resolveWorkspaceTab(window.location.hash);
+      if (key) activateTab(key, { history: "none" });
+    };
+    window.addEventListener("hashchange", onHashChange);
+    window.addEventListener("popstate", onHashChange);
+    return () => {
+      window.removeEventListener("hashchange", onHashChange);
+      window.removeEventListener("popstate", onHashChange);
+    };
   }, [activateTab]);
 
-  useEffect(() => {
-    if (!canEnterWorkspace) return;
-    const sections = workspaceTabs
-      .filter((tab) => tab.href !== "#discover")
-      .map((tab) => document.querySelector<HTMLElement>(tab.href))
-      .filter((section): section is HTMLElement => Boolean(section));
-    if (sections.length === 0) return;
-    const observer = new IntersectionObserver((entries) => {
-      const visible = entries
-        .filter((entry) => entry.isIntersecting)
-        .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
-      if (!visible) return;
-      const href = `#${visible.target.id}`;
-      const tab = workspaceTabs.find((item) => item.href === href);
-      if (!tab) return;
-      setActiveTab(href);
-      setActiveGroup(tab.group);
-      window.localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, href);
-      window.localStorage.setItem(ACTIVE_GROUP_STORAGE_KEY, tab.group);
-    }, { rootMargin: "-110px 0px -68% 0px", threshold: [0, 0.15, 0.4, 0.7] });
-    sections.forEach((section) => observer.observe(section));
-    return () => observer.disconnect();
-  }, [activeTab, canEnterWorkspace]);
+  const handleTabKeyDown = useCallback((event: KeyboardEvent<HTMLButtonElement>) => {
+    const next = nextTabForKey(activeTab, event.key);
+    if (!next) return;
+    event.preventDefault();
+    activateTab(next);
+    document.getElementById(tabId(next))?.focus();
+  }, [activeTab, activateTab]);
 
   const authIntegration: GitHubAuthIntegration = {
     state: authState,
@@ -265,31 +249,6 @@ export default function WorkspaceShell() {
     isBusy: isLoggingOut,
     onDisconnect: () => void handleLogout(),
   };
-
-  const hasRestoredWorkspaceRef = useRef(false);
-
-  useEffect(() => {
-    const target = pendingTabScrollRef.current;
-    if (!target) return;
-    pendingTabScrollRef.current = null;
-    window.requestAnimationFrame(() => {
-      document.querySelector<HTMLElement>(target)?.scrollIntoView({
-        behavior: "smooth",
-        block: "start",
-      });
-    });
-  }, [activeTab]);
-
-  useEffect(() => {
-    if (!canEnterWorkspace || hasRestoredWorkspaceRef.current) return;
-    hasRestoredWorkspaceRef.current = true;
-    window.requestAnimationFrame(() => {
-      document.querySelector<HTMLElement>(activeTab)?.scrollIntoView({
-        behavior: "auto",
-        block: "start",
-      });
-    });
-  }, [activeTab, canEnterWorkspace]);
 
   return (
     <>
@@ -359,42 +318,39 @@ export default function WorkspaceShell() {
               onReauthorizeGitHub={() => window.location.assign(loginUrl)}
               onConfigureAgent={() => {
                 window.dispatchEvent(new Event("oss-contributor-ai:configure-agent"));
-                activateTab("#ai-agents", "#ai-agents");
+                activateTab("agents", { history: "replace" });
+                // During setup the agent panel is rendered below the checklist.
+                window.requestAnimationFrame(() => {
+                  document.getElementById("ai-agents")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                });
               }}
               onSetupStatusChange={handleSetupStatusChange}
             />
           </div>
 
           {setupComplete ? (
-            <div className="workspace-navigation" aria-label="Main workspace navigation">
-              <nav className="workspace-nav" aria-label="Workspace categories">
-                {workspaceGroups.map((group) => (
-                  <button
-                    className={activeGroup === group.id ? "workspace-nav-group active" : "workspace-nav-group"}
-                    type="button"
-                    key={group.id}
-                    aria-pressed={activeGroup === group.id}
-                    onClick={() => activateGroup(group.id)}
-                  >
-                    {group.label}
-                  </button>
-                ))}
-              </nav>
-              <nav className="workspace-subnav" aria-label="Workspace sections">
-                {workspaceTabs
-                  .filter((tab) => tab.group === activeGroup)
-                  .map((tab) => (
+            <div className="workspace-navigation" ref={navigationRef}>
+              <div className="workspace-tabs" role="tablist" aria-label="Workspace sections">
+                {WORKSPACE_TABS.map((tab) => {
+                  const selected = activeTab === tab.key;
+                  return (
                     <button
                       type="button"
-                      key={tab.href}
-                      className={activeTab === tab.href ? "workspace-subtab active" : "workspace-subtab"}
-                      aria-current={activeTab === tab.href ? "page" : undefined}
-                      onClick={() => activateTab(tab.href)}
+                      role="tab"
+                      key={tab.key}
+                      id={tabId(tab.key)}
+                      aria-selected={selected}
+                      aria-controls={panelId(tab.key)}
+                      tabIndex={selected ? 0 : -1}
+                      className={selected ? "workspace-tab active" : "workspace-tab"}
+                      onClick={() => activateTab(tab.key)}
+                      onKeyDown={handleTabKeyDown}
                     >
                       {tab.label}
                     </button>
-                  ))}
-              </nav>
+                  );
+                })}
+              </div>
             </div>
           ) : null}
 
@@ -419,16 +375,23 @@ export default function WorkspaceShell() {
             </div>
           ) : null}
 
-          {setupComplete && activeTab === "#repositories" ? (
-            <>
-              <div id="repositories" className="dashboard-anchor">
-                <ConnectedGitHubRepositories />
-              </div>
-              {authState.user?.isAdmin ? <AdminAccessRequests /> : null}
-            </>
+          {setupComplete ? (
+            <div
+              role="tabpanel"
+              id={panelId("repositories")}
+              aria-labelledby={tabId("repositories")}
+              hidden={activeTab !== "repositories"}
+            >
+              {activeTab === "repositories" ? (
+                <>
+                  <ConnectedGitHubRepositories />
+                  {authState.user?.isAdmin ? <AdminAccessRequests /> : null}
+                </>
+              ) : null}
+            </div>
           ) : null}
           {setupComplete && setupChecked ? <DiscoveryDashboard
-            activeSection={activeTab}
+            activeSection={`#${activeTab}`}
             apiClientOverride={apiClient}
             authState={authState}
             loginUrl={loginUrl}
@@ -436,10 +399,18 @@ export default function WorkspaceShell() {
             authErrorMessage={null}
             onDismissAuthError={() => setAuthErrorMessage(null)}
             onUnauthorized={handleUnauthorized}
-            onNavigateSection={activateTab}
+            onNavigateSection={(target) => activateTab(target)}
           /> : null}
-          {!setupComplete || activeTab === "#ai-agents" ? <AIAgentsPanel apiBaseUrl={apiClient.baseUrl} /> : null}
-          {setupComplete && activeTab === "#agent-usage" ? <AgentUsagePanel apiBaseUrl={apiClient.baseUrl} /> : null}
+          {!setupComplete ? <AIAgentsPanel apiBaseUrl={apiClient.baseUrl} /> : (
+            <div role="tabpanel" id={panelId("agents")} aria-labelledby={tabId("agents")} hidden={activeTab !== "agents"}>
+              {activeTab === "agents" ? <AIAgentsPanel apiBaseUrl={apiClient.baseUrl} /> : null}
+            </div>
+          )}
+          {setupComplete ? (
+            <div role="tabpanel" id={panelId("usage")} aria-labelledby={tabId("usage")} hidden={activeTab !== "usage"}>
+              {activeTab === "usage" ? <AgentUsagePanel apiBaseUrl={apiClient.baseUrl} /> : null}
+            </div>
+          ) : null}
           <footer className="workspace-credit">
             <span>© {new Date().getFullYear()} Aakash Siwach. MIT License.</span>
             <span>Developed by <a href="https://github.com/aakashsiwach" target="_blank" rel="noreferrer">Aakash Siwach</a></span>

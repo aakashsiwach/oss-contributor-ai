@@ -65,6 +65,7 @@ async function main() {
   const mock = await startMockExternalsServer();
   const apiPort = await findFreePort();
   const webPort = await findFreePort();
+  const deadRedisPort = await findFreePort();
   const apiBase = `http://127.0.0.1:${apiPort}`;
   const webBase = `http://127.0.0.1:${webPort}`;
 
@@ -92,6 +93,10 @@ async function main() {
     E2E_MOCK_MODEL_PROVIDER: "true",
     WORKER_POLL_INTERVAL_SECONDS: "0.2",
     CORS_ORIGINS: `${webBase},http://localhost:${webPort}`,
+    // Point at a closed port: the whole journey runs with Redis unreachable to prove
+    // the API degrades to process-local rate limits instead of returning 503s.
+    REDIS_URL: `redis://127.0.0.1:${deadRedisPort}/0`,
+    RATE_LIMIT_REQUIRE_REDIS: "false",
   };
 
   let apiProc = null;

@@ -37,7 +37,14 @@ async function readError(response: Response): Promise<string> {
     : "The discovery request could not be completed.";
 }
 
-export default function AutonomousDiscoveryPanel({ onSaved }: { onSaved?: () => void }) {
+export default function AutonomousDiscoveryPanel({
+  onSaved,
+  embedded = false,
+}: {
+  onSaved?: () => void;
+  /** Render inside the shared Discover surface, without its own card header. */
+  embedded?: boolean;
+}) {
   const [query, setQuery] = useState("good first issue");
   const [language, setLanguage] = useState("");
   const [result, setResult] = useState<ScanResult | null>(null);
@@ -148,8 +155,12 @@ export default function AutonomousDiscoveryPanel({ onSaved }: { onSaved?: () => 
   }
 
   return (
-    <section className={styles.panel} aria-labelledby="autonomous-discovery-title">
-      <div className={styles.header}>
+    <section
+      className={embedded ? `${styles.panel} ${styles.embedded}` : styles.panel}
+      aria-label={embedded ? "AI-ranked discovery" : undefined}
+      aria-labelledby={embedded ? undefined : "autonomous-discovery-title"}
+    >
+      {embedded ? null : <div className={styles.header}>
         <div>
           <p className={styles.eyebrow}>AI-ASSISTED DISCOVERY</p>
           <h2 id="autonomous-discovery-title">Find contribution-ready issues</h2>
@@ -159,7 +170,7 @@ export default function AutonomousDiscoveryPanel({ onSaved }: { onSaved?: () => 
           </p>
         </div>
         <div className={styles.icon} aria-hidden="true">✳</div>
-      </div>
+      </div>}
 
       <form className={styles.form} onSubmit={scan}>
         <label className={styles.field}>
