@@ -15,6 +15,11 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
     if (msg.type() === "error") consoleErrors.push(msg.text());
   });
   page.on("pageerror", (err) => pageErrors.push(err.message));
+  // Opt-in review screenshots: E2E_SCREENSHOT_DIR=<dir> node e2e/run-e2e.mjs
+  const screenshotDir = process.env.E2E_SCREENSHOT_DIR;
+  const shot = async (name: string) => {
+    if (screenshotDir) await page.screenshot({ path: `${screenshotDir}/${name}.png`, fullPage: true });
+  };
 
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
@@ -24,6 +29,7 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
   await expect(page.getByRole("heading", { name: /Find meaningful work/i })).toBeVisible();
   await page.getByRole("link", { name: /Get started with GitHub/i }).click();
   await expect(page.getByRole("heading", { name: "Connect your GitHub account" })).toBeVisible();
+  await shot("signed-out-gate");
   await page.getByRole("link", { name: "Continue with GitHub" }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
   await expect(page.getByRole("heading", { name: "Workspace setup" })).toBeVisible();
@@ -135,6 +141,7 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
   await page.locator("#discovery-query").fill("empty query");
   await page.getByRole("button", { name: "Search GitHub" }).click();
   await expect(page.locator("#workspace-panel-discover .results-list").getByRole("link", { name: "Handle empty query strings safely" })).toBeVisible();
+  await shot("discover");
   // The initial scan and best-candidate handoff must create the contribution
   // task automatically. No issue selection or Start contribution click is used.
 
@@ -269,6 +276,10 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
   await page.goto("/");
   await page.goto("/dashboard#tasks");
   await expect(page.getByRole("tab", { name: "Tasks & PRs", exact: true })).toHaveAttribute("aria-selected", "true");
+  if (screenshotDir) {
+    await expect(page.getByRole("list", { name: "Contribution tasks" })).toBeVisible({ timeout: 30_000 });
+    await shot("tasks");
+  }
   await expect(page.locator(".task-detail-card")).toBeVisible();
   await page.getByRole("tab", { name: "Activity", exact: true }).click();
   await expect(page).toHaveURL(/#activity$/);
@@ -305,6 +316,7 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
   await expect(page.locator(".backend-sync-indicator")).toContainText("Backend synced");
   await expect(page.getByLabel("Sandbox provider and free-tier quota")).toBeVisible();
   await expect(page.getByText(/Isolated sandbox \(vercel\)/i)).toBeVisible();
+  await shot("settings");
 
   await page.keyboard.press("Tab");
   const hasActiveElement = await page.evaluate(() =>
@@ -320,4 +332,17 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
 
   assert.deepEqual(pageErrors, []);
   assert.deepEqual(consoleErrors, []);
+
+  if (screenshotDir) {
+    // "Service unreachable" gate: the session check gets a 503 (after the console
+    // assertions above, since the browser logs the failed request).
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.route("**/api/v1/auth/config", (route) =>
+      route.fulfill({ status: 503, contentType: "application/json", body: '{"detail":"Service Unavailable"}' }),
+    );
+    await page.goto("/dashboard");
+    await expect(page.getByRole("heading", { name: /We couldn.t reach the workspace service/ })).toBeVisible();
+    await shot("service-error-gate");
+    await page.unroute("**/api/v1/auth/config");
+  }
 });
