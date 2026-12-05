@@ -519,8 +519,17 @@ async def fetch_model_catalog(
 
         def list_bedrock_models() -> list[dict[str, Any]]:
             import boto3
+            from botocore.config import Config
 
-            client = boto3.client("bedrock", **credentials)
+            client = boto3.client(
+                "bedrock",
+                config=Config(
+                    connect_timeout=3,
+                    read_timeout=5,
+                    retries={"max_attempts": 1, "mode": "standard"},
+                ),
+                **credentials,
+            )
             response = client.list_foundation_models(byOutputModality="TEXT")
             raw = response.get("modelSummaries", [])[:CATALOG_LIMIT]
             models = [
