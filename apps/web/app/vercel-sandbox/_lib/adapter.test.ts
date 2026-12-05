@@ -51,6 +51,8 @@ function createFakeSdk(overrides?: {
   exitCode?: number | null;
   stdout?: string;
   throwOnWriteFiles?: boolean;
+  throwOnStop?: boolean;
+  throwOnDelete?: boolean;
 }): {
   sdk: SandboxSdkClient;
   state: {
@@ -111,10 +113,12 @@ function createFakeSdk(overrides?: {
     },
     stop: async () => {
       state.stopped = true;
+      if (overrides?.throwOnStop) throw new Error("stop failed");
       return {};
     },
     delete: async () => {
       state.deleted = true;
+      if (overrides?.throwOnDelete) throw new Error("delete failed");
     },
   };
 
@@ -347,4 +351,41 @@ test("cleans up sandbox automatically when initial file write fails", async () =
   assert.equal(res.status, 502);
   assert.equal(failing.state.stopped, true);
   assert.equal(failing.state.deleted, true);
+});
+
+
+
+test("sandbox deletion is attempted even when stop fails", async () => {
+  const sdk = createFakeSdk({ throwOnStop: true });
+  const res = await handleStopSandbox(
+    makeRequest("http://localhost/vercel-sandbox/sandboxes/sbx-oss-001/stop", {
+      method: "POST",
+      token: AUTH_ENV.runnerToken,
+    }),
+    "sbx-oss-001",
+    sdk.sdk,
+    AUTH_ENV,
+  );
+  assert.equal(res.status, 200);
+  assert.equal(res.body.cleanupVerified, true);
+  assert.equal(sdk.state.stopped, true);
+  assert.equal(sdk.state.deleted, true);
+  assert.equal(typeof res.body.stopWarning, "string");
+});
+
+test("sandbox cleanup reports unverified when deletion fails", async () => {
+  const sdk = createFakeSdk({ throwOnDelete: true });
+  const res = await handleStopSandbox(
+    makeRequest("http://localhost/vercel-sandbox/sandboxes/sbx-oss-001/stop", {
+      method: "POST",
+      token: AUTH_ENV.runnerToken,
+    }),
+    "sbx-oss-001",
+    sdk.sdk,
+    AUTH_ENV,
+  );
+  assert.equal(res.status, 502);
+  assert.equal(String(res.body.detail).includes("cleanup is unverified"), true);
+  assert.equal(sdk.state.stopped, true);
+  assert.equal(sdk.state.deleted, true);
 });
