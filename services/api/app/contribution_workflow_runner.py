@@ -141,6 +141,7 @@ def _worker_request(settings: Any, http_client: Any) -> Any:
         http_client=http_client,
         sandbox_http_client=http_client,
         model_http_transport=_worker_model_http_transport(settings),
+        redis_client=getattr(settings, "redis_client", None),
     )
     return SimpleNamespace(app=SimpleNamespace(state=state))
 
