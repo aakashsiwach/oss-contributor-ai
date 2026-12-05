@@ -1270,3 +1270,29 @@ html { scroll-padding-top: 148px; }
 .advanced-limits { margin:4px 0 8px; }
 .advanced-limits .task-budget-row { margin-top:8px; }
 @media (max-width: 640px) { .task-workspace > .task-heading-row { flex-wrap:wrap; } }
+
+/* Activity Center polish (item 13). */
+.activity-column-title > .run-count { text-transform: none; white-space: nowrap; }
+/* The rail is narrow even on wide viewports: search gets its own row, filters share the next. */
+.neural-repo-rail .neural-board-filters { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+.neural-repo-rail .neural-board-filters input { grid-column: 1 / -1; }
+.neural-run-agent strong { display: block; max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Recent runs: a narrower rail that stays in view while the pipeline scrolls. */
+@media (min-width: 901px) {
+  .neural-layout { grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); align-items: start; }
+  .neural-repo-rail { position: sticky; top: 72px; }
+}
+/* Eight stages fit one row when the panel is wide, otherwise two even rows of four. */
+.neural-graph-panel { container-type: inline-size; }
+.neural-stage-canvas { display: grid !important; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 22px 18px; overflow: visible; }
+.neural-stage-wrap { width: auto; min-width: 0; flex: initial; }
+.neural-stage-wrap:nth-child(4n) .neural-edge { display: none; }
+@container (min-width: 1080px) {
+  .neural-stage-canvas { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+  .neural-stage-wrap:nth-child(4n) .neural-edge { display: block; }
+  .neural-stage-wrap:last-child .neural-edge { display: none; }
+}
+@container (max-width: 520px) {
+  .neural-stage-canvas { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .neural-stage-wrap:nth-child(2n) .neural-edge { display: none; }
+}

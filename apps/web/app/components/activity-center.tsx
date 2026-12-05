@@ -283,9 +283,9 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow: work
 
       <div className="neural-layout">
         <aside className="neural-repo-rail">
-          <div className="activity-column-title"><h3>Recent runs</h3><span>{visibleTasks.length} of {tasks.length} runs</span></div>
+          <div className="activity-column-title"><h3>Recent runs</h3><span className="run-count">{visibleTasks.length} of {tasks.length} {tasks.length === 1 ? "run" : "runs"}</span></div>
           <div className="neural-board-filters">
-            <input aria-label="Search repository runs" type="search" placeholder="Search repo, issue or task…" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} />
+            <input aria-label="Search repository runs" type="search" placeholder="Search runs…" title="Search by repository, issue or task title" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} />
             <select aria-label="Filter by repository" value={repositoryFilter} onChange={(event) => setRepositoryFilter(event.target.value)}>
               <option value="all">All repositories</option>
               {repositories.map((repository) => <option key={repository} value={repository}>{repository}</option>)}
@@ -331,7 +331,10 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow: work
           </div>
           {activeTask ? <div className="neural-run-meta" aria-label="Selected run details">
             <span><small>Issue</small><strong>{activeTask.issue_number ? `#${activeTask.issue_number}` : "Not linked"}</strong></span>
-            <span><small>Agent</small><strong>{activeTask.agent_provider ?? "Not assigned"}{activeTask.agent_model ? ` · ${activeTask.agent_model}` : ""}</strong></span>
+            {(() => {
+              const agentLabel = `${activeTask.agent_provider ?? "Not assigned"}${activeTask.agent_model ? ` · ${activeTask.agent_model}` : ""}`;
+              return <span className="neural-run-agent"><small>Agent</small><strong title={agentLabel}>{agentLabel}</strong></span>;
+            })()}
             <span><small>Duration</small><strong>{formatDuration(runDurationSeconds(activeTask, workflow))}</strong></span>
             <span><small>Retries</small><strong>{retries ? `${retries.used} / ${retries.max}` : "—"}</strong></span>
             <a href={activeTask.github_url} target="_blank" rel="noreferrer">Open issue ↗</a>

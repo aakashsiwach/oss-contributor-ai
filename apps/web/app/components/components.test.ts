@@ -10,6 +10,7 @@ import SavedOpportunitiesPanel from "./saved-opportunities-panel";
 import ContextWorkspace from "./context-workspace";
 import OperationsPanel from "./operations-panel";
 import TaskWorkspace from "./task-workspace";
+import ActivityCenter from "./activity-center";
 import ToastRegion from "./toast-region";
 import { RepositoryAccessNotice } from "./connected-github-repositories";
 import DiscoveryDashboard from "../discovery-dashboard";
@@ -565,6 +566,21 @@ test("TaskWorkspace renders Stage 4 bounded plan, scope controls, and audit trai
   );
   assert.match(formHtml, /<summary>Advanced limits<\/summary>/);
   assert.match(formHtml, /Budget: 40,000 tokens · 10 min timeout/);
+
+  // Item 13: Activity Center run count casing, search placeholder and agent tooltip.
+  const activityHtml = renderToStaticMarkup(
+    React.createElement(ActivityCenter, {
+      tasks: [sampleTask],
+      jobs: [],
+      activeTask: { ...sampleTask, agent_model: "a-very-long-model-name-that-would-overflow" },
+      workflow: null,
+      onSelectTask: () => {},
+      onRefresh: () => {},
+    }),
+  );
+  assert.match(activityHtml, /class="run-count">1 of 1 run</);
+  assert.match(activityHtml, /placeholder="Search runs…"/);
+  assert.match(activityHtml, /<strong title="deterministic-evidence · a-very-long-model-name-that-would-overflow">/);
 
   assert.match(html, /TASKS &amp; PRS · TASK PLANNING/);
   // Item 11: refresh button sits in the heading row; limits are in a disclosure;
