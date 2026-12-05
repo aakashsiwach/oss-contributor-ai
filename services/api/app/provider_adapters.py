@@ -520,6 +520,7 @@ async def fetch_model_catalog(
         def list_bedrock_models() -> list[dict[str, Any]]:
             import boto3
             from botocore.config import Config
+            from botocore.exceptions import BotoCoreError, ClientError
 
             client = boto3.client(
                 "bedrock",
@@ -555,7 +556,7 @@ async def fetch_model_catalog(
                             "free": None,
                             "context_length": None,
                         })
-            except Exception:
+            except (BotoCoreError, ClientError):
                 # Foundation models remain available even if optional profile
                 # listing is unavailable for this IAM principal.
                 return models[:CATALOG_LIMIT]
