@@ -477,7 +477,7 @@ def parse_bedrock_credentials(api_key: str) -> dict[str, str]:
     except (TypeError, json.JSONDecodeError):
         raise ValueError("Amazon Bedrock credentials must be a JSON object.") from None
     if not isinstance(value, dict):
-        raise ValueError("Amazon Bedrock credentials must be a JSON object.")
+        raise TypeError("Amazon Bedrock credentials must be a JSON object.")
     access, secret, region, token = (
         value.get("access_key_id"),
         value.get("secret_access_key"),
@@ -556,9 +556,9 @@ async def fetch_model_catalog(
                             "context_length": None,
                         })
             except Exception:
-                # Foundation models remain available even if this IAM role
-                # does not grant the optional inference-profile listing action.
-                pass
+                # Foundation models remain available even if optional profile
+                # listing is unavailable for this IAM principal.
+                return models[:CATALOG_LIMIT]
             return models[:CATALOG_LIMIT]
 
         try:
