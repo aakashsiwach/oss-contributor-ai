@@ -174,10 +174,7 @@ class BedrockConverseModelProvider:
                 "cost_usd": 0.0,
                 "source": "bedrock",
             }
-            value = json.loads(text)
-            if not isinstance(value, dict):
-                raise TypeError("Bedrock returned a non-object response.")
-            return value
+            return parse_json_object(text)
 
         try:
             return await asyncio.wait_for(asyncio.to_thread(invoke), timeout=self._timeout)
