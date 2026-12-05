@@ -14,6 +14,8 @@ import {
   stageViews,
   workflowForTask,
 } from "../lib/run-status";
+import { TRACE_PAGE_SIZE, formatActor, isNoOpTransition, recentItems } from "../lib/trace";
+import ErrorMessage from "./error-message";
 
 type Props = {
   tasks: ContributionTask[];
@@ -31,6 +33,8 @@ type Props = {
   onCancelTask?: (taskId: string) => void;
   onApproveTask?: (taskId: string, input: { patchSha256: string; comment: string; waiveValidation: boolean; waiverReason: string }) => void;
   onRejectTask?: (taskId: string, comment: string) => void;
+  /** Signed-in GitHub login, used to show "you" in the execution trace. */
+  currentUserLogin?: string | null;
 };
 
 function statusForTask(state: string) {
@@ -42,6 +46,8 @@ function statusForTask(state: string) {
   if (["created", "awaiting_execution"].includes(state)) return "queued";
   return "running";
 }
+
+type TraceEvent = { id: string; kind: string; title: string; detail: string; error: string | null; timestamp: string };
 
 type Incident = { id: string; source: string; category: string; title: string; detail: string; timestamp: string | null; severity: "critical" | "warning" };
 
@@ -63,7 +69,7 @@ function evidenceEntries(value: Record<string, unknown> | null | undefined) {
 
 function eventDescription(eventType: string, fromState: string | null, toState: string | null) {
   if (fromState && toState) return `Task moved from ${fromState.replaceAll("_", " ")} to ${toState.replaceAll("_", " ")}`;
-  return eventType.replaceAll(/[._-]/g, " ").replace(/\\s+/g, " ").replace(/^\\w/, (letter) => letter.toUpperCase());
+  return eventType.replaceAll(/[._-]/g, " ").replace(/\s+/g, " ").replace(/^\w/, (letter) => letter.toUpperCase());
 }
 
 function formatTimestamp(value: string | null | undefined) {
@@ -73,7 +79,7 @@ function formatTimestamp(value: string | null | undefined) {
   return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date);
 }
 
-export default function ActivityCenter({ tasks, jobs, activeTask, workflow: workflowProp, syncError, onSelectTask, onRefresh, workflowBusy = false, onPauseWorkflow, onResumeWorkflow, onRetryWorkflow, onRetryTask, onCancelTask, onApproveTask, onRejectTask }: Props) {
+export default function ActivityCenter({ tasks, jobs, activeTask, workflow: workflowProp, syncError, onSelectTask, onRefresh, workflowBusy = false, onPauseWorkflow, onResumeWorkflow, onRetryWorkflow, onRetryTask, onCancelTask, onApproveTask, onRejectTask, currentUserLogin }: Props) {
   // Never pair a task with another task's workflow (e.g. mid-selection or after a failed fetch).
   const workflow = workflowForTask(activeTask, workflowProp);
   const active = tasks.filter(isTaskActive);
@@ -124,23 +130,30 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow: work
     };
   }), [repositories, tasks]);
   const selectedStages = stageViews(workflow);
-  const executionEvents = useMemo(() => {
-    if (!activeTask) return [];
-    const audit = activeTask.audit_events.map((event) => ({
-      id: `audit-${event.id}`,
-      kind: "Task event",
-      title: eventDescription(event.event_type, event.from_state, event.to_state),
-      detail: event.actor ? `Actor: ${event.actor}` : "",
-      timestamp: event.created_at,
-    }));
-    const stageEvents = (workflow?.stage_runs ?? []).flatMap((run) => {
-      const events = [];
+  const [showAllTrace, setShowAllTrace] = useState(false);
+  const [showNoOpEvents, setShowNoOpEvents] = useState(false);
+  const { executionEvents, hiddenNoOpCount } = useMemo(() => {
+    if (!activeTask) return { executionEvents: [] as TraceEvent[], hiddenNoOpCount: 0 };
+    const noOps = activeTask.audit_events.filter(isNoOpTransition);
+    const audit: TraceEvent[] = activeTask.audit_events
+      .filter((event) => showNoOpEvents || !isNoOpTransition(event))
+      .map((event) => ({
+        id: `audit-${event.id}`,
+        kind: "Task event",
+        title: eventDescription(event.event_type, event.from_state, event.to_state),
+        detail: `By ${formatActor(event, currentUserLogin)}`,
+        error: null,
+        timestamp: event.created_at,
+      }));
+    const stageEvents: TraceEvent[] = (workflow?.stage_runs ?? []).flatMap((run) => {
+      const events: TraceEvent[] = [];
       if (run.started_at) {
         events.push({
           id: `stage-${run.id}-started`,
           kind: run.attempt > 1 ? "Workflow retry" : "Stage started",
           title: `${run.stage_name} · started`,
           detail: run.attempt > 1 ? `Retry attempt ${run.attempt}` : "Stage execution started",
+          error: null,
           timestamp: run.started_at,
         });
       }
@@ -152,18 +165,21 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow: work
           id: `stage-${run.id}-ended`,
           kind: run.status === "failed" ? "Stage failure" : "Stage completed",
           title: `${run.stage_name} · ${run.status.replaceAll("_", " ")}`,
-          detail: run.error_detail ?? (elapsed !== null && Number.isFinite(elapsed)
+          detail: elapsed !== null && Number.isFinite(elapsed)
             ? `Duration ${formatDuration(elapsed)} · attempt ${run.attempt}`
-            : `Attempt ${run.attempt}`),
+            : `Attempt ${run.attempt}`,
+          error: run.error_detail,
           timestamp: run.ended_at,
         });
       }
       return events;
     });
-    return [...audit, ...stageEvents]
+    const events = [...audit, ...stageEvents]
       .filter((event) => Boolean(event.timestamp))
       .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
-  }, [activeTask, workflow]);
+    return { executionEvents: events, hiddenNoOpCount: showNoOpEvents ? 0 : noOps.length };
+  }, [activeTask, workflow, showNoOpEvents, currentUserLogin]);
+  const visibleTraceEvents = recentItems(executionEvents, showAllTrace).slice().reverse();
   const completedStageCount = workflow ? countCompletedStages(selectedStages) : 0;
   const stages = PIPELINE_STAGES;
   const retries = activeTask ? runRetries(activeTask, workflow) : null;
@@ -396,7 +412,7 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow: work
 
             {attention ? <div className="neural-attention" role="alert">
               <strong>{workflow?.status === "paused" ? "Pipeline paused" : "Pipeline needs attention"}</strong>
-              <p>{failedStage?.error ?? workflow?.last_error ?? activeTask.error_detail ?? "A workflow stage failed. Inspect the stage run and retry or resolve the issue from the task workspace."}</p>
+              <p><ErrorMessage error={failedStage?.error ?? workflow?.last_error ?? activeTask.error_detail ?? "A workflow stage failed. Inspect the stage run and retry or resolve the issue from the task workspace."} /></p>
             </div> : null}
             {!workflow ? <p className="neural-telemetry-note">No workflow stage records are available for this task yet. Stages show as not started until the workflow records them.</p> : (
               <p className="neural-telemetry-note">Stage colors and errors come from recorded workflow runs. Current phase: {workflow.current_stage} · workflow {workflow.status} · retries {retries?.used ?? workflow.retry_count}/{retries?.max ?? workflow.max_retries}.</p>
@@ -407,7 +423,7 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow: work
               {incidents.length ? <ol className="neural-incident-list">
                 {incidents.map((incident) => <li key={incident.id} className={incident.severity}>
                   <div className="neural-incident-top"><span>{incident.category}</span><small>{incident.source}</small></div>
-                  <strong>{incident.title}</strong><p>{incident.detail}</p><time>{formatTimestamp(incident.timestamp)}</time>
+                  <strong>{incident.title}</strong><p><ErrorMessage error={incident.detail} /></p><time>{formatTimestamp(incident.timestamp)}</time>
                 </li>)}
               </ol> : <div className="activity-empty">No recorded failures or stale-update warnings for this selected run.</div>}
             </div>
@@ -415,14 +431,30 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow: work
             <div className="neural-event-panel">
               <div className="neural-event-heading"><div><p className="eyebrow">EXECUTION TRACE</p><h4>Recent activity</h4></div><span>{executionEvents.length} recorded events</span></div>
               {executionEvents.length ? <ol className="neural-event-list">
-                {executionEvents.slice(-12).map((event) => (
+                {visibleTraceEvents.map((event) => (
                   <li key={event.id}>
                     <span className={event.kind === "Stage failure" ? "neural-event-marker failure" : event.kind === "Workflow retry" ? "neural-event-marker retry" : event.kind.includes("Stage") ? "neural-event-marker stage" : "neural-event-marker"} />
-                    <div className="neural-event-copy"><small>{event.kind}</small><strong>{event.title}</strong>{event.detail ? <p>{event.detail}</p> : null}</div>
+                    <div className="neural-event-copy">
+                      <small>{event.kind}</small><strong>{event.title}</strong>
+                      {event.detail ? <p>{event.detail}</p> : null}
+                      {event.error ? <p><ErrorMessage error={event.error} /></p> : null}
+                    </div>
                     <time dateTime={event.timestamp}>{formatTimestamp(event.timestamp)}</time>
                   </li>
                 ))}
               </ol> : <div className="activity-empty">No task audit events or workflow stage timestamps have been recorded for this run yet.</div>}
+              <div className="trace-controls">
+                {executionEvents.length > TRACE_PAGE_SIZE ? (
+                  <button type="button" className="link-button" onClick={() => setShowAllTrace((value) => !value)}>
+                    {showAllTrace ? `Show latest ${TRACE_PAGE_SIZE}` : `Show all ${executionEvents.length} events`}
+                  </button>
+                ) : null}
+                {hiddenNoOpCount > 0 || showNoOpEvents ? (
+                  <button type="button" className="link-button" onClick={() => setShowNoOpEvents((value) => !value)}>
+                    {showNoOpEvents ? "Hide repeated status updates" : `Show ${hiddenNoOpCount} repeated status update${hiddenNoOpCount === 1 ? "" : "s"}`}
+                  </button>
+                ) : null}
+              </div>
             </div>
 
             {activeTask.pull_request ? <div className="activity-pr-card neural-pr-card">

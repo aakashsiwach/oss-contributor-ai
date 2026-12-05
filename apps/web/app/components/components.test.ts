@@ -549,6 +549,43 @@ test("TaskWorkspace renders Stage 4 bounded plan, scope controls, and audit trai
   assert.match(html, /f1e2d3c4b5a69788/);
   assert.match(html, /Stage 5 validation report/);
   assert.match(html, /Workspace cleanup verified/);
+  assert.match(html, /· by System/);
+
+  const ownerActor = "user:55e874e3-aaaa-bbbb-cccc-ddddeeeeffff";
+  const traceTask: TaskDetail = {
+    ...sampleTask,
+    state: "failed",
+    error_detail: "409: Invalid task state transition from 'failed' to 'executing'",
+    audit_events: [
+      { ...sampleTask.audit_events[0], id: "ev-a", event_type: "task_state_changed", from_state: "planning", to_state: "planning", actor: ownerActor, actor_login: "aakashsiwach" },
+      { ...sampleTask.audit_events[0], id: "ev-b", event_type: "task_retried", from_state: "failed", to_state: "awaiting_execution", actor: ownerActor, actor_login: "aakashsiwach" },
+    ],
+  };
+  const traceHtml = renderToStaticMarkup(
+    React.createElement(TaskWorkspace, {
+      activeContext: null,
+      tasks: [traceTask],
+      activeTask: traceTask,
+      loadingList: false,
+      creating: false,
+      planningTaskId: null,
+      cancellingTaskId: null,
+      error: "",
+      currentUserLogin: "aakashsiwach",
+      onSelectTask: () => {},
+      onCreateTask: () => {},
+      onGeneratePlan: () => {},
+      onCancelTask: () => {},
+      onRefreshTasks: () => {},
+    }),
+  );
+  assert.match(traceHtml, /· by you/);
+  assert.doesNotMatch(traceHtml, /55e874e3/);
+  // The planning → planning no-op is hidden behind a toggle.
+  assert.match(traceHtml, /Audit trail \(1\)/);
+  assert.match(traceHtml, /Show 1 repeated status update/);
+  assert.match(traceHtml, /already failed, so it could not move to executing/);
+  assert.match(traceHtml, /Technical details/);
 
   const failedHtml = renderToStaticMarkup(
     React.createElement(TaskWorkspace, {

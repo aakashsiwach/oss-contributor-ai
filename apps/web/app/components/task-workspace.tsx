@@ -11,6 +11,8 @@ import {
   stageViews,
   workflowForTask,
 } from "../lib/run-status";
+import { TRACE_PAGE_SIZE, formatActor, isNoOpTransition, recentItems } from "../lib/trace";
+import ErrorMessage from "./error-message";
 import {
   type ContributionTask,
   TERMINAL_TASK_STATES,
@@ -66,6 +68,8 @@ export type TaskWorkspaceProps = {
   ) => void;
   onSyncPullRequest?: (prId: string, taskId: string) => void;
   onDeleteTask?: (taskId: string) => void;
+  /** Signed-in GitHub login, used to show "you" in the audit trail. */
+  currentUserLogin?: string | null;
   onRetryTask?: (taskId: string) => void;
   onCancelTask: (taskId: string) => void;
   onStartWorkflow?: (taskId: string) => void;
@@ -124,8 +128,50 @@ function WorkflowFlow({ workflow }: { workflow: WorkflowDetail }) {
           ))}
         </div>
       </div>
-      {workflow.last_error ? <p className="workflow-flow-last-error" role="alert">{workflow.last_error}</p> : null}
+      {workflow.last_error ? <p className="workflow-flow-last-error" role="alert"><ErrorMessage error={workflow.last_error} /></p> : null}
       <p className="workflow-flow-footnote">Stage status is based on recorded execution data. Queued stages are not shown as running.</p>
+    </div>
+  );
+}
+
+function AuditTrail({
+  events,
+  currentUserLogin,
+}: {
+  events: TaskDetail["audit_events"];
+  currentUserLogin?: string | null;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const [showNoOps, setShowNoOps] = useState(false);
+  const meaningful = showNoOps ? events : events.filter((event) => !isNoOpTransition(event));
+  const hidden = events.length - meaningful.length;
+  const visible = recentItems(meaningful, expanded).slice().reverse();
+  return (
+    <div className="context-box">
+      <h4>Audit trail ({meaningful.length})</h4>
+      <ul>
+        {visible.map((ev) => (
+          <li key={ev.id}>
+            <code>{ev.event_type}</code>
+            {ev.from_state || ev.to_state
+              ? ` (${ev.from_state ?? "start"} → ${ev.to_state ?? "same"})`
+              : ""}{" "}
+            · by {formatActor(ev, currentUserLogin)}
+          </li>
+        ))}
+      </ul>
+      <div className="trace-controls">
+        {meaningful.length > TRACE_PAGE_SIZE ? (
+          <button type="button" className="link-button" onClick={() => setExpanded((value) => !value)}>
+            {expanded ? `Show latest ${TRACE_PAGE_SIZE}` : `Show all ${meaningful.length} events`}
+          </button>
+        ) : null}
+        {hidden > 0 || showNoOps ? (
+          <button type="button" className="link-button" onClick={() => setShowNoOps((value) => !value)}>
+            {showNoOps ? "Hide repeated status updates" : `Show ${hidden} repeated status update${hidden === 1 ? "" : "s"}`}
+          </button>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -159,6 +205,7 @@ export default function TaskWorkspace({
   onCreatePullRequest,
   onSyncPullRequest,
   onDeleteTask,
+  currentUserLogin,
   onRetryTask,
   onCancelTask,
   onStartWorkflow,
@@ -792,7 +839,7 @@ export default function TaskWorkspace({
 
           {activeTask.error_detail && (
             <div className="state-banner warning" role="status">
-              <p>{activeTask.error_detail}</p>
+              <p><ErrorMessage error={activeTask.error_detail} /></p>
             </div>
           )}
 
@@ -863,20 +910,7 @@ export default function TaskWorkspace({
           )}
 
           {activeTask.audit_events.length > 0 && (
-            <div className="context-box">
-              <h4>Audit trail ({activeTask.audit_events.length})</h4>
-              <ul>
-                {activeTask.audit_events.map((ev) => (
-                  <li key={ev.id}>
-                    <code>{ev.event_type}</code>
-                    {ev.from_state || ev.to_state
-                      ? ` (${ev.from_state ?? "start"} → ${ev.to_state ?? "same"})`
-                      : ""}{" "}
-                    · actor {ev.actor}
-                  </li>
-                ))}
-              </ul>
-            </div>
+            <AuditTrail events={activeTask.audit_events} currentUserLogin={currentUserLogin} />
           )}
         </div>
       ) : (

@@ -654,6 +654,9 @@ class TaskAuditEventResponse(BaseModel):
     from_state: str | None = None
     to_state: str | None = None
     actor: str
+    # GitHub login for ``user:<uuid>`` actors that resolve to the task owner; None for
+    # system/worker actors. Lets the UI show "@login" instead of an internal UUID.
+    actor_login: str | None = None
     details: dict = Field(default_factory=dict)
     created_at: datetime
 

@@ -1558,7 +1558,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
       data-active-section={activeSection}
       hidden={!["#discover", "#saved", "#contexts", "#tasks", "#operations"].includes(activeSection)}
     >
-      <ActivityCenter tasks={tasks} jobs={jobs} activeTask={activeTask} workflow={activeWorkflow} syncError={taskSyncError} workflowBusy={workflowBusy} onPauseWorkflow={(id) => void handlePauseWorkflow(id)} onResumeWorkflow={(id) => void handleResumeWorkflow(id)} onRetryWorkflow={(id) => void handleRetryWorkflow(id)} onRetryTask={(id) => void handleRetryTask(id)} onCancelTask={(id) => void handleCancelTask(id)} onApproveTask={(id, input) => void handleApproveTask(id, input)} onRejectTask={(id, comment) => void handleRejectTask(id, comment)} onSelectTask={(id) => void handleSelectTask(id)} onRefresh={() => { void loadTasks(); void loadOperations(); }} />
+      <ActivityCenter tasks={tasks} jobs={jobs} activeTask={activeTask} workflow={activeWorkflow} syncError={taskSyncError} workflowBusy={workflowBusy} onPauseWorkflow={(id) => void handlePauseWorkflow(id)} onResumeWorkflow={(id) => void handleResumeWorkflow(id)} onRetryWorkflow={(id) => void handleRetryWorkflow(id)} onRetryTask={(id) => void handleRetryTask(id)} onCancelTask={(id) => void handleCancelTask(id)} onApproveTask={(id, input) => void handleApproveTask(id, input)} onRejectTask={(id, comment) => void handleRejectTask(id, comment)} onSelectTask={(id) => void handleSelectTask(id)} onRefresh={() => { void loadTasks(); void loadOperations(); }} currentUserLogin={authState?.user?.login ?? null} />
       {activeSection === "#discover" && (
         <AutonomousDiscoveryPanel onSaved={() => void loadSavedOpportunities()} />
       )}
@@ -2212,6 +2212,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
       />
 
       <TaskWorkspace
+        currentUserLogin={authState?.user?.login ?? null}
         activeContext={activeContext}
         tasks={tasks}
         activeTask={activeTask}

@@ -101,6 +101,8 @@ export type TaskAuditEvent = {
   from_state: string | null;
   to_state: string | null;
   actor: string;
+  /** GitHub login when the actor is the task owner (API >= 2026-12-05). */
+  actor_login?: string | null;
   details: Record<string, unknown>;
   created_at: string;
 };
@@ -470,6 +472,7 @@ export function normalizeTaskDetail(raw: unknown): TaskDetail {
       from_state: asNonEmptyString(ev.from_state),
       to_state: asNonEmptyString(ev.to_state),
       actor: asNonEmptyString(ev.actor) ?? "system",
+      actor_login: asNonEmptyString(ev.actor_login) ?? null,
       details:
         ev.details && typeof ev.details === "object"
           ? (ev.details as Record<string, unknown>)

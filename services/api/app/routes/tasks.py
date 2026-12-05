@@ -32,6 +32,7 @@ from app.model_router import (
     load_user_model_targets,
     prioritize_agent_model_targets,
 )
+from app.models import User
 from app.qualifier import qualify_github_target
 from app.routes.github import get_github_client
 from app.sandbox_quota import SandboxQuotaExceededError, enforce_sandbox_quota
@@ -81,6 +82,26 @@ def _location(request: Request, task_id: uuid.UUID) -> str:
     return request.url_for("get_task", task_id=str(task_id)).path
 
 
+def _audit_event_responses(session: Session, task, events) -> list[TaskAuditEventResponse]:  # type: ignore[no-untyped-def]
+    """Serialize audit events, resolving the task owner's ``user:<uuid>`` actor to a login.
+
+    Only the task owner's own id is resolved, so a response never discloses another
+    account's GitHub login.
+    """
+    owner_login: str | None = None
+    owner_actor = actor_label(task.user_id) if task.user_id is not None else None
+    if owner_actor is not None and any(ev.actor == owner_actor for ev in events):
+        owner = session.get(User, task.user_id)
+        owner_login = owner.github_login if owner is not None else None
+    responses = []
+    for ev in events:
+        item = TaskAuditEventResponse.model_validate(ev)
+        if owner_login and ev.actor == owner_actor:
+            item.actor_login = owner_login
+        responses.append(item)
+    return responses
+
+
 def _to_detail(session: Session, task) -> TaskDetailResponse:  # type: ignore[no-untyped-def]
     events = task_store.list_task_audit_events(session, task.id)
     approvals = review_service.list_task_approvals(session, task.id)
@@ -88,7 +109,7 @@ def _to_detail(session: Session, task) -> TaskDetailResponse:  # type: ignore[no
     base = TaskResponse.model_validate(task)
     return TaskDetailResponse(
         **base.model_dump(),
-        audit_events=[TaskAuditEventResponse.model_validate(ev) for ev in events],
+        audit_events=_audit_event_responses(session, task, events),
         approvals=[TaskApprovalResponse.model_validate(ap) for ap in approvals],
         pull_request=PullRequestResponse.model_validate(pr_row) if pr_row is not None else None,
     )
