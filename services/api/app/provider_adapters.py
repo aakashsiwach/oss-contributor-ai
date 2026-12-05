@@ -24,7 +24,7 @@ from typing import Any, Literal
 import anthropic
 import httpx
 
-ProviderKind = Literal["openai_compatible", "anthropic", "ollama"]
+ProviderKind = Literal["openai_compatible", "anthropic", "ollama", "bedrock"]
 
 JSON_INSTRUCTION = (
     "\n\nRespond with a single valid JSON object only. Do not wrap it in Markdown "
@@ -151,6 +151,17 @@ PROVIDERS: dict[str, ProviderSpec] = {
             description="Hosted open-weight models (Llama, Qwen, DeepSeek and more).",
         ),
         ProviderSpec(
+            id="bedrock",
+            label="Amazon Bedrock",
+            kind="bedrock",
+            base_url=None,
+            requires_api_key=True,
+            key_placeholder='{"access_key_id":"...","secret_access_key":"...","region":"us-east-1"}',
+            key_url="https://console.aws.amazon.com/bedrock/",
+            default_model="",
+            description="AWS Bedrock using IAM access key, secret key, optional session token, and region. Credentials are encrypted at rest.",
+        ),
+        ProviderSpec(
             id="ollama",
             label="Ollama (self-hosted)",
             kind="ollama",
@@ -177,6 +188,7 @@ ProviderName = Literal[
     "deepseek",
     "xai",
     "together",
+    "bedrock",
     "ollama",
 ]
 
