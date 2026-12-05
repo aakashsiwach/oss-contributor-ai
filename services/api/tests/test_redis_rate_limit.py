@@ -319,3 +319,52 @@ def test_slow_reconnect_probe_never_delays_requests():
     assert HangingRedis.pings == 1
     assert state.redis_available is False
     assert state.redis_next_probe_at > 0
+
+
+def test_worker_runs_github_jobs_without_redis_while_it_is_down(monkeypatch, caplog):
+    """Regression: the worker handed a dead Redis client to the GitHub client, whose
+    shared-cooldown check failed closed and failed every Discover stage."""
+    import logging
+    from types import SimpleNamespace
+
+    from app import worker
+    from app.config import RateLimitSettings
+
+    built = []
+
+    class DeadRedis:
+        closed = False
+
+        async def ping(self):
+            raise TimeoutError("Timeout connecting to server")
+
+        async def aclose(self):
+            DeadRedis.closed = True
+
+    def build(url):
+        built.append(url)
+        return DeadRedis()
+
+    monkeypatch.setattr(worker, "build_redis_client", build)
+    monkeypatch.setattr(
+        worker,
+        "_REDIS_PROBE_STATE",
+        SimpleNamespace(redis_available=None, redis_next_probe_at=0.0, redis_outage_logged=False),
+    )
+    settings = SimpleNamespace(
+        redis_url="redis://127.0.0.1:1/0", rate_limit=RateLimitSettings(redis_retry_seconds=30.0)
+    )
+
+    with caplog.at_level(logging.WARNING):
+        assert asyncio.run(worker._connect_job_redis(settings)) is None
+        # Within the backoff window the worker does not even build a client.
+        assert asyncio.run(worker._connect_job_redis(settings)) is None
+    assert len(built) == 1
+    assert DeadRedis.closed is True
+    assert caplog.text.count("Redis unavailable") == 1
+
+    # RATE_LIMIT_REQUIRE_REDIS=true keeps failing closed: the client is passed through.
+    strict = SimpleNamespace(
+        redis_url="redis://127.0.0.1:1/0", rate_limit=RateLimitSettings(require_redis=True)
+    )
+    assert isinstance(asyncio.run(worker._connect_job_redis(strict)), DeadRedis)
