@@ -7,6 +7,7 @@ module deliberately accepts resolved provider adapters and never reads global ke
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -22,6 +23,7 @@ from app.provider_adapters import (
     OpenAICompatibleModelProvider,
     ProviderConnectionError,
     ProviderHTTPError,
+    parse_bedrock_credentials,
     get_spec,
 )
 from app.provider_security import UnsafeProviderEndpoint, validate_ollama_base_url
@@ -118,6 +120,78 @@ async def generate_with_fallback(
     )
 
 
+class BedrockConverseModelProvider:
+    """AWS Bedrock Converse adapter using per-user IAM credentials."""
+
+    name = "bedrock"
+
+    def __init__(
+        self,
+        *,
+        credentials: dict[str, str],
+        model_name: str,
+        timeout_seconds: float,
+        max_output_tokens: int | None = None,
+    ) -> None:
+        self._credentials = credentials
+        self._model_name = model_name
+        self._timeout = timeout_seconds
+        self._max_output_tokens = max_output_tokens
+        self.last_usage: dict[str, int | float | str] = {}
+
+    async def generate_plan_json(
+        self, *, system_prompt: str, user_payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        def invoke() -> dict[str, Any]:
+            import boto3
+
+            client = boto3.client("bedrock-runtime", **self._credentials)
+            response = client.converse(
+                modelId=self._model_name,
+                system=[{"text": system_prompt + "\\n\\nReturn a single valid JSON object only."}],
+                messages=[
+                    {
+                        "role": "user",
+                        "content": [{"text": json.dumps(user_payload, ensure_ascii=False)}],
+                    }
+                ],
+                inferenceConfig={
+                    "temperature": 0.1,
+                    **(
+                        {"maxTokens": self._max_output_tokens}
+                        if self._max_output_tokens is not None
+                        else {}
+                    ),
+                },
+            )
+            content = response.get("output", {}).get("message", {}).get("content", [])
+            text = "".join(item.get("text", "") for item in content if isinstance(item, dict))
+            usage = response.get("usage") or {}
+            self.last_usage = {
+                "prompt_tokens": int(usage.get("inputTokens") or 0),
+                "completion_tokens": int(usage.get("outputTokens") or 0),
+                "total_tokens": int(usage.get("totalTokens") or 0),
+                "cost_usd": 0.0,
+                "source": "bedrock",
+            }
+            value = json.loads(text)
+            if not isinstance(value, dict):
+                raise TypeError("Bedrock returned a non-object response.")
+            return value
+
+        try:
+            return await asyncio.wait_for(asyncio.to_thread(invoke), timeout=self._timeout)
+        except TimeoutError as exc:
+            raise ProviderConnectionError("bedrock", timed_out=True) from exc
+        except (json.JSONDecodeError, TypeError):
+            raise
+        except Exception as exc:
+            status_code = getattr(exc, "response", {}).get("ResponseMetadata", {}).get("HTTPStatusCode")
+            if status_code:
+                raise ProviderHTTPError("bedrock", int(status_code)) from exc
+            raise ProviderConnectionError("bedrock", timed_out=False) from exc
+
+
 def load_user_model_targets(
     session: Session,
     *,
@@ -168,7 +242,18 @@ def load_user_model_targets(
                 key = cipher.decrypt(row.encrypted_api_key)
             except DecryptionError:
                 continue
-            if spec.kind == "anthropic":
+            if spec.kind == "bedrock":
+                try:
+                    credentials = parse_bedrock_credentials(key)
+                except ValueError:
+                    continue
+                adapter = BedrockConverseModelProvider(
+                    credentials=credentials,
+                    model_name=model_name,
+                    timeout_seconds=timeout_seconds,
+                    max_output_tokens=max_output_tokens,
+                )
+            elif spec.kind == "anthropic":
                 adapter = AnthropicModelProvider(
                     api_key=key,
                     model_name=model_name,
