@@ -262,7 +262,7 @@ class GitHubClient:
                     )
             except GitHubRateLimitError:
                 raise
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 logger.error(
                     "Shared GitHub rate-limit coordination unavailable (%s).",
                     type(exc).__name__,
