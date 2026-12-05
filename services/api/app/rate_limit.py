@@ -140,9 +140,7 @@ class RateLimitMiddleware:
         client_key = _client_key(request, runtime_cfg.trusted_proxy_hops)
         redis_client = getattr(app_state, "redis_client", None) if app_state is not None else None
         decision: tuple[bool, int, int] | None = None
-        redis_required = bool(
-            getattr(getattr(app_state, "settings", None), "redis_url", None)
-        )
+        redis_required = bool(getattr(getattr(app_state, "settings", None), "redis_url", None))
 
         if redis_required and redis_client is None:
             response = JSONResponse(
