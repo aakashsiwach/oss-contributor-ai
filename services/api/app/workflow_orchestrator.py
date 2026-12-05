@@ -183,6 +183,9 @@ def begin_stage(
     attempt: int,
     input_data: dict[str, Any] | None = None,
 ) -> WorkflowStageRun:
+    # Serialize workers starting the same workflow checkpoint. PostgreSQL applies
+    # SELECT FOR UPDATE here; the unique idempotency constraint remains the final guard.
+    _reload(session, workflow)
     if workflow.status in {"paused", "cancelled", "completed", "failed"}:
         raise WorkflowConflictError(f"Workflow is not runnable (status: '{workflow.status}').")
     if stage != workflow.current_stage:
