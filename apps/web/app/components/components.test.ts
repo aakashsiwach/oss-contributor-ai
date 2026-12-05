@@ -538,8 +538,7 @@ test("TaskWorkspace renders Stage 4 bounded plan, scope controls, and audit trai
     ],
   };
 
-  const html = renderToStaticMarkup(
-    React.createElement(TaskWorkspace, {
+  const taskWorkspaceProps = {
       activeContext: null,
       tasks: [sampleTask],
       activeTask: sampleTask,
@@ -556,10 +555,22 @@ test("TaskWorkspace renders Stage 4 bounded plan, scope controls, and audit trai
       onCancelTask: () => {},
       onRefreshTasks: () => {},
     onDeleteTask: () => {},
+  };
+  const html = renderToStaticMarkup(React.createElement(TaskWorkspace, taskWorkspaceProps));
+  const formHtml = renderToStaticMarkup(
+    React.createElement(TaskWorkspace, {
+      ...taskWorkspaceProps,
+      activeContext: { repository_full_name: "example/repo", commit_sha: "abcdef1234567" } as RepoContextBundle,
     }),
   );
+  assert.match(formHtml, /<summary>Advanced limits<\/summary>/);
+  assert.match(formHtml, /Budget: 40,000 tokens · 10 min timeout/);
 
-  assert.match(html, /BUILD · TASK PLANNING/);
+  assert.match(html, /TASKS &amp; PRS · TASK PLANNING/);
+  // Item 11: refresh button sits in the heading row; limits are in a disclosure;
+  // long task titles keep the full text in a tooltip instead of being cut at 42 chars.
+  assert.match(html, /class="saved-header task-heading-row"><div>[\s\S]*?<\/div><button[^>]*>Refresh tasks<\/button>/);
+  assert.match(html, /title="[^"]+ · [^"]+"/);
   assert.match(html, /awaiting_execution/);
   assert.match(html, /Confirmed facts/);
   assert.match(html, /Assumptions \(unverified\)/);

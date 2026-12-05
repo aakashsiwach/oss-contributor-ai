@@ -300,9 +300,9 @@ export default function TaskWorkspace({
 
   return (
     <section id="tasks" className="task-workspace" aria-labelledby="task-workspace-heading">
-      <div className="saved-header">
+      <div className="saved-header task-heading-row">
         <div>
-          <p className="eyebrow">BUILD · TASK PLANNING</p>
+          <p className="eyebrow">TASKS & PRS · TASK PLANNING</p>
           <h3 id="task-workspace-heading">AI task plans & scope controls</h3>
         </div>
         <button
@@ -357,6 +357,8 @@ export default function TaskWorkspace({
               placeholder="Describe the exact issue scope and acceptance criteria."
             />
           </div>
+          <details className="advanced-details advanced-limits">
+            <summary>Advanced limits</summary>
           <div className="task-budget-row">
             <label>
               Max tokens
@@ -380,6 +382,12 @@ export default function TaskWorkspace({
                 onChange={(e) => setMaxWallSeconds(Number(e.target.value) || 600)}
               />
             </label>
+          </div>
+          </details>
+          <div className="task-budget-row">
+            <span className="field-hint">
+              Budget: {maxTokens.toLocaleString()} tokens · {Math.round(maxWallSeconds / 60)} min timeout
+            </span>
             <button
               type="submit"
               className="search-button"
@@ -409,10 +417,13 @@ export default function TaskWorkspace({
               <div key={task.id} className="context-chip-wrap" role="listitem">
                 <button
                   type="button"
-                  className={isSelected ? "chip active" : "chip"}
+                  className={isSelected ? "chip active task-chip" : "chip task-chip"}
+                  title={`${task.title} · ${task.state.replaceAll("_", " ")}`}
+                  aria-pressed={isSelected}
                   onClick={() => onSelectTask(task.id)}
                 >
-                  {task.title.slice(0, 42)} · {task.state}
+                  <span className="task-chip-title">{task.title}</span>
+                  <span className="task-chip-state">{task.state.replaceAll("_", " ")}</span>
                 </button>
               </div>
             );
