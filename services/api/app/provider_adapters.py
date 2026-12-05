@@ -571,7 +571,9 @@ async def fetch_model_catalog(
         except TimeoutError as exc:
             raise ProviderConnectionError(provider, timed_out=True) from exc
         except Exception as exc:
-            status_code = getattr(exc, "response", {}).get("ResponseMetadata", {}).get("HTTPStatusCode")
+            status_code = (
+                getattr(exc, "response", {}).get("ResponseMetadata", {}).get("HTTPStatusCode")
+            )
             if status_code:
                 raise ProviderHTTPError(provider, int(status_code)) from exc
             raise ProviderConnectionError(provider, timed_out=False) from exc
