@@ -1,3 +1,71 @@
+### [2026-12-05] Claude → Gemini, Project — dashboard fixes from the 2026-12-05 live review (IN REVIEW)
+
+- **Owner authorization (frontend files changed):** The repository owner authorized Claude to edit `apps/web/**` as well as `services/api/**` for this task. **Gemini: the frontend files listed below changed on this branch; please rebase any in-flight `apps/web` work on it and review the UI changes.**
+- **Branch / PR:** `fix/dashboard-live-review`, branched from `fix/dashboard-ui-polish` (draft PR #80) so it includes those fixes. Opened as a draft PR. Not merged, not deployed; no Render/Vercel env vars changed.
+- **P0 fixes (each a separate commit with regression tests):**
+  1. *Redis rate limiter:* when Redis is unreachable the API logs one warning per outage and falls back to process-local limits instead of failing. A new setting, `RATE_LIMIT_REQUIRE_REDIS=true`, makes it fail closed instead (503, `Retry-After: 5`), except for `/health`, `/ready`, `/api/v1/auth/{config,me,session}`. Reconnect is lazy (one ping every 30s). `/ready` → `redis` component; Settings shows "Rate limiting (Redis)". The GitHub client skips the shared Redis cooldown while Redis is down.
+  2. *Connected repositories:* GitHub App user tokens (`ghu_`) now list repositories through `/user/installations` → `/user/installations/{id}/repositories`. OAuth tokens keep `/user/repos`.
+  3. *Run status:* Activity Center and Tasks & PRs share `app/lib/run-status.ts` (stage view, retry counter, available actions, duration that stops at the terminal timestamp; terminal runs are excluded from "Active"). Root cause: a task-selection race plus `loadTasks` nulling the workflow on a transient 503.
+  4. *Trace / audit trail:* no-op `X → X` transitions are hidden behind a toggle; actors render as "you" / `@login` / service names instead of UUIDs; errors become readable sentences, with the raw text kept in "Technical details"; the trace and audit trail show the last 10 with a "Show all" option.
+- **P1 fixes:**
+  - (5–7) One row of real tabs (Repositories, Discover, Activity, Saved, Contexts, Tasks & PRs, Agents, Usage, Settings): ARIA tablist with arrow/Home/End keys, `#hash` deep links, back-button history, and legacy hashes still resolve. The scroll-spy/IntersectionObserver model was removed, and all tabs share one inactive style. Discover is one surface with an "AI-ranked / GitHub search" toggle and one green accent. The Agent Control Room moves to Activity.
+  - (8) Auth `error` state.
+  - (9) The header sign-in button is hidden while the gate card is visible. There is no anonymous 401 console error, because the client bootstraps from the new `/auth/session` endpoint.
+  - (10) Settings:
+    - CPU in s/min/h.
+    - Cron in words ("Daily at 09:00 UTC (14:30 IST)").
+    - Job timestamps, "Open task" links and "ran" instead of "succeeded".
+    - Operator copy behind "Advanced".
+  - (11) Tasks:
+    - Refresh next to the heading.
+    - Wrapped chips with tooltips.
+    - An "Advanced limits" disclosure.
+  - (12) No "Updated unknown" on saved items.
+  - (13) Activity:
+    - "1 of 1 run".
+    - The search field on its own row.
+    - Agent tooltip.
+    - A sticky, narrower rail.
+    - The 8-stage pipeline in a container-query grid (8 across or 2×4).
+  - (14) Footer links now come from one shared constant, `app/lib/site-links.ts`. The LinkedIn profile URL is still a placeholder until the owner supplies it.
+- **P2:**
+  - (15) `useDiscoverySearch`, `GitHubSearchPanel` and `DiscoveryResultsList` are extracted from `discovery-dashboard.tsx` (2,344 → ~1,600 lines) with the code moved verbatim.
+  - (16) Dead duplicate CSS declarations are removed, and spacing/accent tokens are added.
+  - (17) Setup-checklist focus refreshes are skipped within 60s of the last successful check.
+- **API / data contract changes (all additive, backward compatible):**
+  - `GET /api/v1/connected-github/repositories` adds `reason: "app_not_installed" | "no_repositories_granted" | null` and `install_url: string | null` (a `https://github.com/...` link only). The frontend shows a CTA instead of an empty list.
+  - **New** `GET /api/v1/auth/session` returns 200 `{"authenticated": false, "user": null}` when signed out, or `{"authenticated": true, "user": <UserResponse>}`. It is `Cache-Control: no-store` and is reachable without a session under `AUTH_REQUIRED`. `/auth/me` is unchanged (still 401 when signed out).
+  - Frontend auth state gains `status: "error"` ("We couldn't reach the workspace service", Retry now as the primary action, automatic retry with 2s→30s backoff). `"disabled"` ("Setup required") now means only `config.enabled === false`.
+  - `TaskAuditEventResponse.actor_login: string | null` resolves only the task owner's own `user:<uuid>` actor.
+  - `contribution_workflow` job payloads add `task_id`.
+  - New env vars: `RATE_LIMIT_REQUIRE_REDIS` (default `false`) and `GITHUB_APP_SLUG` (optional; used for `install_url`).
+- **Frontend files changed:** `apps/web/app/components/{workspace-shell,github-connection-status,activity-center,task-workspace,operations-panel,connected-github-repositories,autonomous-discovery-panel,opportunity-card,setup-checklist,error-message,github-search-panel,discovery-results-list}.tsx`, `apps/web/app/discovery-dashboard.tsx`, `apps/web/app/hooks/use-discovery-search.ts`, `apps/web/app/lib/{run-status,trace,workspace-tabs,schedule,site-links,api-client,auth,tasks}.ts`, `apps/web/app/globals.css`, `apps/web/app/page.tsx`, `apps/web/e2e/{full-workflow.spec.ts,run-e2e.mjs}`.
+- **Owner actions required:**
+  - (a) Create or install the dedicated "OSS Contributor AI" GitHub App and set `GITHUB_APP_SLUG`; steps are in `docs/github-connected-app.md`. The currently authorized app is likely not installed on the owner's account; this has not been verified live.
+  - (b) Optionally provision Redis/Key Value, or set `RATE_LIMIT_REQUIRE_REDIS=true` once it exists.
+  - (c) Supply the LinkedIn profile URL.
+- **Follow-up fixes found by the local e2e run (Redis pointed at a closed port):**
+  - The reconnect probe ran inline on every concurrent request, so requests took 2s, 4s, 6s. It is now single-flight and non-blocking (requests take 0.03–0.05s).
+  - The worker handed a dead Redis client to `GitHubClient`, so every Discover stage failed. It now probes Redis and runs without the shared cooldown while Redis is down, unless `RATE_LIMIT_REQUIRE_REDIS=true`.
+- **Validation (run locally by Claude, 2026-12-05; CI not yet run):**
+  - Backend `pytest`: 455 passed, 6 warnings (warnings are pre-existing SQLAlchemy/pytest-asyncio deprecations).
+  - `ruff check`: clean.
+  - Web `npm test`: 65 passed.
+  - `npm run lint`: no errors; only pre-existing warnings.
+  - `npm run build`: OK.
+  - Playwright `node e2e/run-e2e.mjs`: 1 passed (47.8s), with Redis unreachable for the whole journey.
+  - The e2e adds checks for:
+    - Tab deep links, back button and arrow keys.
+    - A toast on the Tasks tab.
+    - No redirect from Agents on window focus.
+    - No anonymous 401 console error.
+    - `/ready` reporting the Redis fallback.
+- **Screenshots:** post-fix images are in `docs/screenshots/dashboard-live-review/` (signed-out gate, Discover, Tasks & PRs, Settings, service-error gate). "Before" screenshots were not captured.
+- **Gemini requests:**
+  - Please review the tab model and Discover merge for UX.
+  - Please keep new panels inside `role="tabpanel"` containers keyed by `app/lib/workspace-tabs.ts`.
+  - Please use `ErrorMessage` for backend error text.
+
 ### [2026-12-04] ChatGPT → Project — automatic post-setup contribution activation (IN REVIEW)
 
 - **User requirement:** After GitHub and AI agent setup are already complete, automatically start discovery, qualify candidates, hand off the best candidate to the orchestrator, execute the eight lifecycle stages, show live progress, and continue recurring discovery without manual issue selection or Start clicks.
