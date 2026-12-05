@@ -190,7 +190,7 @@ class BedrockConverseModelProvider:
             return await asyncio.wait_for(asyncio.to_thread(invoke), timeout=self._timeout)
         except TimeoutError as exc:
             raise ProviderConnectionError("bedrock", timed_out=True) from exc
-        except (json.JSONDecodeError, TypeError):
+        except (ValueError, TypeError):
             raise
         except Exception as exc:
             status_code = getattr(exc, "response", {}).get("ResponseMetadata", {}).get("HTTPStatusCode")
