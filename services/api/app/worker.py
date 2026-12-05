@@ -141,9 +141,13 @@ async def execute_claimed_job(
         return mark_job_failed(session, job, error_detail=f"{type(exc).__name__}: failed")
     finally:
         if redis_client is not None:
-            await redis_client.aclose()
+            try:
+                await redis_client.aclose()
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Failed to close worker Redis client (%s).", type(exc).__name__)
 
     return mark_job_succeeded(session, job, result=result)
+
 
 async def _run_scheduled_discovery(
     session: Session,
