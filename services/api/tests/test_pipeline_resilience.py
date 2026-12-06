@@ -307,7 +307,10 @@ async def test_understand_rebuilds_missing_context_at_pinned_commit(  # type: ig
         db_session,
         workflow=workflow,
         run=run,
-        settings=SimpleNamespace(auth=SimpleNamespace(token_encryption_keys=("k",))),
+        settings=SimpleNamespace(
+            auth=SimpleNamespace(token_encryption_keys=("k",)),
+            execution_mode="AI_MODE",
+        ),
         http_client=object(),
     )
 
