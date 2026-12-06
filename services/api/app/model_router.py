@@ -23,6 +23,7 @@ from app.provider_adapters import (
     OpenAICompatibleModelProvider,
     ProviderConnectionError,
     ProviderHTTPError,
+    ProviderInvalidResponseError,
     get_spec,
     parse_bedrock_credentials,
     parse_json_object,
@@ -62,7 +63,7 @@ class ModelRouteExhausted(RuntimeError):
 
 def is_retryable_provider_error(error: BaseException) -> bool:
     """Retry only transient transport, throttling, and upstream server failures."""
-    if isinstance(error, ProviderConnectionError):
+    if isinstance(error, (ProviderConnectionError, ProviderInvalidResponseError)):
         return True
     if isinstance(error, ProviderHTTPError):
         return error.retryable
