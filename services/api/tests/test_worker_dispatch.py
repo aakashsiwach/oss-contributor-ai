@@ -184,3 +184,44 @@ def test_worker_tick_still_drains_queue_when_supervisor_fails(api_client, monkey
     assert response.status_code == 200
     assert response.json()["recovered_workflows"] == 0
     assert drained == [True]
+
+
+async def test_background_github_jobs_share_the_redis_cooldown(db_session, monkeypatch):
+    from types import SimpleNamespace
+
+    from app import worker
+    from app.models import BackgroundJob, User
+
+    class FakeRedis:
+        async def aclose(self) -> None:
+            return None
+
+    redis = FakeRedis()
+    states = []
+
+    async def connect(_settings):
+        return redis
+
+    async def sync(_session, _job, *, github_client):
+        return {"synced": True}
+
+    def build_client(request, _session, _user_id):
+        states.append(request.app.state)
+        return object()
+
+    monkeypatch.setattr(worker, "_connect_job_redis", connect)
+    monkeypatch.setattr(worker, "_run_pr_status_sync", sync)
+    monkeypatch.setattr(worker, "get_user_github_client", build_client)
+    monkeypatch.setattr(worker, "TokenCipher", lambda _keys: object())
+    user = User(github_user_id=771, github_login="redis-worker")
+    db_session.add(user)
+    db_session.flush()
+    job = BackgroundJob(user_id=user.id, job_type="pr_status_sync", status="running", payload={})
+    db_session.add(job)
+    db_session.commit()
+
+    settings = SimpleNamespace(auth=SimpleNamespace(token_encryption_keys=("key",)))
+    await worker.execute_claimed_job(db_session, job, settings=settings, github_client=None)
+
+    assert states[0].redis_client is redis
+    assert states[0].redis_available is True

@@ -184,6 +184,7 @@ class RepoContext(Base):
         Index(None, "repository_full_name"),
         Index(None, "opportunity_id"),
         Index(None, "user_id"),
+        Index("ix_repo_contexts_user_created", "user_id", "created_at"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
@@ -720,8 +721,7 @@ class GitHubBuildRun(Base):
     run_attempt: Mapped[int | None] = mapped_column(Integer)
     upstream_created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     upstream_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    snapshot: Mapped[dict] = mapped_column(
-        JSON().with_variant(JSONB(), "postgresql"), default=dict, server_default=text("'{}'")
-    )
+    # Plain JSON on PostgreSQL too, matching the column created by migration 0018.
+    snapshot: Mapped[dict] = mapped_column(JSON(), default=dict, server_default=text("'{}'"))
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = _updated_at()

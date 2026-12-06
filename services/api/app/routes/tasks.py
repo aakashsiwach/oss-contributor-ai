@@ -419,11 +419,10 @@ async def plan_task(
         ) from exc
 
     if user_router is not None:
-        usage = user_router.last_usage
-        used_tokens = int(usage.get("total_tokens") or 0)
-        used_cost = float(usage.get("cost_usd") or 0.0)
+        used_tokens = user_router.total_tokens
+        used_cost = user_router.total_cost_usd
         route_info = user_router.last_route
-        latency_seconds = ((route_info.latency_ms + 999) // 1000) if route_info else 0
+        latency_seconds = (user_router.total_latency_ms + 999) // 1000
         budget.used_tokens += used_tokens
         budget.used_cost_usd += used_cost
         budget.used_seconds += latency_seconds

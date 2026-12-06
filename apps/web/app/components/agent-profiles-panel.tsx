@@ -83,7 +83,7 @@ const defaults: FormState = {
   max_wall_seconds: 60,
   max_cost_usd: 1,
   fallback_enabled: false,
-  autonomy_policy: "autonomous_pr_submission",
+  autonomy_policy: "review_before_submit",
 };
 
 export default function AgentProfilesPanel({
@@ -279,11 +279,11 @@ export default function AgentProfilesPanel({
                 autonomy_policy: event.target.value as FormState["autonomy_policy"],
               })}
             >
-              <option value="autonomous_pr_submission">
-                Automatically submit validated PRs (never merge)
-              </option>
               <option value="review_before_submit">
                 Wait for my review before submitting PRs
+              </option>
+              <option value="autonomous_pr_submission">
+                Automatically submit validated PRs (never merge)
               </option>
             </select>
             <span className="hint">

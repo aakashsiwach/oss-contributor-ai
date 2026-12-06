@@ -392,55 +392,57 @@ def test_cors_and_lifespan_behavior() -> None:
         assert blocked_response.headers.get("access-control-allow-origin") is None
 
 
-def test_find_pull_request_by_head_reconciles_exact_fork_branch() -> None:
+def _pull(number: int, ref: str, owner: str) -> dict[str, object]:
+    return {
+        "number": number,
+        "state": "open",
+        "draft": True,
+        "head": {"ref": ref, "user": {"login": owner}, "repo": {"full_name": f"{owner}/project"}},
+    }
+
+
+def test_find_pull_request_by_head_accepts_only_the_exact_fork_branch() -> None:
+    branch = "oss-ai/task-1234"
+    listed = [
+        _pull(40, branch, "someone-else"),
+        _pull(41, f"{branch}-recovery-1", "contributor"),
+        _pull(42, branch, "Contributor"),
+    ]
     requests: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         requests.append(request)
-        if request.url.path == "/search/issues":
-            assert (
-                request.url.params["q"]
-                == "repo:upstream/project is:pr head:contributor:oss-ai/task-1234"
-            )
-            return httpx.Response(
-                200,
-                json={"total_count": 1, "items": [{"number": 42}]},
-            )
+        if request.url.path == "/repos/upstream/project/pulls":
+            assert request.url.params["head"] == f"contributor:{branch}"
+            assert request.url.params["state"] == "all"
+            return httpx.Response(200, json=listed)
         if request.url.path == "/repos/upstream/project/pulls/42":
-            return httpx.Response(
-                200,
-                json={
-                    "id": 4200,
-                    "number": 42,
-                    "html_url": "https://github.com/upstream/project/pull/42",
-                    "state": "open",
-                    "draft": True,
-                    "merged": False,
-                    "head": {
-                        "ref": "oss-ai/task-1234",
-                        "user": {"login": "contributor"},
-                        "repo": {"full_name": "contributor/project"},
-                    },
-                },
-            )
+            return httpx.Response(200, json=listed[-1])
         return httpx.Response(404, json={"message": "not found"})
 
-    transport = httpx.MockTransport(handler)
-    http_client = httpx.AsyncClient(transport=transport)
-    github = GitHubClient(http_client=http_client)
+    github = GitHubClient(http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    find = github.find_pull_request_by_head
 
-    result = asyncio.run(
-        github.find_pull_request_by_head(
-            "upstream",
-            "project",
-            "contributor:oss-ai/task-1234",
-        )
-    )
-
+    result = asyncio.run(find("upstream", "project", f"contributor:{branch}"))
     assert result is not None
     assert result["number"] == 42
-    assert result["draft"] is True
     assert [request.url.path for request in requests] == [
-        "/search/issues",
+        "/repos/upstream/project/pulls",
         "/repos/upstream/project/pulls/42",
     ]
+
+    listed.pop()
+    assert asyncio.run(find("upstream", "project", f"contributor:{branch}")) is None
+
+
+def test_branch_exists_probes_the_exact_git_ref() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/repos/me/project/git/ref/heads/oss-ai/present":
+            return httpx.Response(200, json={"ref": "refs/heads/oss-ai/present"})
+        if "/commits/" in request.url.path:
+            return httpx.Response(422, json={"message": "No commit found for SHA"})
+        return httpx.Response(404, json={"message": "Not Found"})
+
+    github = GitHubClient(http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    assert asyncio.run(github.branch_exists("me", "project", "oss-ai/present")) is True
+    assert asyncio.run(github.branch_exists("me", "project", "oss-ai/missing")) is False

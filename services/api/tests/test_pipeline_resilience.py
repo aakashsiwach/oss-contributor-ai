@@ -12,7 +12,14 @@ from app.contribution_workflow_runner import (
     is_retryable_stage_error,
     record_workflow_stage_failure,
 )
-from app.models import BackgroundJob, ContributionTask, ContributionWorkflow, WorkflowStageRun
+from app.github_client import GitHubRateLimitError
+from app.models import (
+    BackgroundJob,
+    ContributionTask,
+    ContributionWorkflow,
+    TaskAuditEvent,
+    WorkflowStageRun,
+)
 from app.workflow_orchestrator import (
     begin_stage,
     complete_stage,
@@ -20,6 +27,8 @@ from app.workflow_orchestrator import (
     pause_workflow,
     recover_stalled_workflows,
     resume_workflow,
+    retry_failed_stage,
+    retry_workflow,
     start_workflow,
 )
 
@@ -319,3 +328,104 @@ async def test_understand_rebuilds_missing_context_at_pinned_commit(  # type: ig
     db_session.refresh(task)
     assert task.context_id is not None
     assert workflow.current_stage == "Qualify"
+
+
+def test_develop_recovers_task_left_executing_by_a_dead_worker(db_session) -> None:  # type: ignore[no-untyped-def]
+    task, workflow = _started(db_session)
+    task.state = "executing"
+    task.execution_plan = {"recommended_action": "proceed"}
+    task.budget = {"max_retries": 1}
+    db_session.commit()
+
+    _recover_failed_task_for_coding(db_session, task=task, workflow=workflow)
+
+    assert task.state == "awaiting_execution"
+    assert task.retry_count == 1
+    events = db_session.query(TaskAuditEvent).filter_by(task_id=task.id).all()
+    assert {"execution_interrupted", "task_retried"} <= {event.event_type for event in events}
+
+    task.state = "executing"
+    db_session.commit()
+    with pytest.raises(ValueError, match="maximum coding retries"):
+        _recover_failed_task_for_coding(db_session, task=task, workflow=workflow)
+    assert task.state == "failed"
+
+
+def _failed_test_stage(session, *, state: str, report: dict | None):  # type: ignore[no-untyped-def]
+    task, workflow = _started(session)
+    _settle_first_job(session)
+    workflow.current_stage = "Test"
+    task.state = state
+    task.execution_plan = {"recommended_action": "proceed"}
+    task.patch_metadata = {"patch_sha256": "old"}
+    task.validation_results = report
+    task.retry_count = 2
+    session.commit()
+    run = begin_stage(session, workflow=workflow, stage="Test", attempt=1)
+    fail_stage(session, workflow=workflow, run=run, error_detail="failed", retryable=False)
+    return task, workflow
+
+
+@pytest.mark.parametrize("retry", [retry_failed_stage, retry_workflow])
+@pytest.mark.parametrize(
+    "state", ["awaiting_review", "revision_requested", "failed", "executing", "awaiting_execution"]
+)
+def test_manual_retry_of_failed_validation_develops_a_new_patch(db_session, state, retry) -> None:  # type: ignore[no-untyped-def]
+    task, workflow = _failed_test_stage(
+        db_session, state=state, report={"overall_status": "failed"}
+    )
+
+    retry(db_session, workflow)
+
+    db_session.refresh(task)
+    assert workflow.status == "queued"
+    assert workflow.current_stage == "Develop"
+    assert task.state == "awaiting_execution"
+    assert task.patch_metadata is None
+    assert task.validation_results is None
+    assert task.retry_count == 0
+    queued = [job for job in _jobs(db_session) if job.status == "queued"]
+    assert [job.payload["stage"] for job in queued] == ["Develop"]
+
+
+@pytest.mark.parametrize(
+    ("state", "report"),
+    [
+        ("validating", None),
+        ("awaiting_review", {"overall_status": "passed"}),
+        ("approved", {"overall_status": "failed"}),
+    ],
+)
+def test_manual_test_retry_keeps_a_patch_that_is_still_usable(db_session, state, report) -> None:  # type: ignore[no-untyped-def]
+    task, workflow = _failed_test_stage(db_session, state=state, report=report)
+
+    retry_failed_stage(db_session, workflow)
+
+    db_session.refresh(task)
+    assert workflow.current_stage == "Test"
+    assert task.state == state
+    assert task.patch_metadata == {"patch_sha256": "old"}
+
+
+@pytest.mark.parametrize(("retry_after", "expected_delay"), [(2400, 2400), (None, 60)])
+def test_wrapped_github_rate_limit_waits_without_spending_retries(  # type: ignore[no-untyped-def]
+    db_session, retry_after, expected_delay
+) -> None:
+    _task_row, workflow = _started(db_session)
+    _settle_first_job(db_session)
+    workflow.retry_count = workflow.max_retries
+    db_session.commit()
+    run = begin_stage(db_session, workflow=workflow, stage="Discover", attempt=1)
+    # Route handlers re-raise GitHub errors this way: ``raise HTTPException(...) from exc``.
+    error = HTTPException(status_code=429, detail="GitHub API rate limit exceeded.")
+    error.__cause__ = GitHubRateLimitError("limited", retry_after=retry_after)
+    before = datetime.now(UTC)
+
+    record_workflow_stage_failure(db_session, workflow=workflow, run=run, error=error)
+
+    assert workflow.status == "queued"
+    assert workflow.retry_count == workflow.max_retries
+    run_after = next(job for job in _jobs(db_session) if job.status == "queued").run_after
+    if run_after.tzinfo is None:
+        run_after = run_after.replace(tzinfo=UTC)
+    assert abs((run_after - before).total_seconds() - expected_delay) < 30

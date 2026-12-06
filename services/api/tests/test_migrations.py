@@ -119,6 +119,52 @@ def test_upgrade_from_0001_preserves_existing_opportunities(database_url: str) -
         command.downgrade(config, "base")
 
 
+def test_0019_resets_inherited_autonomous_submission_policy(database_url: str) -> None:
+    config = alembic_config(database_url)
+    command.upgrade(config, "0018")
+    engine = create_db_engine(database_url)
+    ids = [
+        bindparam("id", type_=Uuid()),
+        bindparam("uid", type_=Uuid()),
+    ]
+    user_id = uuid.uuid4()
+    insert_profile = text(
+        "INSERT INTO user_agent_profiles (id, user_id, role, allowed_tools) "
+        "VALUES (:id, :uid, :role, '[]')"
+    ).bindparams(*ids)
+    policies = text("SELECT role, autonomy_policy FROM user_agent_profiles")
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO users (id, github_user_id, github_login) VALUES (:id, 1, 'a')"
+                ).bindparams(ids[0]),
+                {"id": user_id},
+            )
+            connection.execute(
+                insert_profile, {"id": uuid.uuid4(), "uid": user_id, "role": "coding"}
+            )
+            assert {row.role: row.autonomy_policy for row in connection.execute(policies)} == {
+                "coding": "autonomous_pr_submission"
+            }
+
+        command.upgrade(config, "head")
+
+        with engine.begin() as connection:
+            connection.execute(
+                insert_profile, {"id": uuid.uuid4(), "uid": user_id, "role": "testing"}
+            )
+            assert {row.role: row.autonomy_policy for row in connection.execute(policies)} == {
+                "coding": "review_before_submit",
+                "testing": "review_before_submit",
+            }
+            connection.execute(text("DELETE FROM user_agent_profiles"))
+            connection.execute(text("DELETE FROM users"))
+    finally:
+        engine.dispose()
+        command.downgrade(config, "base")
+
+
 def test_downgrade_refuses_to_drop_user_owned_data(database_url: str) -> None:
     config = alembic_config(database_url)
     command.upgrade(config, "head")

@@ -28,7 +28,7 @@ uvicorn app.main:app --reload
 | `RATE_LIMIT_TRUSTED_PROXY_HOPS` | Behind a proxy (default `0`) | Number of trusted proxies appending to `X-Forwarded-For`; `0` ignores the header. Set `1` on Render. |
 | `SESSION_TTL_SECONDS` | No (default 7 days) | Absolute session lifetime, clamped to 5 min to 30 days |
 | `SESSION_COOKIE_SECURE` | No (default `true`) | Set `false` only for local plain-http development |
-| `SESSION_COOKIE_SAMESITE` | No (default `lax`) | `lax`, `strict` or `none` (`none` requires `Secure`) |
+| `SESSION_COOKIE_SAMESITE` | No (default `none`, or `lax` when `SESSION_COOKIE_SECURE=false`) | `lax`, `strict` or `none` (`none` requires `Secure`) |
 | `GITHUB_API_URL`, `GITHUB_TIMEOUT_SECONDS` | No | Upstream GitHub REST overrides |
 | `OPENROUTER_API_KEY`, `OLLAMA_BASE_URL`, `LLM_MODEL` | No | Stage 4 structured planner provider config (defaults to `deterministic-evidence`) |
 | `SANDBOX_RUNNER_URL`, `SANDBOX_RUNNER_TOKEN`, `CODING_AGENT_DEFAULT`, `OPENHANDS_RUNTIME_URL` | For execution/validation | Isolated Stage 5 sandbox runner endpoint (`503` fail-closed when unset) |

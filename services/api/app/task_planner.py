@@ -526,6 +526,11 @@ async def generate_bounded_task_plan(
         },
     }
     prompt_payload = _bound_prompt_context(prompt_payload, max_context_tokens=max_context_tokens)
+    server_owned_fields: dict[str, Any] = {
+        "files_must_not_change": list(DEFAULT_PROTECTED_PATHS),
+        "required_permissions": ["sandbox:read_write_workspace", "github:none"],
+        "budget": budget.model_dump(mode="json"),
+    }
     raw_plan: dict[str, Any] | None = None
     validation_error: Exception | None = None
     provider_error: Exception | None = None
@@ -561,6 +566,10 @@ async def generate_bounded_task_plan(
                 system_prompt=_SYSTEM_PROMPT,
                 user_payload=attempt_payload,
             )
+            # The server owns these fields, so a model that omits or mangles them has not
+            # produced an invalid plan.
+            if isinstance(candidate, dict):
+                candidate = {**candidate, **server_owned_fields}
             # Validate the provider's shape before applying any list/path policy transforms.
             raw_plan = StructuredTaskPlan.model_validate(candidate).model_dump(mode="python")
             break
@@ -616,10 +625,8 @@ async def generate_bounded_task_plan(
         raw_plan["files_likely_to_change"],
         allowed_paths=allowed_paths or None,
     )
-    raw_plan["files_must_not_change"] = list(DEFAULT_PROTECTED_PATHS)
     raw_plan["validation_commands"] = filter_safe_commands(raw_plan["validation_commands"])
-    raw_plan["required_permissions"] = ["sandbox:read_write_workspace", "github:none"]
-    raw_plan["budget"] = budget.model_dump(mode="json")
+    raw_plan.update(server_owned_fields)
     raw_plan["planner_provider"] = provider.name
     if baseline.recommended_action == "reject":
         raw_plan["recommended_action"] = "reject"

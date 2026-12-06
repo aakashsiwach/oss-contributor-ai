@@ -93,9 +93,28 @@ def _recover_failed_task_for_coding(
     ``failed -> executing`` is not a legal transition, so without this step every
     Develop retry would hit a 409 and the workflow could never recover from a transient
     sandbox or model outage. Recovery is bounded by the task's own retry budget.
+
+    A worker that died mid-run leaves the task ``executing`` instead; this stage attempt
+    now owns the workflow checkpoint, so that run is recorded as failed and recovered too.
     """
-    if task.state != "failed" or task.execution_plan is None:
+    if task.state not in {"failed", "executing"} or task.execution_plan is None:
         return
+    if task.state == "executing":
+        transition_task_state(
+            session,
+            task,
+            "failed",
+            event_type="execution_interrupted",
+            actor="contribution-orchestrator",
+            user_id=workflow.user_id,
+            details={
+                "workflow_id": str(workflow.id),
+                "correlation_id": workflow.correlation_id,
+                "interrupted_run_id": task.run_id,
+            },
+            error_detail="The coding run was interrupted before it produced a patch.",
+        )
+        session.commit()
     budget = ExecutionBudget.model_validate(task.budget)
     if task.retry_count >= budget.max_retries:
         raise ValueError(
@@ -576,6 +595,8 @@ async def execute_workflow_stage(
     return {"stage": stage, "status": "succeeded", "workflow_id": str(workflow.id)}
 
 
+DEFAULT_RATE_LIMIT_DELAY_SECONDS = 60
+
 _TRANSIENT_ERRORS: tuple[type[BaseException], ...] = (
     httpx.TransportError,
     TimeoutError,
@@ -601,6 +622,14 @@ def is_retryable_stage_error(error: BaseException) -> bool:
     return status_code >= 500
 
 
+def _github_rate_limit(error: BaseException) -> GitHubRateLimitError | None:
+    """Find a GitHub rate limit, including one a route handler wrapped in HTTPException."""
+    if isinstance(error, GitHubRateLimitError):
+        return error
+    cause = error.__cause__
+    return cause if isinstance(cause, GitHubRateLimitError) else None
+
+
 def _error_message(error: BaseException) -> str:
     detail = getattr(error, "detail", None)
     if isinstance(detail, str) and detail:
@@ -615,8 +644,8 @@ def record_workflow_stage_failure(
     run: WorkflowStageRun,
     error: Exception,
 ) -> None:
-    retryable = is_retryable_stage_error(error)
-    rate_limited = isinstance(error, GitHubRateLimitError)
+    rate_limit = _github_rate_limit(error)
+    retryable = rate_limit is not None or is_retryable_stage_error(error)
     retry_stage: str | None = None
     if run.stage_name == "Test" and retryable:
         task = task_store.get_task(session, workflow.task_id, owner_id=workflow.user_id)
@@ -630,7 +659,9 @@ def record_workflow_stage_failure(
         run=run,
         error_detail=_error_message(error),
         retryable=retryable,
-        retry_delay_seconds=error.retry_after if rate_limited else None,
-        consume_retry=not rate_limited,
+        retry_delay_seconds=(
+            (rate_limit.retry_after or DEFAULT_RATE_LIMIT_DELAY_SECONDS) if rate_limit else None
+        ),
+        consume_retry=rate_limit is None,
         retry_stage=retry_stage,
     )

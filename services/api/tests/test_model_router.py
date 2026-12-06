@@ -166,3 +166,26 @@ def test_openrouter_billing_failure_uses_zero_cost_fallback():
 
     assert result.model == "openrouter/free"
     assert result.fallback_used is True
+
+
+def test_fallback_provider_totals_usage_across_calls(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    import asyncio
+    from types import SimpleNamespace
+
+    from app import model_router
+
+    adapter = SimpleNamespace(last_usage={"total_tokens": 100, "cost_usd": 0.25})
+    target = SimpleNamespace(provider="openrouter", model="m", adapter=adapter)
+
+    async def fake_generate(**_kwargs):  # type: ignore[no-untyped-def]
+        return SimpleNamespace(provider="openrouter", model="m", latency_ms=700, output={})
+
+    monkeypatch.setattr(model_router, "generate_with_fallback", fake_generate)
+    provider = model_router.FallbackModelProvider([target])  # type: ignore[list-item]
+    for _ in range(2):
+        asyncio.run(provider.generate_plan_json(system_prompt="", user_payload={}))
+
+    assert provider.last_usage["total_tokens"] == 100
+    assert provider.total_tokens == 200
+    assert provider.total_cost_usd == 0.5
+    assert provider.total_latency_ms == 1400

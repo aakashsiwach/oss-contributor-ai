@@ -339,6 +339,18 @@ const recorded = {
       return;
     }
 
+    if (req.method === "GET" && path === "/repos/example/demo/pulls") {
+      res.end(JSON.stringify([]));
+      return;
+    }
+
+    // Real GitHub answers 422 (not 404) when a commit ref does not exist.
+    if (req.method === "GET" && /^\/repos\/e2e-user\/demo\/commits\/[^/]+$/.test(path)) {
+      res.statusCode = 422;
+      res.end(JSON.stringify({ message: "No commit found for SHA" }));
+      return;
+    }
+
     if (req.method === "POST" && path === "/repos/example/demo/pulls") {
       res.statusCode = 201;
       res.end(

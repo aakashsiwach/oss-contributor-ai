@@ -117,12 +117,26 @@ def test_agent_profile_is_user_scoped_and_tools_are_role_bounded(
     assert saved.json()["model"] == "provider/research-model"
     assert saved.json()["allowed_tools"] == ["github.read", "repository.inspect"]
 
+    assert saved.json()["autonomy_policy"] == "review_before_submit"
+
     invalid = api_client.put(
         "/api/v1/ai/agents/research",
         headers=csrf,
         json={**payload, "allowed_tools": ["sandbox.write"]},
     )
     assert invalid.status_code == 422
+
+    # Autonomous submission is an explicit choice, and only the Coding role has it.
+    autonomous = {**payload, "autonomy_policy": "autonomous_pr_submission"}
+    rejected = api_client.put("/api/v1/ai/agents/research", headers=csrf, json=autonomous)
+    assert rejected.status_code == 422
+    coding = api_client.put(
+        "/api/v1/ai/agents/coding",
+        headers=csrf,
+        json={**autonomous, "allowed_tools": ["repository.read", "sandbox.write"]},
+    )
+    assert coding.status_code == 200
+    assert coding.json()["autonomy_policy"] == "autonomous_pr_submission"
 
     active["user"] = bob
     bob_profiles = api_client.get("/api/v1/ai/agents").json()["items"]

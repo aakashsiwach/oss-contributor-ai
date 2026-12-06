@@ -22,7 +22,7 @@ from app.models import (
     ContributionWorkflow,
     WorkflowStageRun,
 )
-from app.task_lifecycle import record_audit_event
+from app.task_lifecycle import record_audit_event, transition_task_state
 
 LIFECYCLE_STAGES = (
     "Discover",
@@ -346,12 +346,67 @@ def resume_workflow(
     return workflow
 
 
+def _rewind_failed_validation(session: Session, workflow: ContributionWorkflow) -> None:
+    """Send a manual retry of a failed Test stage back to Develop for a new patch.
+
+    Repeating Test alone would only re-read the recorded failure. A task still in
+    ``validating`` (validation never finished) or holding a passed report keeps its patch,
+    and a human-approved patch is never discarded.
+    """
+    if workflow.current_stage != "Test":
+        return
+    task = session.get(ContributionTask, workflow.task_id)
+    if task is None or task.execution_plan is None:
+        return
+    session.refresh(task)
+    if task.state not in {
+        "awaiting_review",
+        "revision_requested",
+        "failed",
+        "executing",
+        "awaiting_execution",
+    }:
+        return
+    if (
+        task.state == "awaiting_review"
+        and (task.validation_results or {}).get("overall_status") == "passed"
+    ):
+        return
+
+    actor = "workflow-owner" if workflow.user_id else "operator"
+    details = {
+        "workflow_id": str(workflow.id),
+        "previous_retry_count": task.retry_count,
+        "reason": "explicit_manual_workflow_retry",
+    }
+    intermediate = {"awaiting_review": "revision_requested", "executing": "failed"}.get(task.state)
+    for target in (intermediate, "awaiting_execution"):
+        if target is None or task.state == target:
+            continue
+        transition_task_state(
+            session,
+            task,
+            target,
+            event_type="validation_retry_requested",
+            actor=actor,
+            user_id=workflow.user_id,
+            details=details,
+        )
+    task.retry_count = 0
+    task.patch_metadata = None
+    task.validation_results = None
+    task.run_id = None
+    task.error_detail = None
+    workflow.current_stage = "Develop"
+
+
 def retry_workflow(
     session: Session,
     workflow: ContributionWorkflow,
 ) -> ContributionWorkflow:
     if workflow.status != "failed":
         raise WorkflowConflictError(f"Workflow cannot be retried from '{workflow.status}'.")
+    _rewind_failed_validation(session, workflow)
     workflow.status = "queued"
     workflow.retry_count = 0
     workflow.last_error = None
@@ -369,7 +424,10 @@ def retry_failed_stage(
     session: Session,
     workflow: ContributionWorkflow,
 ) -> ContributionWorkflow:
-    """Requeue only the failed checkpoint, preserving completed earlier stages."""
+    """Requeue the failed checkpoint, preserving completed earlier stages.
+
+    A failed validation is the exception: it rewinds to Develop for a new patch.
+    """
     if workflow.status != "failed":
         raise WorkflowConflictError(
             f"Workflow stage can only be retried from 'failed' (current: '{workflow.status}')."
@@ -389,7 +447,7 @@ def retry_failed_stage(
         )
     if workflow.current_stage == "Develop":
         task = session.get(ContributionTask, workflow.task_id)
-        if task is not None and task.state == "failed":
+        if task is not None and task.state in {"failed", "executing"}:
             previous_retry_count = task.retry_count
             task.retry_count = 0
             task.patch_metadata = None
@@ -412,6 +470,7 @@ def retry_failed_stage(
                         "reason": "explicit_manual_workflow_retry",
                     },
                 )
+    _rewind_failed_validation(session, workflow)
 
     workflow.status = "queued"
     workflow.retry_count = 0
