@@ -8,8 +8,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app import auth as auth_core
-from app.config import ModelSettings
 from app import task_lifecycle, task_planner
+from app.config import ModelSettings
 from app.models import TASK_STATES, User
 from app.schemas import ExecutionBudget
 from tests.conftest import FakeGitHub, FakeOSV
