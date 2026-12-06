@@ -31,6 +31,7 @@ from app.routes.connected_github import router as connected_github_router
 from app.routes.contexts import router as contexts_router
 from app.routes.contributions import router as contributions_router
 from app.routes.github import router as github_router
+from app.routes.insights import router as insights_router
 from app.routes.jobs import router as jobs_router
 from app.routes.metrics import router as metrics_router
 from app.routes.opportunities import router as opportunities_router
@@ -244,6 +245,7 @@ def create_app() -> FastAPI:
     application.include_router(contributions_router)
     application.include_router(preferences_router)
     application.include_router(jobs_router)
+    application.include_router(insights_router)
     application.include_router(metrics_router)
     application.include_router(sandbox_router)
 

@@ -81,40 +81,74 @@ def _issue_target(repository_url: str, issue_number: int) -> tuple[str, str]:
 
 
 def _candidate_score(
-    issue, qualification: QualificationResponse | None
+    issue, qualification: QualificationResponse | None, *, preferred_language: str | None = None
 ) -> tuple[int, str, list[str]]:
-    reasons: list[str] = []
+    """Score issues on the product's transparent 30/20/15/15/10/10 rubric.
+
+    Repository qualification remains a hard safety gate and is deliberately not
+    overridden by a high relevance score. Search language is treated as an explicit
+    skill preference; without one, skill fit receives a neutral half score.
+    """
+    from datetime import datetime
+
     if qualification is None:
         return 0, "review", ["Repository qualification could not be completed."]
-    score = qualification.score
-    labels = {label.casefold() for label in issue.labels}
-    if labels.intersection({"good first issue", "help wanted", "beginner friendly"}):
-        score += 8
-        reasons.append("Issue carries a contributor-friendly label.")
-    if issue.comments <= 5:
-        score += 4
-        reasons.append("Low discussion volume may make the issue easier to pick up.")
-    if qualification.readiness_tier == "avoid":
-        return 0, "skip", ["Repository or issue failed a mandatory qualification check."]
+    labels = {label.casefold().replace("-", " ") for label in issue.labels}
+    reasons: list[str] = []
+
+    skill_score = 30 if preferred_language else 15
+    reasons.append(
+        f"Skill match: {skill_score}/30"
+        + (f" (repository search constrained to {preferred_language})." if preferred_language else " (no preferred language supplied; neutral score).")
+    )
+
+    good_first = bool(labels.intersection({"good first issue", "beginner friendly"}))
+    help_wanted = "help wanted" in labels
+    contributor_score = (20 if good_first else 0) + (15 if help_wanted else 0)
+    reasons.append(f"Contributor-friendly labels: {contributor_score}/35.")
+
+    title = (issue.title or "").strip()
+    clarity_score = 15 if len(title) >= 24 and len(title.split()) >= 4 else 8 if len(title) >= 12 else 3
+    if issue.comments > 50:
+        clarity_score = max(0, clarity_score - 5)
+    reasons.append(f"Issue clarity heuristic: {clarity_score}/15 (title and discussion volume only).")
+
     signals = {signal.id: signal for signal in qualification.signals}
+    activity = signals.get("recent_activity") or signals.get("repository_activity")
+    if activity is not None:
+        activity_score = 10 if activity.status == "pass" else 5 if activity.status == "review" else 0
+    else:
+        activity_score = 5
+    reasons.append(f"Repository activity: {activity_score}/10.")
+
+    freshness_score = 5
+    if issue.updated_at:
+        try:
+            updated = datetime.fromisoformat(str(issue.updated_at))
+            age_days = max(0, (datetime.now(updated.tzinfo) - updated).days)
+            freshness_score = 10 if age_days <= 14 else 7 if age_days <= 45 else 4 if age_days <= 90 else 1
+        except (TypeError, ValueError):
+            freshness_score = 5
+    reasons.append(f"Issue freshness: {freshness_score}/10.")
+
+    score = max(0, min(100, skill_score + contributor_score + clarity_score + activity_score + freshness_score))
+    if qualification.readiness_tier == "avoid":
+        return 0, "skip", ["Repository or issue failed a mandatory qualification check.", *reasons]
+
     unclaimed = signals.get("issue_unclaimed")
     if unclaimed is None:
         reasons.append("Issue assignment status could not be confirmed.")
-        return max(0, min(100, score)), "review", reasons
+        return score, "review", reasons
     if unclaimed.status != "pass":
         reasons.append("Issue has an assignee; avoid competing with an active contributor.")
-        return max(0, min(100, score)), "skip", reasons
+        return score, "skip", reasons
+
     license_signal = signals.get("license")
     if license_signal is None or license_signal.status != "pass":
         reasons.append("A recognized repository license could not be confirmed.")
     if qualification.competing_prs:
-        score -= 20
-        reasons.append("An open pull request may already address this issue.")
-    if qualification.readiness_tier == "ready":
-        reasons.append("Repository and issue checks passed.")
-    else:
-        reasons.append("Some repository checks need human attention.")
-    score = max(0, min(100, score))
+        score = max(0, score - 20)
+        reasons.append("An open pull request may already address this issue (-20).")
     recommendation = (
         "contribute"
         if qualification.readiness_tier == "ready"
@@ -155,7 +189,7 @@ async def run_discovery_scan(
             try:
                 repository_full_name, issue_url = _issue_target(issue.repository_url, issue.number)
                 result = await qualify_github_target(issue_url, client, now=checked_at)
-                score, recommendation, reasons = _candidate_score(issue, result)
+                score, recommendation, reasons = _candidate_score(issue, result, preferred_language=request.language)
                 return DiscoveryCandidate(
                     github_id=issue.id,
                     number=issue.number,

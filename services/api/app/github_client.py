@@ -248,7 +248,7 @@ class GitHubClient:
         *,
         params: dict[str, Any] | None = None,
         json_body: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
+    ) -> Any:
         url = f"{self._api_url}{path}"
         headers = self._build_headers()
 
@@ -323,11 +323,35 @@ class GitHubClient:
             logger.warning("GitHub API returned invalid JSON on %s", path)
             raise GitHubUpstreamError("GitHub API returned invalid JSON.") from exc
 
-        if not isinstance(payload, dict):
-            logger.warning("GitHub API returned non-object JSON on %s", path)
+        if not isinstance(payload, (dict, list)):
+            logger.warning("GitHub API returned unsupported JSON on %s", path)
             raise GitHubUpstreamError("GitHub API returned an unexpected response format.")
 
         return payload
+
+    async def download_job_logs(self, owner: str, repo: str, job_id: int) -> str:
+        """Download a job log without exposing GitHub's short-lived signed URL."""
+        path = f"/repos/{owner}/{repo}/actions/jobs/{job_id}/logs"
+        headers = self._build_headers()
+        client = self._http_client
+        if client is None:
+            async with _build_client(self._timeout_seconds) as api_client:
+                response = await api_client.get(f"{self._api_url}{path}", headers=headers)
+        else:
+            response = await client.get(f"{self._api_url}{path}", headers=headers)
+        if response.status_code not in (301, 302, 303, 307, 308):
+            if response.is_error:
+                self._raise_for_error_response(response, path)
+            raise GitHubUpstreamError("GitHub did not provide a job log download.")
+        location = response.headers.get("Location")
+        if not location:
+            raise GitHubUpstreamError("GitHub returned an invalid job log redirect.")
+        # Do not forward the OAuth bearer token to the signed external download host.
+        async with httpx.AsyncClient(timeout=build_timeout(self._timeout_seconds), follow_redirects=True) as download_client:
+            downloaded = await download_client.get(location)
+        if downloaded.is_error:
+            raise GitHubUpstreamError("Could not download the GitHub job log.")
+        return downloaded.text[:500_000]
 
     async def _get_json(self, path: str, params: dict[str, Any]) -> dict[str, Any]:
         return await self._request_json("GET", path, params=params)

@@ -1285,3 +1285,26 @@ html { scroll-padding-top: 148px; }
   .neural-stage-wrap:nth-child(2n) .neural-edge { display: none; }
 }
 .dot.dot-warning { background: #ffb86b; }
+
+
+/* Engineering insights workspace */
+.engineering-insights { padding: 1.5rem; }
+.engineering-insights .section-heading { display:flex; justify-content:space-between; align-items:flex-start; gap:1rem; margin-bottom:1.25rem; }
+.insight-card { border:1px solid var(--border, #d7dce2); border-radius:14px; padding:1rem; margin:1rem 0; background:var(--surface, #fff); min-width:0; }
+.insight-card h3 { margin:0 0 .5rem; }
+.insight-card form { display:flex; flex-wrap:wrap; align-items:end; gap:.75rem; margin:1rem 0; }
+.insight-card form label { flex-basis:100%; font-size:.85rem; }
+.insight-card input { min-width: min(100%, 20rem); padding:.65rem .8rem; border:1px solid var(--border, #cbd2d9); border-radius:8px; }
+.insight-list article { display:flex; justify-content:space-between; gap:1rem; padding:.8rem 0; border-top:1px solid var(--border, #e5e7eb); }
+.insight-list p { margin:.25rem 0 0; color:var(--muted, #64748b); font-size:.9rem; }
+.insight-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr)); gap:1rem; }
+.insight-stats { display:flex; flex-wrap:wrap; gap:1.25rem; padding:1rem 0; font-size:1.4rem; }
+.insight-stats small { display:block; font-size:.75rem; font-weight:400; color:var(--muted,#64748b); }
+@media(max-width:640px){.engineering-insights .section-heading{display:block}.insight-list article{display:block}.insight-list article a{display:inline-block;margin-top:.5rem}}
+
+.insight-actions { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; }
+.insight-detail { border-top:1px solid var(--border,#e5e7eb); margin-top:1rem; padding-top:1rem; }
+.insight-detail article { padding:.75rem 0; border-bottom:1px solid var(--border,#e5e7eb); }
+.insight-detail ul { padding-left:1.25rem; }
+.insight-logs { max-height:28rem; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; padding:1rem; border-radius:10px; background:var(--surface-inverted,#111827); color:var(--text-inverted,#f9fafb); font-size:.78rem; }
+@media(max-width:640px){.insight-actions{margin-top:.5rem}.insight-logs{max-height:18rem}}

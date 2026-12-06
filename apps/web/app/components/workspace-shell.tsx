@@ -17,6 +17,7 @@ import ConnectedGitHubRepositories from "./connected-github-repositories";
 import AdminAccessRequests from "./admin-access-requests";
 import AIAgentsPanel from "./ai-agents-panel";
 import AgentUsagePanel from "./agent-usage-panel";
+import EngineeringInsights from "./engineering-insights";
 import SetupChecklist from "./setup-checklist";
 import {
   DEFAULT_WORKSPACE_TAB,
@@ -450,6 +451,11 @@ export default function WorkspaceShell() {
             onUnauthorized={handleUnauthorized}
             onNavigateSection={(target) => activateTab(target)}
           /> : null}
+          {setupComplete ? (
+            <div role="tabpanel" id={panelId("insights")} aria-labelledby={tabId("insights")} hidden={activeTab !== "insights"}>
+              {activeTab === "insights" ? <EngineeringInsights apiBaseUrl={apiClient.baseUrl} /> : null}
+            </div>
+          ) : null}
           {setupComplete ? (
             <div role="tabpanel" id={panelId("agents")} aria-labelledby={tabId("agents")} hidden={activeTab !== "agents"}>
               {activeTab === "agents" ? <AIAgentsPanel apiBaseUrl={apiClient.baseUrl} /> : null}
