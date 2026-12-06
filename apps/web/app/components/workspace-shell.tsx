@@ -17,6 +17,7 @@ import ConnectedGitHubRepositories from "./connected-github-repositories";
 import AdminAccessRequests from "./admin-access-requests";
 import AIAgentsPanel from "./ai-agents-panel";
 import AgentUsagePanel from "./agent-usage-panel";
+import EngineeringInsights from "./engineering-insights";
 import SetupChecklist from "./setup-checklist";
 import {
   DEFAULT_WORKSPACE_TAB,
