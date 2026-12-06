@@ -30,9 +30,7 @@ def test_invalid_execution_mode_fails_closed_to_free(monkeypatch: pytest.MonkeyP
     assert load_execution_mode() == "FREE_MODE"
 
 
-def test_application_settings_load_without_any_ai_credentials(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_application_settings_load_without_any_ai_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     monkeypatch.delenv("OLLAMA_BASE_URL", raising=False)
     monkeypatch.delenv("LLM_MODEL", raising=False)
