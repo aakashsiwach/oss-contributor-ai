@@ -391,7 +391,7 @@ class OpenAICompatibleModelProvider:
             body = response.json()
             content = body["choices"][0]["message"]["content"] or ""
             parsed = parse_json_object(content)
-        except (ValueError, TypeError, KeyError, IndexError) as exc:
+        except (ValueError, TypeError, KeyError, IndexError, AttributeError) as exc:
             raise ProviderInvalidResponseError(
                 f"{self.name} returned an invalid structured response."
             ) from exc
