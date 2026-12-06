@@ -89,7 +89,6 @@ def _candidate_score(
     overridden by a high relevance score. Search language is treated as an explicit
     skill preference; without one, skill fit receives a neutral half score.
     """
-    from datetime import datetime
 
     if qualification is None:
         return 0, "review", ["Repository qualification could not be completed."]
@@ -99,7 +98,11 @@ def _candidate_score(
     skill_score = 30 if preferred_language else 15
     reasons.append(
         f"Skill match: {skill_score}/30"
-        + (f" (repository search constrained to {preferred_language})." if preferred_language else " (no preferred language supplied; neutral score).")
+        + (
+            f" (repository search constrained to {preferred_language})."
+            if preferred_language
+            else " (no preferred language supplied; neutral score)."
+        )
     )
 
     good_first = bool(labels.intersection({"good first issue", "beginner friendly"}))
@@ -108,15 +111,21 @@ def _candidate_score(
     reasons.append(f"Contributor-friendly labels: {contributor_score}/35.")
 
     title = (issue.title or "").strip()
-    clarity_score = 15 if len(title) >= 24 and len(title.split()) >= 4 else 8 if len(title) >= 12 else 3
+    clarity_score = (
+        15 if len(title) >= 24 and len(title.split()) >= 4 else 8 if len(title) >= 12 else 3
+    )
     if issue.comments > 50:
         clarity_score = max(0, clarity_score - 5)
-    reasons.append(f"Issue clarity heuristic: {clarity_score}/15 (title and discussion volume only).")
+    reasons.append(
+        f"Issue clarity heuristic: {clarity_score}/15 (title and discussion volume only)."
+    )
 
     signals = {signal.id: signal for signal in qualification.signals}
     activity = signals.get("recent_activity") or signals.get("repository_activity")
     if activity is not None:
-        activity_score = 10 if activity.status == "pass" else 5 if activity.status == "review" else 0
+        activity_score = (
+            10 if activity.status == "pass" else 5 if activity.status == "review" else 0
+        )
     else:
         activity_score = 5
     reasons.append(f"Repository activity: {activity_score}/10.")
@@ -126,12 +135,17 @@ def _candidate_score(
         try:
             updated = datetime.fromisoformat(str(issue.updated_at))
             age_days = max(0, (datetime.now(updated.tzinfo) - updated).days)
-            freshness_score = 10 if age_days <= 14 else 7 if age_days <= 45 else 4 if age_days <= 90 else 1
+            freshness_score = (
+                10 if age_days <= 14 else 7 if age_days <= 45 else 4 if age_days <= 90 else 1
+            )
         except (TypeError, ValueError):
             freshness_score = 5
     reasons.append(f"Issue freshness: {freshness_score}/10.")
 
-    score = max(0, min(100, skill_score + contributor_score + clarity_score + activity_score + freshness_score))
+    score = max(
+        0,
+        min(100, skill_score + contributor_score + clarity_score + activity_score + freshness_score),
+    )
     if qualification.readiness_tier == "avoid":
         return 0, "skip", ["Repository or issue failed a mandatory qualification check.", *reasons]
 
