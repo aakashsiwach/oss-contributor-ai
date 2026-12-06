@@ -2,7 +2,8 @@
 
 > This document is the implementation roadmap: it tracks delivery stages, acceptance criteria, current status, and verification evidence. Canonical product requirements and target architecture live in [docs/product-spec.md](product-spec.md); repository-wide AI instructions live in [AGENTS.md](../AGENTS.md).
 
-**Current status (4 December 2026 — evidence snapshot):**
+**Current status (6 December 2026 — evidence snapshot):**
+- **Free-first Phase 1 implementation in review:** branch `feat/free-first-agent-optional` makes GitHub sign-in sufficient for workspace access, separates read identity scope from explicit `public_repo` reauthorization, adds `FREE_MODE` (default) / `AI_MODE`, and allows deterministic signed-in planning without an agent/provider. CI and E2E verification are pending; do not mark this change complete until the branch checks pass.
 - Main includes PR #47 (setup-to-agent-profile and post-setup Discover navigation fix). Its CI run `47154922432` passed API, web, and full-stack E2E jobs.
 - Open PR #48, [immutable trusted GitHub repository source pinning](https://github.com/aakashsiwach/oss-contributor-ai/pull/48), has passing web, API, and E2E CI run `47160988685`. It is intentionally unmerged and awaits manual review.
 - Open PR #49, [main-only Vercel Sandbox deployment restriction](https://github.com/aakashsiwach/oss-contributor-ai/pull/49), has passing web, API, and E2E CI run `47162435896`. A main-branch API container build reached READY; the PR remains intentionally unmerged for manual review.
@@ -31,20 +32,19 @@ The milestone checkboxes in Sections 4 and 9 preserve the original planning hist
 
 ## 1. What we are building
 
-OSS Contributor AI is a setup-configured autonomous open-source contribution platform. After the user completes GitHub authorization and AI agent configuration, it should discover opportunities, understand and qualify a repository/issue, plan and implement a focused change, validate it in isolation, submit one PR according to the user's setup-time autonomy policy, and track the maintainer outcome.
+OSS Contributor AI is a free-first, GitHub-powered open-source contribution workspace. GitHub sign-in unlocks deterministic repository/issue discovery, qualification, saved tasks, build/CI monitoring, PR tracking, contribution analytics, and code-quality/security reporting. AI provider and agent configuration are optional enhancements for users who want AI-assisted planning and implementation.
 
-**Product promise:** one dashboard to discover, investigate, implement, validate, review, and track meaningful open-source contributions.
+**Product promise:** one dashboard for essential contribution discovery and tracking without paid AI subscriptions, model API keys, or autonomous agents.
 
 **Quality principle:** optimize for useful, maintainable, reviewable contributions and maintainer trust—not PR volume.
 
 ## 2. End-to-end product lifecycle
 
-There are exactly two required human setup activities before automated contribution workflows begin:
+GitHub authentication is the only required setup activity for the core workspace. Initial sign-in requests identity scope only; public repository write scope is requested separately when the user chooses to enable contribution writes.
 
-1. **GitHub authentication and authorization** — connect the account and grant the least-privilege permissions required for discovery and the selected contribution policy.
-2. **AI agent system configuration** — configure a single agent or multi-agent mode, provider/model credentials or local runtime, tool capabilities, and budgets. The autonomy policy is selected here.
+AI provider and agent configuration is optional. In FREE_MODE, deterministic discovery, qualification, task management, and tracking remain available without provider credentials. AI_MODE enables optional provider-backed planning and agent workflows. Agent-driven automatic handoff is activated only after the user has configured a ready agent and granted the required GitHub write permission.
 
-After setup, the product runs the canonical lifecycle without requiring manual operation at every stage. Users retain optional monitoring, pause, cancellation, and review controls.
+The canonical lifecycle and its monitoring, pause, cancellation, review, sandbox, and approval controls remain available according to the enabled capabilities.
 
 The eight canonical stages (use these exact names and order across the product):
 
