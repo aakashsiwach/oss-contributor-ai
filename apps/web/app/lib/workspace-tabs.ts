@@ -7,6 +7,7 @@ export const WORKSPACE_TABS = [
   { key: "saved", label: "Saved" },
   { key: "contexts", label: "Contexts" },
   { key: "tasks", label: "Tasks & PRs" },
+  { key: "insights", label: "Builds & Quality" },
   { key: "agents", label: "Agents" },
   { key: "usage", label: "Usage" },
   { key: "settings", label: "Settings" },
