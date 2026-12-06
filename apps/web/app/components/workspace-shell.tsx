@@ -45,6 +45,8 @@ export default function WorkspaceShell() {
   const [authErrorMessage, setAuthErrorMessage] = useState<string | null>(null);
   const [setupComplete, setSetupComplete] = useState(false);
   const [setupChecked, setSetupChecked] = useState(false);
+  const [activationNotice, setActivationNotice] = useState<string | null>(null);
+  const activationRequestedRef = useRef(false);
   const [activeTab, setActiveTab] = useState<WorkspaceTabKey>(DEFAULT_WORKSPACE_TAB);
   const navigationRef = useRef<HTMLDivElement | null>(null);
   const loginUrl = apiClient.getGitHubLoginUrl();
@@ -194,12 +196,41 @@ export default function WorkspaceShell() {
   }, []);
 
   const canEnterWorkspace = authState.status === "connected";
-  const handleSetupStatusChange = useCallback((complete: boolean, checked: boolean) => {
-    // Workspace access depends on GitHub sign-in only. AI setup and write scopes
-    // are optional capabilities and are enforced at the operations that need them.
+  const handleSetupStatusChange = useCallback((
+    complete: boolean,
+    checked: boolean,
+    autonomousReady = false,
+  ) => {
+    // GitHub sign-in unlocks the workspace. Agent-driven automation is activated
+    // only when the user has explicitly configured a ready agent and write access.
     setSetupComplete(complete);
     setSetupChecked(checked);
-  }, []);
+    if (!autonomousReady) {
+      activationRequestedRef.current = false;
+      setActivationNotice(null);
+      return;
+    }
+    if (checked && !activationRequestedRef.current) {
+      activationRequestedRef.current = true;
+      setActivationNotice("Starting your optional AI-assisted discovery workflow…");
+      void apiClient.activateAutonomousWorkflow().then((job) => {
+        setActivationNotice(
+          job.status === "queued"
+            ? "AI-assisted discovery is queued."
+            : job.status === "running"
+              ? "AI-assisted discovery is running."
+              : `AI-assisted discovery status: ${job.status}.`,
+        );
+      }).catch((error: unknown) => {
+        activationRequestedRef.current = false;
+        setActivationNotice(
+          error instanceof Error
+            ? `Optional AI workflow could not be queued: ${error.message}`
+            : "Optional AI workflow could not be queued. Check the workflow status and retry.",
+        );
+      });
+    }
+  }, [apiClient]);
 
   /** Switch tabs, keep the URL hash in sync (back button works) and remember the tab. */
   const activateTab = useCallback((target: string, options: { history?: "push" | "replace" | "none" } = {}) => {
@@ -341,6 +372,7 @@ export default function WorkspaceShell() {
                   document.getElementById("ai-agents")?.scrollIntoView({ behavior: "smooth", block: "start" });
                 });
               }}
+              apiBaseUrl={apiClient.baseUrl}
               onSetupStatusChange={handleSetupStatusChange}
             />
           </div>
@@ -368,6 +400,20 @@ export default function WorkspaceShell() {
                   );
                 })}
               </div>
+            </div>
+          ) : null}
+
+          {activationNotice ? (
+            <div className="autonomous-activation-notice" role="status" aria-live="polite">
+              <span>{activationNotice}</span>
+              <button
+                type="button"
+                className="dismiss-button"
+                aria-label="Dismiss discovery status"
+                onClick={() => setActivationNotice(null)}
+              >
+                Dismiss
+              </button>
             </div>
           ) : null}
 
