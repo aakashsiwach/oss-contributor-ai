@@ -165,6 +165,12 @@ async def execute_workflow_stage(
     redis_client: Any = None,
 ) -> dict[str, Any]:
     """Execute one stage; all stage outputs are metadata/evidence, not credentials."""
+    stage = run.stage_name
+    if stage == "Develop" and getattr(settings, "execution_mode", "FREE_MODE") != "AI_MODE":
+        raise ValueError(
+            "Coding-agent execution is disabled in FREE_MODE. Enable AI_MODE to run an agent."
+        )
+
     from app.user_github_client import get_user_github_client
 
     task = _task(session, workflow)
@@ -174,7 +180,6 @@ async def execute_workflow_stage(
     if workflow.user_id is not None:
         client = get_user_github_client(request, session, workflow.user_id)
 
-    stage = run.stage_name
     if stage == "Discover":
         if task.issue_number is None:
             raise ValueError("Contribution workflows must target a specific GitHub issue.")
