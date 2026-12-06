@@ -106,12 +106,13 @@ def auth_config(settings: SettingsDep) -> AuthConfigResponse:
 def github_login(
     settings: SettingsDep,
     cipher: Annotated[TokenCipher, Depends(get_token_cipher)],
+    write_access: bool = False,
 ) -> RedirectResponse:
-    """Start sign-in. Open with a top-level browser navigation, not ``fetch``."""
+    """Start sign-in or request public-repository write permission explicitly."""
     _require_configured(settings)
     pending = new_pending_login()
     response = RedirectResponse(
-        authorize_url(settings.auth, pending),
+        authorize_url(settings.auth, pending, write_access=write_access),
         status_code=status.HTTP_302_FOUND,
         headers=NO_STORE,
     )
