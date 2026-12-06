@@ -137,7 +137,6 @@ def db_session(session_factory: sessionmaker[Session]) -> Iterator[Session]:
 def api_client(session_factory: sessionmaker[Session]) -> Iterator[TestClient]:
     """Test client whose saved-opportunity endpoints use the migrated test database."""
     previous = getattr(app.state, "session_factory", None)
-    previous_settings = getattr(app.state, "settings", None)
     previous_http = getattr(app.state, "http_client", None)
     previous_sandbox_http = getattr(app.state, "sandbox_http_client", None)
     if hasattr(app.state, "_rate_limit_windows"):
@@ -145,14 +144,14 @@ def api_client(session_factory: sessionmaker[Session]) -> Iterator[TestClient]:
     app.state.session_factory = session_factory
     # Most API integration tests exercise the existing agent workflow. Tests for
     # FREE_MODE explicitly switch the mode and assert the deterministic boundary.
-    app.state.settings = replace(load_settings(), execution_mode="AI_MODE")
+    test_settings = replace(load_settings(), execution_mode="AI_MODE")
+    app.state.settings = test_settings
     try:
         yield TestClient(app)
     finally:
         if hasattr(app.state, "_rate_limit_windows"):
             app.state._rate_limit_windows.clear()
         app.state.session_factory = previous
-        if previous_settings is not None:
-            app.state.settings = previous_settings
+        app.state.settings = test_settings
         app.state.http_client = previous_http
         app.state.sandbox_http_client = previous_sandbox_http
