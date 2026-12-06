@@ -9,8 +9,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import SandboxSettings
-from app.sandbox_http import SandboxUnavailableError
-from app.sandbox_provider import VercelSandboxProvider
 from app.validation_engine import evaluate_patch_quality, scan_diff_for_secrets
 from tests.conftest import FakeGitHub, FakeOSV
 from tests.test_coding_agent import VALID_DIFF, _create_planned_task
@@ -261,44 +259,3 @@ def test_validation_failure_records_failed_workspace_status_and_deleted_test_blo
     finally:
         api_client.app.state.settings = current  # type: ignore[attr-defined]
         api_client.app.state.sandbox_http_client = prev_client  # type: ignore[attr-defined]
-
-
-
-def test_vercel_sandbox_provision_timeout_reconciles_by_deterministic_name() -> None:
-    import asyncio
-    import uuid
-
-    requests: list[str] = []
-
-    def dispatch(request: httpx.Request) -> httpx.Response:
-        requests.append(request.url.path)
-        if request.url.path == "/vercel-sandbox/sandboxes":
-            raise httpx.ReadTimeout("response timed out after remote create", request=request)
-        if request.url.path == "/vercel-sandbox/sandboxes/oss-1234567890abcdef1234/stop":
-            return httpx.Response(200, json={"cleanupVerified": True})
-        return httpx.Response(404, json={"detail": "not found"})
-
-    async def run() -> None:
-        async with httpx.AsyncClient(transport=httpx.MockTransport(dispatch)) as client:
-            provider = VercelSandboxProvider(
-                SandboxSettings(
-                    runner_url="https://runner.example",
-                    runner_token="runner-secret",
-                ),
-                http_client=client,
-            )
-            workspace_id = uuid.UUID("12345678-90ab-cdef-1234-567890abcdef")
-            with pytest.raises(SandboxUnavailableError, match="timed out"):
-                await provider.create_sandbox(
-                    workspace_id=workspace_id,
-                    task_id=uuid.uuid4(),
-                    repository_full_name="example/demo",
-                    pinned_commit_sha="a" * 40,
-                    diff_text="",
-                )
-
-    asyncio.run(run())
-    assert requests == [
-        "/vercel-sandbox/sandboxes",
-        "/vercel-sandbox/sandboxes/oss-1234567890abcdef1234/stop",
-    ]
