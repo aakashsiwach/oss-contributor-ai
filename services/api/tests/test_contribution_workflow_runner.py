@@ -1,10 +1,10 @@
 """Integration coverage for the worker's complete eight-stage contribution flow."""
 
+from datetime import UTC, datetime
+from types import SimpleNamespace
 import uuid
 
 import pytest
-from datetime import UTC, datetime
-from types import SimpleNamespace
 
 from app import context_store, github_pr_service, review_service, task_store
 from app.models import ContributionTask, RepoContext, User
