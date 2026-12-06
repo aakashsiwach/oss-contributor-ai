@@ -544,6 +544,13 @@ async def execute_task(
             detail="Task must have a validated execution plan before coding execution.",
         )
 
+    settings = get_settings(request)
+    if settings.execution_mode != "AI_MODE":
+        raise HTTPException(
+            status_code=409,
+            detail="Coding-agent execution is disabled in FREE_MODE. Enable AI_MODE to run an agent.",
+        )
+
     agent_profile: UserAgentProfile | None = None
     if owner.user_id is not None:
         agent_profile = get_ready_agent_profile(session, user_id=owner.user_id, role="coding")
@@ -558,7 +565,6 @@ async def execute_task(
                 detail="The Coding agent profile does not allow sandbox.write.",
             )
 
-    settings = get_settings(request)
     try:
         enforce_sandbox_quota(session, owner_id=owner.user_id, settings=settings.sandbox)
     except SandboxQuotaExceededError as exc:
