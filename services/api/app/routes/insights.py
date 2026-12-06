@@ -1,0 +1,215 @@
+"""Deterministic GitHub Actions, contribution and quality insights."""
+from __future__ import annotations
+
+import re
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.auth import OpportunityOwner, auth_common_responses, get_opportunity_owner, owned_by
+from app.db import get_db_session
+from app.github_client import GitHubAPIError, GitHubClient
+from app.models import GitHubBuildRun, RepoContext
+from app.routes.github import get_github_client
+from app.schemas import ErrorResponse
+
+router = APIRouter(prefix="/api/v1/insights", tags=["insights"])
+DbSession = Annotated[Session, Depends(get_db_session)]
+Owner = Annotated[OpportunityOwner, Depends(get_opportunity_owner)]
+COMMON = auth_common_responses(ErrorResponse)
+_REPOSITORY = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")
+
+
+def _repo(value: str) -> str:
+    value = value.strip()
+    if not _REPOSITORY.fullmatch(value) or ".." in value:
+        raise HTTPException(status_code=422, detail="Use a valid owner/repository name.")
+    return value
+
+
+async def _github(client: GitHubClient, path: str, *, params: dict[str, Any] | None = None) -> dict[str, Any]:
+    try:
+        return await client._request_json("GET", path, params=params)
+    except GitHubAPIError as exc:
+        raise HTTPException(
+            status_code=exc.status_code, detail=exc.detail,
+            headers={"Retry-After": str(exc.retry_after)} if exc.retry_after else None,
+        ) from exc
+
+
+@router.get("/builds", responses=COMMON)
+async def list_builds(
+    repository: Annotated[str, Query(min_length=3, max_length=205)],
+    client: Annotated[GitHubClient, Depends(get_github_client)],
+    owner: Owner,
+    session: DbSession,
+    per_page: Annotated[int, Query(ge=1, le=50)] = 20,
+    page: Annotated[int, Query(ge=1, le=20)] = 1,
+) -> dict[str, Any]:
+    """Sync recent workflow runs to owner-scoped history and return the normalized feed."""
+    name = _repo(repository)
+    payload = await _github(client, f"/repos/{name}/actions/runs", params={"per_page": per_page, "page": page})
+    runs = payload.get("workflow_runs", [])
+    for item in runs:
+        if not isinstance(item, dict) or not item.get("id"):
+            continue
+        run_id = int(item["id"])
+        record = session.scalars(select(GitHubBuildRun).where(
+            GitHubBuildRun.user_id == owner.user_id,
+            GitHubBuildRun.repository_full_name == name,
+            GitHubBuildRun.workflow_run_id == run_id,
+        )).one_or_none()
+        values = {
+            "workflow_name": str(item.get("name") or item.get("display_title") or "Workflow")[:250],
+            "branch_name": item.get("head_branch"), "head_sha": item.get("head_sha"),
+            "event": item.get("event"), "status": str(item.get("status") or "unknown"),
+            "conclusion": item.get("conclusion"), "html_url": str(item.get("html_url") or ""),
+            "run_number": item.get("run_number"), "run_attempt": item.get("run_attempt"),
+            "snapshot": item,
+        }
+        if record is None:
+            session.add(GitHubBuildRun(
+                user_id=owner.user_id, repository_full_name=name, workflow_run_id=run_id, **values
+            ))
+        else:
+            for key, value in values.items():
+                setattr(record, key, value)
+    session.commit()
+    history = list(session.scalars(select(GitHubBuildRun).where(
+        GitHubBuildRun.user_id == owner.user_id,
+        GitHubBuildRun.repository_full_name == name,
+    ).order_by(GitHubBuildRun.upstream_updated_at.desc(), GitHubBuildRun.created_at.desc()).limit(per_page)))
+    return {
+        "repository": name, "total_count": int(payload.get("total_count") or 0),
+        "items": [{
+            "id": row.workflow_run_id, "name": row.workflow_name, "event": row.event,
+            "branch": row.branch_name, "sha": row.head_sha, "status": row.status,
+            "conclusion": row.conclusion, "html_url": row.html_url,
+            "created_at": row.snapshot.get("created_at"), "updated_at": row.snapshot.get("updated_at"),
+            "run_number": row.run_number, "run_attempt": row.run_attempt,
+        } for row in history],
+    }
+
+
+@router.get("/builds/{run_id}/jobs", responses=COMMON)
+async def list_build_jobs(
+    run_id: int,
+    repository: Annotated[str, Query(min_length=3, max_length=205)],
+    client: Annotated[GitHubClient, Depends(get_github_client)],
+    owner: Owner,
+) -> dict[str, Any]:
+    if run_id <= 0:
+        raise HTTPException(status_code=422, detail="Invalid workflow run id.")
+    name = _repo(repository)
+    payload = await _github(client, f"/repos/{name}/actions/runs/{run_id}/jobs", params={"per_page": 100})
+    return {"run_id": run_id, "items": [{
+        "id": job.get("id"), "name": job.get("name"), "status": job.get("status"),
+        "conclusion": job.get("conclusion"), "started_at": job.get("started_at"),
+        "completed_at": job.get("completed_at"), "html_url": job.get("html_url"),
+        "steps": [{"name": step.get("name"), "status": step.get("status"),
+                   "conclusion": step.get("conclusion"), "number": step.get("number")}
+                  for step in job.get("steps", []) if isinstance(step, dict)],
+    } for job in payload.get("jobs", []) if isinstance(job, dict)]}
+
+
+@router.get("/builds/{run_id}/jobs/{job_id}/logs", responses=COMMON)
+async def get_build_job_logs(
+    run_id: int, job_id: int,
+    repository: Annotated[str, Query(min_length=3, max_length=205)],
+    client: Annotated[GitHubClient, Depends(get_github_client)],
+    owner: Owner,
+) -> dict[str, Any]:
+    """Do not forward GitHub's short-lived signed log redirect URL to the browser."""
+    if run_id <= 0 or job_id <= 0:
+        raise HTTPException(status_code=422, detail="Invalid workflow run or job id.")
+    name = _repo(repository)
+    await _github(client, f"/repos/{name}/actions/runs/{run_id}/jobs")
+    return {"available": True, "message": "Open the job on GitHub to inspect its log securely."}
+
+
+@router.get("/pull-requests", responses=COMMON)
+async def list_authored_pull_requests(
+    client: Annotated[GitHubClient, Depends(get_github_client)],
+    owner: Owner,
+    state: Annotated[str, Query(pattern="^(open|closed|all)$")] = "all",
+    per_page: Annotated[int, Query(ge=1, le=50)] = 30,
+) -> dict[str, Any]:
+    """List PRs authored by the connected GitHub identity, including PRs made elsewhere."""
+    user = await _github(client, "/user")
+    login = user.get("login")
+    if not isinstance(login, str) or not login:
+        raise HTTPException(status_code=401, detail="Reconnect GitHub to read contribution history.")
+    query = f"author:{login} is:pr" + (f" is:{state}" if state != "all" else "")
+    result = await _github(client, "/search/issues", params={
+        "q": query, "per_page": per_page, "sort": "updated", "order": "desc"
+    })
+    return {"login": login, "total_count": int(result.get("total_count") or 0), "items": [{
+        "id": item.get("id"), "number": item.get("number"), "title": item.get("title"),
+        "html_url": item.get("html_url"), "state": item.get("state"),
+        "updated_at": item.get("updated_at"), "created_at": item.get("created_at"),
+        "closed_at": item.get("closed_at"), "repository_url": item.get("repository_url"),
+        "comments": item.get("comments"),
+        "labels": [label.get("name") for label in item.get("labels", []) if isinstance(label, dict)],
+    } for item in result.get("items", []) if isinstance(item, dict)]}
+
+
+@router.get("/pull-requests/{repository_owner}/{repository_name}/{number}", responses=COMMON)
+async def pull_request_activity(
+    repository_owner: str, repository_name: str, number: int,
+    client: Annotated[GitHubClient, Depends(get_github_client)],
+    owner: Owner,
+) -> dict[str, Any]:
+    """Review decisions, discussion, commits and check-runs for a specific PR."""
+    name = _repo(f"{repository_owner}/{repository_name}")
+    if number <= 0:
+        raise HTTPException(status_code=422, detail="Invalid pull request number.")
+    pr = await _github(client, f"/repos/{name}/pulls/{number}")
+    reviews = await _github(client, f"/repos/{name}/pulls/{number}/reviews", params={"per_page": 100})
+    comments = await _github(client, f"/repos/{name}/issues/{number}/comments", params={"per_page": 100})
+    commits = await _github(client, f"/repos/{name}/pulls/{number}/commits", params={"per_page": 100})
+    head_sha = (pr.get("head") or {}).get("sha")
+    checks = await _github(client, f"/repos/{name}/commits/{head_sha}/check-runs", params={"per_page": 100}) if head_sha else {"check_runs": []}
+    return {
+        "pull_request": {
+            "number": pr.get("number"), "title": pr.get("title"), "state": pr.get("state"),
+            "draft": pr.get("draft"), "merged": pr.get("merged"), "html_url": pr.get("html_url"),
+            "created_at": pr.get("created_at"), "updated_at": pr.get("updated_at"),
+            "closed_at": pr.get("closed_at"), "merged_at": pr.get("merged_at"),
+            "mergeable_state": pr.get("mergeable_state"), "base": (pr.get("base") or {}).get("ref"),
+            "head": (pr.get("head") or {}).get("ref"), "head_sha": head_sha,
+        },
+        "reviews": reviews if isinstance(reviews, list) else reviews.get("items", []),
+        "comments": comments if isinstance(comments, list) else comments.get("items", []),
+        "commits": [{"sha": item.get("sha"), "message": (item.get("commit") or {}).get("message"),
+                     "html_url": item.get("html_url")} for item in commits if isinstance(item, dict)],
+        "checks": checks.get("check_runs", []),
+    }
+
+
+@router.get("/quality", responses=COMMON)
+def quality_overview(session: DbSession, owner: Owner) -> dict[str, Any]:
+    """Aggregate persisted repository inspection evidence without invoking AI."""
+    records = list(session.scalars(select(RepoContext).where(
+        owned_by(RepoContext, owner.user_id)
+    ).order_by(RepoContext.created_at.desc()).limit(100)))
+    findings: list[dict[str, Any]] = []
+    dependency_count = 0
+    for record in records:
+        findings.extend({**item, "repository": record.repository_full_name, "source": "osv"}
+                        for item in record.vulnerabilities or [])
+        findings.extend({**item, "repository": record.repository_full_name, "source": "static"}
+                        for item in record.analysis_findings or [])
+        dependency_count += len(record.dependencies or [])
+    severity = {"critical": 0, "high": 0, "medium": 0, "low": 0, "unknown": 0}
+    for finding in findings:
+        level = str(finding.get("severity") or finding.get("level") or "unknown").lower()
+        severity[level if level in severity else "unknown"] += 1
+    return {
+        "repositories_scanned": len({record.repository_full_name for record in records}),
+        "scan_records": len(records), "dependencies_observed": dependency_count,
+        "findings_count": len(findings), "severity": severity, "findings": findings[:200],
+        "updated_at": records[0].updated_at.isoformat() if records else None,
+        "note": "Scanner signals are not confirmed vulnerabilities. Inspect the evidence and reproduce before remediation.",
+    }
