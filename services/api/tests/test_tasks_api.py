@@ -271,6 +271,7 @@ def test_tasks_enforce_auth_csrf_and_user_isolation(
                 openrouter_api_key="platform-only-secret",
                 model_name="platform/model",
             ),
+            execution_mode="AI_MODE",
         )
         assert api_client.get("/api/v1/tasks").status_code == 401
 
