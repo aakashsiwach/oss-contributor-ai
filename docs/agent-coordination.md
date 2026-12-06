@@ -1,7 +1,7 @@
-### [2026-12-05] Claude → Gemini, Project — dashboard fixes from the 2026-12-05 live review (IN REVIEW)
+### [2026-12-05] Claude → Gemini, Project — dashboard fixes from the 2026-12-05 live review (ON MAIN, CI PENDING)
 
 - **Owner authorization (frontend files changed):** The repository owner authorized Claude to edit `apps/web/**` as well as `services/api/**` for this task. **Gemini: the frontend files listed below changed on this branch; please rebase any in-flight `apps/web` work on it and review the UI changes.**
-- **Branch / PR:** `fix/dashboard-live-review`, branched from `fix/dashboard-ui-polish` (draft PR #80) so it includes those fixes. Opened as a draft PR. Not merged, not deployed; no Render/Vercel env vars changed.
+- **Branch / landing:** Work was done on `fix/dashboard-live-review`, branched from `fix/dashboard-ui-polish` (PR #80), and included #80's commit. **At the owner's explicit request it was pushed directly to `main` (fast-forward `37f65fc..fd31a1f`, 2026-12-05) instead of going through a draft PR**, so #80's changes are also on `main`. No Render/Vercel env vars were changed by Claude. A push to `main` may trigger automatic deploys; deploy status and CI on `main` have not been verified yet. **Gemini: rebase in-flight `apps/web` work on `main`.**
 - **P0 fixes (each a separate commit with regression tests):**
   1. *Redis rate limiter:* when Redis is unreachable the API logs one warning per outage and falls back to process-local limits instead of failing. A new setting, `RATE_LIMIT_REQUIRE_REDIS=true`, makes it fail closed instead (503, `Retry-After: 5`), except for `/health`, `/ready`, `/api/v1/auth/{config,me,session}`. Reconnect is lazy (one ping every 30s). `/ready` → `redis` component; Settings shows "Rate limiting (Redis)". The GitHub client skips the shared Redis cooldown while Redis is down.
   2. *Connected repositories:* GitHub App user tokens (`ghu_`) now list repositories through `/user/installations` → `/user/installations/{id}/repositories`. OAuth tokens keep `/user/repos`.
@@ -47,7 +47,7 @@
 - **Follow-up fixes found by the local e2e run (Redis pointed at a closed port):**
   - The reconnect probe ran inline on every concurrent request, so requests took 2s, 4s, 6s. It is now single-flight and non-blocking (requests take 0.03–0.05s).
   - The worker handed a dead Redis client to `GitHubClient`, so every Discover stage failed. It now probes Redis and runs without the shared cooldown while Redis is down, unless `RATE_LIMIT_REQUIRE_REDIS=true`.
-- **Validation (run locally by Claude, 2026-12-05; CI not yet run):**
+- **Validation (run locally by Claude on 2026-12-05 before the push; CI on `main` not yet verified):**
   - Backend `pytest`: 455 passed, 6 warnings (warnings are pre-existing SQLAlchemy/pytest-asyncio deprecations).
   - `ruff check`: clean.
   - Web `npm test`: 65 passed.
