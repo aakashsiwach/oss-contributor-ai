@@ -86,6 +86,7 @@ async function main() {
     TOKEN_ENCRYPTION_KEY: crypto.randomBytes(32).toString("base64url"),
     // Exercise the same user-scoped workflow authorization as production.
     AUTH_REQUIRED: "true",
+    EXECUTION_MODE: "AI_MODE",
     SANDBOX_RUNNER_URL: `${mock.url}/vercel-sandbox`,
     SANDBOX_RUNNER_TOKEN: "e2e-sandbox-token",
     SANDBOX_PROVIDER: "vercel",
