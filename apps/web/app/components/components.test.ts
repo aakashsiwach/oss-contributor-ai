@@ -925,8 +925,9 @@ test("setup readiness requires a validated enabled provider and an enabled match
 test("SetupChecklist requires GitHub only and presents AI as optional", () => {
   const html = renderToStaticMarkup(
     React.createElement(SetupChecklist, {
+      apiBaseUrl: "http://localhost:8000",
       githubConnected: true,
-      githubWriteAuthorized: true,
+      githubWriteAuthorized: false,
       onReauthorizeGitHub: () => {},
       onConfigureAgent: () => {},
       onSetupStatusChange: () => {},
