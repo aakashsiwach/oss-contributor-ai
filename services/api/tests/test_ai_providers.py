@@ -30,16 +30,17 @@ def test_ai_execution_status_reports_explicit_mode(
     monkeypatch.setitem(app.dependency_overrides, require_user, lambda: user)
     current = app.state.settings
     try:
-        monkeypatch.setattr(app.state, "settings", replace(current, execution_mode="FREE_MODE"))
+        app.state.settings = replace(current, execution_mode="FREE_MODE")
         free_status = api_client.get("/api/v1/ai/providers/status")
         assert free_status.status_code == 200
         assert free_status.json() == {"execution_mode": "FREE_MODE", "enabled": False}
 
-        monkeypatch.setattr(app.state, "settings", replace(current, execution_mode="AI_MODE"))
+        app.state.settings = replace(current, execution_mode="AI_MODE")
         ai_status = api_client.get("/api/v1/ai/providers/status")
         assert ai_status.status_code == 200
         assert ai_status.json() == {"execution_mode": "AI_MODE", "enabled": True}
     finally:
+        app.state.settings = current
         app.dependency_overrides.pop(require_user, None)
 
 
