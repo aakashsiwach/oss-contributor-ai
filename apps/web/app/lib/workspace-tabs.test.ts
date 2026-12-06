@@ -5,7 +5,7 @@ import { WORKSPACE_TABS, nextTabForKey, panelId, resolveWorkspaceTab, tabId } fr
 test("one flat row of workspace tabs", () => {
   assert.deepEqual(
     WORKSPACE_TABS.map((tab) => tab.label),
-    ["Repositories", "Discover", "Activity", "Saved", "Contexts", "Tasks & PRs", "Agents", "Usage", "Settings"],
+    ["Repositories", "Discover", "Activity", "Saved", "Contexts", "Tasks & PRs", "Builds & Quality", "Agents", "Usage", "Settings"],
   );
 });
 
