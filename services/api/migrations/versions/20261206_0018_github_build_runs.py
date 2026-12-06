@@ -4,6 +4,7 @@ Revision ID: 0018
 Revises: 0017
 """
 from collections.abc import Sequence
+
 import sqlalchemy as sa
 from alembic import op
 
