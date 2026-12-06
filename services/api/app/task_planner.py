@@ -92,6 +92,40 @@ def sanitize_repo_paths(paths: list[str], *, allowed_paths: list[str] | None = N
     return normalized[:25]
 
 
+def rank_repository_files(
+    paths: list[str],
+    *,
+    issue_text: str,
+    allowed_paths: list[str] | None = None,
+    limit: int = 4,
+) -> list[str]:
+    """Rank inspected repository paths against issue vocabulary using deterministic evidence."""
+    if limit < 1:
+        return []
+    stop_words = {
+        "about", "after", "before", "being", "could", "does", "each", "from", "have",
+        "into", "issue", "just", "more", "only", "other", "should", "that", "their",
+        "there", "these", "they", "this", "those", "through", "with", "would", "your",
+        "fix", "bug", "change", "update", "support", "feature",
+    }
+    terms = {
+        token.lower()
+        for token in re.findall(r"[A-Za-z][A-Za-z0-9]{2,}", issue_text)
+        if token.lower() not in stop_words
+    }
+    candidates = sanitize_repo_paths(paths, allowed_paths=allowed_paths)
+    scored: list[tuple[int, int, str]] = []
+    for index, path in enumerate(candidates):
+        path_terms = {
+            token.lower()
+            for token in re.findall(r"[A-Za-z][A-Za-z0-9]{2,}", path.replace("-", " "))
+        }
+        score = sum(3 if term in path_terms else 1 for term in terms if term in path.lower())
+        scored.append((score, -index, path))
+    scored.sort(reverse=True)
+    return [path for _, _, path in scored[:limit]]
+
+
 def _safe_usage_cost(value: Any) -> float:
     try:
         cost = float(value or 0.0)
@@ -251,10 +285,18 @@ def _build_deterministic_plan(
     safe_commands = filter_safe_commands(
         [*context.detected_stack.test_commands, *context.detected_stack.lint_commands]
     )
-    candidate_files = sanitize_repo_paths(
-        context.repo_map.entrypoints[:4] or allowed_paths[:4],
+    inspected_paths = [
+        *context.repo_map.entrypoints,
+        *context.repo_map.manifests,
+        *(path for directory in context.repo_map.directories for path in directory.sample_files),
+    ]
+    candidate_files = rank_repository_files(
+        inspected_paths,
+        issue_text=f"{title}\n{description}",
         allowed_paths=allowed_paths or None,
     )
+    if not candidate_files:
+        candidate_files = sanitize_repo_paths(allowed_paths[:4])
     test_targets = [path for path in context.repo_map.entrypoints if "test" in path.lower()]
     if not test_targets and context.detected_stack.languages:
         if "Python" in context.detected_stack.languages:
@@ -270,6 +312,15 @@ def _build_deterministic_plan(
             f"with {len(qualification.competing_prs)} open competing PR(s)."
         ),
     ]
+    confirmed_facts.append(
+        f"Repository map covers {context.repo_map.total_files} files across "
+        f"{len(context.repo_map.directories)} directories and "
+        f"{len(context.repo_map.manifests)} dependency/build manifests."
+    )
+    if candidate_files:
+        confirmed_facts.append(
+            f"Issue-keyword path matching identified likely files: {', '.join(candidate_files)}."
+        )
     if context.detected_stack.languages:
         confirmed_facts.append(
             f"Detected languages: {', '.join(context.detected_stack.languages)}."
