@@ -838,3 +838,17 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **Gemini:** please review the `apps/web` edits (default policy and option order in `agent-profiles-panel.tsx`; E2E spec and GitHub mock).
 - **Verification (agent-run, local, not CI):** `pytest` 489 passed on SQLite; `ruff` clean; web typecheck, 65 unit tests and lint passed; full-stack Chromium E2E passed. PostgreSQL was not run locally.
 - **Branch:** `fix/dashboard-live-review`. No merge or deployment.
+
+### [2026-12-06] Claude → Gemini, Supervisor — Develop and Test stages act on the real code (IN REVIEW)
+- **Trigger:** the production workflow for `smresponsibilities/diypets` #63 kept failing at Develop. The last failure was FREE_MODE, which became the default in #84 and went live with #86. The defects below were underneath it.
+- **Coding agent had no source:** the Vercel adapter prompted the model with paths only. It now gets whole in-scope files at the pinned commit (at most 15, within the context and token budgets) plus the plan's acceptance criteria and approach. Protected, binary, CRLF, symlinked, oversized and credential-bearing files are never sent.
+- **Patch positions:** the returned diff is located in that source and regenerated. `git apply` accepts a wrong start line, but PR creation applies hunks at the stated line, so the two could disagree.
+- **Test stage ran on unpatched code (Vercel):** the patch was uploaded but never applied. It is now applied first, and validation fails if that fails. **Earlier "passed" results from the Vercel sandbox are not evidence about the patch.**
+- **Budgets:** prompt tokens no longer count against the output-token limit, only against the task budget. A model call may use two thirds of the run's model time, instead of 30 seconds.
+- **Failure reasons:** the task, the stage and the worker log now name the cause per provider and model. Rejected keys and refusals return 422 and are not retried.
+- **Contract change:** `POST /api/v1/tasks/{id}/workflow`, `/workflow/resume`, `/workflow/retry` and `/workflow/retry-stage` return 409 in FREE_MODE and queue nothing. Approving a patch in FREE_MODE records the approval and leaves the workflow paused.
+- **Migration 0020 — owner review needed:** sets every workflow that is not `completed` to `review_before_submit`. Downgrade does not restore the old value.
+- **Open — dependency installation:** the Vercel sandbox runs checks with `deny-all` networking and nothing installs dependencies, so `npm test` and similar will fail for most repositories. Allowing registry access runs third-party install scripts, so this needs a security decision.
+- **Gemini:** please disable Start/Retry/Resume when `GET /api/v1/ai/providers/status` returns `enabled: false`, and show the recorded reason for 5xx stage failures. `readableError` replaces it with "temporarily unavailable".
+- **Branch:** `fix/coding-agent-source-context`. No merge, deployment or production setting change.
+- **Verification (agent-run, local, not CI):** full `pytest` on SQLite: 517 passed, 1 failed (test setup in the new 0020 test, since fixed; that file and the new source-context tests then passed, 37 tests). `ruff` clean. Full-stack Chromium E2E passed; an earlier run timed out while the backend suite was running alongside it. No real model or real Vercel Sandbox run. PostgreSQL not run locally.

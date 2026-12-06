@@ -61,6 +61,7 @@ from app.schemas import DiscoveryQueueRequest, ExecutionBudget, OpportunityCreat
 from app.search_filters import build_issue_query
 from app.task_lifecycle import TERMINAL_STATES
 from app.user_github_client import get_user_github_client
+from app.validation_engine import redact_secrets
 from app.workflow_orchestrator import WorkflowConflictError, begin_stage
 
 logger = logging.getLogger(__name__)
@@ -536,10 +537,11 @@ async def _run_contribution_workflow(
             error=exc,
         )
         logger.warning(
-            "Contribution workflow %s stage %s failed (%s)",
+            "Contribution workflow %s stage %s failed (%s): %s",
             workflow.id,
             stage,
             type(exc).__name__,
+            redact_secrets(str(run.error_detail or ""))[:500],
         )
         return {"workflow_id": str(workflow.id), "stage": stage, "status": "failed"}
 

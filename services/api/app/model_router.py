@@ -24,6 +24,7 @@ from app.provider_adapters import (
     ProviderConnectionError,
     ProviderHTTPError,
     ProviderInvalidResponseError,
+    ProviderRefusalError,
     get_spec,
     parse_bedrock_credentials,
     parse_json_object,
@@ -60,6 +61,43 @@ class RouteResult:
 class ModelRouteExhausted(RuntimeError):
     """All configured retryable model targets failed."""
 
+    def __init__(
+        self, message: str, failures: list[tuple[str, str, BaseException]] | None = None
+    ) -> None:
+        super().__init__(message)
+        self.failures = failures or []
+
+
+_HTTP_STATUS_HINTS = {
+    401: "key rejected",
+    402: "out of credit",
+    403: "access denied",
+    404: "model or endpoint not found",
+    429: "throttled or out of quota",
+}
+
+
+def describe_model_failure(error: BaseException) -> str:
+    """Explain a coding-run failure without provider response bodies or model output."""
+    if isinstance(error, ModelRouteExhausted) and error.failures:
+        return "; ".join(
+            f"{provider} ({model}): {describe_model_failure(failure)}"
+            for provider, model, failure in error.failures
+        )
+    if isinstance(error, ProviderConnectionError):
+        return "timed out" if error.timed_out else "could not be reached"
+    if isinstance(error, ProviderHTTPError):
+        hint = _HTTP_STATUS_HINTS.get(error.status_code)
+        return f"HTTP {error.status_code}" + (f", {hint}" if hint else "")
+    if isinstance(error, TimeoutError):
+        return "the model did not finish within the time limit"
+    if isinstance(error, httpx.HTTPStatusError):
+        return f"HTTP {error.response.status_code} from {error.request.url.host}"
+    # Only messages written by this codebase; subclasses may quote model output.
+    if type(error) in {ValueError, ProviderInvalidResponseError, ProviderRefusalError}:
+        return str(error)[:200].rstrip(".")
+    return type(error).__name__
+
 
 def is_retryable_provider_error(error: BaseException) -> bool:
     """Retry only transient transport, throttling, and upstream server failures."""
@@ -89,7 +127,7 @@ async def generate_with_fallback(
     if max_total_seconds <= 0 or max_total_seconds > 300:
         raise ValueError("max_total_seconds must be between 0 and 300")
     targets = [primary, *fallbacks[:2]]
-    failures: list[BaseException] = []
+    failures: list[tuple[str, str, BaseException]] = []
     attempts = 0
     started_at = time.monotonic()
     async with asyncio.timeout(max_total_seconds):
@@ -114,12 +152,12 @@ async def generate_with_fallback(
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:
-                    failures.append(exc)
+                    failures.append((target.provider, target.model, exc))
                     if not is_retryable_provider_error(exc):
                         raise
-    raise ModelRouteExhausted("All configured model targets are temporarily unavailable.") from (
-        failures[-1] if failures else None
-    )
+    raise ModelRouteExhausted(
+        "All configured model targets are temporarily unavailable.", failures
+    ) from (failures[-1][2] if failures else None)
 
 
 class BedrockConverseModelProvider:

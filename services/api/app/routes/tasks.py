@@ -1,5 +1,6 @@
 """Routes for Stage 4 bounded contribution task lifecycle and AI planning."""
 
+import logging
 import uuid
 from typing import Annotated
 
@@ -20,20 +21,29 @@ from app.coding_agent import (
     CodingAgentTaskInput,
     SandboxUnavailableError,
     ScopeViolationError,
+    VercelSandboxCodingAgent,
     parse_and_validate_patch,
     select_coding_agent,
 )
 from app.config import ModelSettings
 from app.crypto import TokenCipher
 from app.db import get_db_session
-from app.github_client import GitHubAPIError, GitHubClient
+from app.github_client import GitHubAPIError, GitHubClient, GitHubNotFoundError
 from app.model_router import (
     FallbackModelProvider,
     ModelRouteExhausted,
+    describe_model_failure,
     load_user_model_targets,
     prioritize_agent_model_targets,
 )
-from app.models import User
+from app.models import ContributionTask, User
+from app.patch_rebase import SourceContext
+from app.provider_adapters import (
+    ProviderConnectionError,
+    ProviderHTTPError,
+    ProviderInvalidResponseError,
+    ProviderRefusalError,
+)
 from app.qualifier import qualify_github_target
 from app.routes.github import get_github_client
 from app.sandbox_quota import SandboxQuotaExceededError, enforce_sandbox_quota
@@ -57,6 +67,7 @@ from app.schemas import (
     WorkflowResponse,
     WorkflowStageRunResponse,
 )
+from app.source_context import collect_source_context
 from app.task_lifecycle import (
     InvalidStateTransitionError,
     actor_label,
@@ -68,6 +79,7 @@ from app.task_planner import (
     generate_bounded_task_plan,
     sanitize_repo_paths,
 )
+from app.user_github_client import get_user_github_client
 from app.validation_engine import validate_task_patch
 
 router = APIRouter(prefix="/api/v1/tasks", tags=["tasks"])
@@ -77,6 +89,58 @@ DbSession = Annotated[Session, Depends(get_db_session)]
 Owner = Annotated[OpportunityOwner, Depends(get_opportunity_owner)]
 
 COMMON_RESPONSES = auth_common_responses(ErrorResponse)
+
+logger = logging.getLogger(__name__)
+
+
+def _require_agent_workflows(request: Request) -> None:
+    """Refuse to queue a workflow stage that the worker is certain to fail."""
+    if get_settings(request).execution_mode != "AI_MODE":
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Agent workflows are turned off on this server (FREE_MODE). An administrator "
+                "must set EXECUTION_MODE=AI_MODE before this workflow can run."
+            ),
+        )
+
+
+async def _load_source_context(
+    request: Request,
+    session: Session,
+    owner: OpportunityOwner,
+    task: ContributionTask,
+    *,
+    allowed_paths: list[str],
+    protected_paths: list[str],
+    max_chars: int,
+) -> SourceContext:
+    client = (
+        get_user_github_client(request, session, owner.user_id)
+        if owner.user_id is not None
+        else get_github_client(request)
+    )
+    try:
+        context = await collect_source_context(
+            client,
+            repository_full_name=task.repository_full_name,
+            commit_sha=task.pinned_commit_sha,
+            allowed_paths=allowed_paths,
+            protected_paths=protected_paths,
+            max_chars=max_chars,
+        )
+    except GitHubNotFoundError as exc:
+        raise HTTPException(
+            409, "The repository or its pinned commit is no longer available on GitHub."
+        ) from exc
+    except GitHubAPIError as exc:
+        raise HTTPException(502, f"Could not read the source files: {exc}") from exc
+    if context.omitted and not context.files:
+        reasons = "; ".join(f"{path}: {why}" for path, why in list(context.omitted.items())[:5])
+        raise HTTPException(
+            422, f"None of the files in scope can be sent to the Coding agent ({reasons})."
+        )
+    return context
 
 
 def _location(request: Request, task_id: uuid.UUID) -> str:
@@ -586,6 +650,15 @@ async def execute_task(
             )
             if remaining_wall_seconds <= 0:
                 raise HTTPException(429, "The task's configured wall-clock budget is exhausted.")
+            # Leave time for the sandbox check, which counts against the same budget.
+            model_seconds = max(
+                10.0,
+                min(
+                    90.0,
+                    float(remaining_wall_seconds) - 10,
+                    float(agent_profile.max_wall_seconds if agent_profile else 90) - 10,
+                ),
+            )
             targets = load_user_model_targets(
                 session,
                 user_id=owner.user_id,
@@ -594,10 +667,12 @@ async def execute_task(
                     if isinstance(getattr(request.app.state, "token_cipher", None), TokenCipher)
                     else None
                 ),
-                timeout_seconds=settings.model.llm_timeout_seconds,
+                # Writing a patch takes longer than planning, but a stalled primary must
+                # still leave time for a fallback.
+                timeout_seconds=max(settings.model.llm_timeout_seconds, model_seconds * 2 / 3),
                 max_output_tokens=min(
                     8192,
-                    remaining_tokens,
+                    max(1, remaining_tokens // 2),
                     agent_profile.max_output_tokens if agent_profile else 8192,
                 ),
                 model_overrides=(
@@ -641,11 +716,7 @@ async def execute_task(
             coding_provider = FallbackModelProvider(
                 targets,
                 max_attempts=1,
-                max_total_seconds=min(
-                    90.0,
-                    float(remaining_wall_seconds),
-                    float(agent_profile.max_wall_seconds if agent_profile else 90),
-                ),
+                max_total_seconds=model_seconds,
             )
         agent = select_coding_agent(
             settings.sandbox,
@@ -658,22 +729,6 @@ async def execute_task(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except SandboxUnavailableError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-
-    actor = actor_label(owner.user_id)
-    try:
-        transition_task_state(
-            session,
-            task,
-            "executing",
-            event_type="execution_started",
-            actor=actor,
-            user_id=owner.user_id,
-            details={"agent_provider": agent.name},
-        )
-    except InvalidStateTransitionError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    task.agent_provider = agent.name
-    session.commit()
 
     plan = StructuredTaskPlan.model_validate(task.execution_plan)
     scope = TaskScopeControls.model_validate(task.scope_controls)
@@ -694,24 +749,63 @@ async def execute_task(
             + agent_profile.instructions[: min(4000, agent_context_chars // 4)]
         )
 
+    allowed_paths = scope.allowed_paths or plan.files_likely_to_change
+    remaining_budget_tokens = max(0, budget.max_tokens - budget.used_tokens)
+    source_context = None
+    if isinstance(agent, VercelSandboxCodingAgent):
+        # Read before the task starts executing, so a GitHub outage costs no coding retry.
+        source_context = await _load_source_context(
+            request,
+            session,
+            owner,
+            task,
+            allowed_paths=allowed_paths,
+            protected_paths=plan.files_must_not_change,
+            max_chars=max(
+                0,
+                min(
+                    agent_context_chars - len(problem_statement),
+                    # Half the remaining tokens, at a conservative three characters each.
+                    remaining_budget_tokens // 2 * 3,
+                ),
+            ),
+        )
+
     agent_input = CodingAgentTaskInput(
         task_id=str(task.id),
         repository_full_name=task.repository_full_name,
         pinned_commit_sha=task.pinned_commit_sha,
         title=task.title,
         problem_statement=problem_statement,
-        allowed_paths=scope.allowed_paths or plan.files_likely_to_change,
+        allowed_paths=allowed_paths,
         protected_paths=plan.files_must_not_change,
         validation_commands=plan.validation_commands,
-        max_tokens=min(
-            max(0, budget.max_tokens - budget.used_tokens),
-            agent_profile.max_output_tokens if agent_profile else 8192,
-        ),
+        # Compared with prompt plus output tokens; the provider adapter caps output alone.
+        max_tokens=remaining_budget_tokens,
         max_wall_seconds=min(
             max(1, budget.max_wall_seconds - budget.used_seconds),
             agent_profile.max_wall_seconds if agent_profile else 3600,
         ),
+        acceptance_criteria=plan.acceptance_criteria,
+        proposed_approach=plan.proposed_approach,
+        source_context=source_context,
     )
+
+    actor = actor_label(owner.user_id)
+    try:
+        transition_task_state(
+            session,
+            task,
+            "executing",
+            event_type="execution_started",
+            actor=actor,
+            user_id=owner.user_id,
+            details={"agent_provider": agent.name},
+        )
+    except InvalidStateTransitionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    task.agent_provider = agent.name
+    session.commit()
 
     try:
         run_status = await agent.start_task(agent_input)
@@ -788,7 +882,19 @@ async def execute_task(
         )
         session.commit()
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except (httpx.HTTPError, ModelRouteExhausted, ValueError, TimeoutError) as exc:
+    except (
+        httpx.HTTPError,
+        ModelRouteExhausted,
+        ProviderConnectionError,
+        ProviderHTTPError,
+        ProviderInvalidResponseError,
+        ProviderRefusalError,
+        TypeError,
+        ValueError,
+        TimeoutError,
+    ) as exc:
+        failure = f"Coding agent run failed: {describe_model_failure(exc)}."
+        logger.warning("Task %s: %s", task.id, failure)
         transition_task_state(
             session,
             task,
@@ -796,12 +902,18 @@ async def execute_task(
             event_type="execution_failed",
             actor=actor,
             user_id=owner.user_id,
-            error_detail="Coding agent sandbox execution failed.",
+            error_detail=failure,
         )
         session.commit()
         raise HTTPException(
-            status_code=502,
-            detail="Isolated coding agent runner failed during execution.",
+            # A rejected key or a refusal will not fix itself, so do not retry it.
+            status_code=(
+                422
+                if isinstance(exc, ProviderRefusalError)
+                or (isinstance(exc, ProviderHTTPError) and not exc.retryable)
+                else 502
+            ),
+            detail=failure,
         ) from exc
 
     task.budget = budget.model_dump(mode="json")
@@ -1009,11 +1121,13 @@ def start_contribution_workflow(
     task_id: uuid.UUID,
     session: DbSession,
     owner: Owner,
+    request: Request,
     response: Response,
 ) -> WorkflowDetailResponse:
     task = task_store.get_task(session, task_id, owner_id=owner.user_id)
     if task is None:
         raise HTTPException(status_code=404, detail=NOT_FOUND_DETAIL)
+    _require_agent_workflows(request)
     if owner.user_id is None:
         raise HTTPException(
             status_code=401,
@@ -1087,10 +1201,12 @@ def resume_contribution_workflow(
     task_id: uuid.UUID,
     session: DbSession,
     owner: Owner,
+    request: Request,
 ) -> WorkflowDetailResponse:
     workflow = workflow_orchestrator.get_workflow(session, task_id=task_id, owner_id=owner.user_id)
     if workflow is None:
         raise HTTPException(status_code=404, detail="Contribution workflow not found.")
+    _require_agent_workflows(request)
     task = task_store.get_task(session, task_id, owner_id=owner.user_id)
     if (
         workflow.current_stage == "Submit PR"
@@ -1117,10 +1233,12 @@ def retry_failed_workflow_stage(
     task_id: uuid.UUID,
     session: DbSession,
     owner: Owner,
+    request: Request,
 ) -> WorkflowDetailResponse:
     workflow = workflow_orchestrator.get_workflow(session, task_id=task_id, owner_id=owner.user_id)
     if workflow is None:
         raise HTTPException(status_code=404, detail="Contribution workflow not found.")
+    _require_agent_workflows(request)
     try:
         workflow_orchestrator.retry_failed_stage(session, workflow)
     except workflow_orchestrator.WorkflowConflictError as exc:
@@ -1137,10 +1255,12 @@ def retry_contribution_workflow(
     task_id: uuid.UUID,
     session: DbSession,
     owner: Owner,
+    request: Request,
 ) -> WorkflowDetailResponse:
     workflow = workflow_orchestrator.get_workflow(session, task_id=task_id, owner_id=owner.user_id)
     if workflow is None:
         raise HTTPException(status_code=404, detail="Contribution workflow not found.")
+    _require_agent_workflows(request)
     try:
         workflow_orchestrator.retry_workflow(session, workflow)
     except workflow_orchestrator.WorkflowConflictError as exc:
