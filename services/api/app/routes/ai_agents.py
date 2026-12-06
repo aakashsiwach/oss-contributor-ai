@@ -104,7 +104,7 @@ class AgentProfileUpsert(BaseModel):
     max_cost_usd: float = Field(default=1.0, ge=0, le=25)
     fallback_enabled: bool = False
     autonomy_policy: Literal["review_before_submit", "autonomous_pr_submission"] = (
-        "autonomous_pr_submission"
+        "review_before_submit"
     )
 
     @field_validator("model")
@@ -220,7 +220,7 @@ def _profile_response(
         max_wall_seconds=row.max_wall_seconds if row else 60,
         max_cost_usd=row.max_cost_usd if row else 1.0,
         fallback_enabled=row.fallback_enabled if row else False,
-        autonomy_policy=(row.autonomy_policy if row else "autonomous_pr_submission"),
+        autonomy_policy=(row.autonomy_policy if row else "review_before_submit"),
         updated_at=row.updated_at if row else None,
         last_test_run_status=last_test_run_status,
         last_test_run_at=last_test_run_at,
@@ -291,7 +291,7 @@ def save_agent_profile(
     enforce_csrf(request, get_settings(request))
     _approved(user)
     definition = _definition(role)
-    if role != "coding" and payload.autonomy_policy != "autonomous_pr_submission":
+    if role != "coding" and payload.autonomy_policy != "review_before_submit":
         raise HTTPException(
             422, "Submission autonomy can only be configured on the Coding profile."
         )

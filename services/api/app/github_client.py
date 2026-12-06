@@ -472,6 +472,15 @@ class GitHubClient:
         encoded_ref = quote(ref, safe="")
         return await self._get_json(f"/repos/{owner}/{repo}/commits/{encoded_ref}", {})
 
+    async def branch_exists(self, owner: str, repo: str, branch_name: str) -> bool:
+        """Check an exact branch. The commits API answers 422, not 404, for unknown refs."""
+        encoded_branch = quote(branch_name, safe="/")
+        try:
+            await self._get_json(f"/repos/{owner}/{repo}/git/ref/heads/{encoded_branch}", {})
+        except GitHubNotFoundError:
+            return False
+        return True
+
     async def get_tree(self, owner: str, repo: str, sha: str) -> dict[str, Any]:
         encoded_sha = quote(sha, safe="")
         return await self._get_json(
@@ -623,16 +632,29 @@ class GitHubClient:
         repo: str,
         head: str,
     ) -> dict[str, Any] | None:
-        """Find an upstream PR for an exact fork-owner:branch head."""
-        payload = await self._get_json(
-            "/search/issues",
-            {"q": f"repo:{owner}/{repo} is:pr head:{head}", "per_page": 10},
+        """Find an upstream PR for an exact fork-owner:branch head.
+
+        Uses the pulls list rather than search: the search index lags new PRs, and its
+        ``head:`` qualifier cannot express the fork owner.
+        """
+        head_owner, _, head_branch = head.partition(":")
+        items = await self._request_json(
+            "GET",
+            f"/repos/{owner}/{repo}/pulls",
+            params={"state": "all", "head": head, "per_page": 100},
         )
-        items = payload.get("items")
         if not isinstance(items, list):
-            return None
+            raise GitHubUpstreamError("GitHub API returned an unexpected pull request list format.")
         for item in items:
             if not isinstance(item, dict):
+                continue
+            # GitHub ignores a malformed head filter, so never trust the first result.
+            remote_head = item.get("head") or {}
+            remote_owner = str((remote_head.get("user") or {}).get("login") or "")
+            if (
+                remote_head.get("ref") != head_branch
+                or remote_owner.casefold() != head_owner.casefold()
+            ):
                 continue
             number = item.get("number")
             if isinstance(number, int):

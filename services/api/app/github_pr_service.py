@@ -21,7 +21,7 @@ from app.auth import owned_by
 from app.coding_agent import ScopeViolationError, parse_and_validate_patch, verify_patch_digest
 from app.config import Settings
 from app.crypto import DecryptionError, TokenCipher
-from app.github_client import GitHubClient, GitHubNotFoundError
+from app.github_client import GitHubClient
 from app.github_permissions import has_public_repository_write_scope
 from app.models import (
     ContributionPullRequest,
@@ -390,17 +390,11 @@ async def create_draft_pull_request(
             # If a branch exists without a PR, it may contain a partial patch from a
             # failed write sequence. Never apply the patch twice to that branch; use a
             # fresh deterministic recovery branch based on the same pinned commit.
-            try:
-                await client.get_commit(fork_owner, fork_repo, branch_name)
-            except GitHubNotFoundError:
-                pass
-            else:
+            if await client.branch_exists(fork_owner, fork_repo, branch_name):
                 recovery_branch = None
                 for recovery_index in range(1, 21):
                     candidate = f"{branch_name[:90]}-recovery-{recovery_index}"
-                    try:
-                        await client.get_commit(fork_owner, fork_repo, candidate)
-                    except GitHubNotFoundError:
+                    if not await client.branch_exists(fork_owner, fork_repo, candidate):
                         recovery_branch = candidate
                         break
                 if recovery_branch is None:

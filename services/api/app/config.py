@@ -184,7 +184,11 @@ def _optional(name: str) -> str | None:
 
 
 def load_auth_settings() -> AuthSettings:
-    samesite = (os.getenv("SESSION_COOKIE_SAMESITE", "none").strip().lower()) or "none"
+    cookie_secure = _parse_bool(os.getenv("SESSION_COOKIE_SECURE"), True)
+    # Browsers drop SameSite=None cookies without Secure, so plain-http development
+    # defaults to Lax. An explicit "none" without Secure still fails at startup.
+    default_samesite = "none" if cookie_secure else "lax"
+    samesite = os.getenv("SESSION_COOKIE_SAMESITE", "").strip().lower() or default_samesite
     if samesite not in {"lax", "strict", "none"}:
         samesite = "lax"
     raw_keys = os.getenv("TOKEN_ENCRYPTION_KEY", "")
@@ -200,7 +204,7 @@ def load_auth_settings() -> AuthSettings:
         oauth_url=oauth_url,
         github_app_slug=_optional("GITHUB_APP_SLUG"),
         session_ttl_seconds=_parse_session_ttl(os.getenv("SESSION_TTL_SECONDS")),
-        cookie_secure=_parse_bool(os.getenv("SESSION_COOKIE_SECURE"), True),
+        cookie_secure=cookie_secure,
         cookie_samesite=samesite,
         auth_required=_parse_bool(os.getenv("AUTH_REQUIRED"), False),
         require_user_approval=_parse_bool(os.getenv("REQUIRE_USER_APPROVAL"), True),

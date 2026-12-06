@@ -96,6 +96,31 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
     ) {
       return { provider: provider.status, validated: validated.status, profiles: 500, detail: "Default Coding profile was not provisioned." };
     }
+    if (coding.autonomy_policy !== "review_before_submit") {
+      return { provider: provider.status, validated: validated.status, profiles: 500, detail: "Autonomous submission must be opt-in." };
+    }
+    // This journey runs unattended, so opt in to autonomous submission explicitly.
+    const optedIn = await fetch(baseUrl + "/api/v1/ai/agents/coding", {
+      method: "PUT",
+      credentials: "include",
+      headers,
+      body: JSON.stringify({
+        enabled: coding.enabled,
+        provider: coding.provider,
+        model: coding.model,
+        instructions: coding.instructions,
+        allowed_tools: coding.allowed_tools,
+        context_budget: coding.context_budget,
+        max_output_tokens: coding.max_output_tokens,
+        max_wall_seconds: coding.max_wall_seconds,
+        max_cost_usd: coding.max_cost_usd,
+        fallback_enabled: coding.fallback_enabled,
+        autonomy_policy: "autonomous_pr_submission",
+      }),
+    });
+    if (!optedIn.ok) {
+      return { provider: provider.status, validated: validated.status, profiles: optedIn.status, detail: await optedIn.text() };
+    }
     const tested = await fetch(baseUrl + "/api/v1/ai/agents/coding/test-run", {
       method: "POST",
       credentials: "include",
@@ -130,6 +155,8 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
   await expect(page.locator(".dashboard-welcome")).toHaveCount(0);
   await expect(page.locator(".workspace-navigation")).toBeVisible();
   await expect(page.locator(".dashboard-topbar")).toContainText("@e2e-user");
+  // Configuring AI opened the Agents tab; return to discovery.
+  await page.getByRole("tab", { name: "Discover", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Find your next contribution" })).toBeVisible();
   await expect(page.getByText("@e2e-user").first()).toBeVisible();
   await expect(page.locator('link[rel="icon"]').first()).toHaveAttribute("href", /icon\.svg/);
@@ -300,6 +327,8 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
   await expect(page.getByRole("tab", { name: "Tasks & PRs", exact: true })).toHaveAttribute("aria-selected", "true");
   // Arrow keys move between tabs.
   await page.getByRole("tab", { name: "Tasks & PRs", exact: true }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("tab", { name: "Builds & Quality", exact: true })).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("tab", { name: "Agents", exact: true })).toHaveAttribute("aria-selected", "true");
 

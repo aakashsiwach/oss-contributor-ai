@@ -114,3 +114,25 @@ def test_planner_recovers_from_invalid_json_provider_response(monkeypatch):
 
     assert len(provider.payloads) == 2
     assert plan.planner_provider == "test-provider"
+
+
+def test_planner_accepts_valid_plan_without_server_owned_fields(monkeypatch):
+    import asyncio
+
+    baseline = _baseline()
+    monkeypatch.setattr("app.task_planner._build_deterministic_plan", lambda **_: baseline)
+    response = baseline.model_dump(mode="python")
+    del response["budget"]
+    response["problem_statement"] = "Model-written plan."
+    response["required_permissions"] = ["github:write"]
+    response["files_must_not_change"] = None
+    provider = StubPlanner([response])
+
+    plan = asyncio.run(generate_bounded_task_plan(**_inputs(provider)))
+
+    assert len(provider.payloads) == 1
+    assert plan.problem_statement == "Model-written plan."
+    assert plan.planner_provider == "test-provider"
+    assert plan.budget == ExecutionBudget()
+    assert plan.required_permissions == ["sandbox:read_write_workspace", "github:none"]
+    assert plan.files_must_not_change

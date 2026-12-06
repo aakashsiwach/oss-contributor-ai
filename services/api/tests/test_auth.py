@@ -207,6 +207,13 @@ def test_default_session_cookie_supports_cross_origin_frontend(
     assert settings.cookie_secure is True
 
 
+def test_insecure_local_session_cookie_defaults_to_lax(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SESSION_COOKIE_SAMESITE", raising=False)
+    monkeypatch.setenv("SESSION_COOKIE_SECURE", "false")
+
+    assert load_auth_settings().cookie_samesite == "lax"
+
+
 def test_load_auth_settings_parses_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GITHUB_CLIENT_ID", " id ")
     monkeypatch.setenv("GITHUB_CLIENT_SECRET", "secret")

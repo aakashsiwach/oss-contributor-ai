@@ -129,6 +129,7 @@ async def execute_claimed_job(
                         token_cipher=TokenCipher(settings.auth.token_encryption_keys),
                         http_client=None,
                         redis_client=redis_client,
+                        redis_available=redis_client is not None,
                     )
                 )
             )
