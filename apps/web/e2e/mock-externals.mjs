@@ -10,7 +10,9 @@ const VALID_DIFF = `--- a/src/index.ts
 `;
 
 export async function startMockExternalsServer() {
-  const recorded = {
+  let requestedOAuthScope = "read:user";
+
+const recorded = {
     githubRequests: [],
     sandboxRequests: [],
   };
@@ -37,6 +39,7 @@ export async function startMockExternalsServer() {
     if (req.method === "GET" && path === "/login/oauth/authorize") {
       const redirectUri = urlObj.searchParams.get("redirect_uri");
       const state = urlObj.searchParams.get("state");
+      requestedOAuthScope = urlObj.searchParams.get("scope") || "read:user";
       if (!redirectUri || !state) {
         res.statusCode = 400;
         res.end(JSON.stringify({ error: "missing_oauth_parameters" }));
@@ -51,7 +54,7 @@ export async function startMockExternalsServer() {
       res.end(JSON.stringify({
         access_token: "e2e-user-oauth-token",
         token_type: "bearer",
-        scope: "repo read:user",
+        scope: requestedOAuthScope,
         expires_in: 28800,
         refresh_token: "e2e-refresh-token",
         refresh_token_expires_in: 15811200,

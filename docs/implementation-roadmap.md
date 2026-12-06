@@ -16,7 +16,7 @@
 
 ## Product goal
 
-Build a safe, multi-user autonomous open-source contribution workspace. Every user signs in with their own GitHub identity, connects their own AI providers, configures multiple specialized agents, and can discover, qualify, inspect, plan, implement, test, review, approve, and submit open-source contributions. The platform must preserve strict per-user data and credential isolation, bounded execution, auditability, and human approval before creating/publishing a draft PR.
+Build a safe, multi-user, free-first open-source contribution workspace. Users sign in with their own GitHub identity and can use deterministic repository/issue discovery, qualification, task management, build/PR tracking, and quality/security reporting without AI. Users may optionally connect their own AI providers and configure agents for assisted planning and implementation. The platform must preserve strict per-user data and credential isolation, bounded execution, auditability, and human approval before creating/publishing a draft PR.
 
 ## Delivery principles and non-goals
 

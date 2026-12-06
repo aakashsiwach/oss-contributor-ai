@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 
 import pytest
 from cryptography.fernet import Fernet
@@ -13,6 +14,34 @@ from app.crypto import TokenCipher
 from app.main import app
 from app.models import User
 from app.routes.ai_providers import _validate_base_url
+
+
+def test_ai_execution_status_reports_explicit_mode(
+    api_client,
+    session_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with session_factory() as session:
+        user = User(github_user_id=91991, github_login="mode-user", access_status="approved")
+        session.add(user)
+        session.commit()
+        session.refresh(user)
+
+    monkeypatch.setitem(app.dependency_overrides, require_user, lambda: user)
+    current = app.state.settings
+    try:
+        app.state.settings = replace(current, execution_mode="FREE_MODE")
+        free_status = api_client.get("/api/v1/ai/providers/status")
+        assert free_status.status_code == 200
+        assert free_status.json() == {"execution_mode": "FREE_MODE", "enabled": False}
+
+        app.state.settings = replace(current, execution_mode="AI_MODE")
+        ai_status = api_client.get("/api/v1/ai/providers/status")
+        assert ai_status.status_code == 200
+        assert ai_status.json() == {"execution_mode": "AI_MODE", "enabled": True}
+    finally:
+        app.state.settings = current
+        app.dependency_overrides.pop(require_user, None)
 
 
 def test_openrouter_rejects_custom_base_url() -> None:

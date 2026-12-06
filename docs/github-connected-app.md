@@ -22,6 +22,12 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 
 The GitHub OAuth App callback URL must exactly match `GITHUB_OAUTH_REDIRECT_URI`. For private repository access, configure the GitHub App/OAuth application with the required repository permissions and request only the minimum access required by the product. GitHub enforces the actual permissions per repository; the API reports permission failures rather than bypassing them.
 
+## OAuth scope model
+
+Initial sign-in requests `read:user` so the platform can identify the account without granting repository write access. Public repository discovery and read-only tracking remain available in this state.
+
+When the user chooses an action that needs to create a fork, branch, commit, or pull request, the frontend starts `/api/v1/auth/github/login?write_access=true`. That authorization request adds the least-privilege `public_repo` scope. The callback stores the actual granted scopes, and the API checks them again at each GitHub write boundary. A successful sign-in alone never implies write authorization.
+
 ## API
 
 All routes below require a valid application session created by `/api/v1/auth/github/login`.

@@ -71,6 +71,7 @@ class FakeGitHubOAuth:
     token_response: Callable[[httpx.Request], httpx.Response] | None = None
     user_response: Callable[[httpx.Request], httpx.Response] | None = None
     requests: list[httpx.Request] = field(default_factory=list)
+    requested_scope: str = "read:user"
     next_login: dict[str, Any] = field(
         default_factory=lambda: {"id": 1, "login": "octocat", "avatar_url": "https://a/1.png"}
     )
@@ -91,7 +92,7 @@ class FakeGitHubOAuth:
                     "refresh_token": f"ghr_refresh_for_{code}",
                     "refresh_token_expires_in": 15811200,
                     "token_type": "bearer",
-                    "scope": "public_repo",
+                    "scope": self.requested_scope,
                 },
             )
         if request.url.path == "/user":
@@ -136,18 +137,34 @@ def strict_client(build_client: Callable[..., TestClient]) -> TestClient:
     return build_client(required=True)
 
 
-def start_login(client: TestClient) -> tuple[httpx.Response, dict[str, str]]:
-    response = client.get("/api/v1/auth/github/login", follow_redirects=False)
+def start_login(
+    client: TestClient,
+    github: FakeGitHubOAuth | None = None,
+    *,
+    write_access: bool = False,
+) -> tuple[httpx.Response, dict[str, str]]:
+    response = client.get(
+        "/api/v1/auth/github/login",
+        params={"write_access": "true"} if write_access else None,
+        follow_redirects=False,
+    )
     assert response.status_code == 302
     query = {k: v[0] for k, v in parse_qs(urlparse(response.headers["location"]).query).items()}
+    if github is not None:
+        github.requested_scope = query["scope"]
     return response, query
 
 
 def sign_in(
-    client: TestClient, github: FakeGitHubOAuth, *, user_id: int = 1, login: str = "octocat"
+    client: TestClient,
+    github: FakeGitHubOAuth,
+    *,
+    user_id: int = 1,
+    login: str = "octocat",
+    write_access: bool = False,
 ) -> httpx.Response:
     github.next_login = {"id": user_id, "login": login, "avatar_url": f"https://a/{user_id}.png"}
-    _, query = start_login(client)
+    _, query = start_login(client, github, write_access=write_access)
     response = client.get(
         "/api/v1/auth/github/callback",
         params={"code": f"code-{user_id}-{time.monotonic_ns()}", "state": query["state"]},
@@ -261,7 +278,7 @@ def test_login_redirects_to_github_with_state_and_pkce(client: TestClient) -> No
     assert query["client_id"] == "client-id"
     assert query["redirect_uri"] == "http://testserver/api/v1/auth/github/callback"
     assert query["code_challenge_method"] == "S256"
-    assert query["scope"] == "public_repo"
+    assert query["scope"] == "read:user"
     assert len(query["state"]) >= 40
     assert response.headers["cache-control"] == "no-store"
 
@@ -281,6 +298,19 @@ def test_login_redirects_to_github_with_state_and_pkce(client: TestClient) -> No
         .decode()
     )
     assert query["code_challenge"] == expected_challenge
+
+
+def test_login_can_request_public_repo_only_for_write_access(
+    client: TestClient,
+    github: FakeGitHubOAuth,
+) -> None:
+    _, query = start_login(client, github, write_access=True)
+    assert query["scope"] == "read:user public_repo"
+
+    sign_in(client, github, user_id=77, login="writer", write_access=True)
+    response = client.get("/api/v1/auth/me")
+    assert response.status_code == 200
+    assert response.json()["github_write_authorized"] is True
 
 
 def test_login_when_not_configured_returns_503(build_client: Callable[..., TestClient]) -> None:
@@ -354,7 +384,7 @@ def test_me_returns_signed_in_user(client: TestClient, github: FakeGitHubOAuth) 
         "is_admin",
         "github_write_authorized",
     }
-    assert body["github_write_authorized"] is True
+    assert body["github_write_authorized"] is False
     assert response.headers["cache-control"] == "no-store"
 
 

@@ -7,46 +7,53 @@
 
 ## 1. Product vision
 
-OSS Contributor AI is an AI-powered platform that takes a developer from discovering a meaningful open-source contribution to preparing, validating, submitting, and tracking that contribution.
+OSS Contributor AI is a free-first, GitHub-powered open-source contribution workspace. Its essential functionality uses deterministic engineering: repository and issue discovery, qualification, saved tasks, build/CI monitoring, pull-request tracking, contribution analytics, and code-quality/security reporting.
 
-The platform should make open-source contribution accessible without requiring users to manually research repositories, understand unfamiliar codebases, plan fixes, run Git commands, configure tests, or manage pull-request administration.
+AI and autonomous agents are optional enhancements for users who choose to configure a hosted provider or local runtime. The core workspace must remain useful when every AI provider is disabled or unavailable.
 
-**Product promise:** Connect GitHub, configure an AI agent system, and let OSS Contributor AI coordinate the contribution lifecycle.
+**Product promise:** Connect GitHub and use the contribution workspace without requiring paid AI subscriptions, model API keys, or autonomous agents.
 
 **Quality principle:** Optimize for useful, focused, maintainable, evidence-backed contributions and maintainer trust—not the number of generated pull requests.
 
-## 2. The only two required human setup steps
+## 2. Required setup and optional capabilities
 
-The product has exactly two required human setup activities before automated work begins:
+GitHub authentication is the only required setup activity before a user can access their private workspace.
 
-### Setup 1 — GitHub authentication and authorization
+### Required — GitHub authentication
 
-The user connects GitHub using the supported OAuth/GitHub App flow and grants the permissions required by the features they enable.
+The user connects GitHub using the supported OAuth/GitHub App flow.
 
 Requirements:
-- Explain requested permissions in plain language and request least privilege.
-- Support discovery/read-only access separately from contribution write access where technically possible.
-- Store credentials securely; never expose raw tokens to the browser, model prompts, logs, traces, or repository execution environment.
+- Request the least privilege needed for the selected feature.
+- Support public repository discovery and read-only access independently from contribution write access where technically possible.
+- Do not require `public_repo` merely to sign in, discover public repositories/issues, save tasks, or inspect read-only tracking data.
+- Require and verify `public_repo` (or broader `repo`) at every operation that creates a fork, branch, commit, or pull request.
+- Store credentials securely; never expose raw tokens to the browser, model prompts, logs, traces, or repository execution environments.
 - Support revocation, expiration, reconnect, and clear permission errors.
-- Verify that the connected account can access the target repository/fork before starting a workflow.
+- Verify access to the target repository/fork before any write workflow.
 
-### Setup 2 — AI agent system configuration
+### Optional — AI provider and agent configuration
 
-The user configures either:
-- **Single-agent mode:** one capable agent performs the workflow using stage-specific instructions and tools; or
-- **Multi-agent mode:** specialized agents collaborate through the orchestrator.
+Users may optionally configure:
+- A local runtime such as Ollama; or
+- A supported hosted provider using credentials they supply.
 
-Configuration includes provider/model selection, credentials or local runtime connection, agent mode, capability/tool permissions, and resource/cost limits. Provide sensible defaults and validate the configuration before activation.
+When configured, AI may assist with issue summarization, planning, code generation, and review. Provider/model selection, agent mode, tool permissions, and cost/resource limits must be validated and enforced. No paid provider key, model service, or agent profile is required for essential workspace functionality.
 
-The user should not have to configure every specialist agent individually. Multi-agent setup should be a guided preset, with optional advanced customization. However, do not expose multi-agent execution as production-ready until it passes comparative task-quality, safety, cost, and reliability benchmarks; until then, single-agent mode is the supported default and multi-agent remains an explicitly gated capability.
+Agent orchestration is an optional execution capability, not a prerequisite for application startup, dashboard access, discovery, qualification, task management, or tracking. Multi-agent execution remains gated until it passes comparative task-quality, safety, cost, and reliability benchmarks.
 
-### What happens after setup
+### Core behavior without AI
 
-Once both setup steps are complete, the workflow should run end-to-end without requiring the user to manually operate each stage. The user can monitor, pause, cancel, inspect, or change settings, but these are controls—not mandatory steps in every contribution.
+When no provider is configured or a provider is unavailable:
+- Application startup and authenticated dashboard access continue normally.
+- Repository and issue discovery use GitHub APIs.
+- Qualification and suitability explanations use deterministic rules and evidence.
+- Repository inspection, saved opportunities, task records, and contribution history remain available.
+- Task planning uses the deterministic evidence-based planner where the inspected context supports it.
+- AI-only implementation actions are clearly marked unavailable rather than blocking unrelated core features.
+- No platform-wide model credential may be silently used for a signed-in user's task.
 
-The user-selected autonomy policy is configured as part of Setup 2. It governs whether the system may create a branch and pull request automatically after validation or should wait for optional review. The platform must never merge a pull request automatically. Repository maintainers retain merge authority.
-
-Once both required setup activities are verified, the platform automatically queues one idempotent initial public-discovery run and enables recurring discovery using the user's saved UTC cron expression (default: daily at 09:00 UTC). The highest-scoring issue that passes every qualification gate is automatically handed to the contribution orchestrator; no manual issue selection or Start button is required. New workspaces default to recurring discovery and automatic workflow handoff enabled. Users may disable either behavior later in Preferences. The Setup 2 submission policy remains authoritative for PR creation, and the platform never merges PRs automatically.
+GitHub write operations remain separately permission-gated. The platform never auto-merges; repository maintainers retain merge authority.
 
 ## 3. Canonical lifecycle
 

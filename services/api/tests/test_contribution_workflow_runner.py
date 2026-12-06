@@ -4,6 +4,8 @@ import uuid
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
+import pytest
+
 from app import context_store, github_pr_service, review_service, task_store
 from app.models import ContributionTask, RepoContext, User
 from app.schemas import QualificationResponse
@@ -86,7 +88,10 @@ def test_worker_runner_executes_all_eight_stages_and_never_merges(
         maintainer_outcome="pending",
         last_synced_at=datetime.now(UTC),
     )
-    settings = SimpleNamespace(auth=SimpleNamespace(token_encryption_keys=("test-key",)))
+    settings = SimpleNamespace(
+        auth=SimpleNamespace(token_encryption_keys=("test-key",)),
+        execution_mode="AI_MODE",
+    )
 
     monkeypatch.setattr(runner, "TokenCipher", lambda keys: object())
     monkeypatch.setattr(
@@ -184,6 +189,17 @@ def test_worker_runner_executes_all_eight_stages_and_never_merges(
             attempt=1,
             input_data={"stage": stage},
         )
+        if stage == "Discover":
+            with pytest.raises(ValueError, match="disabled in FREE_MODE"):
+                __import__("asyncio").run(
+                    runner.execute_workflow_stage(
+                        db_session,
+                        workflow=workflow,
+                        run=run,
+                        settings=SimpleNamespace(execution_mode="FREE_MODE"),
+                        http_client=object(),
+                    )
+                )
         result = __import__("asyncio").run(
             runner.execute_workflow_stage(
                 db_session,

@@ -38,6 +38,19 @@ CurrentUser = Annotated[User, Depends(require_user)]
 _KNOWN = {item["id"] for item in public_registry()}
 
 
+@router.get("/status")
+def ai_execution_status(
+    request: Request,
+    user: CurrentUser,
+) -> dict[str, str | bool]:
+    """Expose the server's AI execution mode without exposing provider secrets."""
+    settings = get_settings(request)
+    return {
+        "execution_mode": settings.execution_mode,
+        "enabled": settings.execution_mode == "AI_MODE",
+    }
+
+
 class ProviderUpsert(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     provider: ProviderName

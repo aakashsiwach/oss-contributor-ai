@@ -135,6 +135,7 @@ class Settings:
     sandbox: SandboxSettings = field(default_factory=SandboxSettings)
     rate_limit: RateLimitSettings = field(default_factory=RateLimitSettings)
     free_tier_mode: bool = True
+    execution_mode: str = "FREE_MODE"
     redis_url: str | None = field(default=None, repr=False)
     worker_trigger_token: str | None = field(default=None, repr=False)
 
@@ -205,6 +206,15 @@ def load_auth_settings() -> AuthSettings:
         require_user_approval=_parse_bool(os.getenv("REQUIRE_USER_APPROVAL"), True),
         admin_github_user_ids=_parse_id_set(os.getenv("ADMIN_GITHUB_USER_IDS")),
     )
+
+
+def load_execution_mode() -> str:
+    """Return the explicit deterministic or optional AI execution mode."""
+    raw_mode = _optional("EXECUTION_MODE")
+    if raw_mode is not None:
+        normalized = raw_mode.upper()
+        return normalized if normalized in {"FREE_MODE", "AI_MODE"} else "FREE_MODE"
+    return "AI_MODE" if _parse_bool(os.getenv("AI_ENABLED"), False) else "FREE_MODE"
 
 
 def load_model_settings() -> ModelSettings:
@@ -345,6 +355,7 @@ def load_settings() -> Settings:
         redis_url=_optional("REDIS_URL"),
         auth=load_auth_settings(),
         model=load_model_settings(),
+        execution_mode=load_execution_mode(),
         sandbox=load_sandbox_settings(),
         rate_limit=load_rate_limit_settings(),
         free_tier_mode=_parse_bool(os.getenv("FREE_TIER_MODE"), True),

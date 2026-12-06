@@ -1,17 +1,17 @@
 # OSS Contributor AI
 
-> Your autonomous AI engineer for discovering, analyzing, improving, and contributing to open-source projects.
+> Free-first, GitHub-powered open-source contribution workspace — deterministic by default, AI optional.
 
-OSS Contributor AI is a planned, human-supervised platform that helps developers find meaningful open-source contribution opportunities, understand unfamiliar repositories, investigate bugs and security findings, propose well-tested changes, and prepare pull requests.
+OSS Contributor AI helps developers discover open-source repositories and issues, qualify opportunities, manage contribution tasks, monitor builds and pull requests, and review code-quality/security evidence. Core discovery and tracking features work without AI providers or autonomous agents. AI-assisted planning and coding are optional enhancements.
 
 The goal is not to generate large numbers of low-quality PRs. The goal is to make **small, useful, reviewable contributions** that respect each project's maintainers, contribution guidelines, tests, and security policies.
 
-**Project status (4 December 2026):** The eight-stage lifecycle, durable PostgreSQL workflow engine, setup-time submission policy, scheduled discovery/handoff, and Vercel Sandbox control-plane adapter are implemented in the current codebase and covered by automated CI at the boundaries described in [the roadmap](docs/roadmap.md). This is **not a production-readiness claim**: live microVM execution, deployed worker/database recovery, production credential configuration, backup/restore verification, and the 5–10 genuine upstream contribution exercise remain outstanding. Open hardening PRs #48 (immutable GitHub source pinning) and #49 (main-only sandbox deployment) are intentionally awaiting manual review; neither is merged. No contribution PR is auto-merged.
+**Project status (6 December 2026):** The eight-stage lifecycle, durable PostgreSQL workflow engine, setup-time submission policy, scheduled discovery/handoff, and Vercel Sandbox control-plane adapter are implemented in the current codebase and covered by automated CI at the boundaries described in [the roadmap](docs/roadmap.md). This is **not a production-readiness claim**: live microVM execution, deployed worker/database recovery, production credential configuration, backup/restore verification, and the 5–10 genuine upstream contribution exercise remain outstanding. Hardening PRs #48 (immutable GitHub source pinning) and #49 (main-only sandbox deployment) have since merged. Draft PR #83 is under separate worker-conflict review; draft PR #84 introduces the free-first, agent-optional workspace and is awaiting CI/review. No contribution PR is auto-merged.
 
 ## Project specification and AI contributor instructions
 
 - **[AGENTS.md](AGENTS.md)** — mandatory first-read instructions for ChatGPT, Claude, Gemini, and every contributor.
-- **[Canonical Product Specification](docs/product-spec.md)** — the two required setup steps, eight-stage contribution lifecycle, agent system, target architecture, autonomy model, and safety rules.
+- **[Canonical Product Specification](docs/product-spec.md)** — the required GitHub connection, optional AI capabilities, contribution lifecycle, target architecture, and safety rules.
 - **[Implementation Roadmap](docs/roadmap.md)** — implementation stages, acceptance criteria, current status, and verification evidence.
 - **[Current Architecture and Alignment Plan](docs/architecture/current-architecture.md)** — verified implementation baseline and architecture gaps.
 - **[Architecture Decision Records](docs/architecture/adr/README.md)** — durable technical decisions and trade-offs.
@@ -57,7 +57,7 @@ GitHub Actions is configured to run the FastAPI tests and frontend lint/build ch
 
 Build one platform that coordinates repository discovery, code intelligence, AI-assisted implementation, isolated validation, and GitHub contribution workflows.
 
-A developer should be able to configure languages and interests, review suitable opportunities, let an agent investigate a task, inspect the proposed patch and test results, and approve a draft pull request.
+A developer should be able to connect GitHub, discover suitable opportunities, manage tasks, and monitor contributions without configuring AI. Users who opt in can also use an agent to investigate a task, inspect a proposed patch and test results, and approve a draft pull request.
 
 ## Goals
 

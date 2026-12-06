@@ -23,6 +23,7 @@ from app.coding_agent import (
     parse_and_validate_patch,
     select_coding_agent,
 )
+from app.config import ModelSettings
 from app.crypto import TokenCipher
 from app.db import get_db_session
 from app.github_client import GitHubAPIError, GitHubClient
@@ -250,12 +251,9 @@ async def plan_task(
         agent_profile = get_ready_agent_profile(session, user_id=owner.user_id, role="planning")
         if agent_profile is None:
             agent_profile = get_ready_agent_profile(session, user_id=owner.user_id, role="coding")
-        if agent_profile is None:
-            raise HTTPException(
-                status_code=409,
-                detail="Configure and successfully test a Planning or Coding agent before planning a contribution.",
-            )
-        if "repository.read" not in agent_profile.allowed_tools:
+        # AI profiles are optional. Without a ready profile, planning uses the
+        # deterministic evidence planner and does not require provider credentials.
+        if agent_profile is not None and "repository.read" not in agent_profile.allowed_tools:
             raise HTTPException(
                 status_code=403,
                 detail="The selected Planning agent profile does not allow repository.read.",
@@ -330,7 +328,16 @@ async def plan_task(
     # to platform-wide model secrets for a user's task.
     user_router = None
     planner_settings = settings.model
-    if owner.user_id is not None:
+    if settings.execution_mode == "FREE_MODE" or owner.user_id is not None:
+        # Deterministic mode is the safe default. Signed-in work must never inherit
+        # platform-wide model credentials, even when AI_MODE is enabled.
+        planner_settings = ModelSettings(
+            model_name="deterministic-evidence",
+            llm_timeout_seconds=settings.model.llm_timeout_seconds,
+        )
+    if owner.user_id is not None and settings.execution_mode == "AI_MODE":
+        # Only a provider explicitly configured by this user may replace the
+        # deterministic planner for an authenticated contribution task.
         cipher = getattr(request.app.state, "token_cipher", None)
         max_output_tokens = min(
             8192,
@@ -367,11 +374,8 @@ async def plan_task(
                     float(agent_profile.max_wall_seconds if agent_profile else 90),
                 ),
             )
-        else:
-            raise HTTPException(
-                status_code=409,
-                detail="The configured Coding agent provider is unavailable. Revalidate its provider and model.",
-            )
+        # No personal provider is a supported free-first state. Leave user_router
+        # unset so generate_bounded_task_plan selects deterministic evidence mode.
     try:
         plan = await generate_bounded_task_plan(
             title=task.title,
@@ -540,6 +544,13 @@ async def execute_task(
             detail="Task must have a validated execution plan before coding execution.",
         )
 
+    settings = get_settings(request)
+    if settings.execution_mode != "AI_MODE":
+        raise HTTPException(
+            status_code=409,
+            detail="Coding-agent execution is disabled in FREE_MODE. Enable AI_MODE to run an agent.",
+        )
+
     agent_profile: UserAgentProfile | None = None
     if owner.user_id is not None:
         agent_profile = get_ready_agent_profile(session, user_id=owner.user_id, role="coding")
@@ -554,7 +565,6 @@ async def execute_task(
                 detail="The Coding agent profile does not allow sandbox.write.",
             )
 
-    settings = get_settings(request)
     try:
         enforce_sandbox_quota(session, owner_id=owner.user_id, settings=settings.sandbox)
     except SandboxQuotaExceededError as exc:

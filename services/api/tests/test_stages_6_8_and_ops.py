@@ -93,9 +93,19 @@ def _approve_ready_task(
         api_client.app.state.settings = replace(  # type: ignore[attr-defined]
             current,
             sandbox=SandboxSettings(runner_url="https://sandbox.internal"),
+            execution_mode="FREE_MODE",
         )
         api_client.app.state.sandbox_http_client = httpx.AsyncClient(  # type: ignore[attr-defined]
             transport=httpx.MockTransport(runner_dispatch)
+        )
+        blocked = api_client.post(f"/api/v1/tasks/{task_id}/execute", json={})
+        assert blocked.status_code == 409
+        assert "disabled in FREE_MODE" in blocked.json()["detail"]
+
+        api_client.app.state.settings = replace(  # type: ignore[attr-defined]
+            current,
+            sandbox=SandboxSettings(runner_url="https://sandbox.internal"),
+            execution_mode="AI_MODE",
         )
         assert api_client.post(f"/api/v1/tasks/{task_id}/execute", json={}).status_code == 200
         validated = api_client.post(f"/api/v1/tasks/{task_id}/validate")
@@ -413,17 +423,31 @@ def test_setup_activation_queues_one_initial_autonomous_discovery_job(
     api_client.app.dependency_overrides[auth_core.get_opportunity_owner] = lambda: (
         auth_core.OpportunityOwner(user_id=user.id)
     )
+    current = api_client.app.state.settings  # type: ignore[attr-defined]
+    monkeypatch.setattr(
+        api_client.app.state,
+        "settings",
+        replace(current, execution_mode="AI_MODE"),
+    )
     monkeypatch.setattr(
         "app.routes.jobs.get_ready_agent_profile",
         lambda session, user_id, role: SimpleNamespace(
             allowed_tools={"repository.read", "sandbox.write"}
         ),
     )
+    current = api_client.app.state.settings  # type: ignore[attr-defined]
     try:
+        api_client.app.state.settings = replace(current, execution_mode="FREE_MODE")  # type: ignore[attr-defined]
+        blocked = api_client.post("/api/v1/jobs/activate")
+        assert blocked.status_code == 409
+        assert "disabled in FREE_MODE" in blocked.json()["detail"]
+
+        api_client.app.state.settings = replace(current, execution_mode="AI_MODE")  # type: ignore[attr-defined]
         first = api_client.post("/api/v1/jobs/activate")
         second = api_client.post("/api/v1/jobs/activate")
     finally:
         api_client.app.dependency_overrides.pop(auth_core.get_opportunity_owner, None)
+        api_client.app.state.settings = current  # type: ignore[attr-defined]
 
     assert first.status_code == 202
     assert second.status_code == 202

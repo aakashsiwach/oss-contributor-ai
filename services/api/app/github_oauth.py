@@ -57,12 +57,20 @@ def code_challenge(verifier: str) -> str:
     return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
 
 
-def authorize_url(auth: AuthSettings, pending: PendingLogin) -> str:
+def authorize_url(
+    auth: AuthSettings,
+    pending: PendingLogin,
+    *,
+    write_access: bool = False,
+) -> str:
+    # Sign-in needs only profile identity. Public repository write permission is
+    # requested separately when the user chooses to enable contribution writes.
+    scopes = "read:user public_repo" if write_access else "read:user"
     query = urlencode(
         {
             "client_id": auth.client_id,
             "redirect_uri": auth.redirect_uri,
-            "scope": "public_repo",
+            "scope": scopes,
             "state": pending.state,
             "code_challenge": code_challenge(pending.code_verifier),
             "code_challenge_method": "S256",

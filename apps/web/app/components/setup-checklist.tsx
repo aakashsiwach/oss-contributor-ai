@@ -54,15 +54,6 @@ export function hasReadyAgent(
   });
 }
 
-type SetupChecklistProps = {
-  apiBaseUrl: string;
-  githubConnected: boolean;
-  githubWriteAuthorized: boolean;
-  onReauthorizeGitHub: () => void;
-  onConfigureAgent: () => void;
-  onSetupStatusChange: (complete: boolean, checked: boolean) => void;
-};
-
 /** Window focus re-checks are skipped within this long of the last successful check. */
 export const FOCUS_REFRESH_COOLDOWN_MS = 60_000;
 
@@ -71,6 +62,19 @@ export function shouldRefreshOnFocus(lastSuccessAt: number | null, now: number):
   return lastSuccessAt === null || now - lastSuccessAt >= FOCUS_REFRESH_COOLDOWN_MS;
 }
 
+type SetupChecklistProps = {
+  apiBaseUrl: string;
+  githubConnected: boolean;
+  githubWriteAuthorized: boolean;
+  onReauthorizeGitHub: () => void;
+  onConfigureAgent: () => void;
+  onSetupStatusChange: (complete: boolean, checked: boolean, autonomousReady?: boolean) => void;
+};
+
+/**
+ * GitHub sign-in is the only required setup step. AI readiness is checked
+ * separately and never blocks the deterministic workspace.
+ */
 export default function SetupChecklist({
   apiBaseUrl,
   githubConnected,
@@ -79,149 +83,131 @@ export default function SetupChecklist({
   onConfigureAgent,
   onSetupStatusChange,
 }: SetupChecklistProps) {
-  const [loading, setLoading] = useState(true);
-  const [providersReady, setProvidersReady] = useState(false);
-  const [agentsReady, setAgentsReady] = useState(false);
-  const [error, setError] = useState("");
-  // Last successfully verified result. A transient API failure (rate limit, cold start,
-  // network blip) must not lock an already-configured user out of the workspace.
-  const lastVerifiedCompleteRef = useRef<boolean | null>(null);
   const lastSuccessAtRef = useRef<number | null>(null);
+  const [aiReady, setAiReady] = useState(false);
+  const [checkingAI, setCheckingAI] = useState(false);
+  const [checkError, setCheckError] = useState("");
 
-  const refresh = useCallback(async (signal?: AbortSignal) => {
+  const refreshOptionalAI = useCallback(async () => {
+    setCheckingAI(true);
     try {
-      const [providerResponse, agentResponse] = await Promise.all([
+      const [modeResponse, providerResponse, agentResponse] = await Promise.all([
+        fetch(apiBaseUrl + "/api/v1/ai/providers/status", {
+          credentials: "include",
+          cache: "no-store",
+        }),
         fetch(apiBaseUrl + "/api/v1/ai/providers", {
           credentials: "include",
           cache: "no-store",
-          signal,
         }),
         fetch(apiBaseUrl + "/api/v1/ai/agents", {
           credentials: "include",
           cache: "no-store",
-          signal,
         }),
       ]);
-      if (!providerResponse.ok || !agentResponse.ok) {
-        throw new Error("Could not verify AI setup. Open AI Agents & Models to retry.");
+      if (!modeResponse.ok || !providerResponse.ok || !agentResponse.ok) {
+        throw new Error("Optional AI readiness could not be checked. The workspace remains available.");
       }
+      const modeData = await modeResponse.json() as { execution_mode: string; enabled: boolean };
       const providerData = await providerResponse.json() as { items: ProviderStatus[] };
       const agentData = await agentResponse.json() as { items: AgentProfile[] };
-      if (signal?.aborted) return;
-
       const readyProviders = providerData.items.filter(isProviderReady);
-      const agentsReady = hasReadyAgent(agentData.items, readyProviders);
-      setProvidersReady(readyProviders.length > 0);
-      setAgentsReady(agentsReady);
-      setError("");
-      const verifiedComplete = githubConnected && githubWriteAuthorized && readyProviders.length > 0 && agentsReady;
-      lastVerifiedCompleteRef.current = verifiedComplete;
+      const ready = modeData.enabled && readyProviders.length > 0 && hasReadyAgent(agentData.items, readyProviders);
+      setAiReady(ready);
+      setCheckError(
+        modeData.enabled
+          ? ""
+          : "AI execution is disabled in FREE_MODE. Set EXECUTION_MODE=AI_MODE to enable optional agent workflows.",
+      );
       lastSuccessAtRef.current = Date.now();
-      onSetupStatusChange(verifiedComplete, true);
+      onSetupStatusChange(githubConnected, true, ready && githubWriteAuthorized);
     } catch (cause) {
-      if (cause instanceof Error && cause.name === "AbortError") return;
-      setError(cause instanceof Error ? cause.message : "Could not verify setup.");
-      // Keep the last verified state; only report incomplete if setup was never verified.
-      if (lastVerifiedCompleteRef.current !== true) onSetupStatusChange(false, true);
+      setAiReady(false);
+      setCheckError(cause instanceof Error ? cause.message : "Optional AI readiness could not be checked.");
+      onSetupStatusChange(githubConnected, true, false);
     } finally {
-      if (!signal?.aborted) setLoading(false);
+      setCheckingAI(false);
     }
   }, [apiBaseUrl, githubConnected, githubWriteAuthorized, onSetupStatusChange]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    void refresh(controller.signal);
-    // Alt-tabbing back should not re-fetch providers/agents every time.
+    onSetupStatusChange(githubConnected, true, false);
+    void refreshOptionalAI();
+    const refreshOnUpdate = () => void refreshOptionalAI();
     const refreshOnFocus = () => {
-      if (shouldRefreshOnFocus(lastSuccessAtRef.current, Date.now())) void refresh();
+      if (shouldRefreshOnFocus(lastSuccessAtRef.current, Date.now())) void refreshOptionalAI();
     };
-    const refreshOnUpdate = () => void refresh();
-    window.addEventListener("focus", refreshOnFocus);
     window.addEventListener("oss-contributor-ai:setup-updated", refreshOnUpdate);
+    window.addEventListener("focus", refreshOnFocus);
     return () => {
-      controller.abort();
-      window.removeEventListener("focus", refreshOnFocus);
       window.removeEventListener("oss-contributor-ai:setup-updated", refreshOnUpdate);
+      window.removeEventListener("focus", refreshOnFocus);
     };
-  }, [refresh]);
-
-  const aiSetupComplete = providersReady && agentsReady;
-  const complete = githubConnected && githubWriteAuthorized && aiSetupComplete;
+  }, [githubConnected, onSetupStatusChange, refreshOptionalAI]);
 
   return (
-    <section className={`search-panel setup-checklist${complete ? " is-complete" : ""}`} aria-labelledby="setup-checklist-title">
+    <section className="search-panel setup-checklist" aria-labelledby="setup-checklist-title">
       <div className="section-heading">
         <div>
-          <p className="eyebrow">GET STARTED · TWO REQUIRED STEPS</p>
+          <p className="eyebrow">GITHUB CONNECTED · AI OPTIONAL</p>
           <h2 id="setup-checklist-title">Workspace setup</h2>
           <p>
-            Connect GitHub, then configure at least one AI agent. After setup, the contribution
-            workflow can run through discovery, implementation, validation, and one draft PR.
+            Connect GitHub to start. Repository and issue discovery, saved tasks,
+            build tracking, PR tracking, and deterministic analysis do not require
+            an AI provider.
           </p>
         </div>
-        <span className={complete ? "status-pill status-success" : "status-pill"}>
-          {loading ? "Checking setup…" : complete ? "Setup complete" : "Setup incomplete"}
+        <span className={githubConnected ? "status-pill status-success" : "status-pill"}>
+          {githubConnected ? "Workspace ready" : "Connect GitHub to continue"}
         </span>
       </div>
 
       <ol className="setup-checklist-steps">
-        <li className={githubConnected && githubWriteAuthorized ? "setup-step complete" : "setup-step"}>
-          <span className="setup-step-number">{githubConnected && githubWriteAuthorized ? "✓" : "1"}</span>
+        <li className={githubConnected ? "setup-step complete" : "setup-step"}>
+          <span className="setup-step-number">{githubConnected ? "✓" : "1"}</span>
           <div>
             <strong>Connect your GitHub account</strong>
             <p>
-              {!githubConnected
-                ? "Authorize GitHub to discover repositories and create a contribution branch and PR."
-                : githubWriteAuthorized
-                  ? "Connected with public repository write access. The platform can create contribution branches and PRs."
-                  : "Connected, but public repository write access is missing. Reauthorize with the public_repo permission."}
+              {githubConnected
+                ? "Your private workspace is connected. You can discover repositories and manage contribution tasks."
+                : "Sign in with GitHub to access your personal workspace and saved contribution data."}
             </p>
           </div>
         </li>
-        <li className={aiSetupComplete ? "setup-step complete" : "setup-step"}>
-          <span className="setup-step-number">{aiSetupComplete ? "✓" : "2"}</span>
+        <li className="setup-step">
+          <span className="setup-step-number">+</span>
           <div>
-            <strong>Set up your AI agent</strong>
+            <strong>AI assistance (optional)</strong>
             <p>
-              {aiSetupComplete
-                ? "A provider is validated and the Coding agent has passed its configuration test."
-                : "Connect and validate a model provider, configure the Coding agent with repository.read and sandbox.write, then run its test successfully."}
+              {aiReady
+                ? "A provider and Coding agent are configured. Agent-driven contribution workflows are available when GitHub write access is granted."
+                : "Configure Ollama or another provider only if you want AI-assisted planning and code generation. Core discovery and tracking remain usable without AI."}
             </p>
+            <button className="secondary" type="button" onClick={onConfigureAgent}>
+              {aiReady ? "Manage optional AI assistance" : "Configure optional AI assistance"}
+            </button>
+            <button className="secondary" type="button" disabled={checkingAI} onClick={() => void refreshOptionalAI()}>
+              {checkingAI ? "Checking AI status…" : "Check optional AI status"}
+            </button>
           </div>
         </li>
       </ol>
 
-      {error ? (
-        <div className="notice error" role="alert">
-          <p>{error}</p>
-          {aiSetupComplete ? (
-            <button className="secondary" type="button" onClick={() => void refresh()}>
-              Check setup again
-            </button>
-          ) : null}
-        </div>
-      ) : null}
+      {checkError ? <p className="hint" role="status">{checkError}</p> : null}
       {!githubWriteAuthorized ? (
-        <div className="actions">
-          <button className="primary" type="button" onClick={onReauthorizeGitHub}>
+        <div className="notice">
+          <p>
+            Read and discovery features are available without GitHub write access.
+            Grant <code>public_repo</code> only when you want the platform to create
+            contribution branches or pull requests.
+          </p>
+          <button className="secondary" type="button" onClick={onReauthorizeGitHub}>
             Grant GitHub write permission
-          </button>
-        </div>
-      ) : null}
-      {!aiSetupComplete ? (
-        <div className="actions">
-          <button className="primary" type="button" onClick={onConfigureAgent}>
-            Configure AI agent
-          </button>
-          <button className="secondary" type="button" onClick={() => void refresh()}>
-            Check setup again
           </button>
         </div>
       ) : (
         <p className="hint" role="status">
-          {complete
-            ? "Both required setup activities are complete. You can now start a contribution."
-            : "Complete GitHub write authorization to unlock autonomous contribution submission."}
+          GitHub public repository write access is available for authorized contribution actions.
         </p>
       )}
     </section>

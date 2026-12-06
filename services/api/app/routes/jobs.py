@@ -47,6 +47,7 @@ COMMON_RESPONSES = auth_common_responses(ErrorResponse)
 def activate_autonomous_workflow(
     session: DbSession,
     owner: Owner,
+    request: Request,
 ) -> BackgroundJobResponse:
     """Activate one initial autonomous discovery run after verified setup.
 
@@ -59,6 +60,11 @@ def activate_autonomous_workflow(
         raise HTTPException(
             status_code=401,
             detail="Sign in with GitHub before activating autonomous discovery.",
+        )
+    if get_settings(request).execution_mode != "AI_MODE":
+        raise HTTPException(
+            status_code=409,
+            detail="Agent-driven discovery is disabled in FREE_MODE. Enable AI_MODE to opt in.",
         )
 
     idempotency_key = f"initial-autonomous-discovery:{owner.user_id}"

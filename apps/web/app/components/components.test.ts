@@ -922,22 +922,23 @@ test("setup readiness requires a validated enabled provider and an enabled match
   assert.equal(hasReadyAgent([{ ...agent, allowed_tools: ["repository.read"] }], [provider]), false);
 });
 
-test("SetupChecklist renders exactly the two required setup activities", () => {
+test("SetupChecklist requires GitHub only and presents AI as optional", () => {
   const html = renderToStaticMarkup(
     React.createElement(SetupChecklist, {
       apiBaseUrl: "http://localhost:8000",
       githubConnected: true,
-      githubWriteAuthorized: true,
+      githubWriteAuthorized: false,
       onReauthorizeGitHub: () => {},
       onConfigureAgent: () => {},
       onSetupStatusChange: () => {},
     }),
   );
 
-  assert.match(html, /TWO REQUIRED STEPS/);
+  assert.match(html, /GITHUB CONNECTED · AI OPTIONAL/);
   assert.match(html, /Connect your GitHub account/);
-  assert.match(html, /Set up your AI agent/);
-  assert.match(html, /Configure AI agent/);
+  assert.match(html, /AI assistance \(optional\)/);
+  assert.match(html, /Configure optional AI assistance/);
+  assert.match(html, /Read and discovery features are available without GitHub write access/);
   assert.equal((html.match(/class="setup-step(?: complete)?"/g) || []).length, 2);
 });
 
