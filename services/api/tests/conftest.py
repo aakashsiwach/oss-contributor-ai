@@ -154,7 +154,5 @@ def api_client(session_factory: sessionmaker[Session]) -> Iterator[TestClient]:
         app.state.session_factory = previous
         if previous_settings is not None:
             app.state.settings = previous_settings
-        elif hasattr(app.state, "settings"):
-            del app.state.settings
         app.state.http_client = previous_http
         app.state.sandbox_http_client = previous_sandbox_http
