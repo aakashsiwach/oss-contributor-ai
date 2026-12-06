@@ -189,7 +189,7 @@ def test_worker_runner_executes_all_eight_stages_and_never_merges(
             attempt=1,
             input_data={"stage": stage},
         )
-        if stage == "Develop":
+        if stage == "Discover":
             with pytest.raises(ValueError, match="disabled in FREE_MODE"):
                 __import__("asyncio").run(
                     runner.execute_workflow_stage(
