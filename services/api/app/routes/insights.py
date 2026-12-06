@@ -69,7 +69,7 @@ async def list_builds(
             "conclusion": item.get("conclusion"), "html_url": str(item.get("html_url") or ""),
             "run_number": item.get("run_number"), "run_attempt": item.get("run_attempt"),
             "snapshot": item,
-            "upstream_created_at": datetime.fromisoformat(item["created_at"].replace("Z", "+00:00")) if item.get("created_at") else None,
+            "upstream_created_at": datetime.fromisoformat(item["created_at"]) if item.get("created_at") else None,
             "upstream_updated_at": datetime.fromisoformat(item["updated_at"].replace("Z", "+00:00")) if item.get("updated_at") else None,
         }
         if record is None:
