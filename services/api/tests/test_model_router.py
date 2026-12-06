@@ -116,7 +116,6 @@ def test_total_router_timeout_is_bounded():
         )
 
 
-
 def test_invalid_structured_output_uses_configured_free_fallback():
     primary = StubProvider("primary", error=ProviderInvalidResponseError("invalid JSON"))
     free_fallback = StubProvider("openrouter-free")
