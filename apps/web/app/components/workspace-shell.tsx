@@ -363,7 +363,7 @@ export default function WorkspaceShell() {
             <SetupChecklist
               githubConnected={authState.status === "connected"}
               githubWriteAuthorized={authState.user?.scopes?.includes("public_repo") === true || authState.user?.scopes?.includes("repo") === true}
-              onReauthorizeGitHub={() => window.location.assign(loginUrl)}
+              onReauthorizeGitHub={() => window.location.assign(`${loginUrl}?write_access=true`)}
               onConfigureAgent={() => {
                 window.dispatchEvent(new Event("oss-contributor-ai:configure-agent"));
                 activateTab("agents", { history: "replace" });
