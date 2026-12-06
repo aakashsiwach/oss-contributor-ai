@@ -124,7 +124,7 @@ def _candidate_score(
     freshness_score = 5
     if issue.updated_at:
         try:
-            updated = datetime.fromisoformat(str(issue.updated_at).replace("Z", "+00:00"))
+            updated = datetime.fromisoformat(str(issue.updated_at))
             age_days = max(0, (datetime.now(updated.tzinfo) - updated).days)
             freshness_score = 10 if age_days <= 14 else 7 if age_days <= 45 else 4 if age_days <= 90 else 1
         except (TypeError, ValueError):
