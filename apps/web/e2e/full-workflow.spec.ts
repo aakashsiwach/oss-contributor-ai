@@ -33,10 +33,10 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
   await page.getByRole("link", { name: "Continue with GitHub" }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
   await expect(page.getByRole("heading", { name: "Workspace setup" })).toBeVisible();
-  await expect(page.getByText("Setup incomplete")).toBeVisible();
+  await expect(page.getByText("Workspace ready")).toBeVisible();
 
-  // The setup CTA must navigate to the provider setup; Coding is provisioned automatically.
-  await page.getByRole("button", { name: "Configure AI agent" }).click();
+  // AI setup is optional; the CTA opens provider and agent configuration without blocking the workspace.
+  await page.getByRole("button", { name: "Configure optional AI assistance" }).click();
   await expect(page.getByRole("heading", { name: "AI Agents & Models" })).toBeInViewport();
   await expect(page.getByRole("button", { name: "Save & test connection" })).toBeVisible();
 
@@ -108,14 +108,14 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
     detail: "",
   });
 
-  await page.getByRole("button", { name: "Check setup again" }).click();
-  // The completed checklist is intentionally collapsed; assert the visible
-  // activation notice rather than matching its hidden "Setup complete" pill.
+  await page.getByRole("button", { name: "Check optional AI status" }).click();
+  // GitHub sign-in already unlocked the workspace. The optional agent workflow
+  // starts only after provider validation, agent test, and GitHub write access.
   await expect(page.locator(".autonomous-activation-notice")).toBeVisible();
-  await expect(page.locator(".autonomous-activation-notice")).toContainText(/Autonomous discovery is queued|Autonomous discovery is running|Initial autonomous discovery status/);
+  await expect(page.locator(".autonomous-activation-notice")).toContainText(/AI-assisted discovery is queued|AI-assisted discovery is running|AI-assisted discovery status/);
 
   // Completed onboarding must leave the main workspace available immediately.
-  await expect(page.locator(".setup-checklist-slot")).toBeHidden();
+  await expect(page.locator(".setup-checklist-slot")).toBeVisible();
   await expect(page.locator(".dashboard-welcome")).toHaveCount(0);
   await expect(page.locator(".workspace-navigation")).toBeVisible();
   await expect(page.locator(".dashboard-topbar")).toContainText("@e2e-user");
