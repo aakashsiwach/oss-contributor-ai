@@ -16,13 +16,13 @@ from sqlalchemy.orm import Session
 
 from app.auth import owned_by
 from app.job_queue import enqueue_job
-from app.task_lifecycle import record_audit_event
 from app.models import (
     BackgroundJob,
     ContributionTask,
     ContributionWorkflow,
     WorkflowStageRun,
 )
+from app.task_lifecycle import record_audit_event
 
 LIFECYCLE_STAGES = (
     "Discover",
@@ -394,6 +394,8 @@ def retry_failed_stage(
             task.retry_count = 0
             task.patch_metadata = None
             task.validation_results = None
+            task.run_id = None
+            task.error_detail = None
             if previous_retry_count:
                 record_audit_event(
                     session,
