@@ -429,3 +429,19 @@ def test_wrapped_github_rate_limit_waits_without_spending_retries(  # type: igno
     if run_after.tzinfo is None:
         run_after = run_after.replace(tzinfo=UTC)
     assert abs((run_after - before).total_seconds() - expected_delay) < 30
+
+
+def test_github_outage_during_a_repair_rewinds_to_develop(db_session) -> None:  # type: ignore[no-untyped-def]
+    task, workflow = _started(db_session)
+    _settle_first_job(db_session)
+    workflow.current_stage = "Test"
+    # The self-heal loop commits this state before it asks for a repaired patch.
+    task.state = "awaiting_execution"
+    db_session.commit()
+    run = begin_stage(db_session, workflow=workflow, stage="Test", attempt=1)
+    error = HTTPException(status_code=502, detail="Could not read the source files.")
+
+    record_workflow_stage_failure(db_session, workflow=workflow, run=run, error=error)
+
+    assert workflow.status == "queued"
+    assert workflow.current_stage == "Develop"

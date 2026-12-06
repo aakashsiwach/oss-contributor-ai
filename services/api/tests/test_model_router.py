@@ -6,6 +6,7 @@ import pytest
 from app.model_router import (
     ModelRouteExhausted,
     ModelTarget,
+    describe_model_failure,
     generate_with_fallback,
     prioritize_agent_model_targets,
 )
@@ -104,7 +105,7 @@ def test_total_router_timeout_is_bounded():
             await slow()
             return {"ok": True}
 
-    with pytest.raises(TimeoutError):
+    with pytest.raises(ModelRouteExhausted, match="time limit"):
         asyncio.run(
             generate_with_fallback(
                 primary=ModelTarget("openrouter", "slow-model", SlowProvider()),
@@ -189,3 +190,27 @@ def test_fallback_provider_totals_usage_across_calls(monkeypatch) -> None:  # ty
     assert provider.total_tokens == 200
     assert provider.total_cost_usd == 0.5
     assert provider.total_latency_ms == 1400
+
+
+def test_total_timeout_keeps_earlier_failures_and_names_the_running_target():
+    class Stalled:
+        name = "stalled"
+
+        async def generate_plan_json(self, *, system_prompt, user_payload):
+            await asyncio.sleep(30)
+
+    primary = StubProvider("primary", error=ProviderInvalidResponseError("bad JSON"))
+    with pytest.raises(ModelRouteExhausted) as caught:
+        asyncio.run(
+            generate_with_fallback(
+                primary=ModelTarget("openrouter", "paid-model", primary),
+                fallbacks=[ModelTarget("ollama", "local-model", Stalled())],
+                system_prompt="system",
+                user_payload={},
+                max_total_seconds=0.05,
+            )
+        )
+    assert describe_model_failure(caught.value) == (
+        "openrouter (paid-model): bad JSON; "
+        "ollama (local-model): did not finish within the time limit"
+    )

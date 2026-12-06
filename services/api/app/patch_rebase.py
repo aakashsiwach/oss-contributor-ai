@@ -10,7 +10,7 @@ import difflib
 import re
 from dataclasses import dataclass, field
 
-_HUNK_HEADER = re.compile(r"^@@ -(\d+)(?:,\d+)? \+\d+(?:,\d+)? @@")
+_HUNK_HEADER = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@")
 _SECTION_PREFIXES = ("diff --git ", "index ", "new file mode ", "deleted file mode ")
 _NO_NEWLINE = "\\ No newline at end of file\n"
 
@@ -26,11 +26,23 @@ class SourceContext:
     files: dict[str, str] = field(default_factory=dict)
     omitted: dict[str, str] = field(default_factory=dict)
     existing: frozenset[str] = frozenset()
+    # In-scope paths that do not exist, so the plan can only mean to create them.
+    missing: list[str] = field(default_factory=list)
+    # False when GitHub shortened the listing, so ``existing`` is incomplete.
+    listing_complete: bool = True
+
+    def can_create_missing(self) -> bool:
+        """Whether a missing path fits the repository layout, unlike an invented one."""
+        if not self.listing_complete:
+            return True
+        top_level = {path.split("/", 1)[0] for path in self.existing if "/" in path}
+        return any("/" not in path or path.split("/", 1)[0] in top_level for path in self.missing)
 
 
 @dataclass
 class _Hunk:
     start: int
+    is_insertion: bool = False
     lines: list[str] = field(default_factory=list)
 
 
@@ -39,6 +51,16 @@ class _FilePatch:
     old: str | None
     new: str | None
     hunks: list[_Hunk] = field(default_factory=list)
+
+
+def split_lines(text: str) -> list[str]:
+    """Split on newlines only, as git does.
+
+    ``str.splitlines`` also breaks on form feeds and Unicode separators, which shifts every
+    later line number in a file that contains one.
+    """
+    normalized = text.replace("\r\n", "\n")
+    return normalized.removesuffix("\n").split("\n") if normalized else []
 
 
 def _header_path(line: str) -> str | None:
@@ -51,7 +73,7 @@ def _header_path(line: str) -> str | None:
 def _parse(diff_text: str) -> list[_FilePatch]:
     patches: list[_FilePatch] = []
     current: _FilePatch | None = None
-    lines = diff_text.replace("\r\n", "\n").split("\n")
+    lines = split_lines(diff_text)
     idx = 0
     while idx < len(lines):
         line = lines[idx]
@@ -67,7 +89,11 @@ def _parse(diff_text: str) -> list[_FilePatch]:
             continue
         header = _HUNK_HEADER.match(line)
         if header or line.startswith("@@"):
-            current.hunks.append(_Hunk(int(header.group(1)) if header else 1))
+            current.hunks.append(
+                _Hunk(int(header.group(1)), is_insertion=header.group(2) == "0")
+                if header
+                else _Hunk(1)
+            )
         elif line == "" or line[0] in " +-":
             if not current.hunks:
                 current.hunks.append(_Hunk(1))
@@ -106,9 +132,14 @@ def _apply(path: str, source: list[str], hunks: list[_Hunk]) -> list[str]:
                 raise PatchMismatchError(
                     f"The generated diff does not match '{path}' at the pinned commit."
                 )
+        elif not source:
+            position = 0
+        elif hunk.is_insertion and cursor <= hunk.start <= len(source):
+            position = hunk.start  # "@@ -N,0" inserts after line N.
         else:
-            # "@@ -N,0" inserts after line N.
-            position = min(max(hunk.start, cursor), len(source))
+            raise PatchMismatchError(
+                f"The generated diff adds lines to '{path}' without context to place them."
+            )
         result.extend(source[cursor:position])
         cursor = position
         for line in hunk.lines:
@@ -120,10 +151,6 @@ def _apply(path: str, source: list[str], hunks: list[_Hunk]) -> list[str]:
             cursor += 1
     result.extend(source[cursor:])
     return result
-
-
-def _split(text: str) -> list[str]:
-    return text.removesuffix("\n").split("\n") if text else []
 
 
 def _with_endings(lines: list[str], *, final_newline: bool) -> list[str]:
@@ -148,7 +175,7 @@ def rebase_patch(diff_text: str, context: SourceContext) -> str:
         source_text = context.files.get(path)
         if source_text is None:
             if path in context.omitted or path in context.existing:
-                reason = context.omitted.get(path, "outside the files in scope")
+                reason = context.omitted.get(path, "not among the files sent")
                 raise PatchMismatchError(
                     f"The generated diff edits '{path}', which the agent was not shown ({reason})."
                 )
@@ -161,7 +188,7 @@ def rebase_patch(diff_text: str, context: SourceContext) -> str:
                 f"The generated diff creates '{path}', which already exists at the pinned commit."
             )
 
-        before = _split(source_text or "")
+        before = split_lines(source_text or "")
         after = _apply(path, before, patch.hunks)
         if patch.new is None and after:
             raise PatchMismatchError(f"The generated diff only partly deletes '{path}'.")

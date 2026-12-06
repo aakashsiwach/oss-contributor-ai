@@ -14,6 +14,7 @@ import httpx
 from pydantic import ValidationError
 
 from app.config import ModelSettings
+from app.provider_adapters import ProviderInvalidResponseError
 from app.repo_inspector import is_safe_repo_path
 from app.schemas import (
     ExecutionBudget,
@@ -211,7 +212,12 @@ class OpenRouterModelProvider:
             )
         response.raise_for_status()
         body = response.json()
-        content = body["choices"][0]["message"]["content"]
+        try:
+            content = body["choices"][0]["message"]["content"]
+        except (LookupError, TypeError) as exc:
+            raise ProviderInvalidResponseError(
+                f"{self.name} returned a response without a message."
+            ) from exc
         usage = body.get("usage") or {}
         self.last_usage = {
             "prompt_tokens": int(usage.get("prompt_tokens") or 0),
@@ -263,7 +269,12 @@ class OllamaModelProvider:
             response = await client.post(f"{self._base_url}/api/chat", json=request_body)
         response.raise_for_status()
         body = response.json()
-        content = body["message"]["content"]
+        try:
+            content = body["message"]["content"]
+        except (LookupError, TypeError) as exc:
+            raise ProviderInvalidResponseError(
+                f"{self.name} returned a response without a message."
+            ) from exc
         prompt_tokens = int(body.get("prompt_eval_count") or 0)
         completion_tokens = int(body.get("eval_count") or 0)
         self.last_usage = {

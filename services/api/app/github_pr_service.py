@@ -29,6 +29,7 @@ from app.models import (
     ContributionTask,
     GitHubCredential,
 )
+from app.patch_rebase import split_lines
 from app.review_service import get_latest_approval
 from app.schemas import CreatePullRequestRequest, PullRequestResponse
 from app.task_lifecycle import actor_label, record_audit_event, transition_task_state
@@ -187,7 +188,7 @@ def resolve_user_write_token(
 def _split_diff_by_file(diff_text: str) -> list[tuple[str | None, str | None, list[str]]]:
     """Return list of (old_path, new_path, hunk_lines) for each file in a unified diff."""
     entries: list[tuple[str | None, str | None, list[str]]] = []
-    lines = diff_text.splitlines()
+    lines = split_lines(diff_text)
     idx = 0
     current_old: str | None = None
     current_new: str | None = None
@@ -226,13 +227,13 @@ def apply_unified_diff_in_memory(original_text: str | None, diff_lines: list[str
     """Apply a single file's unified diff hunks in memory without spawning git."""
     if all(not line.startswith("@@") for line in diff_lines):
         # Compact hunkless diff fallback: append '+' lines cleanly onto original lines.
-        base_lines = original_text.splitlines() if original_text is not None else []
+        base_lines = split_lines(original_text) if original_text is not None else []
         removals = {line[1:] for line in diff_lines if line.startswith("-")}
         additions = [line[1:] for line in diff_lines if line.startswith("+")]
         kept = [ln for ln in base_lines if ln not in removals]
         return "\n".join([*kept, *additions]) + ("\n" if kept or additions else "")
 
-    source = original_text.splitlines() if original_text is not None else []
+    source = split_lines(original_text) if original_text is not None else []
     result: list[str] = []
     cursor = 0
     idx = 0
