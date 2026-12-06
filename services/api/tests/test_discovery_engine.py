@@ -73,7 +73,9 @@ async def test_discovery_scan_builds_bounded_unassigned_issue_query(monkeypatch)
     monkeypatch.setattr("app.discovery_engine.qualify_github_target", fake_qualify)
     result = await run_discovery_scan(
         client,
-        DiscoveryScanRequest(query="parser bug", limit=1, updated_within_days=90),
+        DiscoveryScanRequest(
+            query="parser bug", language="Python", limit=1, updated_within_days=90
+        ),
         now=datetime(2026, 12, 3, tzinfo=UTC),
     )
 
@@ -84,7 +86,8 @@ async def test_discovery_scan_builds_bounded_unassigned_issue_query(monkeypatch)
     assert result.searched_count == 1
     assert result.qualified_count == 1
     assert result.candidates[0].recommendation == "contribute"
-    assert result.candidates[0].score == 100
+    # Skill 30 + good-first-issue 20 + clarity 8 + unknown activity 5 + fresh 10.
+    assert result.candidates[0].score == 73
 
 
 @pytest.mark.asyncio

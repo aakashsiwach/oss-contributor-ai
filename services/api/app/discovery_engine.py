@@ -81,7 +81,11 @@ def _issue_target(repository_url: str, issue_number: int) -> tuple[str, str]:
 
 
 def _candidate_score(
-    issue, qualification: QualificationResponse | None, *, preferred_language: str | None = None
+    issue,
+    qualification: QualificationResponse | None,
+    *,
+    preferred_language: str | None = None,
+    now: datetime | None = None,
 ) -> tuple[int, str, list[str]]:
     """Score issues on the product's transparent 30/20/15/15/10/10 rubric.
 
@@ -134,7 +138,7 @@ def _candidate_score(
     if issue.updated_at:
         try:
             updated = datetime.fromisoformat(str(issue.updated_at))
-            age_days = max(0, (datetime.now(updated.tzinfo) - updated).days)
+            age_days = max(0, ((now or datetime.now(updated.tzinfo)) - updated).days)
             freshness_score = (
                 10 if age_days <= 14 else 7 if age_days <= 45 else 4 if age_days <= 90 else 1
             )
@@ -206,7 +210,7 @@ async def run_discovery_scan(
                 repository_full_name, issue_url = _issue_target(issue.repository_url, issue.number)
                 result = await qualify_github_target(issue_url, client, now=checked_at)
                 score, recommendation, reasons = _candidate_score(
-                    issue, result, preferred_language=request.language
+                    issue, result, preferred_language=request.language, now=checked_at
                 )
                 return DiscoveryCandidate(
                     github_id=issue.id,

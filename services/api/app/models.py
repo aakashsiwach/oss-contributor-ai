@@ -184,6 +184,7 @@ class RepoContext(Base):
         Index(None, "repository_full_name"),
         Index(None, "opportunity_id"),
         Index(None, "user_id"),
+        Index("ix_repo_contexts_user_created", "user_id", "created_at"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
