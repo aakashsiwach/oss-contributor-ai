@@ -279,6 +279,23 @@ def load_user_model_targets(
                     transport=transport,
                 )
         targets.append(ModelTarget(row.provider, model_name, adapter))
+        if row.provider == "openrouter" and model_name != "openrouter/free":
+            # OpenRouter's free router selects only currently available zero-price models.
+            # It reuses this user's encrypted OpenRouter key; no platform key is introduced.
+            targets.append(
+                ModelTarget(
+                    row.provider,
+                    "openrouter/free",
+                    OpenAICompatibleModelProvider(
+                        provider=row.provider,
+                        api_key=key,
+                        model_name="openrouter/free",
+                        timeout_seconds=timeout_seconds,
+                        max_output_tokens=max_output_tokens,
+                        transport=transport,
+                    ),
+                )
+            )
     return targets
 
 
@@ -340,4 +357,4 @@ def prioritize_agent_model_targets(
         return []
     if not fallback_enabled:
         return [primary]
-    return [primary, *(target for target in targets if target.provider != primary_provider)]
+    return [primary, *(target for target in targets if target is not primary)]
