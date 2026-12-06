@@ -1,4 +1,5 @@
 import os
+from dataclasses import replace
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app import github_client, osv_client
+from app.config import load_settings
 from app.db import create_db_engine, create_session_factory
 from app.main import app
 
@@ -141,6 +143,9 @@ def api_client(session_factory: sessionmaker[Session]) -> Iterator[TestClient]:
     if hasattr(app.state, "_rate_limit_windows"):
         app.state._rate_limit_windows.clear()
     app.state.session_factory = session_factory
+    # Most API integration tests exercise the existing agent workflow. Tests for
+    # FREE_MODE explicitly switch the mode and assert the deterministic boundary.
+    app.state.settings = replace(load_settings(), execution_mode="AI_MODE")
     try:
         yield TestClient(app)
     finally:
@@ -149,5 +154,7 @@ def api_client(session_factory: sessionmaker[Session]) -> Iterator[TestClient]:
         app.state.session_factory = previous
         if previous_settings is not None:
             app.state.settings = previous_settings
+        elif hasattr(app.state, "settings"):
+            del app.state.settings
         app.state.http_client = previous_http
         app.state.sandbox_http_client = previous_sandbox_http
