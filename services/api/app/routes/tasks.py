@@ -105,6 +105,14 @@ def _require_agent_workflows(request: Request) -> None:
         )
 
 
+def _model_time_limits(task_seconds: float, profile_seconds: float) -> tuple[float, float]:
+    """Return the total and per-call model time for one coding run, in seconds."""
+    # Leave time for the sandbox check, which counts against the same budget.
+    total = max(10.0, min(90.0, task_seconds - 10, profile_seconds - 10))
+    # Always below the total, so a stalled primary leaves time for a fallback.
+    return total, total * 2 / 3
+
+
 async def _load_source_context(
     request: Request,
     session: Session,
@@ -114,7 +122,13 @@ async def _load_source_context(
     allowed_paths: list[str],
     protected_paths: list[str],
     max_chars: int,
+    paths_chosen_by_user: bool,
 ) -> SourceContext:
+    if not allowed_paths:
+        raise HTTPException(
+            422,
+            "The plan names no files to change. Set the allowed paths and plan the task again.",
+        )
     client = (
         get_user_github_client(request, session, owner.user_id)
         if owner.user_id is not None
@@ -139,6 +153,12 @@ async def _load_source_context(
         reasons = "; ".join(f"{path}: {why}" for path, why in list(context.omitted.items())[:5])
         raise HTTPException(
             422, f"None of the files in scope can be sent to the Coding agent ({reasons})."
+        )
+    if not context.files and not paths_chosen_by_user and not context.can_create_missing():
+        raise HTTPException(
+            422,
+            "The planned files and their folders do not exist at the pinned commit. "
+            "Set the allowed paths and plan the task again.",
         )
     return context
 
@@ -650,14 +670,9 @@ async def execute_task(
             )
             if remaining_wall_seconds <= 0:
                 raise HTTPException(429, "The task's configured wall-clock budget is exhausted.")
-            # Leave time for the sandbox check, which counts against the same budget.
-            model_seconds = max(
-                10.0,
-                min(
-                    90.0,
-                    float(remaining_wall_seconds) - 10,
-                    float(agent_profile.max_wall_seconds if agent_profile else 90) - 10,
-                ),
+            model_seconds, call_seconds = _model_time_limits(
+                remaining_wall_seconds,
+                agent_profile.max_wall_seconds if agent_profile else 90,
             )
             targets = load_user_model_targets(
                 session,
@@ -667,9 +682,7 @@ async def execute_task(
                     if isinstance(getattr(request.app.state, "token_cipher", None), TokenCipher)
                     else None
                 ),
-                # Writing a patch takes longer than planning, but a stalled primary must
-                # still leave time for a fallback.
-                timeout_seconds=max(settings.model.llm_timeout_seconds, model_seconds * 2 / 3),
+                timeout_seconds=call_seconds,
                 max_output_tokens=min(
                     8192,
                     max(1, remaining_tokens // 2),
@@ -761,6 +774,7 @@ async def execute_task(
             task,
             allowed_paths=allowed_paths,
             protected_paths=plan.files_must_not_change,
+            paths_chosen_by_user=bool(scope.allowed_paths),
             max_chars=max(
                 0,
                 min(

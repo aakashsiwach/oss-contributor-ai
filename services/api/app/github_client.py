@@ -506,7 +506,8 @@ class GitHubClient:
         except GitHubNotFoundError:
             return None
 
-        if payload.get("type") != "file":
+        # GitHub answers with a list when the path is a directory.
+        if not isinstance(payload, dict) or payload.get("type") != "file":
             return None
         size = int(payload.get("size") or 0)
         raw_content = payload.get("content")
@@ -522,6 +523,21 @@ class GitHubClient:
             decoded = decoded[:max_bytes]
         text = decoded.decode("utf-8", errors="replace")
         return text, size
+
+    async def list_directory_files(
+        self, owner: str, repo: str, path: str, *, ref: str
+    ) -> list[dict[str, Any]] | None:
+        """List the files directly inside a directory; ``None`` if it is not a directory."""
+        encoded_path = "/".join(quote(segment, safe="") for segment in path.split("/") if segment)
+        try:
+            payload = await self._request_json(
+                "GET", f"/repos/{owner}/{repo}/contents/{encoded_path}", params={"ref": ref}
+            )
+        except GitHubNotFoundError:
+            return None
+        if not isinstance(payload, list):
+            return None
+        return [entry for entry in payload if entry.get("type") == "file"]
 
     async def get_file_blob(
         self,

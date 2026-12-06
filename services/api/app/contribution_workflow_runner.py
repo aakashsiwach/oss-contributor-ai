@@ -649,9 +649,9 @@ def record_workflow_stage_failure(
     retry_stage: str | None = None
     if run.stage_name == "Test" and retryable:
         task = task_store.get_task(session, workflow.task_id, owner_id=workflow.user_id)
-        if task is not None and task.state == "failed":
-            # The validation runner failed the task; its patch must be regenerated
-            # before validation can run again.
+        if task is not None and task.state in {"failed", "awaiting_execution"}:
+            # The validation runner failed the task, or a repair stopped before its coding
+            # run began. A new patch is needed before validation can run again.
             retry_stage = "Develop"
     fail_stage(
         session,

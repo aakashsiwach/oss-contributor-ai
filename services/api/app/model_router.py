@@ -90,7 +90,7 @@ def describe_model_failure(error: BaseException) -> str:
         hint = _HTTP_STATUS_HINTS.get(error.status_code)
         return f"HTTP {error.status_code}" + (f", {hint}" if hint else "")
     if isinstance(error, TimeoutError):
-        return "the model did not finish within the time limit"
+        return "did not finish within the time limit"
     if isinstance(error, httpx.HTTPStatusError):
         return f"HTTP {error.response.status_code} from {error.request.url.host}"
     # Only messages written by this codebase; subclasses may quote model output.
@@ -101,7 +101,7 @@ def describe_model_failure(error: BaseException) -> str:
 
 def is_retryable_provider_error(error: BaseException) -> bool:
     """Retry only transient transport, throttling, and upstream server failures."""
-    if isinstance(error, (ProviderConnectionError, ProviderInvalidResponseError)):
+    if isinstance(error, (ProviderConnectionError, ProviderInvalidResponseError, TimeoutError)):
         return True
     if isinstance(error, ProviderHTTPError):
         return error.retryable or (error.provider == "openrouter" and error.status_code == 402)
@@ -130,31 +130,40 @@ async def generate_with_fallback(
     failures: list[tuple[str, str, BaseException]] = []
     attempts = 0
     started_at = time.monotonic()
-    async with asyncio.timeout(max_total_seconds):
-        for target in targets:
-            for _ in range(max_attempts):
-                attempts += 1
-                try:
-                    output = await target.adapter.generate_plan_json(
-                        system_prompt=system_prompt,
-                        user_payload=user_payload,
-                    )
-                    if not isinstance(output, dict):
-                        raise TypeError("Provider returned a non-object response.")
-                    return RouteResult(
-                        output=output,
-                        provider=target.provider,
-                        model=target.model,
-                        fallback_used=target is not primary,
-                        attempts=attempts,
-                        latency_ms=int((time.monotonic() - started_at) * 1000),
-                    )
-                except asyncio.CancelledError:
-                    raise
-                except Exception as exc:
-                    failures.append((target.provider, target.model, exc))
-                    if not is_retryable_provider_error(exc):
+    current = primary
+    try:
+        async with asyncio.timeout(max_total_seconds):
+            for target in targets:
+                current = target
+                for _ in range(max_attempts):
+                    attempts += 1
+                    try:
+                        output = await target.adapter.generate_plan_json(
+                            system_prompt=system_prompt,
+                            user_payload=user_payload,
+                        )
+                        if not isinstance(output, dict):
+                            raise TypeError("Provider returned a non-object response.")
+                        return RouteResult(
+                            output=output,
+                            provider=target.provider,
+                            model=target.model,
+                            fallback_used=target is not primary,
+                            attempts=attempts,
+                            latency_ms=int((time.monotonic() - started_at) * 1000),
+                        )
+                    except asyncio.CancelledError:
                         raise
+                    except Exception as exc:
+                        failures.append((target.provider, target.model, exc))
+                        if not is_retryable_provider_error(exc):
+                            raise
+    except TimeoutError as exc:
+        # Keep the earlier failures, and name the target the overall limit cut off.
+        raise ModelRouteExhausted(
+            "The configured model targets did not finish within the time limit.",
+            [*failures, (current.provider, current.model, exc)],
+        ) from exc
     raise ModelRouteExhausted(
         "All configured model targets are temporarily unavailable.", failures
     ) from (failures[-1][2] if failures else None)

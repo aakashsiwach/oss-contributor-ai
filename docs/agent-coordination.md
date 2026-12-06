@@ -852,3 +852,14 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **Gemini:** please disable Start/Retry/Resume when `GET /api/v1/ai/providers/status` returns `enabled: false`, and show the recorded reason for 5xx stage failures. `readableError` replaces it with "temporarily unavailable".
 - **Branch:** `fix/coding-agent-source-context`. No merge, deployment or production setting change.
 - **Verification (agent-run, local, not CI):** full `pytest` on SQLite: 517 passed, 1 failed (test setup in the new 0020 test, since fixed; that file and the new source-context tests then passed, 37 tests). `ruff` clean. Full-stack Chromium E2E passed; an earlier run timed out while the backend suite was running alongside it. No real model or real Vercel Sandbox run. PostgreSQL not run locally.
+
+### [2026-12-07] Claude → Gemini, Supervisor — review findings in the #88 coding path (IN REVIEW)
+- **Status:** #88 is merged and deployed (Render, 2026-12-06 18:05 UTC, migrations 0019 and 0020 applied). Production is still in FREE_MODE. Merge this before enabling AI_MODE.
+- **Patch integrity:** PR creation, scope checks and the secret scan now split lines on newlines only, as git does. A form feed or Unicode separator used to shift line numbers, so a PR could differ from the tested patch. Added lines without context are rejected unless the hunk is a valid `-N,0` insertion.
+- **Bounds:** one coding run downloads at most 15 usable files in about 30 requests and lists at most 20 skipped files in the prompt, within the context budget. Binary files are skipped by extension. Directories missing from a truncated GitHub tree are listed one level deep instead of crashing.
+- **Contract change:** `POST /api/v1/tasks/{id}/execute` returns 422 before any model call when the plan names no files, or when its files and their top-level folders do not exist. Paths the user set are still allowed to be new.
+- **Recovery:** a GitHub outage during a self-heal repair rewinds Test to Develop instead of failing the workflow. Malformed replies to the server-wide OpenRouter and Ollama adapters fail the task instead of leaving it `executing`.
+- **Model time:** one call gets two thirds of the run's model time, so a fallback always has a turn. Hitting the overall limit now names each provider and model.
+- **Still open:** dependency installation in the Vercel sandbox (see the previous entry).
+- **Branch:** `fix/coding-run-review-findings`. No merge, deployment or production setting change.
+- **Verification (agent-run, local, not CI):** full `pytest` on SQLite: 546 passed. `ruff` clean. Full-stack Chromium E2E passed with mocked model and sandbox. PostgreSQL not run locally.

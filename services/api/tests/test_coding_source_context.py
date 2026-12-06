@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app import workflow_orchestrator
 from app.config import ModelSettings, SandboxSettings
-from app.github_client import GitHubRateLimitError
+from app.github_client import GitHubClient, GitHubRateLimitError
 from app.github_pr_service import _split_diff_by_file, apply_unified_diff_in_memory
 from app.model_router import ModelRouteExhausted, describe_model_failure
 from app.models import BackgroundJob, ContributionTask
@@ -25,7 +25,15 @@ from app.provider_adapters import (
     ProviderHTTPError,
     ProviderInvalidResponseError,
 )
-from app.source_context import collect_source_context
+from app.routes.tasks import _model_time_limits
+from app.source_context import (
+    MAX_OMITTED_LISTED,
+    MAX_SOURCE_FETCHES,
+    MAX_SOURCE_FILES,
+    collect_source_context,
+)
+from app.task_planner import OllamaModelProvider, OpenRouterModelProvider
+from app.validation_engine import scan_diff_for_secrets
 from tests.conftest import FakeGitHub, FakeOSV
 from tests.test_coding_agent import _create_planned_task
 
@@ -65,6 +73,12 @@ NUMBERED = "".join(f"line {n}\n" for n in range(1, 21))
             "--- a/f.txt\n+++ b/f.txt\n@@ -5,0 +6 @@\n+inserted\n",
             NUMBERED.replace("line 5\n", "line 5\ninserted\n"),
             id="insertion-without-context",
+        ),
+        pytest.param(
+            "a\n\x0c\nb\u2028b\nc\nd\ne\nf\ng\nh\n",
+            "--- a/f.txt\n+++ b/f.txt\n@@ -7,3 +7,3 @@\n f\n-g\n+G\n h\n",
+            "a\n\x0c\nb\u2028b\nc\nd\ne\nf\nG\nh\n",
+            id="form-feed-and-line-separator",
         ),
         pytest.param(
             None,
@@ -109,11 +123,15 @@ def test_rebased_patch_applies_with_git_and_in_memory(
     [
         ("--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-invented\n+x\n", "does not match 'a.ts'"),
         ("--- a/big.ts\n+++ b/big.ts\n@@ -1 +1 @@\n-a\n+x\n", "not shown .too large"),
-        ("--- a/other.ts\n+++ b/other.ts\n@@ -1 +1 @@\n-a\n+x\n", "not shown .outside"),
+        ("--- a/other.ts\n+++ b/other.ts\n@@ -1 +1 @@\n-a\n+x\n", "not shown .not among"),
         ("--- a/none.ts\n+++ b/none.ts\n@@ -1 +1 @@\n-a\n+x\n", "does not exist"),
         ("--- /dev/null\n+++ b/a.ts\n@@ -0,0 +1 @@\n+x\n", "already exists"),
         ("--- a/a.ts\n+++ b/b.ts\n@@ -1 +1 @@\n-a\n+x\n", "renames"),
         ("--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-a\n+a\n", "no change"),
+        ("--- a/a.ts\n+++ b/a.ts\n@@ ... @@\n+x\n", "without context"),
+        ("--- a/a.ts\n+++ b/a.ts\n+x\n", "without context"),
+        ("--- a/a.ts\n+++ b/a.ts\n@@ -1,2 +1,3 @@\n+x\n", "without context"),
+        ("--- a/a.ts\n+++ b/a.ts\n@@ -9,0 +10 @@\n+x\n", "without context"),
         ("I could not do it.", "did not return a unified diff"),
     ],
 )
@@ -148,6 +166,12 @@ class _Files:
             ],
         }
 
+    async def list_directory_files(self, owner, repo, path, *, ref):  # type: ignore[no-untyped-def]
+        inside = [name for name in self.files if name.startswith(f"{path}/")]
+        return [
+            {"type": "file", "path": name, "size": len(self.files[name])} for name in inside
+        ] or None
+
     async def get_file_content(self, owner, repo, path, *, ref, max_bytes):  # type: ignore[no-untyped-def]
         assert ref == "c" * 40
         self.fetched.append(path)
@@ -175,7 +199,7 @@ def test_source_context_is_scoped_bounded_and_free_of_secrets() -> None:
             "src/key.ts": f"const k = 'ghp_{'a' * 30}';\n",
             "src/large.ts": "x" * 5000,
             "src/windows.ts": "a\r\n",
-            "src/binary.bin": "\x00",
+            "src/binary.dat": "\x00",
             "src/alias.link": "a.ts",
             "src/.env": "TOKEN=1\n",
             "unrelated.ts": "private\n",
@@ -187,7 +211,7 @@ def test_source_context_is_scoped_bounded_and_free_of_secrets() -> None:
     assert context.omitted == {
         "src/.env": "protected path",
         "src/alias.link": "symbolic link",
-        "src/binary.bin": "not UTF-8 text",
+        "src/binary.dat": "not UTF-8 text",
         "src/key.ts": "contains credential-like content",
         "src/large.ts": "too large for the context budget",
         "src/windows.ts": "uses CRLF line endings",
@@ -201,6 +225,48 @@ def test_source_context_reads_named_files_when_the_tree_is_truncated() -> None:
     context = _collect(client, ["src/a.ts", "src/new.ts"])
     assert context.files == {"src/a.ts": "a\n"}
     assert context.omitted == {}
+    assert context.missing == ["src/new.ts"]
+
+
+def test_source_context_lists_a_directory_missing_from_a_truncated_tree() -> None:
+    context = _collect(_Files({"packages/zeta/a.ts": "a\n"}, truncated=True), ["packages/zeta"])
+    assert context.files == {"packages/zeta/a.ts": "a\n"}
+
+
+@pytest.mark.parametrize(
+    ("suffix", "text", "files", "fetches"),
+    [
+        ("ts", "a\n", MAX_SOURCE_FILES, MAX_SOURCE_FILES),
+        ("ts", "a\r\n", 0, MAX_SOURCE_FETCHES),
+        ("PNG", "\x00", 0, 0),
+    ],
+)
+def test_large_directories_stay_within_request_and_prompt_limits(
+    suffix: str, text: str, files: int, fetches: int
+) -> None:
+    client = _Files({f"src/{n}.{suffix}": text for n in range(500)})
+    context = _collect(client, ["src"])
+    assert len(context.files) == files
+    assert len(client.fetched) == fetches
+    assert len(context.omitted) <= MAX_OMITTED_LISTED
+
+
+def test_directory_path_is_not_read_as_a_file(fake_github: FakeGitHub) -> None:
+    listing = [{"type": "file", "path": "src/a.ts"}, {"type": "dir", "path": "src/b"}]
+    fake_github.handler = lambda request: httpx.Response(200, json=listing)
+    client = GitHubClient()
+    assert asyncio.run(client.get_file_content("a", "b", "src", ref="c")) is None
+    assert asyncio.run(client.list_directory_files("a", "b", "src", ref="c")) == listing[:1]
+
+
+@pytest.mark.parametrize(
+    ("missing", "expected"),
+    [(["src/new.ts"], True), (["NEW.md"], True), (["invented/a.ts"], False), ([], False)],
+)
+def test_missing_paths_must_fit_the_repository_layout(missing: list[str], expected: bool) -> None:
+    context = SourceContext(existing=frozenset({"src/a.ts", "README.md"}), missing=missing)
+    assert context.can_create_missing() is expected
+    assert replace(context, listing_complete=False).can_create_missing() is True
 
 
 class _Model:
@@ -447,3 +513,58 @@ def test_free_mode_rejects_workflow_actions_without_queueing(
     assert db_session.query(BackgroundJob).count() == jobs
     db_session.refresh(workflow)
     assert workflow.status == "failed"
+
+
+@pytest.mark.parametrize("planned", [[], ["invented/file.ts"]])
+def test_run_without_usable_files_stops_before_the_paid_model_call(
+    api_client: TestClient, db_session: Session, vercel_run, planned: list[str]
+) -> None:  # type: ignore[no-untyped-def]
+    model = _Model(MISNUMBERED_DIFF)
+    task_id = vercel_run(model, _Sandbox())
+    task = db_session.get(ContributionTask, uuid.UUID(task_id))
+    assert task is not None
+    task.scope_controls = {**task.scope_controls, "allowed_paths": []}
+    task.execution_plan = {**(task.execution_plan or {}), "files_likely_to_change": planned}
+    db_session.commit()
+
+    response = api_client.post(f"/api/v1/tasks/{task_id}/execute", json={})
+
+    assert response.status_code == 422
+    assert "allowed paths" in response.json()["detail"]
+    assert model.payloads == []
+
+
+def test_secret_after_a_form_feed_is_still_scanned() -> None:
+    diff = f"--- a/a.c\n+++ b/a.c\n@@ -1 +1,2 @@\n a\n+\x0cghp_{'a' * 30}\n"
+    assert [finding.pattern_name for finding in scan_diff_for_secrets(diff)] == ["github_token"]
+
+
+@pytest.mark.parametrize("body", [{"error": {"code": 502}}, {"choices": []}, []])
+@pytest.mark.parametrize(
+    "provider",
+    [
+        OpenRouterModelProvider(api_key="k", model_name="m", timeout_seconds=5),
+        OllamaModelProvider(base_url="http://ollama.test", model_name="m", timeout_seconds=5),
+    ],
+)
+def test_server_wide_adapters_report_malformed_responses(
+    monkeypatch: pytest.MonkeyPatch, provider, body
+) -> None:  # type: ignore[no-untyped-def]
+    real_client = httpx.AsyncClient
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json=body))
+    monkeypatch.setattr(
+        "app.task_planner.httpx.AsyncClient", lambda **kwargs: real_client(transport=transport)
+    )
+    with pytest.raises(ProviderInvalidResponseError, match="without a message"):
+        asyncio.run(provider.generate_plan_json(system_prompt="s", user_payload={}))
+
+
+@pytest.mark.parametrize(
+    ("task_seconds", "profile_seconds", "total"), [(600, 40, 30), (600, 60, 50), (600, 300, 90)]
+)
+def test_stalled_primary_always_leaves_time_for_a_fallback(
+    task_seconds: int, profile_seconds: int, total: int
+) -> None:
+    limit, per_call = _model_time_limits(task_seconds, profile_seconds)
+    assert limit == total
+    assert limit - per_call >= 10

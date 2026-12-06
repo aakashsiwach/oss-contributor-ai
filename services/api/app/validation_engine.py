@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.coding_agent import ScopeViolationError, parse_and_validate_patch
 from app.config import SandboxSettings
 from app.models import ContributionTask
+from app.patch_rebase import split_lines
 from app.sandbox_http import SandboxUnavailableError
 from app.sandbox_manager import (
     SandboxRunnerClient,
@@ -54,7 +55,7 @@ def scan_diff_for_secrets(diff_text: str) -> list[SecretFinding]:
     findings: list[SecretFinding] = []
     current_file = "<unknown>"
     line_num = 0
-    for raw_line in diff_text.splitlines():
+    for raw_line in split_lines(diff_text):
         if raw_line.startswith("+++ "):
             current_file = raw_line[4:].strip().removeprefix("b/").removeprefix("a/")
             continue
@@ -98,7 +99,7 @@ def evaluate_patch_quality(
         return scope_findings, warnings, sha256
 
     added_or_modified_tests = False
-    lines = diff_text.splitlines()
+    lines = split_lines(diff_text)
     deleted_tests = 0
     for idx, line in enumerate(lines):
         if line.startswith("+++ ") and line.strip() != "+++ /dev/null" and "test" in line.lower():
