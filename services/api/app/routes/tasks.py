@@ -328,14 +328,16 @@ async def plan_task(
     # to platform-wide model secrets for a user's task.
     user_router = None
     planner_settings = settings.model
-    if settings.execution_mode == "FREE_MODE":
+    if settings.execution_mode == "FREE_MODE" or owner.user_id is not None:
+        # Deterministic mode is the safe default. Signed-in work must never inherit
+        # platform-wide model credentials, even when AI_MODE is enabled.
         planner_settings = ModelSettings(
             model_name="deterministic-evidence",
             llm_timeout_seconds=settings.model.llm_timeout_seconds,
         )
     if owner.user_id is not None and settings.execution_mode == "AI_MODE":
-        # Signed-in work must never inherit platform-wide model credentials.
-        # User-owned providers are loaded separately below.
+        # Only a provider explicitly configured by this user may replace the
+        # deterministic planner for an authenticated contribution task.
         cipher = getattr(request.app.state, "token_cipher", None)
         max_output_tokens = min(
             8192,
