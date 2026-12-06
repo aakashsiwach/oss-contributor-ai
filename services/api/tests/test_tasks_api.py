@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app import auth as auth_core
+from app.config import ModelSettings
 from app import task_lifecycle, task_planner
 from app.models import TASK_STATES, User
 from app.schemas import ExecutionBudget
@@ -263,7 +264,13 @@ def test_tasks_enforce_auth_csrf_and_user_isolation(
         db_session.commit()
 
         api_client.app.state.settings = replace(  # type: ignore[attr-defined]
-            current, auth=replace(current.auth, auth_required=True)
+            current,
+            auth=replace(current.auth, auth_required=True),
+            # A platform model key must never be used for a signed-in user's task.
+            model=ModelSettings(
+                openrouter_api_key="platform-only-secret",
+                model_name="platform/model",
+            ),
         )
         assert api_client.get("/api/v1/tasks").status_code == 401
 
@@ -281,6 +288,16 @@ def test_tasks_enforce_auth_csrf_and_user_isolation(
         )
         assert res.status_code == 201
         task_id = res.json()["id"]
+
+        # No user provider or agent profile is configured. Planning must still
+        # succeed through deterministic repository evidence, not the platform key.
+        planned = _AuthedClient(api_client, csrf).post(
+            f"/api/v1/tasks/{task_id}/plan",
+            json={},
+        )
+        assert planned.status_code == 200
+        assert planned.json()["state"] == "awaiting_execution"
+        assert planned.json()["execution_plan"]["planner_provider"] == "deterministic-evidence"
 
         api_client.cookies.set(auth_core.SESSION_COOKIE, bob_tok)
         assert api_client.get("/api/v1/tasks").json()["total_count"] == 0
