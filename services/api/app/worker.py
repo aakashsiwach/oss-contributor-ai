@@ -177,6 +177,7 @@ async def execute_claimed_job(
 
     return mark_job_succeeded(session, job, result=result)
 
+
 async def _run_scheduled_discovery(
     session: Session,
     job: BackgroundJob,
