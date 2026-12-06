@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from app.task_planner import PlannerConfigError, _bound_prompt_context
+from app.task_planner import PlannerConfigError, _bound_prompt_context, rank_repository_files
 
 
 def test_prompt_context_is_trimmed_to_agent_budget() -> None:
@@ -58,3 +58,23 @@ def test_prompt_context_rejects_budget_too_small_for_minimum_context() -> None:
 
     with pytest.raises(PlannerConfigError):
         _bound_prompt_context(payload, max_context_tokens=1)
+
+
+
+def test_repository_file_ranking_uses_issue_terms_and_respects_allowed_paths() -> None:
+    ranked = rank_repository_files(
+        [
+            "src/auth/session_manager.py",
+            "src/payments/refund_handler.py",
+            "tests/test_refund_handler.py",
+            "docs/refunds.md",
+        ],
+        issue_text="Refund handler should reject duplicate refund requests",
+        allowed_paths=["src", "tests"],
+        limit=3,
+    )
+
+    assert ranked == [
+        "src/payments/refund_handler.py",
+        "tests/test_refund_handler.py",
+    ]
