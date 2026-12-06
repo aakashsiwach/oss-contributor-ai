@@ -93,6 +93,7 @@ def _approve_ready_task(
         api_client.app.state.settings = replace(  # type: ignore[attr-defined]
             current,
             sandbox=SandboxSettings(runner_url="https://sandbox.internal"),
+            execution_mode="AI_MODE",
         )
         api_client.app.state.sandbox_http_client = httpx.AsyncClient(  # type: ignore[attr-defined]
             transport=httpx.MockTransport(runner_dispatch)
@@ -412,6 +413,12 @@ def test_setup_activation_queues_one_initial_autonomous_discovery_job(
 
     api_client.app.dependency_overrides[auth_core.get_opportunity_owner] = lambda: (
         auth_core.OpportunityOwner(user_id=user.id)
+    )
+    current = api_client.app.state.settings  # type: ignore[attr-defined]
+    monkeypatch.setattr(
+        api_client.app.state,
+        "settings",
+        replace(current, execution_mode="AI_MODE"),
     )
     monkeypatch.setattr(
         "app.routes.jobs.get_ready_agent_profile",
