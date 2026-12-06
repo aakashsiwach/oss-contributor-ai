@@ -11,7 +11,7 @@ The goal is not to generate large numbers of low-quality PRs. The goal is to mak
 ## Project specification and AI contributor instructions
 
 - **[AGENTS.md](AGENTS.md)** — mandatory first-read instructions for ChatGPT, Claude, Gemini, and every contributor.
-- **[Canonical Product Specification](docs/product-spec.md)** — the two required setup steps, eight-stage contribution lifecycle, agent system, target architecture, autonomy model, and safety rules.
+- **[Canonical Product Specification](docs/product-spec.md)** — the required GitHub connection, optional AI capabilities, contribution lifecycle, target architecture, and safety rules.
 - **[Implementation Roadmap](docs/roadmap.md)** — implementation stages, acceptance criteria, current status, and verification evidence.
 - **[Current Architecture and Alignment Plan](docs/architecture/current-architecture.md)** — verified implementation baseline and architecture gaps.
 - **[Architecture Decision Records](docs/architecture/adr/README.md)** — durable technical decisions and trade-offs.
