@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app import context_store, github_pr_service, review_service, task_store, workflow_orchestrator
 from app.agent_profile_store import UserAgentProfile, get_ready_agent_profile
+from app.config import ModelSettings
 from app.auth import (
     OpportunityOwner,
     auth_common_responses,
@@ -250,12 +251,9 @@ async def plan_task(
         agent_profile = get_ready_agent_profile(session, user_id=owner.user_id, role="planning")
         if agent_profile is None:
             agent_profile = get_ready_agent_profile(session, user_id=owner.user_id, role="coding")
-        if agent_profile is None:
-            raise HTTPException(
-                status_code=409,
-                detail="Configure and successfully test a Planning or Coding agent before planning a contribution.",
-            )
-        if "repository.read" not in agent_profile.allowed_tools:
+        # AI profiles are optional. Without a ready profile, planning uses the
+        # deterministic evidence planner and does not require provider credentials.
+        if agent_profile is not None and "repository.read" not in agent_profile.allowed_tools:
             raise HTTPException(
                 status_code=403,
                 detail="The selected Planning agent profile does not allow repository.read.",
@@ -331,6 +329,13 @@ async def plan_task(
     user_router = None
     planner_settings = settings.model
     if owner.user_id is not None:
+        # Signed-in work must never inherit platform-wide model credentials.
+        # User-owned providers are loaded separately below; absent one, use the
+        # deterministic planner even when the server has an AI provider configured.
+        planner_settings = ModelSettings(
+            model_name="deterministic-evidence",
+            llm_timeout_seconds=settings.model.llm_timeout_seconds,
+        )
         cipher = getattr(request.app.state, "token_cipher", None)
         max_output_tokens = min(
             8192,
@@ -367,11 +372,8 @@ async def plan_task(
                     float(agent_profile.max_wall_seconds if agent_profile else 90),
                 ),
             )
-        else:
-            raise HTTPException(
-                status_code=409,
-                detail="The configured Coding agent provider is unavailable. Revalidate its provider and model.",
-            )
+        # No personal provider is a supported free-first state. Leave user_router
+        # unset so generate_bounded_task_plan selects deterministic evidence mode.
     try:
         plan = await generate_bounded_task_plan(
             title=task.title,
