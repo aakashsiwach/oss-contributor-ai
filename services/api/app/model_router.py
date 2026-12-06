@@ -66,7 +66,7 @@ def is_retryable_provider_error(error: BaseException) -> bool:
     if isinstance(error, (ProviderConnectionError, ProviderInvalidResponseError)):
         return True
     if isinstance(error, ProviderHTTPError):
-        return error.retryable
+        return error.retryable or (error.provider == "openrouter" and error.status_code == 402)
     if isinstance(error, (httpx.TimeoutException, httpx.ConnectError, httpx.NetworkError)):
         return True
     if isinstance(error, httpx.HTTPStatusError):
