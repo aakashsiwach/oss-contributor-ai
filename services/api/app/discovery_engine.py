@@ -144,7 +144,9 @@ def _candidate_score(
 
     score = max(
         0,
-        min(100, skill_score + contributor_score + clarity_score + activity_score + freshness_score),
+        min(
+            100, skill_score + contributor_score + clarity_score + activity_score + freshness_score
+        ),
     )
     if qualification.readiness_tier == "avoid":
         return 0, "skip", ["Repository or issue failed a mandatory qualification check.", *reasons]
@@ -203,7 +205,9 @@ async def run_discovery_scan(
             try:
                 repository_full_name, issue_url = _issue_target(issue.repository_url, issue.number)
                 result = await qualify_github_target(issue_url, client, now=checked_at)
-                score, recommendation, reasons = _candidate_score(issue, result, preferred_language=request.language)
+                score, recommendation, reasons = _candidate_score(
+                    issue, result, preferred_language=request.language
+                )
                 return DiscoveryCandidate(
                     github_id=issue.id,
                     number=issue.number,
