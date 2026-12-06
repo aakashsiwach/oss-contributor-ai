@@ -2,6 +2,26 @@
 
 import { useEffect } from "react";
 
+type ProviderStatus = {
+  provider: string;
+  configured: boolean;
+  enabled: boolean;
+  last_validation_status: string;
+  last_validated_at: string | null;
+};
+
+type AgentProfile = {
+  role: string;
+  name: string;
+  configured: boolean;
+  enabled: boolean;
+  provider: string | null;
+  model: string | null;
+  last_test_run_status: string | null;
+  last_test_run_at: string | null;
+  allowed_tools: string[];
+};
+
 export function isProviderReady(provider: ProviderStatus): boolean {
   return (
     provider.configured &&
