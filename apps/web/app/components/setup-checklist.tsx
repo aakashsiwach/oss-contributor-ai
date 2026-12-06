@@ -91,7 +91,11 @@ export default function SetupChecklist({
   const refreshOptionalAI = useCallback(async () => {
     setCheckingAI(true);
     try {
-      const [providerResponse, agentResponse] = await Promise.all([
+      const [modeResponse, providerResponse, agentResponse] = await Promise.all([
+        fetch(apiBaseUrl + "/api/v1/ai/providers/status", {
+          credentials: "include",
+          cache: "no-store",
+        }),
         fetch(apiBaseUrl + "/api/v1/ai/providers", {
           credentials: "include",
           cache: "no-store",
@@ -101,15 +105,20 @@ export default function SetupChecklist({
           cache: "no-store",
         }),
       ]);
-      if (!providerResponse.ok || !agentResponse.ok) {
+      if (!modeResponse.ok || !providerResponse.ok || !agentResponse.ok) {
         throw new Error("Optional AI readiness could not be checked. The workspace remains available.");
       }
+      const modeData = await modeResponse.json() as { execution_mode: string; enabled: boolean };
       const providerData = await providerResponse.json() as { items: ProviderStatus[] };
       const agentData = await agentResponse.json() as { items: AgentProfile[] };
       const readyProviders = providerData.items.filter(isProviderReady);
-      const ready = readyProviders.length > 0 && hasReadyAgent(agentData.items, readyProviders);
+      const ready = modeData.enabled && readyProviders.length > 0 && hasReadyAgent(agentData.items, readyProviders);
       setAiReady(ready);
-      setCheckError("");
+      setCheckError(
+        modeData.enabled
+          ? ""
+          : "AI execution is disabled in FREE_MODE. Set EXECUTION_MODE=AI_MODE to enable optional agent workflows.",
+      );
       lastSuccessAtRef.current = Date.now();
       onSetupStatusChange(githubConnected, true, ready && githubWriteAuthorized);
     } catch (cause) {
