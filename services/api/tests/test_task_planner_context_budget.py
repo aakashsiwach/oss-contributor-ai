@@ -78,7 +78,10 @@ def test_repository_file_ranking_uses_issue_terms_and_respects_allowed_paths() -
         "tests/test_refund_handler.py",
     ]
 
-    assert rank_repository_files(
-        ["src/auth/session_manager.py"],
-        issue_text="Refund handler should reject duplicate refund requests",
-    ) == []
+    assert (
+        rank_repository_files(
+            ["src/auth/session_manager.py"],
+            issue_text="Refund handler should reject duplicate refund requests",
+        )
+        == []
+    )
