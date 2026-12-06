@@ -4,6 +4,7 @@ import asyncio
 import logging
 import os
 import socket
+import time
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -23,7 +24,7 @@ from app import (
 )
 from app.agent_profile_store import get_ready_agent_profile
 from app.auth import owned_by
-from app.config import Settings, load_settings
+from app.config import RateLimitSettings, Settings, load_settings
 from app.contribution_workflow_runner import (
     execute_workflow_stage,
     record_workflow_stage_failure,
@@ -54,6 +55,7 @@ from app.models import (
     TaskApproval,
 )
 from app.pr_tracking_scheduler import enqueue_due_pr_status_sync_jobs
+from app.rate_limit import build_redis_client, mark_redis_unavailable
 from app.repo_inspector import inspect_repository
 from app.schemas import DiscoveryQueueRequest, ExecutionBudget, OpportunityCreate, TaskCreate
 from app.search_filters import build_issue_query
@@ -67,6 +69,43 @@ SUPERVISOR_INTERVAL_SECONDS = float(os.getenv("WORKER_SUPERVISOR_INTERVAL_SECOND
 WORKER_ERROR_BACKOFF_MAX_SECONDS = 60.0
 
 
+# Process-wide Redis outage state for the worker: one warning per outage and a
+# probe backoff, mirroring the API's rate limiter.
+_REDIS_PROBE_STATE = SimpleNamespace(
+    redis_available=None, redis_next_probe_at=0.0, redis_outage_logged=False
+)
+
+
+async def _connect_job_redis(settings: Any) -> Any | None:
+    """Redis client for one job's shared GitHub cooldown, or ``None`` while Redis is down.
+
+    With ``RATE_LIMIT_REQUIRE_REDIS=false`` (the default) an unreachable Redis must not
+    fail GitHub jobs: they run without the shared cooldown, like the API falls back to
+    process-local limits. With ``true`` the client is returned unprobed so the GitHub
+    client keeps failing closed.
+    """
+    redis_url = getattr(settings, "redis_url", None)
+    if not redis_url:
+        return None
+    cfg = getattr(settings, "rate_limit", None) or RateLimitSettings()
+    if cfg.require_redis:
+        return build_redis_client(redis_url)
+    if time.monotonic() < _REDIS_PROBE_STATE.redis_next_probe_at:
+        return None
+    client = build_redis_client(redis_url)
+    try:
+        await client.ping()
+    except Exception as exc:  # noqa: BLE001
+        mark_redis_unavailable(_REDIS_PROBE_STATE, cfg, exc)
+        await client.aclose()
+        return None
+    if _REDIS_PROBE_STATE.redis_outage_logged:
+        logger.info("Redis reconnected; shared GitHub rate-limit coordination is restored.")
+    _REDIS_PROBE_STATE.redis_available = True
+    _REDIS_PROBE_STATE.redis_outage_logged = False
+    return client
+
+
 async def execute_claimed_job(
     session: Session,
     job: BackgroundJob,
@@ -75,18 +114,7 @@ async def execute_claimed_job(
     github_client: GitHubClient | None,
 ) -> BackgroundJob:
     """Execute one claimed job and record structured result or backoff failure."""
-    redis_client = None
-    redis_url = getattr(settings, "redis_url", None)
-    if redis_url:
-        from redis.asyncio import Redis
-
-        redis_client = Redis.from_url(
-            redis_url,
-            decode_responses=True,
-            socket_connect_timeout=2,
-            socket_timeout=2,
-            health_check_interval=30,
-        )
+    redis_client = await _connect_job_redis(settings)
     try:
         if (
             job.job_type in {"scheduled_discovery", "autonomous_discovery", "pr_status_sync"}
