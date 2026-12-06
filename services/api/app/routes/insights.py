@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -29,7 +30,7 @@ def _repo(value: str) -> str:
     return value
 
 
-async def _github(client: GitHubClient, path: str, *, params: dict[str, Any] | None = None) -> dict[str, Any]:
+async def _github(client: GitHubClient, path: str, *, params: dict[str, Any] | None = None) -> Any:
     try:
         return await client._request_json("GET", path, params=params)
     except GitHubAPIError as exc:
@@ -68,6 +69,8 @@ async def list_builds(
             "conclusion": item.get("conclusion"), "html_url": str(item.get("html_url") or ""),
             "run_number": item.get("run_number"), "run_attempt": item.get("run_attempt"),
             "snapshot": item,
+            "upstream_created_at": datetime.fromisoformat(item["created_at"].replace("Z", "+00:00")) if item.get("created_at") else None,
+            "upstream_updated_at": datetime.fromisoformat(item["updated_at"].replace("Z", "+00:00")) if item.get("updated_at") else None,
         }
         if record is None:
             session.add(GitHubBuildRun(
@@ -125,8 +128,19 @@ async def get_build_job_logs(
     if run_id <= 0 or job_id <= 0:
         raise HTTPException(status_code=422, detail="Invalid workflow run or job id.")
     name = _repo(repository)
-    await _github(client, f"/repos/{name}/actions/runs/{run_id}/jobs")
-    return {"available": True, "message": "Open the job on GitHub to inspect its log securely."}
+    try:
+        payload = await _github(client, f"/repos/{name}/actions/runs/{run_id}/jobs", params={"per_page": 100})
+        jobs = payload.get("jobs", []) if isinstance(payload, dict) else []
+        if not any(isinstance(job, dict) and int(job.get("id") or 0) == job_id for job in jobs):
+            raise HTTPException(status_code=404, detail="Job does not belong to this workflow run.")
+        owner_name, repo_name = name.split("/", 1)
+        content = await client.download_job_logs(owner_name, repo_name, job_id)
+        return {"run_id": run_id, "job_id": job_id, "content": content, "truncated": len(content) >= 500_000}
+    except GitHubAPIError as exc:
+        raise HTTPException(
+            status_code=exc.status_code, detail=exc.detail,
+            headers={"Retry-After": str(exc.retry_after)} if exc.retry_after else None,
+        ) from exc
 
 
 @router.get("/pull-requests", responses=COMMON)
