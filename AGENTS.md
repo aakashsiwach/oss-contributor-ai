@@ -21,12 +21,13 @@ Do not begin implementation until the relevant files and current code have been 
 
 ## Product constraints
 
-- The user has exactly two required setup activities: (1) GitHub authentication/authorization, and (2) AI agent/provider configuration for single-agent or multi-agent mode.
-- After setup, the eight lifecycle stages are Discover → Understand → Qualify → Plan → Develop → Test → Submit PR → Track contribution.
-- Do not add mandatory per-stage human tasks. Pause/review controls may be available, and the user's autonomy policy is selected during agent setup.
+- GitHub authentication is the only required setup activity for the core workspace. AI provider and agent configuration are optional enhancements.
+- Deterministic repository discovery, issue qualification, saved tasks, build/PR tracking, and code-quality/security reporting must remain usable when all AI providers are disabled or unavailable.
+- The eight lifecycle stages remain Discover → Understand → Qualify → Plan → Develop → Test → Submit PR → Track contribution; AI-assisted planning/development is optional and must not gate deterministic discovery or task management.
+- Do not add mandatory per-stage human tasks. Pause/review controls may be available; contribution writes must still follow the user's explicit authorization and approval policy.
 - Never auto-merge a PR. Repository maintainers retain merge authority.
 - Preserve the existing architecture unless verified requirements demonstrate a need to change it.
-- Prefer single-agent execution first; multi-agent mode must use the same orchestrator and stage contracts, and must not be exposed as production-ready until comparative quality, safety, cost, and reliability benchmarks pass.
+- Keep agent orchestration optional; multi-agent mode must remain gated until comparative quality, safety, cost, and reliability benchmarks pass.
 - Do not introduce Redis/Celery, LangGraph, Kafka, Kubernetes, or extra services without a measured need and an accepted ADR.
 
 ## Before every implementation unit
@@ -63,4 +64,4 @@ Do not begin implementation until the relevant files and current code have been 
 
 Demonstrate 5–10 genuine, independently reviewable upstream contribution PRs after implementation and automated verification. This is evidence of product capability, not a volume target. Never create empty, duplicate, speculative, or low-quality PRs to reach the count. Contribution PRs must never be auto-merged; maintainers retain merge authority.
 
-GitHub OAuth for public open-source contribution submission must request the least-privilege `public_repo` scope. Setup is incomplete until the authenticated user has granted `public_repo` (or the broader `repo` scope). The API must enforce this at both setup readiness and the GitHub write gateway; never infer write access from successful sign-in alone.
+GitHub OAuth for public open-source contribution submission must request the least-privilege `public_repo` scope. Missing write scope must not block sign-in, public repository/issue discovery, saved tasks, or read-only tracking. The API must enforce `public_repo` (or broader `repo`) at every GitHub write boundary; never infer write access from successful sign-in alone.
