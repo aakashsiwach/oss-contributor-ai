@@ -150,7 +150,8 @@ def rank_repository_files(
             for token in re.findall(r"[A-Za-z][A-Za-z0-9]{2,}", path.replace("-", " "))
         }
         score = sum(3 if term in path_terms else 1 for term in terms if term in path.lower())
-        scored.append((score, -index, path))
+        if score:
+            scored.append((score, -index, path))
     scored.sort(reverse=True)
     return [path for _, _, path in scored[:limit]]
 
