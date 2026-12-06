@@ -1301,3 +1301,10 @@ html { scroll-padding-top: 148px; }
 .insight-stats { display:flex; flex-wrap:wrap; gap:1.25rem; padding:1rem 0; font-size:1.4rem; }
 .insight-stats small { display:block; font-size:.75rem; font-weight:400; color:var(--muted,#64748b); }
 @media(max-width:640px){.engineering-insights .section-heading{display:block}.insight-list article{display:block}.insight-list article a{display:inline-block;margin-top:.5rem}}
+
+.insight-actions { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; }
+.insight-detail { border-top:1px solid var(--border,#e5e7eb); margin-top:1rem; padding-top:1rem; }
+.insight-detail article { padding:.75rem 0; border-bottom:1px solid var(--border,#e5e7eb); }
+.insight-detail ul { padding-left:1.25rem; }
+.insight-logs { max-height:28rem; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; padding:1rem; border-radius:10px; background:var(--surface-inverted,#111827); color:var(--text-inverted,#f9fafb); font-size:.78rem; }
+@media(max-width:640px){.insight-actions{margin-top:.5rem}.insight-logs{max-height:18rem}}
