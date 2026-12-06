@@ -9,7 +9,7 @@ from app.model_router import (
     generate_with_fallback,
     prioritize_agent_model_targets,
 )
-from app.provider_adapters import ProviderInvalidResponseError
+from app.provider_adapters import ProviderHTTPError, ProviderInvalidResponseError
 
 
 class StubProvider:
@@ -150,3 +150,19 @@ def test_agent_fallback_order_keeps_same_provider_free_router():
         primary_provider="openrouter",
         fallback_enabled=False,
     ) == [primary]
+
+
+def test_openrouter_billing_failure_uses_zero_cost_fallback():
+    primary = StubProvider("primary", error=ProviderHTTPError("openrouter", 402))
+    free_fallback = StubProvider("openrouter-free")
+    result = asyncio.run(
+        generate_with_fallback(
+            primary=ModelTarget("openrouter", "paid-model", primary),
+            fallbacks=[ModelTarget("openrouter", "openrouter/free", free_fallback)],
+            system_prompt="system",
+            user_payload={},
+        )
+    )
+
+    assert result.model == "openrouter/free"
+    assert result.fallback_used is True
