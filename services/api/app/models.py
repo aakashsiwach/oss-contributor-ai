@@ -721,8 +721,7 @@ class GitHubBuildRun(Base):
     run_attempt: Mapped[int | None] = mapped_column(Integer)
     upstream_created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     upstream_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    snapshot: Mapped[dict] = mapped_column(
-        JSON().with_variant(JSONB(), "postgresql"), default=dict, server_default=text("'{}'")
-    )
+    # Plain JSON on PostgreSQL too, matching the column created by migration 0018.
+    snapshot: Mapped[dict] = mapped_column(JSON(), default=dict, server_default=text("'{}'"))
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = _updated_at()
