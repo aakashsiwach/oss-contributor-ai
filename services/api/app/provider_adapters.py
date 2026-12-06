@@ -234,6 +234,10 @@ class ProviderRefusalError(Exception):
     """The model declined the request (not retryable with the same input)."""
 
 
+class ProviderInvalidResponseError(Exception):
+    """The provider returned a response that did not satisfy the structured-output contract."""
+
+
 def describe_provider_error(exc: BaseException, label: str) -> tuple[int, str, str]:
     """Map a provider failure to ``(http_status, user_message, validation_status)``.
 
@@ -383,8 +387,14 @@ class OpenAICompatibleModelProvider:
             raise ProviderConnectionError(self.name, timed_out=False) from exc
         if response.is_error:
             raise ProviderHTTPError(self.name, response.status_code)
-        body = response.json()
-        content = body["choices"][0]["message"]["content"] or ""
+        try:
+            body = response.json()
+            content = body["choices"][0]["message"]["content"] or ""
+            parsed = parse_json_object(content)
+        except (ValueError, TypeError, KeyError, IndexError, AttributeError) as exc:
+            raise ProviderInvalidResponseError(
+                f"{self.name} returned an invalid structured response."
+            ) from exc
         usage = body.get("usage") or {}
         self.last_usage = {
             "prompt_tokens": int(usage.get("prompt_tokens") or 0),
@@ -393,7 +403,7 @@ class OpenAICompatibleModelProvider:
             "cost_usd": _safe_float(usage.get("cost") or usage.get("total_cost")),
             "source": self.name,
         }
-        return parse_json_object(content)
+        return parsed
 
 
 # --- Anthropic (official SDK) ------------------------------------------------------------

@@ -22,6 +22,7 @@ from app.models import (
     ContributionWorkflow,
     WorkflowStageRun,
 )
+from app.task_lifecycle import record_audit_event
 
 LIFECYCLE_STAGES = (
     "Discover",
@@ -386,6 +387,32 @@ def retry_failed_stage(
         raise WorkflowConflictError(
             "The current workflow checkpoint has no failed stage attempt to retry."
         )
+    if workflow.current_stage == "Develop":
+        task = session.get(ContributionTask, workflow.task_id)
+        if task is not None and task.state == "failed":
+            previous_retry_count = task.retry_count
+            task.retry_count = 0
+            task.patch_metadata = None
+            task.validation_results = None
+            task.run_id = None
+            task.error_detail = None
+            if previous_retry_count:
+                record_audit_event(
+                    session,
+                    task=task,
+                    event_type="coding_retry_budget_reset",
+                    actor="workflow-owner" if workflow.user_id else "operator",
+                    from_state=task.state,
+                    to_state=task.state,
+                    user_id=workflow.user_id,
+                    details={
+                        "previous_retry_count": previous_retry_count,
+                        "max_retries": int((task.budget or {}).get("max_retries", 2)),
+                        "workflow_id": str(workflow.id),
+                        "reason": "explicit_manual_workflow_retry",
+                    },
+                )
+
     workflow.status = "queued"
     workflow.retry_count = 0
     workflow.last_error = None

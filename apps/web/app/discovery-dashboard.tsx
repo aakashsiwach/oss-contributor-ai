@@ -1263,6 +1263,13 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
   }
 
   const section = resolveWorkspaceTab(activeSection) ?? "discover";
+
+  useEffect(() => {
+    if (section === "tasks") {
+      void loadTasks();
+    }
+  }, [section, loadTasks]);
+
   const activePipelineCount = tasks.filter(isTaskActive).length;
   const failedPipelineCount = tasks.filter((task) => task.state === "failed").length;
   const reviewPipelineCount = tasks.filter(

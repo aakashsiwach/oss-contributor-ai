@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, timedelta
 
 from app.job_queue import claim_next_job, enqueue_job, mark_job_rate_limited
-from app.models import BackgroundJob, ContributionTask
+from app.models import BackgroundJob, ContributionTask, TaskAuditEvent
 from app.workflow_orchestrator import (
     LIFECYCLE_STAGES,
     begin_stage,
@@ -300,6 +300,49 @@ def test_manual_retry_requeues_only_failed_checkpoint(db_session) -> None:  # ty
     jobs = list(db_session.query(BackgroundJob).all())
     assert jobs[-1].payload["stage"] == "Understand"
     assert jobs[-1].payload["attempt"] == 2
+
+
+def test_manual_develop_retry_resets_exhausted_task_budget_with_audit(db_session) -> None:  # type: ignore[no-untyped-def]
+    task = _task(db_session)
+    workflow, _ = start_workflow(
+        db_session,
+        task=task,
+        owner_id=None,
+        autonomy_policy="autonomous_pr_submission",
+    )
+    initial_job = db_session.query(BackgroundJob).one()
+    initial_job.status = "succeeded"
+    workflow.current_stage = "Develop"
+    task.state = "failed"
+    task.retry_count = 2
+    task.budget = {"max_retries": 2}
+    task.execution_plan = {"recommended_action": "proceed"}
+    task.patch_metadata = {"patch_sha256": "stale"}
+    task.validation_results = {"overall_status": "failed"}
+    db_session.commit()
+
+    run = begin_stage(db_session, workflow=workflow, stage="Develop", attempt=1)
+    fail_stage(
+        db_session,
+        workflow=workflow,
+        run=run,
+        error_detail="Coding retries exhausted",
+        retryable=False,
+    )
+
+    retry_failed_stage(db_session, workflow)
+
+    db_session.refresh(task)
+    assert task.retry_count == 0
+    assert task.patch_metadata is None
+    assert task.validation_results is None
+    audit = (
+        db_session.query(TaskAuditEvent)
+        .filter_by(task_id=task.id, event_type="coding_retry_budget_reset")
+        .one()
+    )
+    assert audit.details["previous_retry_count"] == 2
+    assert audit.details["reason"] == "explicit_manual_workflow_retry"
 
 
 def test_rate_limited_stage_retry_respects_upstream_delay(db_session) -> None:  # type: ignore[no-untyped-def]

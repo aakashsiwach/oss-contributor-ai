@@ -3,7 +3,13 @@ import asyncio
 import httpx
 import pytest
 
-from app.model_router import ModelRouteExhausted, ModelTarget, generate_with_fallback
+from app.model_router import (
+    ModelRouteExhausted,
+    ModelTarget,
+    generate_with_fallback,
+    prioritize_agent_model_targets,
+)
+from app.provider_adapters import ProviderHTTPError, ProviderInvalidResponseError
 
 
 class StubProvider:
@@ -108,3 +114,55 @@ def test_total_router_timeout_is_bounded():
                 max_total_seconds=0.001,
             )
         )
+
+
+def test_invalid_structured_output_uses_configured_free_fallback():
+    primary = StubProvider("primary", error=ProviderInvalidResponseError("invalid JSON"))
+    free_fallback = StubProvider("openrouter-free")
+    result = asyncio.run(
+        generate_with_fallback(
+            primary=ModelTarget("openrouter", "paid-model", primary),
+            fallbacks=[ModelTarget("openrouter", "openrouter/free", free_fallback)],
+            system_prompt="system",
+            user_payload={},
+        )
+    )
+
+    assert result.model == "openrouter/free"
+    assert result.fallback_used is True
+    assert free_fallback.calls == 1
+
+
+def test_agent_fallback_order_keeps_same_provider_free_router():
+    primary = ModelTarget("openrouter", "selected-model", StubProvider("primary"))
+    free_fallback = ModelTarget("openrouter", "openrouter/free", StubProvider("free"))
+    secondary = ModelTarget("groq", "backup-model", StubProvider("secondary"))
+
+    ordered = prioritize_agent_model_targets(
+        [primary, free_fallback, secondary],
+        primary_provider="openrouter",
+        fallback_enabled=True,
+    )
+
+    assert ordered == [primary, free_fallback, secondary]
+    assert prioritize_agent_model_targets(
+        [primary, free_fallback, secondary],
+        primary_provider="openrouter",
+        fallback_enabled=False,
+    ) == [primary]
+
+
+def test_openrouter_billing_failure_uses_zero_cost_fallback():
+    primary = StubProvider("primary", error=ProviderHTTPError("openrouter", 402))
+    free_fallback = StubProvider("openrouter-free")
+    result = asyncio.run(
+        generate_with_fallback(
+            primary=ModelTarget("openrouter", "paid-model", primary),
+            fallbacks=[ModelTarget("openrouter", "openrouter/free", free_fallback)],
+            system_prompt="system",
+            user_payload={},
+        )
+    )
+
+    assert result.model == "openrouter/free"
+    assert result.fallback_used is True
