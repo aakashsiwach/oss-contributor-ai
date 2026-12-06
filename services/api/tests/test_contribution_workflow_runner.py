@@ -1,8 +1,8 @@
 """Integration coverage for the worker's complete eight-stage contribution flow."""
 
+import uuid
 from datetime import UTC, datetime
 from types import SimpleNamespace
-import uuid
 
 import pytest
 
