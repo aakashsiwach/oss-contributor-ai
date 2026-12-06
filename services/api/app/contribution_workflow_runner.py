@@ -166,9 +166,9 @@ async def execute_workflow_stage(
 ) -> dict[str, Any]:
     """Execute one stage; all stage outputs are metadata/evidence, not credentials."""
     stage = run.stage_name
-    if stage == "Develop" and getattr(settings, "execution_mode", "FREE_MODE") != "AI_MODE":
+    if getattr(settings, "execution_mode", "FREE_MODE") != "AI_MODE":
         raise ValueError(
-            "Coding-agent execution is disabled in FREE_MODE. Enable AI_MODE to run an agent."
+            "Agent-driven contribution workflows are disabled in FREE_MODE. Enable AI_MODE to opt in."
         )
 
     from app.user_github_client import get_user_github_client
