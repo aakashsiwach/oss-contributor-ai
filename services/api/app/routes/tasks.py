@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session
 
 from app import context_store, github_pr_service, review_service, task_store, workflow_orchestrator
 from app.agent_profile_store import UserAgentProfile, get_ready_agent_profile
-from app.config import ModelSettings
 from app.auth import (
     OpportunityOwner,
     auth_common_responses,
@@ -24,6 +23,7 @@ from app.coding_agent import (
     parse_and_validate_patch,
     select_coding_agent,
 )
+from app.config import ModelSettings
 from app.crypto import TokenCipher
 from app.db import get_db_session
 from app.github_client import GitHubAPIError, GitHubClient
