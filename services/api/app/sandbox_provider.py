@@ -97,6 +97,9 @@ class SandboxProvider(Protocol):
     ) -> dict[str, Any]: ...
 
 
+PATCH_FILENAME = ".oss-contributor-patch.diff"
+
+
 def _vercel_base_path(runner_url: str) -> tuple[str, str]:
     """Normalize root URL and prefix so either origin or .../vercel-sandbox works."""
     cleaned = runner_url.rstrip("/")
@@ -155,7 +158,9 @@ class VercelSandboxProvider:
     ) -> SandboxCreateResult:
         files = []
         if diff_text.strip():
-            files.append({"path": ".oss-contributor-patch.diff", "content": diff_text})
+            # Stored patches are stripped, and git rejects one without a final newline.
+            content = diff_text if diff_text.endswith("\n") else f"{diff_text}\n"
+            files.append({"path": PATCH_FILENAME, "content": content})
         sandbox_ref = f"oss-{workspace_id.hex[:20]}"
         try:
             out = await self._client.request(

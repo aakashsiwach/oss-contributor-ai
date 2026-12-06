@@ -165,6 +165,55 @@ def test_0019_resets_inherited_autonomous_submission_policy(database_url: str) -
         command.downgrade(config, "base")
 
 
+def test_0020_makes_unfinished_workflows_wait_for_review(database_url: str) -> None:
+    config = alembic_config(database_url)
+    command.upgrade(config, "0019")
+    engine = create_db_engine(database_url)
+    statuses = ["queued", "running", "paused", "failed", "cancelled", "completed"]
+    try:
+        with engine.begin() as connection:
+            for status in statuses:
+                task_id = uuid.uuid4()
+                connection.execute(
+                    text(
+                        "INSERT INTO contribution_tasks (id, github_url, repository_full_name, "
+                        "pinned_commit_sha, title, task_description, scope_controls, budget) "
+                        "VALUES (:id, 'https://github.com/a/b', 'a/b', 'c', 't', 'd', '{}', '{}')"
+                    ).bindparams(bindparam("id", type_=Uuid())),
+                    {"id": task_id},
+                )
+                connection.execute(
+                    text(
+                        "INSERT INTO contribution_workflows "
+                        "(id, task_id, status, autonomy_policy, correlation_id) "
+                        "VALUES (:id, :task, :status, 'autonomous_pr_submission', :correlation)"
+                    ).bindparams(bindparam("id", type_=Uuid()), bindparam("task", type_=Uuid())),
+                    {
+                        "id": uuid.uuid4(),
+                        "task": task_id,
+                        "status": status,
+                        "correlation": status,
+                    },
+                )
+
+        command.upgrade(config, "head")
+
+        with engine.begin() as connection:
+            rows = connection.execute(
+                text("SELECT status, autonomy_policy FROM contribution_workflows")
+            )
+            # A finished workflow keeps the policy it really ran under.
+            assert {row.status: row.autonomy_policy for row in rows} == {
+                **dict.fromkeys(statuses, "review_before_submit"),
+                "completed": "autonomous_pr_submission",
+            }
+            connection.execute(text("DELETE FROM contribution_workflows"))
+            connection.execute(text("DELETE FROM contribution_tasks"))
+    finally:
+        engine.dispose()
+        command.downgrade(config, "base")
+
+
 def test_downgrade_refuses_to_drop_user_owned_data(database_url: str) -> None:
     config = alembic_config(database_url)
     command.upgrade(config, "head")

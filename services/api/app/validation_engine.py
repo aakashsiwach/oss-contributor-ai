@@ -36,6 +36,11 @@ _SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 _BEARER_HEADER_RE = re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._-]{12,}")
 
 
+def contains_secret(text: str) -> bool:
+    """Whether text holds a recognizable credential (bearer-style prose does not count)."""
+    return any(pattern.search(text) for _, pattern in _SECRET_PATTERNS)
+
+
 def redact_secrets(text: str) -> str:
     """Mask accidental credentials or bearer headers before persistence or display."""
     redacted = _BEARER_HEADER_RE.sub("Bearer [REDACTED]", text)

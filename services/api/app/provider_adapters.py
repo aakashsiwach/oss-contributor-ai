@@ -389,7 +389,12 @@ class OpenAICompatibleModelProvider:
             raise ProviderHTTPError(self.name, response.status_code)
         try:
             body = response.json()
-            content = body["choices"][0]["message"]["content"] or ""
+            choice = body["choices"][0]
+            if choice.get("finish_reason") == "length":
+                raise ProviderInvalidResponseError(
+                    f"{self.name} hit the output-token limit before finishing."
+                )
+            content = choice["message"]["content"] or ""
             parsed = parse_json_object(content)
         except (ValueError, TypeError, KeyError, IndexError, AttributeError) as exc:
             raise ProviderInvalidResponseError(

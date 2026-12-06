@@ -3,11 +3,16 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app import review_service, task_store
-from app.auth import OpportunityOwner, auth_common_responses, get_opportunity_owner
+from app.auth import (
+    OpportunityOwner,
+    auth_common_responses,
+    get_opportunity_owner,
+    get_settings,
+)
 from app.db import get_db_session
 from app.routes.tasks import _to_detail
 from app.schemas import (
@@ -63,6 +68,7 @@ def approve_task(
     payload: TaskApprovalRequest,
     session: DbSession,
     owner: Owner,
+    request: Request,
 ) -> TaskDetailResponse:
     task = task_store.get_task(session, task_id, owner_id=owner.user_id)
     if task is None:
@@ -77,6 +83,8 @@ def approve_task(
         workflow = get_workflow(session, task_id=task.id, owner_id=owner.user_id)
         if (
             workflow is not None
+            # In FREE_MODE the approval is kept and the workflow stays paused.
+            and get_settings(request).execution_mode == "AI_MODE"
             and workflow.status == "paused"
             and workflow.current_stage == "Submit PR"
             and workflow.autonomy_policy == "review_before_submit"

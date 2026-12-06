@@ -15,7 +15,13 @@ from sqlalchemy.orm import Session
 from app.auth import owned_by
 from app.config import SandboxSettings
 from app.models import ContributionTask, SandboxWorkspace
-from app.sandbox_provider import LegacySandboxProvider, select_sandbox_provider
+from app.sandbox_http import SandboxUnavailableError
+from app.sandbox_provider import (
+    PATCH_FILENAME,
+    LegacySandboxProvider,
+    VercelSandboxProvider,
+    select_sandbox_provider,
+)
 
 DEFAULT_SANDBOX_LIMITS = {
     "runtime": "runsc",
@@ -71,9 +77,23 @@ class SandboxRunnerClient:
         commands: list[str],
         sandbox_ref: str | None = None,
     ) -> dict[str, Any]:
+        ref = sandbox_ref or str(workspace_id)
+        if isinstance(self._provider, VercelSandboxProvider):
+            # The sandbox starts from a clean clone with the patch only uploaded beside it.
+            # Apply it first, or the checks would pass or fail on the unpatched code.
+            applied = await self._provider.execute_validation(
+                workspace_id=workspace_id,
+                sandbox_ref=ref,
+                commands=[f"git apply {PATCH_FILENAME}"],
+            )
+            checks = applied.get("checks") or []
+            if not checks:
+                raise SandboxUnavailableError("The patch could not be applied in the sandbox.")
+            if checks[0].get("exit_code") != 0:
+                return applied
         return await self._provider.execute_validation(
             workspace_id=workspace_id,
-            sandbox_ref=sandbox_ref or str(workspace_id),
+            sandbox_ref=ref,
             commands=commands,
         )
 

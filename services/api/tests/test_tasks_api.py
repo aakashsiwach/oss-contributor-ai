@@ -71,6 +71,19 @@ def _seed_context(
                     "content": base64.b64encode(pkg_json.encode("utf-8")).decode("ascii"),
                 },
             )
+        if path == "/repos/example/demo/contents/src/index.ts":
+            import base64
+
+            source = b"export function parse(q: string) {\n  return q.trim();\n}\n"
+            return httpx.Response(
+                200,
+                json={
+                    "type": "file",
+                    "size": len(source),
+                    "encoding": "base64",
+                    "content": base64.b64encode(source).decode("ascii"),
+                },
+            )
         if path == "/repos/example/demo/issues/42":
             return httpx.Response(
                 200,
