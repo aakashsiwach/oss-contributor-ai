@@ -691,3 +691,36 @@ class ContributionSubmissionAttempt(Base):
     last_error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = _updated_at()
+
+
+
+class GitHubBuildRun(Base):
+    """Owner-scoped GitHub Actions run snapshot for durable Build Monitor history."""
+
+    __tablename__ = "github_build_runs"
+    __table_args__ = (
+        UniqueConstraint("user_id", "repository_full_name", "workflow_run_id", name="uq_github_build_run_owner"),
+        Index(None, "user_id", "updated_at"),
+        Index(None, "repository_full_name", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"))
+    repository_full_name: Mapped[str] = mapped_column(String(200))
+    workflow_run_id: Mapped[int] = mapped_column(BigInteger)
+    workflow_name: Mapped[str] = mapped_column(String(250))
+    branch_name: Mapped[str | None] = mapped_column(String(250))
+    head_sha: Mapped[str | None] = mapped_column(String(64))
+    event: Mapped[str | None] = mapped_column(String(80))
+    status: Mapped[str] = mapped_column(String(32))
+    conclusion: Mapped[str | None] = mapped_column(String(32))
+    html_url: Mapped[str] = mapped_column(String(500))
+    run_number: Mapped[int | None] = mapped_column(Integer)
+    run_attempt: Mapped[int | None] = mapped_column(Integer)
+    upstream_created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    upstream_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    snapshot: Mapped[dict] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), default=dict, server_default=text("'{}'")
+    )
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _updated_at()
