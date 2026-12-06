@@ -347,7 +347,9 @@ class GitHubClient:
         if not location:
             raise GitHubUpstreamError("GitHub returned an invalid job log redirect.")
         # Do not forward the OAuth bearer token to the signed external download host.
-        async with httpx.AsyncClient(timeout=build_timeout(self._timeout_seconds), follow_redirects=True) as download_client:
+        async with httpx.AsyncClient(
+            timeout=build_timeout(self._timeout_seconds), follow_redirects=True
+        ) as download_client:
             downloaded = await download_client.get(location)
         if downloaded.is_error:
             raise GitHubUpstreamError("Could not download the GitHub job log.")

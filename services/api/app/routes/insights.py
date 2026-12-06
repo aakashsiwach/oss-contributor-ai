@@ -1,4 +1,5 @@
 """Deterministic GitHub Actions, contribution and quality insights."""
+
 from __future__ import annotations
 
 import re
@@ -35,7 +36,8 @@ async def _github(client: GitHubClient, path: str, *, params: dict[str, Any] | N
         return await client._request_json("GET", path, params=params)
     except GitHubAPIError as exc:
         raise HTTPException(
-            status_code=exc.status_code, detail=exc.detail,
+            status_code=exc.status_code,
+            detail=exc.detail,
             headers={"Retry-After": str(exc.retry_after)} if exc.retry_after else None,
         ) from exc
 
@@ -51,48 +53,83 @@ async def list_builds(
 ) -> dict[str, Any]:
     """Sync recent workflow runs to owner-scoped history and return the normalized feed."""
     name = _repo(repository)
-    payload = await _github(client, f"/repos/{name}/actions/runs", params={"per_page": per_page, "page": page})
+    payload = await _github(
+        client, f"/repos/{name}/actions/runs", params={"per_page": per_page, "page": page}
+    )
     runs = payload.get("workflow_runs", [])
     for item in runs:
         if not isinstance(item, dict) or not item.get("id"):
             continue
         run_id = int(item["id"])
-        record = session.scalars(select(GitHubBuildRun).where(
-            GitHubBuildRun.user_id == owner.user_id,
-            GitHubBuildRun.repository_full_name == name,
-            GitHubBuildRun.workflow_run_id == run_id,
-        )).one_or_none()
+        record = session.scalars(
+            select(GitHubBuildRun).where(
+                GitHubBuildRun.user_id == owner.user_id,
+                GitHubBuildRun.repository_full_name == name,
+                GitHubBuildRun.workflow_run_id == run_id,
+            )
+        ).one_or_none()
         values = {
             "workflow_name": str(item.get("name") or item.get("display_title") or "Workflow")[:250],
-            "branch_name": item.get("head_branch"), "head_sha": item.get("head_sha"),
-            "event": item.get("event"), "status": str(item.get("status") or "unknown"),
-            "conclusion": item.get("conclusion"), "html_url": str(item.get("html_url") or ""),
-            "run_number": item.get("run_number"), "run_attempt": item.get("run_attempt"),
+            "branch_name": item.get("head_branch"),
+            "head_sha": item.get("head_sha"),
+            "event": item.get("event"),
+            "status": str(item.get("status") or "unknown"),
+            "conclusion": item.get("conclusion"),
+            "html_url": str(item.get("html_url") or ""),
+            "run_number": item.get("run_number"),
+            "run_attempt": item.get("run_attempt"),
             "snapshot": item,
-            "upstream_created_at": datetime.fromisoformat(item["created_at"]) if item.get("created_at") else None,
-            "upstream_updated_at": datetime.fromisoformat(item["updated_at"]) if item.get("updated_at") else None,
+            "upstream_created_at": datetime.fromisoformat(item["created_at"])
+            if item.get("created_at")
+            else None,
+            "upstream_updated_at": datetime.fromisoformat(item["updated_at"])
+            if item.get("updated_at")
+            else None,
         }
         if record is None:
-            session.add(GitHubBuildRun(
-                user_id=owner.user_id, repository_full_name=name, workflow_run_id=run_id, **values
-            ))
+            session.add(
+                GitHubBuildRun(
+                    user_id=owner.user_id,
+                    repository_full_name=name,
+                    workflow_run_id=run_id,
+                    **values,
+                )
+            )
         else:
             for key, value in values.items():
                 setattr(record, key, value)
     session.commit()
-    history = list(session.scalars(select(GitHubBuildRun).where(
-        GitHubBuildRun.user_id == owner.user_id,
-        GitHubBuildRun.repository_full_name == name,
-    ).order_by(GitHubBuildRun.upstream_updated_at.desc(), GitHubBuildRun.created_at.desc()).limit(per_page)))
+    history = list(
+        session.scalars(
+            select(GitHubBuildRun)
+            .where(
+                GitHubBuildRun.user_id == owner.user_id,
+                GitHubBuildRun.repository_full_name == name,
+            )
+            .order_by(GitHubBuildRun.upstream_updated_at.desc(), GitHubBuildRun.created_at.desc())
+            .limit(per_page)
+        )
+    )
     return {
-        "repository": name, "total_count": int(payload.get("total_count") or 0),
-        "items": [{
-            "id": row.workflow_run_id, "name": row.workflow_name, "event": row.event,
-            "branch": row.branch_name, "sha": row.head_sha, "status": row.status,
-            "conclusion": row.conclusion, "html_url": row.html_url,
-            "created_at": row.snapshot.get("created_at"), "updated_at": row.snapshot.get("updated_at"),
-            "run_number": row.run_number, "run_attempt": row.run_attempt,
-        } for row in history],
+        "repository": name,
+        "total_count": int(payload.get("total_count") or 0),
+        "items": [
+            {
+                "id": row.workflow_run_id,
+                "name": row.workflow_name,
+                "event": row.event,
+                "branch": row.branch_name,
+                "sha": row.head_sha,
+                "status": row.status,
+                "conclusion": row.conclusion,
+                "html_url": row.html_url,
+                "created_at": row.snapshot.get("created_at"),
+                "updated_at": row.snapshot.get("updated_at"),
+                "run_number": row.run_number,
+                "run_attempt": row.run_attempt,
+            }
+            for row in history
+        ],
     }
 
 
@@ -106,20 +143,41 @@ async def list_build_jobs(
     if run_id <= 0:
         raise HTTPException(status_code=422, detail="Invalid workflow run id.")
     name = _repo(repository)
-    payload = await _github(client, f"/repos/{name}/actions/runs/{run_id}/jobs", params={"per_page": 100})
-    return {"run_id": run_id, "items": [{
-        "id": job.get("id"), "name": job.get("name"), "status": job.get("status"),
-        "conclusion": job.get("conclusion"), "started_at": job.get("started_at"),
-        "completed_at": job.get("completed_at"), "html_url": job.get("html_url"),
-        "steps": [{"name": step.get("name"), "status": step.get("status"),
-                   "conclusion": step.get("conclusion"), "number": step.get("number")}
-                  for step in job.get("steps", []) if isinstance(step, dict)],
-    } for job in payload.get("jobs", []) if isinstance(job, dict)]}
+    payload = await _github(
+        client, f"/repos/{name}/actions/runs/{run_id}/jobs", params={"per_page": 100}
+    )
+    return {
+        "run_id": run_id,
+        "items": [
+            {
+                "id": job.get("id"),
+                "name": job.get("name"),
+                "status": job.get("status"),
+                "conclusion": job.get("conclusion"),
+                "started_at": job.get("started_at"),
+                "completed_at": job.get("completed_at"),
+                "html_url": job.get("html_url"),
+                "steps": [
+                    {
+                        "name": step.get("name"),
+                        "status": step.get("status"),
+                        "conclusion": step.get("conclusion"),
+                        "number": step.get("number"),
+                    }
+                    for step in job.get("steps", [])
+                    if isinstance(step, dict)
+                ],
+            }
+            for job in payload.get("jobs", [])
+            if isinstance(job, dict)
+        ],
+    }
 
 
 @router.get("/builds/{run_id}/jobs/{job_id}/logs", responses=COMMON)
 async def get_build_job_logs(
-    run_id: int, job_id: int,
+    run_id: int,
+    job_id: int,
     repository: Annotated[str, Query(min_length=3, max_length=205)],
     client: Annotated[GitHubClient, Depends(get_github_client)],
     owner: Owner,
@@ -129,7 +187,9 @@ async def get_build_job_logs(
         raise HTTPException(status_code=422, detail="Invalid workflow run or job id.")
     name = _repo(repository)
     try:
-        payload = await _github(client, f"/repos/{name}/actions/runs/{run_id}/jobs", params={"per_page": 100})
+        payload = await _github(
+            client, f"/repos/{name}/actions/runs/{run_id}/jobs", params={"per_page": 100}
+        )
         jobs = payload.get("jobs", []) if isinstance(payload, dict) else []
         if not any(isinstance(job, dict) and int(job.get("id") or 0) == job_id for job in jobs):
             raise HTTPException(status_code=404, detail="Job does not belong to this workflow run.")

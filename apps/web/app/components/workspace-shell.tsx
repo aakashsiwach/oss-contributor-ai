@@ -452,11 +452,6 @@ export default function WorkspaceShell() {
             onNavigateSection={(target) => activateTab(target)}
           /> : null}
           {setupComplete ? (
-            <div role="tabpanel" id={panelId("insights")} aria-labelledby={tabId("insights")} hidden={activeTab !== "insights"}>
-              {activeTab === "insights" ? <EngineeringInsights apiBaseUrl={apiClient.baseUrl} /> : null}
-            </div>
-          ) : null}
-          {setupComplete ? (
             <div role="tabpanel" id={panelId("agents")} aria-labelledby={tabId("agents")} hidden={activeTab !== "agents"}>
               {activeTab === "agents" ? <AIAgentsPanel apiBaseUrl={apiClient.baseUrl} /> : null}
             </div>
