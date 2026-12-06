@@ -45,9 +45,6 @@ export default function WorkspaceShell() {
   const [authErrorMessage, setAuthErrorMessage] = useState<string | null>(null);
   const [setupComplete, setSetupComplete] = useState(false);
   const [setupChecked, setSetupChecked] = useState(false);
-  const [activationNotice, setActivationNotice] = useState<string | null>(null);
-  const activationRequestedRef = useRef(false);
-  const previousSetupCompleteRef = useRef<boolean | null>(null);
   const [activeTab, setActiveTab] = useState<WorkspaceTabKey>(DEFAULT_WORKSPACE_TAB);
   const navigationRef = useRef<HTMLDivElement | null>(null);
   const loginUrl = apiClient.getGitHubLoginUrl();
@@ -198,46 +195,11 @@ export default function WorkspaceShell() {
 
   const canEnterWorkspace = authState.status === "connected";
   const handleSetupStatusChange = useCallback((complete: boolean, checked: boolean) => {
-    const wasComplete = previousSetupCompleteRef.current;
-    previousSetupCompleteRef.current = complete;
+    // Workspace access depends on GitHub sign-in only. AI setup and write scopes
+    // are optional capabilities and are enforced at the operations that need them.
     setSetupComplete(complete);
     setSetupChecked(checked);
-
-    if (!complete) {
-      activationRequestedRef.current = false;
-      setActivationNotice(null);
-    } else if (checked && !activationRequestedRef.current) {
-      // Setup verification is repeated on dashboard loads/focus. The API uses a
-      // stable per-user idempotency key, so this starts one durable initial scan.
-      activationRequestedRef.current = true;
-      setActivationNotice("Starting your autonomous discovery scan…");
-      void apiClient.activateAutonomousWorkflow().then((job) => {
-        setActivationNotice(
-          job.status === "queued"
-            ? "Autonomous discovery is queued and will start automatically."
-            : job.status === "running"
-              ? "Autonomous discovery is running."
-              : `Initial autonomous discovery status: ${job.status}.`,
-        );
-      }).catch((error: unknown) => {
-        activationRequestedRef.current = false;
-        setActivationNotice(
-          error instanceof Error
-            ? `Automatic startup could not be queued: ${error.message}`
-            : "Automatic startup could not be queued. Refresh the dashboard to retry.",
-        );
-      });
-    }
-
-    // Completing setup from the Coding profile must enter the actual workspace.
-    // Only redirect on the incomplete -> complete transition; setup is re-checked on
-    // every window focus and must not pull users away from Agent Management.
-    if (complete && wasComplete === false && activeTab === "agents") {
-      setActiveTab("discover");
-      window.localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, "discover");
-      window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#discover`);
-    }
-  }, [activeTab, apiClient]);
+  }, []);
 
   /** Switch tabs, keep the URL hash in sync (back button works) and remember the tab. */
   const activateTab = useCallback((target: string, options: { history?: "push" | "replace" | "none" } = {}) => {
@@ -366,9 +328,8 @@ export default function WorkspaceShell() {
             </section>
           ) : null}
 
-          <div className="setup-checklist-slot" hidden={setupComplete}>
+          <div className="setup-checklist-slot">
             <SetupChecklist
-              apiBaseUrl={apiClient.baseUrl}
               githubConnected={authState.status === "connected"}
               githubWriteAuthorized={authState.user?.scopes?.includes("public_repo") === true || authState.user?.scopes?.includes("repo") === true}
               onReauthorizeGitHub={() => window.location.assign(loginUrl)}
@@ -410,20 +371,6 @@ export default function WorkspaceShell() {
             </div>
           ) : null}
 
-          {activationNotice ? (
-            <div className="autonomous-activation-notice" role="status" aria-live="polite">
-              <span>{activationNotice}</span>
-              <button
-                type="button"
-                className="dismiss-button"
-                aria-label="Dismiss discovery status"
-                onClick={() => setActivationNotice(null)}
-              >
-                Dismiss
-              </button>
-            </div>
-          ) : null}
-
           {authErrorMessage ? (
             <div className="auth-banner" role="alert">
               <span>{authErrorMessage}</span>
@@ -457,11 +404,11 @@ export default function WorkspaceShell() {
             onUnauthorized={handleUnauthorized}
             onNavigateSection={(target) => activateTab(target)}
           /> : null}
-          {!setupComplete ? <AIAgentsPanel apiBaseUrl={apiClient.baseUrl} /> : (
+          {setupComplete ? (
             <div role="tabpanel" id={panelId("agents")} aria-labelledby={tabId("agents")} hidden={activeTab !== "agents"}>
               {activeTab === "agents" ? <AIAgentsPanel apiBaseUrl={apiClient.baseUrl} /> : null}
             </div>
-          )}
+          ) : null}
           {setupComplete ? (
             <div role="tabpanel" id={panelId("usage")} aria-labelledby={tabId("usage")} hidden={activeTab !== "usage"}>
               {activeTab === "usage" ? <AgentUsagePanel apiBaseUrl={apiClient.baseUrl} /> : null}
