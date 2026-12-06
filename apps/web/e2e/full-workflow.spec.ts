@@ -34,6 +34,10 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
   await expect(page).toHaveURL(new RegExp("/dashboard$"));
   await expect(page.getByRole("heading", { name: "Workspace setup" })).toBeVisible();
   await expect(page.getByText("Workspace ready")).toBeVisible();
+  // No provider, agent profile, or repository write scope is configured yet.
+  // The authenticated user can already reach deterministic discovery.
+  await expect(page.locator(".workspace-navigation")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Find your next contribution" })).toBeVisible();
 
   // Initial sign-in requests identity access only. Write scope is requested only
   // when the user chooses a contribution action that needs GitHub writes.
