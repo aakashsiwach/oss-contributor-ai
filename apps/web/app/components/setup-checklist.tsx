@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 type ProviderStatus = {
   provider: string;
@@ -54,7 +54,6 @@ export function hasReadyAgent(
   });
 }
 
-
 /** Window focus re-checks are skipped within this long of the last successful check. */
 export const FOCUS_REFRESH_COOLDOWN_MS = 60_000;
 
@@ -63,29 +62,79 @@ export function shouldRefreshOnFocus(lastSuccessAt: number | null, now: number):
   return lastSuccessAt === null || now - lastSuccessAt >= FOCUS_REFRESH_COOLDOWN_MS;
 }
 
-
 type SetupChecklistProps = {
+  apiBaseUrl: string;
   githubConnected: boolean;
   githubWriteAuthorized: boolean;
   onReauthorizeGitHub: () => void;
   onConfigureAgent: () => void;
-  onSetupStatusChange: (complete: boolean, checked: boolean) => void;
+  onSetupStatusChange: (complete: boolean, checked: boolean, autonomousReady?: boolean) => void;
 };
 
 /**
- * GitHub sign-in is the only required setup step. AI and write authorization
- * are optional capabilities surfaced here without blocking read/discovery access.
+ * GitHub sign-in is the only required setup step. AI readiness is checked
+ * separately and never blocks the deterministic workspace.
  */
 export default function SetupChecklist({
+  apiBaseUrl,
   githubConnected,
   githubWriteAuthorized,
   onReauthorizeGitHub,
   onConfigureAgent,
   onSetupStatusChange,
 }: SetupChecklistProps) {
+  const lastSuccessAtRef = useRef<number | null>(null);
+  const [aiReady, setAiReady] = useState(false);
+  const [checkingAI, setCheckingAI] = useState(false);
+  const [checkError, setCheckError] = useState("");
+
+  const refreshOptionalAI = useCallback(async () => {
+    setCheckingAI(true);
+    try {
+      const [providerResponse, agentResponse] = await Promise.all([
+        fetch(apiBaseUrl + "/api/v1/ai/providers", {
+          credentials: "include",
+          cache: "no-store",
+        }),
+        fetch(apiBaseUrl + "/api/v1/ai/agents", {
+          credentials: "include",
+          cache: "no-store",
+        }),
+      ]);
+      if (!providerResponse.ok || !agentResponse.ok) {
+        throw new Error("Optional AI readiness could not be checked. The workspace remains available.");
+      }
+      const providerData = await providerResponse.json() as { items: ProviderStatus[] };
+      const agentData = await agentResponse.json() as { items: AgentProfile[] };
+      const readyProviders = providerData.items.filter(isProviderReady);
+      const ready = readyProviders.length > 0 && hasReadyAgent(agentData.items, readyProviders);
+      setAiReady(ready);
+      setCheckError("");
+      lastSuccessAtRef.current = Date.now();
+      onSetupStatusChange(githubConnected, true, ready && githubWriteAuthorized);
+    } catch (cause) {
+      setAiReady(false);
+      setCheckError(cause instanceof Error ? cause.message : "Optional AI readiness could not be checked.");
+      onSetupStatusChange(githubConnected, true, false);
+    } finally {
+      setCheckingAI(false);
+    }
+  }, [apiBaseUrl, githubConnected, githubWriteAuthorized, onSetupStatusChange]);
+
   useEffect(() => {
-    onSetupStatusChange(githubConnected, true);
-  }, [githubConnected, onSetupStatusChange]);
+    onSetupStatusChange(githubConnected, true, false);
+    void refreshOptionalAI();
+    const refreshOnUpdate = () => void refreshOptionalAI();
+    const refreshOnFocus = () => {
+      if (shouldRefreshOnFocus(lastSuccessAtRef.current, Date.now())) void refreshOptionalAI();
+    };
+    window.addEventListener("oss-contributor-ai:setup-updated", refreshOnUpdate);
+    window.addEventListener("focus", refreshOnFocus);
+    return () => {
+      window.removeEventListener("oss-contributor-ai:setup-updated", refreshOnUpdate);
+      window.removeEventListener("focus", refreshOnFocus);
+    };
+  }, [githubConnected, onSetupStatusChange, refreshOptionalAI]);
 
   return (
     <section className="search-panel setup-checklist" aria-labelledby="setup-checklist-title">
@@ -121,17 +170,21 @@ export default function SetupChecklist({
           <div>
             <strong>AI assistance (optional)</strong>
             <p>
-              Configure Ollama or another provider only if you want AI-assisted planning
-              and code generation. The core discovery and tracking features remain usable
-              when AI is disabled or unavailable.
+              {aiReady
+                ? "A provider and Coding agent are configured. Agent-driven contribution workflows are available when GitHub write access is granted."
+                : "Configure Ollama or another provider only if you want AI-assisted planning and code generation. Core discovery and tracking remain usable without AI."}
             </p>
             <button className="secondary" type="button" onClick={onConfigureAgent}>
-              Configure optional AI assistance
+              {aiReady ? "Manage optional AI assistance" : "Configure optional AI assistance"}
+            </button>
+            <button className="secondary" type="button" disabled={checkingAI} onClick={() => void refreshOptionalAI()}>
+              {checkingAI ? "Checking AI status…" : "Check optional AI status"}
             </button>
           </div>
         </li>
       </ol>
 
+      {checkError ? <p className="hint" role="status">{checkError}</p> : null}
       {!githubWriteAuthorized ? (
         <div className="notice">
           <p>
