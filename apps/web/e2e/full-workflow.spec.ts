@@ -31,7 +31,7 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
   await expect(page.getByRole("heading", { name: "Connect your GitHub account" })).toBeVisible();
   await shot("signed-out-gate");
   await page.getByRole("link", { name: "Continue with GitHub" }).click();
-  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page).toHaveURL(new RegExp("/dashboard$"));
   await expect(page.getByRole("heading", { name: "Workspace setup" })).toBeVisible();
   await expect(page.getByText("Workspace ready")).toBeVisible();
 
@@ -39,7 +39,7 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
   // when the user chooses a contribution action that needs GitHub writes.
   await expect(page.getByRole("button", { name: "Grant GitHub write permission" })).toBeVisible();
   await page.getByRole("button", { name: "Grant GitHub write permission" }).click();
-  await expect(page).toHaveURL(/\\/dashboard$/);
+  await expect(page).toHaveURL(new RegExp("/dashboard$"));
   await expect(page.getByRole("button", { name: "Grant GitHub write permission" })).toHaveCount(0);
 
   // AI setup is optional; the CTA opens provider and agent configuration without blocking the workspace.
