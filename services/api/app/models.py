@@ -693,13 +693,14 @@ class ContributionSubmissionAttempt(Base):
     updated_at: Mapped[datetime] = _updated_at()
 
 
-
 class GitHubBuildRun(Base):
     """Owner-scoped GitHub Actions run snapshot for durable Build Monitor history."""
 
     __tablename__ = "github_build_runs"
     __table_args__ = (
-        UniqueConstraint("user_id", "repository_full_name", "workflow_run_id", name="uq_github_build_run_owner"),
+        UniqueConstraint(
+            "user_id", "repository_full_name", "workflow_run_id", name="uq_github_build_run_owner"
+        ),
         Index(None, "user_id", "updated_at"),
         Index(None, "repository_full_name", "created_at"),
     )
