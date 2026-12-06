@@ -35,6 +35,13 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
   await expect(page.getByRole("heading", { name: "Workspace setup" })).toBeVisible();
   await expect(page.getByText("Workspace ready")).toBeVisible();
 
+  // Initial sign-in requests identity access only. Write scope is requested only
+  // when the user chooses a contribution action that needs GitHub writes.
+  await expect(page.getByRole("button", { name: "Grant GitHub write permission" })).toBeVisible();
+  await page.getByRole("button", { name: "Grant GitHub write permission" }).click();
+  await expect(page).toHaveURL(/\\/dashboard$/);
+  await expect(page.getByRole("button", { name: "Grant GitHub write permission" })).toHaveCount(0);
+
   // AI setup is optional; the CTA opens provider and agent configuration without blocking the workspace.
   await page.getByRole("button", { name: "Configure optional AI assistance" }).click();
   await expect(page.getByRole("heading", { name: "AI Agents & Models" })).toBeInViewport();
