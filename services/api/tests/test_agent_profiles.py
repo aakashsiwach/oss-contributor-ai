@@ -293,6 +293,7 @@ def test_model_usage_endpoint_is_owner_scoped_and_content_free(
                     user_id=alice.id,
                     agent_role="planning",
                     provider="freellmapi",
+                    served_provider="openrouter",
                     requested_model="auto",
                     served_model="vendor/model-a",
                     prompt_tokens=120,
@@ -339,6 +340,7 @@ def test_model_usage_endpoint_is_owner_scoped_and_content_free(
     assert len(payload["items"]) == 1
     item = payload["items"][0]
     assert item["provider"] == "freellmapi"
+    assert item["served_provider"] == "openrouter"
     assert item["served_model"] == "vendor/model-a"
     assert item["fallback_used"] is True
     assert item["cost_source"] == "provider_reported"
