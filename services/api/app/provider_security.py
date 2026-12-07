@@ -1,4 +1,4 @@
-"""Outbound endpoint validation for user-configured Ollama instances.
+"""Outbound endpoint validation for user-configured model gateways and Ollama instances.
 
 Application checks reject non-public DNS answers and are repeated before each call.
 A production egress firewall/proxy is still required to prevent DNS TOCTOU attacks.
@@ -30,7 +30,13 @@ def validate_public_https_base_url(
     parsed = urlparse(raw)
     if parsed.scheme != "https":
         raise UnsafeProviderEndpoint(f"{provider_label} connections must use HTTPS.")
-    if not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
+    if (
+        not parsed.hostname
+        or parsed.username
+        or parsed.password
+        or parsed.query
+        or parsed.fragment
+    ):
         raise UnsafeProviderEndpoint(f"{provider_label} URL is invalid.")
     try:
         port = parsed.port or 443
@@ -42,14 +48,20 @@ def validate_public_https_base_url(
         address = None
     if address is not None:
         if not address.is_global:
-            raise UnsafeProviderEndpoint(f"{provider_label} URL resolves to a prohibited IP address.")
+            raise UnsafeProviderEndpoint(
+                f"{provider_label} URL resolves to a prohibited IP address."
+            )
     else:
         try:
             resolved = socket.getaddrinfo(parsed.hostname, port, type=socket.SOCK_STREAM)
         except OSError as exc:
-            raise UnsafeProviderEndpoint(f"{provider_label} hostname could not be safely resolved.") from exc
+            raise UnsafeProviderEndpoint(
+                f"{provider_label} hostname could not be safely resolved."
+            ) from exc
         if not resolved:
-            raise UnsafeProviderEndpoint(f"{provider_label} hostname could not be safely resolved.")
+            raise UnsafeProviderEndpoint(
+                f"{provider_label} hostname could not be safely resolved."
+            )
         for item in resolved:
             try:
                 resolved_address = ipaddress.ip_address(item[4][0])
@@ -58,7 +70,9 @@ def validate_public_https_base_url(
                     f"{provider_label} hostname returned an invalid address."
                 ) from exc
             if not resolved_address.is_global:
-                raise UnsafeProviderEndpoint(f"{provider_label} hostname resolves to a prohibited IP address.")
+                raise UnsafeProviderEndpoint(
+                    f"{provider_label} hostname resolves to a prohibited IP address."
+                )
     normalized_path = parsed.path.rstrip("/")
     if required_path_suffix and not normalized_path.endswith(required_path_suffix):
         raise UnsafeProviderEndpoint(
