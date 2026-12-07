@@ -436,7 +436,9 @@ class OpenAICompatibleModelProvider:
             "cost_reported": reported_cost is not None,
             "source": self.name,
             "served_model": str(body.get("model") or self._model_name),
-            "routed_via": response.headers.get("X-Routed-Via") if self.name == "freellmapi" else None,
+            "routed_via": response.headers.get("X-Routed-Via")
+            if self.name == "freellmapi"
+            else None,
         }
         return parsed
 
