@@ -189,7 +189,6 @@ PROVIDERS: dict[str, ProviderSpec] = {
                 "API key to route across the providers configured in that gateway."
             ),
         ),
-        ),
     )
 }
 
