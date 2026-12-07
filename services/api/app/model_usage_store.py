@@ -21,6 +21,7 @@ def record_model_usage(
     completion_tokens: int | None,
     total_tokens: int | None,
     cost_usd: float | None,
+    cost_reported: bool = False,
     latency_ms: int,
     status: str,
     fallback_used: bool = False,
@@ -31,7 +32,7 @@ def record_model_usage(
     profile_id: UUID | None = None,
 ) -> ModelUsageEvent:
     """Persist accounting metadata only. Never pass prompts, outputs, keys or raw payloads."""
-    safe_cost = cost_usd if cost_usd is not None and cost_usd > 0 else None
+    safe_cost = cost_usd if cost_reported and cost_usd is not None else None
     event = ModelUsageEvent(
         user_id=user_id,
         task_id=task_id,
