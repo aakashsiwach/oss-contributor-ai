@@ -26,6 +26,7 @@ def upgrade() -> None:
         sa.Column("profile_id", sa.Uuid(), nullable=True),
         sa.Column("agent_role", sa.String(length=40), nullable=False),
         sa.Column("provider", sa.String(length=64), nullable=False),
+        sa.Column("served_provider", sa.String(length=64), nullable=True),
         sa.Column("requested_model", sa.String(length=200), nullable=True),
         sa.Column("served_model", sa.String(length=200), nullable=True),
         sa.Column("prompt_tokens", sa.Integer(), nullable=True),
