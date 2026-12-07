@@ -191,10 +191,7 @@ def test_worker_runner_executes_all_eight_stages_and_never_merges(
         )
         if stage in {"Discover", "Understand", "Qualify", "Plan"}:
             # Deterministic lifecycle stages must remain usable in FREE_MODE.
-            free_settings = SimpleNamespace(
-                **vars(settings),
-                execution_mode="FREE_MODE",
-            )
+            free_settings = SimpleNamespace(**{**vars(settings), "execution_mode": "FREE_MODE"})
             result = __import__("asyncio").run(
                 runner.execute_workflow_stage(
                     db_session,
@@ -213,7 +210,7 @@ def test_worker_runner_executes_all_eight_stages_and_never_merges(
                             db_session,
                             workflow=workflow,
                             run=run,
-                            settings=SimpleNamespace(**vars(settings), execution_mode="FREE_MODE"),
+                            settings=SimpleNamespace(**{**vars(settings), "execution_mode": "FREE_MODE"}),
                             http_client=object(),
                         )
                     )
