@@ -3,7 +3,7 @@
 **Decision:** ADR-0010 (Accepted for staged implementation)  
 **Selected configuration:** provider strategy `all`; adapter integration; usage tracking enabled  
 **Current branch:** `feat/freellmapi-provider-adapter`  
-**Current implementation status:** Phase 1 adapter work is implemented and under CI verification; Phase 2 usage ledger and initial UI/API integration are implemented and under CI verification.
+**Current implementation status:** Phase 1 provider adapter and settings UI, Phase 2 usage ledger/API/dashboard, and the existing Phase 3 budget/fallback controls are implemented on the feature branch. CI verification is in progress.
 
 ## Goals
 
@@ -23,7 +23,7 @@
 | Model calls | `OpenAICompatibleModelProvider` | Inject only the validated FreeLLMAPI base URL |
 | Routing | `model_router.py` | Load FreeLLMAPI from the current user's enabled, validated row |
 | Endpoint security | `provider_security.py` | Reuse public HTTPS/DNS/IP checks; require `/v1` |
-| Persistence | PostgreSQL, SQLAlchemy, Alembic | No new table in Phase 1; Phase 2 adds usage events |
+| Persistence | PostgreSQL, SQLAlchemy, Alembic | Phase 1 has no schema change; Phase 2 adds `model_usage_events` in revision `0021` |
 | Product mode | `FREE_MODE` / `AI_MODE` | No changes; provider remains optional |
 
 ## Provider behavior
@@ -47,23 +47,23 @@
 6. Tests cover registry, configuration, endpoint validation, model catalog, completion request, response parsing, token usage extraction, redirect handling and user isolation.
 7. No new runtime dependency, service, migration, global credential or change to deterministic workflows.
 
-**Phase 1 is complete only when the relevant API tests, Ruff lint/format, and existing provider/router regression tests pass.** The initial CI run found formatting issues; subsequent fixes are pushed and the latest branch checks must be green before testing. CI must be checked on the branch; a GitHub write operation is not evidence that tests passed.
+**Phase 1 verification:** Ruff lint and format pass on the current head. The API SQLite suite previously reported 581 passed and one failure in an existing fixed-host provider assertion; that assertion has been updated to explicitly exclude the user-configured FreeLLMAPI gateway. The current head must pass the full SQLite and PostgreSQL suites before the PR is marked ready.
 
 ## Phase 2 — durable usage tracking
 
-**Implementation status:** Initial ledger, migration, owner-scoped API, and usage-panel display are implemented on the feature branch. The ledger currently records successful/failed logical model invocations from agent profile test runs and task planning, plus completed coding runs. It stores an aggregate route record with attempt count/fallback flag; it does not yet store a separate row for every internal provider retry. The coding adapter reports total tokens and cost but not a reliable prompt/completion split, so those fields remain NULL. Failed sandbox starts before a model request are not counted as inference events.
+**Implementation status:** Implemented on the feature branch.
+- Alembic revision `0021` creates `model_usage_events`, with user cascade and optional task/workflow/profile references.
+- Authenticated `GET /api/v1/ai/agents/usage` returns only the current user's events and summary.
+- The Agent Usage panel displays request totals, known token totals, provider-reported costs, status, latency, fallback count, served model, and optional `X-Routed-Via` provider.
+- Events are recorded for agent profile test runs, task planning, and completed coding-agent invocations. Failed agent test and task-planning calls are recorded with unknown usage when provider usage is unavailable.
+- One row represents a logical invocation. `attempt_count` and `fallback_used` summarize routing; individual internal retries are not stored as separate rows.
+- Prompt/completion/total token fields are nullable when the upstream does not report them. Explicit zero-cost reports are retained as provider-reported; missing cost is stored as unknown. No catalog-based cost estimates are currently generated.
+- No event is emitted for a request that fails before model invocation or for coding-agent failures before a result is collected.
+- The ledger never stores prompts, completions, source code, API keys, request headers, or raw provider payloads. A retention/cleanup policy remains an operational follow-up.
 
-Add a PostgreSQL table (proposed name `model_usage_events`) via the next available Alembic revision after inspecting the current migration head. Suggested fields:
+Schema fields include UUID, user/workflow/task/profile identifiers, agent role, configured provider, optional routed provider, requested and served model, nullable token counts, nullable cost and source, latency, status, fallback flag, attempt count, normalized error code, and timestamp.
 
-- UUID primary key; user foreign key with cascade.
-- Optional workflow/run/task/profile identifiers, with only valid foreign keys after inspecting their model lifecycles.
-- Agent role, provider, requested model, served model.
-- Prompt, completion and total token counts (nullable when provider omits them).
-- Reported cost, estimated cost, cost source (`provider_reported`, `catalog_estimate`, `unknown`).
-- Latency milliseconds, attempt number, fallback flag, status, normalized error code.
-- Created timestamp and correlation/idempotency key.
-
-Never store prompts, completions, code, API keys, raw provider payloads, or headers. Persist one event per actual inference attempt so failed attempts and fallbacks are visible. Enforce user scoping on reads and retention policy. Avoid inventing cost when a gateway does not report it.
+**Verification:** SQLite migration and route tests are included in CI. PostgreSQL migration parity must also pass before the PR is marked ready.
 
 ## Phase 3 — agent routing and budgets
 
@@ -77,10 +77,12 @@ Existing bounded fallback and task/profile token, wall-time and cost checks are 
 
 ## Phase 4 — frontend and operations
 
-- Add FreeLLMAPI to the existing provider settings registry-driven UI; no provider-specific duplicated setup flow.
-- Show endpoint, key hint, selected model, validation state and usage totals.
-- Show reported vs estimated vs unknown cost distinctly.
-- Keep the UI functional when no provider is configured or AI_MODE is disabled.
+**Implementation status:** Implemented.
+- The existing provider settings UI exposes the FreeLLMAPI endpoint and unified key.
+- A pre-save model preview lets the user load and select an exact model ID before saving.
+- Provider status shows endpoint, key hint, selected model, and validation state.
+- Agent Usage shows request/token totals and distinguishes provider-reported cost from unknown cost.
+- Empty-state behavior remains available when no provider is configured or AI_MODE is disabled.
 
 ## Risks and mitigations
 
@@ -102,3 +104,16 @@ Existing bounded fallback and task/profile token, wall-time and cost checks are 
 - Treating FreeLLMAPI free-tier quotas as guaranteed.
 - Enabling experimental fusion, tool calling, or multi-agent orchestration without compatibility and safety tests.
 - Production deployment or changes to secrets.
+
+
+## Test the integration
+
+1. Check out `feat/freellmapi-provider-adapter` in a local or staging environment.
+2. Apply database migrations from `services/api` using the repository's normal Alembic workflow (`alembic upgrade head`).
+3. Enable AI mode using the existing deployment configuration.
+4. Ensure the FreeLLMAPI gateway is reachable from the API service over public HTTPS. The URL must end in `/v1`; do not enter a browser-local `localhost` URL or private-network address.
+5. Open the dashboard's AI Agents / Models provider settings, choose **FreeLLMAPI**, enter the gateway URL and that user's gateway API key, click **Load available models**, choose a model, then **Save & test**.
+6. Configure or select an agent profile that uses the FreeLLMAPI provider and selected model. Run its test workflow.
+7. Run an AI-assisted task planning/coding workflow and inspect Agent Usage for provider, served model, routed provider (when returned), tokens, latency, fallback status, and reported cost.
+
+Use a test gateway and a low-cost model first. The PR does not provision a gateway, create provider credentials, deploy to production, or migrate production data.
