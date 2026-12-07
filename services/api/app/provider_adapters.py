@@ -370,7 +370,7 @@ class OpenAICompatibleModelProvider:
         self._timeout = timeout_seconds
         self._max_output_tokens = max_output_tokens
         self._transport = transport
-        self.last_usage: dict[str, int | float | str] = {}
+        self.last_usage: dict[str, Any] = {}
 
     def _body(self, system_prompt: str, user_payload: dict[str, Any], json_mode: bool) -> dict:
         body: dict[str, Any] = {
@@ -432,6 +432,9 @@ class OpenAICompatibleModelProvider:
             "prompt_tokens": int(usage.get("prompt_tokens") or 0),
             "completion_tokens": int(usage.get("completion_tokens") or 0),
             "total_tokens": int(usage.get("total_tokens") or 0),
+            "prompt_tokens_reported": usage.get("prompt_tokens") is not None,
+            "completion_tokens_reported": usage.get("completion_tokens") is not None,
+            "total_tokens_reported": usage.get("total_tokens") is not None,
             "cost_usd": _safe_float(reported_cost),
             "cost_reported": reported_cost is not None,
             "source": self.name,
@@ -508,6 +511,9 @@ class AnthropicModelProvider:
             "prompt_tokens": input_tokens,
             "completion_tokens": output_tokens,
             "total_tokens": input_tokens + output_tokens,
+            "prompt_tokens_reported": True,
+            "completion_tokens_reported": True,
+            "total_tokens_reported": True,
             "cost_usd": 0.0,  # the Messages API does not report cost
             "source": "anthropic",
         }
