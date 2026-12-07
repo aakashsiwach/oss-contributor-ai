@@ -58,6 +58,7 @@ class UserAgentProfile(Base):
     max_wall_seconds: Mapped[int] = mapped_column(Integer, default=60, server_default="60")
     max_cost_usd: Mapped[float] = mapped_column(Float, default=1.0, server_default="1.0")
     fallback_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    fallback_agent: Mapped[str] = mapped_column(String(32), default="openhands", server_default="openhands")
     autonomy_policy: Mapped[str] = mapped_column(
         String(40), default="review_before_submit", server_default="review_before_submit"
     )
