@@ -313,6 +313,8 @@ class VercelSandboxCodingAgent:
                     "latency_ms": route.latency_ms if route else None,
                     "attempts": route.attempts if route else None,
                     "fallback_used": route.fallback_used if route else None,
+                    "prompt_tokens": usage.get("prompt_tokens"),
+                    "completion_tokens": usage.get("completion_tokens"),
                     "total_tokens": used_tokens,
                     "cost_usd": used_cost,
                 },
