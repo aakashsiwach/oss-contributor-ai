@@ -3,6 +3,7 @@
 import uuid
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth import owned_by
@@ -15,17 +16,29 @@ def get_or_create_preferences(
     *,
     owner_id: uuid.UUID | None = None,
 ) -> UserPreference:
-    existing = session.scalars(
-        select(UserPreference).where(owned_by(UserPreference, owner_id))
-    ).first()
+    existing = _find_preferences(session, owner_id=owner_id)
     if existing is not None:
         return existing
 
     pref = UserPreference(user_id=owner_id)
     session.add(pref)
-    session.commit()
+    try:
+        session.commit()
+    except IntegrityError:
+        # The dashboard loads several panels at once, so two first-visit requests can
+        # both miss the row and race to insert it. The unique user_id index keeps one;
+        # the loser returns that row instead of surfacing a 500.
+        session.rollback()
+        existing = _find_preferences(session, owner_id=owner_id)
+        if existing is None:
+            raise
+        return existing
     session.refresh(pref)
     return pref
+
+
+def _find_preferences(session: Session, *, owner_id: uuid.UUID | None) -> UserPreference | None:
+    return session.scalars(select(UserPreference).where(owned_by(UserPreference, owner_id))).first()
 
 
 def update_preferences(

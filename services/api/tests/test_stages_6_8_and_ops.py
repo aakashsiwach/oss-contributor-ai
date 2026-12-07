@@ -724,3 +724,34 @@ def test_failed_submission_attempt_releases_lease_for_safe_retry(
     assert retry.attempt_count == 2
     assert retry.status == "in_progress"
     assert retry.branch_name == "oss-ai/retry-test"
+
+
+def test_concurrent_first_preferences_read_returns_existing_row(  # type: ignore[no-untyped-def]
+    db_session, session_factory, monkeypatch
+) -> None:
+    user = User(github_user_id=93111, github_login="pref-race", access_status="approved")
+    db_session.add(user)
+    db_session.commit()
+
+    real_find = preferences_store._find_preferences
+    calls = {"n": 0}
+
+    def find_after_parallel_insert(session, *, owner_id):  # type: ignore[no-untyped-def]
+        calls["n"] += 1
+        if calls["n"] == 1:
+            # Simulate a parallel dashboard request inserting the row after our lookup.
+            with session_factory() as other:
+                other.add(preferences_store.UserPreference(user_id=owner_id))
+                other.commit()
+            return None
+        return real_find(session, owner_id=owner_id)
+
+    monkeypatch.setattr(preferences_store, "_find_preferences", find_after_parallel_insert)
+
+    preferences = preferences_store.get_or_create_preferences(db_session, owner_id=user.id)
+
+    assert preferences.user_id == user.id
+    assert calls["n"] == 2
+    with session_factory() as check:
+        rows = check.query(preferences_store.UserPreference).filter_by(user_id=user.id).all()
+    assert len(rows) == 1
