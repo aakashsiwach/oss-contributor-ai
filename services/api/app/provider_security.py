@@ -55,7 +55,7 @@ def validate_public_https_base_url(
                 resolved_address = ipaddress.ip_address(item[4][0])
             except ValueError as exc:
                 raise UnsafeProviderEndpoint(
-                    "{provider_label} hostname returned an invalid address."
+                    f"{provider_label} hostname returned an invalid address."
                 ) from exc
             if not resolved_address.is_global:
                 raise UnsafeProviderEndpoint(f"{provider_label} hostname resolves to a prohibited IP address.")
