@@ -46,6 +46,7 @@ from app.provider_adapters import (
 )
 from app.qualifier import qualify_github_target
 from app.routes.github import get_github_client
+from app.sandbox_install import DependencyInstallError
 from app.sandbox_quota import SandboxQuotaExceededError, enforce_sandbox_quota
 from app.schemas import (
     ErrorResponse,
@@ -1000,6 +1001,9 @@ async def validate_task(
         )
     except SandboxQuotaExceededError as exc:
         raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except DependencyInstallError as exc:
+        # The patch was not tested, so keep it and leave the task ready to validate again.
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except SandboxUnavailableError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ValueError as exc:

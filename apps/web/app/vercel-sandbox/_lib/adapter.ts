@@ -20,9 +20,13 @@ export const BLOCKED_SUBNETS_CIDR = [
 
 export const ALLOWED_PACKAGE_DOMAINS = [
   "registry.npmjs.org",
+  "registry.yarnpkg.com",
   "pypi.org",
   "files.pythonhosted.org",
-  "github.com",
+  "index.crates.io",
+  "static.crates.io",
+  "proxy.golang.org",
+  "sum.golang.org",
 ] as const;
 
 const FORBIDDEN_CMD_RE = /[;&|`$<>()\r\n]/;

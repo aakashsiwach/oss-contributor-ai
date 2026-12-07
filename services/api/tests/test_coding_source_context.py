@@ -290,9 +290,11 @@ class _Model:
 class _Sandbox:
     """Vercel control plane that records commands and uploaded patches."""
 
-    def __init__(self, failing: str | None = None) -> None:
+    def __init__(self, failing: str | None = None, files: dict[str, str] | None = None) -> None:
         self.failing = failing
+        self.files = files or {}
         self.commands: list[str] = []
+        self.networks: list[str] = []
         self.patches: list[str] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
@@ -304,8 +306,12 @@ class _Sandbox:
             return httpx.Response(201, json={"sandboxName": "sbx", "status": "running"})
         if path.endswith("/stop"):
             return httpx.Response(200, json={"status": "stopped", "cleanupVerified": True})
+        if path.endswith("/files"):
+            found = {name: {"content": text} for name, text in self.files.items()}
+            return httpx.Response(200, json={"files": {"setup.py": {"content": None}, **found}})
         if path.endswith("/commands"):
             body = json.loads(request.content)
+            self.networks.append(body["networkMode"])
             self.commands.append(" ".join([body["cmd"], *body["args"]]))
             return httpx.Response(202, json={"cmdId": "cmd", "status": "running"})
         failed = self.commands[-1] == self.failing
@@ -317,7 +323,8 @@ class _Sandbox:
                 "exitCode": 1 if failed else 0,
                 "durationMs": 1,
                 "stdout": "",
-                "stderr": "",
+                "stderr": f"cause ghp_{'a' * 30}" if failed else "",
+                "telemetry": {"activeCpuUsageMs": 700},
             },
         )
 

@@ -12,6 +12,7 @@ from app.config import SandboxSettings
 from app.models import ContributionTask
 from app.patch_rebase import split_lines
 from app.sandbox_http import SandboxUnavailableError
+from app.sandbox_install import DependencyInstallError, changed_dependency_files
 from app.sandbox_manager import (
     SandboxRunnerClient,
     create_workspace_record,
@@ -121,6 +122,12 @@ def evaluate_patch_quality(
     if deleted_tests and not added_or_modified_tests:
         scope_findings.append("Tests appear removed without replacement coverage.")
 
+    if dependency_files := changed_dependency_files(meta.changed_files):
+        warnings.append(
+            f"The patch changes {', '.join(dependency_files)}, but checks run with the "
+            "dependencies of the original commit."
+        )
+
     if meta.added_lines + meta.deleted_lines > 400:
         warnings.append(
             f"Large diff ({meta.added_lines} added / {meta.deleted_lines} deleted lines); inspect for formatting churn."
@@ -208,6 +215,12 @@ async def validate_task_patch(
         raw_usage = run_out.get("resource_usage") or {}
         usage = SandboxResourceUsage.model_validate(raw_usage)
         logs_excerpt = redact_secrets(str(run_out.get("logs_excerpt", "")))
+    except DependencyInstallError as exc:
+        execution_error = True
+        # The failed install still used sandbox time, which counts against the quota.
+        usage = SandboxResourceUsage.model_validate(exc.run_out.get("resource_usage") or {})
+        logs_excerpt = redact_secrets(str(exc.run_out.get("logs_excerpt", "")))
+        raise
     except Exception:
         execution_error = True
         raise
