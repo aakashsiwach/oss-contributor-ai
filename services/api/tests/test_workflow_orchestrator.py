@@ -2,6 +2,8 @@
 
 from datetime import UTC, datetime, timedelta
 
+import pytest
+
 from app.job_queue import claim_next_job, enqueue_job, mark_job_rate_limited
 from app.models import BackgroundJob, ContributionTask, TaskAuditEvent
 from app.workflow_orchestrator import (
@@ -302,7 +304,8 @@ def test_manual_retry_requeues_only_failed_checkpoint(db_session) -> None:  # ty
     assert jobs[-1].payload["attempt"] == 2
 
 
-def test_manual_develop_retry_resets_exhausted_task_budget_with_audit(db_session) -> None:  # type: ignore[no-untyped-def]
+@pytest.mark.parametrize("retry", [retry_failed_stage, retry_workflow])
+def test_manual_develop_retry_resets_exhausted_task_budget_with_audit(db_session, retry) -> None:  # type: ignore[no-untyped-def]
     task = _task(db_session)
     workflow, _ = start_workflow(
         db_session,
@@ -330,7 +333,7 @@ def test_manual_develop_retry_resets_exhausted_task_budget_with_audit(db_session
         retryable=False,
     )
 
-    retry_failed_stage(db_session, workflow)
+    retry(db_session, workflow)
 
     db_session.refresh(task)
     assert task.retry_count == 0

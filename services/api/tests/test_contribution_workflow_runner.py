@@ -204,13 +204,17 @@ def test_worker_runner_executes_all_eight_stages_and_never_merges(
         else:
             if stage == "Develop":
                 # Only generation of a new patch requires explicit AI_MODE opt-in.
-                with pytest.raises(ValueError, match="AI-assisted Develop is disabled in FREE_MODE"):
+                with pytest.raises(
+                    ValueError, match="AI-assisted Develop is disabled in FREE_MODE"
+                ):
                     __import__("asyncio").run(
                         runner.execute_workflow_stage(
                             db_session,
                             workflow=workflow,
                             run=run,
-                            settings=SimpleNamespace(**{**vars(settings), "execution_mode": "FREE_MODE"}),
+                            settings=SimpleNamespace(
+                                **{**vars(settings), "execution_mode": "FREE_MODE"}
+                            ),
                             http_client=object(),
                         )
                     )
