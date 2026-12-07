@@ -358,7 +358,9 @@ def test_freellmapi_completion_uses_validated_gateway_and_extracts_usage() -> No
         base_url_override="https://gateway.example.com/v1",
         transport=httpx.MockTransport(handler),
     )
-    output = asyncio.run(adapter.generate_plan_json(system_prompt="Plan", user_payload={"x": 1}))
+    output = asyncio.run(
+        adapter.generate_plan_json(system_prompt="Plan", user_payload={"x": 1})
+    )
 
     assert output == {"plan": "gateway"}
     assert str(seen[0].url) == "https://gateway.example.com/v1/chat/completions"
