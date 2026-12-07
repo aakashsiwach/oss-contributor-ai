@@ -37,6 +37,7 @@ from app.model_router import (
     prioritize_agent_model_targets,
 )
 from app.models import ContributionTask, User
+from app.model_usage_store import record_model_usage
 from app.patch_rebase import SourceContext
 from app.provider_adapters import (
     ProviderConnectionError,
@@ -512,6 +513,31 @@ async def plan_task(
         budget.used_cost_usd += used_cost
         budget.used_seconds += latency_seconds
         task.budget = budget.model_dump(mode="json")
+        budget_exceeded = (
+            budget.used_tokens > budget.max_tokens
+            or budget.used_cost_usd > budget.max_cost_usd
+            or budget.used_seconds > budget.max_wall_seconds
+            or (agent_profile is not None and used_cost > agent_profile.max_cost_usd)
+        )
+        record_model_usage(
+            session,
+            user_id=owner.user_id,
+            agent_role=agent_profile.role if agent_profile else "planning",
+            provider=route_info.provider if route_info else user_router.name,
+            requested_model=agent_profile.model if agent_profile else None,
+            served_model=route_info.model if route_info else None,
+            prompt_tokens=int(user_router.last_usage.get("prompt_tokens") or 0),
+            completion_tokens=int(user_router.last_usage.get("completion_tokens") or 0),
+            total_tokens=used_tokens,
+            cost_usd=used_cost if used_cost > 0 else None,
+            latency_ms=user_router.total_latency_ms,
+            status="failed" if budget_exceeded else "completed",
+            fallback_used=bool(route_info and route_info.fallback_used),
+            attempt_count=route_info.attempts if route_info else 1,
+            error_code="task_model_budget_exceeded" if budget_exceeded else None,
+            task_id=task.id,
+            profile_id=agent_profile.id if agent_profile else None,
+        )
         if (
             budget.used_tokens > budget.max_tokens
             or budget.used_cost_usd > budget.max_cost_usd
@@ -827,6 +853,41 @@ async def execute_task(
         task.run_id = run_status.run_id
         session.commit()
         result = await agent.collect_result(run_status.run_id)
+        coding_budget_exceeded = (
+            result.used_tokens > agent_input.max_tokens
+            or result.used_seconds > agent_input.max_wall_seconds
+            or budget.used_tokens + result.used_tokens > budget.max_tokens
+            or budget.used_seconds + result.used_seconds > budget.max_wall_seconds
+            or budget.used_cost_usd + result.used_cost_usd > budget.max_cost_usd
+            or (
+                agent_profile is not None
+                and result.used_cost_usd > agent_profile.max_cost_usd
+            )
+        )
+        route_event = next(
+            (event for event in result.events if getattr(event, "event_type", "") == "model_request_completed"),
+            None,
+        )
+        route_details = getattr(route_event, "details", {}) if route_event else {}
+        record_model_usage(
+            session,
+            user_id=owner.user_id,
+            agent_role="coding",
+            provider=str(route_details.get("provider") or result.provider),
+            requested_model=agent_profile.model if agent_profile else None,
+            served_model=route_details.get("model"),
+            prompt_tokens=None,
+            completion_tokens=None,
+            total_tokens=result.used_tokens,
+            cost_usd=result.used_cost_usd if result.used_cost_usd > 0 else None,
+            latency_ms=max(0, result.used_seconds * 1000),
+            status="failed" if coding_budget_exceeded else "completed",
+            fallback_used=bool(route_details.get("fallback_used")),
+            attempt_count=int(route_details.get("attempts") or 1),
+            error_code="coding_model_budget_exceeded" if coding_budget_exceeded else None,
+            task_id=task.id,
+            profile_id=agent_profile.id if agent_profile else None,
+        )
         budget.used_tokens += result.used_tokens
         budget.used_seconds += result.used_seconds
         budget.used_cost_usd += result.used_cost_usd
