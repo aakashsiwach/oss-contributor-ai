@@ -224,7 +224,7 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
               <option value={200}>Last resort (200)</option>
             </select>
           </label>
-          <button className="search-button" type="button" disabled={busy || (Boolean(registry.find(item => item.id === provider)?.requires_api_key) && !apiKey && !items.some(x => x.provider === provider && x.configured))} onClick={() => void saveAndValidate()}>{busy ? "Working…" : "Save & test connection"}</button>
+          <button className="search-button" type="button" disabled={busy || !model || ((provider === "ollama" || provider === "freellmapi") && !baseUrl) || (Boolean(registry.find(item => item.id === provider)?.requires_api_key) && !apiKey && !items.some(x => x.provider === provider && x.configured))} onClick={() => void saveAndValidate()}>{busy ? "Working…" : "Save & test connection"}</button>
         </div>
         {catalogLoading ? <p role="status" className="hint">Loading available models…</p> : null}
         <p className="hint">Provider options and model catalogs are loaded from the server registry. Free/paid labels appear only when the provider supplies pricing metadata. Enabled providers are used in the server fallback order.</p>
