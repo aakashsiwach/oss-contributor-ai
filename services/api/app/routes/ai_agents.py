@@ -187,6 +187,7 @@ class ModelUsageItem(BaseModel):
     id: uuid.UUID
     agent_role: str
     provider: str
+    served_provider: str | None
     requested_model: str | None
     served_model: str | None
     prompt_tokens: int | None
@@ -556,6 +557,7 @@ async def test_agent_profile(
             user_id=user.id,
             agent_role=role,
             provider=route_info.provider if route_info else profile.provider,
+            served_provider=str(usage.get("routed_via")) if usage.get("routed_via") else None,
             requested_model=profile.model,
             served_model=str(usage.get("served_model") or (route_info.model if route_info else profile.model)),
             prompt_tokens=prompt_tokens,
