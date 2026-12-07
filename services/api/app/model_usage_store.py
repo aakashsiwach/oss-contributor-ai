@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from app.models import ModelUsageEvent
@@ -73,8 +73,8 @@ def summarize_model_usage(session: Session, *, user_id: UUID) -> dict[str, int |
             func.count(ModelUsageEvent.id),
             func.coalesce(func.sum(ModelUsageEvent.total_tokens), 0),
             func.coalesce(func.sum(ModelUsageEvent.cost_usd), 0.0),
-            func.sum(func.case((ModelUsageEvent.status == "completed", 1), else_=0)),
-            func.sum(func.case((ModelUsageEvent.status == "failed", 1), else_=0)),
+            func.sum(case((ModelUsageEvent.status == "completed", 1), else_=0)),
+            func.sum(case((ModelUsageEvent.status == "failed", 1), else_=0)),
         ).where(ModelUsageEvent.user_id == user_id)
     ).one()
     return {
