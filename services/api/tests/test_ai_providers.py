@@ -391,3 +391,41 @@ def test_freellmapi_model_catalog_uses_gateway_models_endpoint() -> None:
     assert [item["id"] for item in catalog] == ["auto", "vendor/model-a"]
     assert str(seen[0].url) == "https://gateway.example.com/v1/models"
     assert seen[0].headers["Authorization"] == "Bearer gateway-user-key"
+
+
+
+def test_freellmapi_router_loads_the_users_validated_gateway_only(
+    session_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import socket
+
+    from app.model_router import load_user_model_targets
+
+    public = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443))]
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: public)
+    cipher = TokenCipher((Fernet.generate_key().decode(),))
+
+    with session_factory() as session:
+        user = User(github_user_id=91992, github_login="gateway-owner", access_status="approved")
+        session.add(user)
+        session.flush()
+        session.add(
+            UserAIProvider(
+                user_id=user.id,
+                provider="freellmapi",
+                encrypted_api_key=cipher.encrypt("user-owned-gateway-key"),
+                base_url="https://gateway.example.com/v1",
+                selected_model="auto",
+                enabled=True,
+                priority=10,
+                last_validation_status="valid",
+            )
+        )
+        session.commit()
+        targets = load_user_model_targets(session, user_id=user.id, cipher=cipher)
+
+    assert len(targets) == 1
+    assert targets[0].provider == "freellmapi"
+    assert targets[0].model == "auto"
+    assert targets[0].adapter._base_url == "https://gateway.example.com/v1"
+    assert targets[0].adapter._api_key == "user-owned-gateway-key"
