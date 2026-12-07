@@ -3,7 +3,7 @@
 **Decision:** ADR-0010 (Accepted for staged implementation)  
 **Selected configuration:** provider strategy `all`; adapter integration; usage tracking enabled  
 **Current branch:** `feat/freellmapi-provider-adapter`  
-**Scope of this implementation unit:** Phase 1 only — provider adapter and connection support
+**Current implementation status:** Phase 1 adapter work is implemented and under CI verification; Phase 2 usage ledger and initial UI/API integration are implemented and under CI verification.
 
 ## Goals
 
@@ -47,9 +47,11 @@
 6. Tests cover registry, configuration, endpoint validation, model catalog, completion request, response parsing, token usage extraction, redirect handling and user isolation.
 7. No new runtime dependency, service, migration, global credential or change to deterministic workflows.
 
-**Phase 1 is complete only when the relevant API tests, Ruff lint/format, and existing provider/router regression tests pass.** CI must be checked on the branch; a GitHub write operation is not evidence that tests passed.
+**Phase 1 is complete only when the relevant API tests, Ruff lint/format, and existing provider/router regression tests pass.** The initial CI run found formatting issues; subsequent fixes are pushed and the latest branch checks must be green before testing. CI must be checked on the branch; a GitHub write operation is not evidence that tests passed.
 
 ## Phase 2 — durable usage tracking
+
+**Implementation status:** Initial ledger, migration, owner-scoped API, and usage-panel display are implemented on the feature branch. The ledger currently records successful/failed logical model invocations from agent profile test runs and task planning, plus completed coding runs. It stores an aggregate route record with attempt count/fallback flag; it does not yet store a separate row for every internal provider retry. The coding adapter reports total tokens and cost but not a reliable prompt/completion split, so those fields remain NULL. Failed sandbox starts before a model request are not counted as inference events.
 
 Add a PostgreSQL table (proposed name `model_usage_events`) via the next available Alembic revision after inspecting the current migration head. Suggested fields:
 
@@ -64,6 +66,8 @@ Add a PostgreSQL table (proposed name `model_usage_events`) via the next availab
 Never store prompts, completions, code, API keys, raw provider payloads, or headers. Persist one event per actual inference attempt so failed attempts and fallbacks are visible. Enforce user scoping on reads and retention policy. Avoid inventing cost when a gateway does not report it.
 
 ## Phase 3 — agent routing and budgets
+
+Existing bounded fallback and task/profile token, wall-time and cost checks are retained. This integration does not expand autonomy or alter human approval gates.
 
 - Confirm all agent roles use the existing provider/model target resolver and profile fallback policy.
 - Preserve max attempts and total wall-clock bounds; do not retry auth/permission/bad-request errors.
