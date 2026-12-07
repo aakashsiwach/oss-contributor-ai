@@ -29,7 +29,11 @@ from app.provider_adapters import (
     parse_bedrock_credentials,
     parse_json_object,
 )
-from app.provider_security import UnsafeProviderEndpoint, validate_ollama_base_url
+from app.provider_security import (
+    UnsafeProviderEndpoint,
+    validate_ollama_base_url,
+    validate_public_https_base_url,
+)
 from app.task_planner import OllamaModelProvider
 
 
@@ -293,6 +297,17 @@ def load_user_model_targets(
                 max_output_tokens=max_output_tokens,
             )
         else:
+            safe_base_url = None
+            if row.provider == "freellmapi":
+                try:
+                    safe_base_url = validate_public_https_base_url(
+                        row.base_url,
+                        provider_label="FreeLLMAPI",
+                        required_path_suffix="/v1",
+                    )
+                except UnsafeProviderEndpoint:
+                    # Revalidate at execution time; invalid endpoints fail closed.
+                    continue
             if cipher is None or not row.encrypted_api_key:
                 continue
             try:
@@ -325,6 +340,7 @@ def load_user_model_targets(
                     timeout_seconds=timeout_seconds,
                     max_output_tokens=max_output_tokens,
                     transport=transport,
+                    base_url_override=safe_base_url,
                 )
         targets.append(ModelTarget(row.provider, model_name, adapter))
         if row.provider == "openrouter" and model_name != "openrouter/free":
