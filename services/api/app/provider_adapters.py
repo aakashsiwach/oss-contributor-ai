@@ -1,12 +1,11 @@
 """Registry of supported AI providers plus their completion and model-catalog adapters.
 
 Security model:
-- Every hosted provider has a fixed, hardcoded HTTPS base URL. Users supply only an
-  API key, so there is no user-controlled outbound URL (no SSRF surface).
-- Ollama is the only provider with a user-supplied URL; it keeps the public-HTTPS
-  check in ``provider_security``.
-- API keys come from the signed-in user's encrypted row, are sent only to that
-  provider's fixed endpoint, and never appear in errors, logs, or responses.
+- Hosted providers use fixed, hardcoded HTTPS base URLs. Users supply only an API key.
+- Ollama and FreeLLMAPI accept user-supplied endpoints; both are validated by
+  ``provider_security`` and revalidated before outbound model requests.
+- API keys come from the signed-in user's encrypted row and never appear in errors,
+  logs, or responses. FreeLLMAPI gateway credentials are never shared across users.
 
 Adapters raise ``ProviderHTTPError`` / ``ProviderConnectionError`` instead of
 library-specific exceptions, so the router can classify retryable failures the
