@@ -560,9 +560,7 @@ async def test_agent_profile(
             served_model=str(
                 usage.get("served_model") or (route_info.model if route_info else profile.model)
             ),
-            prompt_tokens=(
-                prompt_tokens if usage.get("prompt_tokens_reported") else None
-            ),
+            prompt_tokens=(prompt_tokens if usage.get("prompt_tokens_reported") else None),
             completion_tokens=(
                 completion_tokens if usage.get("completion_tokens_reported") else None
             ),
