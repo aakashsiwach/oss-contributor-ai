@@ -98,7 +98,7 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
       const body = {
         provider,
         api_key: apiKey || undefined,
-        base_url: provider === "ollama" ? baseUrl : undefined,
+        base_url: provider === "ollama" || provider === "freellmapi" ? baseUrl : undefined,
         selected_model: model,
         priority,
         enabled: true,
@@ -181,7 +181,8 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
           {registry.map(item => <button type="button" key={item.id} className={provider === item.id ? "tab active" : "tab"} onClick={() => selectProvider(item.id)}>{item.label}</button>)}
         </div>
         <div className="search-controls">
-          {registry.find(item => item.id === provider)?.requires_api_key ? <label className="control-group">{provider === "bedrock" ? "AWS credentials (JSON)" : "API key / credentials"} <input type="password" autoComplete="new-password" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder={registry.find(item => item.id === provider)?.key_placeholder ?? "Provider credentials"} />{provider === "bedrock" ? <span className="hint">Use access_key_id, secret_access_key, region, and optional session_token. Prefer temporary IAM credentials.</span> : null}</label> : <label className="control-group">Provider endpoint URL <input value={baseUrl} onChange={e => setBaseUrl(e.target.value)} placeholder="https://ollama.example.com" /></label>}
+          {registry.find(item => item.id === provider)?.requires_api_key ? <label className="control-group">{provider === "bedrock" ? "AWS credentials (JSON)" : "API key / credentials"} <input type="password" autoComplete="new-password" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder={registry.find(item => item.id === provider)?.key_placeholder ?? "Provider credentials"} />{provider === "bedrock" ? <span className="hint">Use access_key_id, secret_access_key, region, and optional session_token. Prefer temporary IAM credentials.</span> : null}</label> : null}
+          {provider === "ollama" || provider === "freellmapi" ? <label className="control-group">Provider endpoint URL <input value={baseUrl} onChange={e => setBaseUrl(e.target.value)} placeholder={provider === "freellmapi" ? "https://gateway.example.com/v1" : "https://ollama.example.com"} />{provider === "freellmapi" ? <span className="hint">Use a public HTTPS endpoint reachable by the OSSAI API, ending in /v1. Localhost and private-network URLs are blocked.</span> : null}</label> : null}
           <label className="control-group">Primary model
             {catalog.length ? <select value={model} onChange={e => setModel(e.target.value)}>
               {catalog.map(item => <option key={item.id} value={item.id}>{item.name}{item.free === true ? " · free" : item.free === false ? " · paid" : ""}</option>)}
