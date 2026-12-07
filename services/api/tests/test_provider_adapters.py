@@ -61,6 +61,7 @@ def test_registry_has_fixed_https_endpoints_for_hosted_providers() -> None:
     assert gateway.requires_api_key is True
     assert PROVIDERS["ollama"].requires_api_key is False
 
+
 def test_bedrock_registry_and_credential_bundle_validation() -> None:
     assert PROVIDERS["bedrock"].kind == "bedrock"
     assert PROVIDERS["bedrock"].requires_api_key is True
