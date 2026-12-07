@@ -425,11 +425,15 @@ class OpenAICompatibleModelProvider:
                 f"{self.name} returned an invalid structured response."
             ) from exc
         usage = body.get("usage") or {}
+        reported_cost = usage.get("cost")
+        if reported_cost is None:
+            reported_cost = usage.get("total_cost")
         self.last_usage = {
             "prompt_tokens": int(usage.get("prompt_tokens") or 0),
             "completion_tokens": int(usage.get("completion_tokens") or 0),
             "total_tokens": int(usage.get("total_tokens") or 0),
-            "cost_usd": _safe_float(usage.get("cost") or usage.get("total_cost")),
+            "cost_usd": _safe_float(reported_cost),
+            "cost_reported": reported_cost is not None,
             "source": self.name,
             "served_model": str(body.get("model") or self._model_name),
             "routed_via": response.headers.get("X-Routed-Via") if self.name == "freellmapi" else None,
