@@ -648,9 +648,10 @@ async def fetch_model_catalog(
         catalog_base_url = base_url if provider == "freellmapi" else spec.base_url
         if not catalog_base_url:
             raise ProviderHTTPError(provider, 404)
-        url, headers = f"{catalog_base_url.rstrip('/')}/models", {
-            "Authorization": f"Bearer {api_key}"
-        }
+        url, headers = (
+            f"{catalog_base_url.rstrip('/')}/models",
+            {"Authorization": f"Bearer {api_key}"},
+        )
 
     try:
         async with httpx.AsyncClient(
