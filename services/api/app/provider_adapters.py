@@ -431,6 +431,7 @@ class OpenAICompatibleModelProvider:
             "total_tokens": int(usage.get("total_tokens") or 0),
             "cost_usd": _safe_float(usage.get("cost") or usage.get("total_cost")),
             "source": self.name,
+            "served_model": str(body.get("model") or self._model_name),
         }
         return parsed
 
