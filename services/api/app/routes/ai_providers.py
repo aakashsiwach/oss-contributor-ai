@@ -397,7 +397,9 @@ async def list_provider_models(
     if row is None:
         raise HTTPException(404, "Enabled provider configuration was not found.")
     api_key = _stored_api_key(request, row, spec)
-    base_url = _validate_base_url(provider, row.base_url) if provider in {"ollama", "freellmapi"} else None
+    base_url = (
+        _validate_base_url(provider, row.base_url) if provider in {"ollama", "freellmapi"} else None
+    )
     items = await _catalog(
         spec,
         api_key=api_key,
