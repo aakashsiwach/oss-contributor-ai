@@ -185,10 +185,6 @@ async def execute_workflow_stage(
 ) -> dict[str, Any]:
     """Execute one stage; all stage outputs are metadata/evidence, not credentials."""
     stage = run.stage_name
-    if getattr(settings, "execution_mode", "FREE_MODE") != "AI_MODE":
-        raise ValueError(
-            "Agent-driven contribution workflows are disabled in FREE_MODE. Enable AI_MODE to opt in."
-        )
 
     from app.user_github_client import get_user_github_client
 
@@ -319,6 +315,10 @@ async def execute_workflow_stage(
             }
             evidence = {"sandbox_execution": True, "reconciled": True}
         else:
+            if getattr(settings, "execution_mode", "FREE_MODE") != "AI_MODE":
+                raise ValueError(
+                    "AI-assisted Develop is disabled in FREE_MODE. Enable AI_MODE to generate a patch."
+                )
             _recover_failed_task_for_coding(session, task=task, workflow=workflow)
             result = await execute_task(task.id, session, owner, request, TaskExecuteRequest())
             if result.state != "validating":
