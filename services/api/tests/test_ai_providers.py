@@ -370,6 +370,9 @@ def test_freellmapi_completion_uses_validated_gateway_and_extracts_usage() -> No
     assert str(seen[0].url) == "https://gateway.example.com/v1/chat/completions"
     assert seen[0].headers["Authorization"] == "Bearer gateway-user-key"
     assert adapter.last_usage["total_tokens"] == 16
+    assert adapter.last_usage["prompt_tokens_reported"] is True
+    assert adapter.last_usage["completion_tokens_reported"] is True
+    assert adapter.last_usage["total_tokens_reported"] is True
     assert adapter.last_usage["served_model"] == "vendor/model-served"
     assert adapter.last_usage["routed_via"] == "openrouter"
     assert adapter.last_usage["cost_reported"] is True
