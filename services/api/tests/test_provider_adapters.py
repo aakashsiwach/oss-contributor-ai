@@ -54,12 +54,12 @@ def test_registry_has_fixed_https_endpoints_for_hosted_providers() -> None:
     for spec in PROVIDERS.values():
         if spec.kind == "openai_compatible" and spec.id != "freellmapi":
             assert spec.base_url and spec.base_url.startswith("https://")
+        if spec.id not in {"ollama", "freellmapi"}:
+            assert spec.requires_api_key
     gateway = PROVIDERS["freellmapi"]
     assert gateway.base_url is None
     assert gateway.requires_api_key is True
-        assert spec.requires_api_key
     assert PROVIDERS["ollama"].requires_api_key is False
-
 
 def test_bedrock_registry_and_credential_bundle_validation() -> None:
     assert PROVIDERS["bedrock"].kind == "bedrock"
