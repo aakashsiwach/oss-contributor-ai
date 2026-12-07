@@ -278,7 +278,6 @@ def test_agent_profile_requires_a_provider_for_enabled_state() -> None:
         AgentProfileUpsert(enabled=True, provider=None, model=None)
 
 
-
 def test_model_usage_endpoint_is_owner_scoped_and_content_free(
     api_client,
     session_factory,
