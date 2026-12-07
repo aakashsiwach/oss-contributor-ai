@@ -897,3 +897,14 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **CI:** GitHub Actions run [#1156](https://github.com/aakashsiwach/oss-contributor-ai/actions/runs/47873941235) was started for the PR head and was still in progress at handoff. No passing result is claimed.
 - **Local execution constraint:** a local clone could not be obtained because this execution environment could not resolve `github.com`; tests and Ruff were therefore not run locally. Use PR CI as the authoritative verification.
 - **Review note:** Phase 1 code and docs are present in the PR. If CI identifies formatting, typing, or test failures, fix those before considering Phase 1 complete. Keep the PR draft until verification and review finish.
+
+
+### [2026-12-07] ChatGPT → Project — FreeLLMAPI Phase 2 usage ledger added
+
+- **Schema:** added `ModelUsageEvent` and Alembic revision `0021` (`20261207_0021_model_usage_events.py`) after existing head `0020`. PostgreSQL/SQLite metadata parity is covered by migration tests.
+- **API:** added authenticated `GET /api/v1/ai/agents/usage?limit=100`; results and summaries are scoped to the current user.
+- **Instrumentation:** records usage for agent test runs, task planning, and completed coding-agent runs; records failed model test/planning requests with unknown usage when provider call details are unavailable.
+- **Frontend:** Agent Usage & Analytics now loads model usage history, reports token totals and only provider-reported costs, and distinguishes unknown costs.
+- **Privacy:** ledger stores provider/model/role/token/cost/latency/status/fallback/task/profile metadata only. It does not store prompts, completions, code, credentials, or raw provider responses.
+- **Known accounting limits:** coding-agent responses may only provide aggregate token totals, so prompt/completion split remains NULL. A row represents one logical model invocation with attempt count and fallback flag; individual low-level retries are not yet separately itemized.
+- **Verification:** pending latest branch CI; migration and route tests were added. Do not mark this phase complete until CI passes on the latest commit.
