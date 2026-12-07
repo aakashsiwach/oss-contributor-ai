@@ -190,7 +190,7 @@ class BedrockConverseModelProvider:
         self._model_name = model_name
         self._timeout = timeout_seconds
         self._max_output_tokens = max_output_tokens
-        self.last_usage: dict[str, int | float | str] = {}
+        self.last_usage: dict[str, Any] = {}
 
     async def generate_plan_json(
         self, *, system_prompt: str, user_payload: dict[str, Any]
@@ -388,6 +388,11 @@ class FallbackModelProvider:
         self.total_tokens = 0
         self.total_cost_usd = 0.0
         self.total_latency_ms = 0
+        self.usage_calls = 0
+        self.prompt_tokens_reported = True
+        self.completion_tokens_reported = True
+        self.total_tokens_reported = True
+        self.all_costs_reported = True
 
     async def generate_plan_json(
         self, *, system_prompt: str, user_payload: dict[str, Any]
@@ -416,6 +421,19 @@ class FallbackModelProvider:
         self.total_completion_tokens += int(self.last_usage.get("completion_tokens") or 0)
         self.total_tokens += int(self.last_usage.get("total_tokens") or 0)
         self.total_cost_usd += float(self.last_usage.get("cost_usd") or 0.0)
+        self.prompt_tokens_reported = self.prompt_tokens_reported and bool(
+            self.last_usage.get("prompt_tokens_reported")
+        )
+        self.completion_tokens_reported = self.completion_tokens_reported and bool(
+            self.last_usage.get("completion_tokens_reported")
+        )
+        self.total_tokens_reported = self.total_tokens_reported and bool(
+            self.last_usage.get("total_tokens_reported")
+        )
+        self.all_costs_reported = self.all_costs_reported and bool(
+            self.last_usage.get("cost_reported")
+        )
+        self.usage_calls += 1
         self.total_latency_ms += result.latency_ms
         return result.output
 
