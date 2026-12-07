@@ -339,7 +339,7 @@ def _safe_float(value: Any) -> float:
 
 
 class OpenAICompatibleModelProvider:
-    """JSON completions against a fixed OpenAI-compatible ``/chat/completions`` endpoint."""
+    """JSON completions against a registered or validated OpenAI-compatible endpoint."""
 
     def __init__(
         self,
