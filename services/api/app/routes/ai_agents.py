@@ -483,6 +483,8 @@ async def test_agent_profile(
     session.add(run)
     session.commit()
     started = time.monotonic()
+    model_provider: FallbackModelProvider | None = None
+    usage_recorded = False
 
     try:
         settings = get_settings(request)
@@ -567,6 +569,7 @@ async def test_agent_profile(
             error_code="profile_budget_exceeded" if budget_exceeded else None,
             profile_id=profile.id,
         )
+        usage_recorded = True
         if prompt_tokens > profile.context_budget:
             run.status = "failed"
             run.error_code = "profile_context_budget_exceeded"
@@ -581,6 +584,23 @@ async def test_agent_profile(
         preview = json.dumps(output, ensure_ascii=False, separators=(",", ":"))[:1000]
         return AgentTestRunResponse(run=_run_response(run), output_preview=preview)
     except HTTPException:
+        if model_provider is not None and not usage_recorded:
+            record_model_usage(
+                session,
+                user_id=user.id,
+                agent_role=role,
+                provider=profile.provider,
+                requested_model=profile.model,
+                served_model=None,
+                prompt_tokens=None,
+                completion_tokens=None,
+                total_tokens=None,
+                cost_usd=None,
+                latency_ms=int((time.monotonic() - started) * 1000),
+                status="failed",
+                error_code="provider_request_failed",
+                profile_id=profile.id,
+            )
         run.status = "failed"
         if run.error_code is None:
             run.error_code = "provider_unavailable"
@@ -589,6 +609,23 @@ async def test_agent_profile(
         session.commit()
         raise
     except (ProviderHTTPError, ProviderConnectionError, ProviderRefusalError) as exc:
+        if model_provider is not None and not usage_recorded:
+            record_model_usage(
+                session,
+                user_id=user.id,
+                agent_role=role,
+                provider=profile.provider,
+                requested_model=profile.model,
+                served_model=None,
+                prompt_tokens=None,
+                completion_tokens=None,
+                total_tokens=None,
+                cost_usd=None,
+                latency_ms=int((time.monotonic() - started) * 1000),
+                status="failed",
+                error_code="provider_request_failed",
+                profile_id=profile.id,
+            )
         run.status = "failed"
         run.error_code = "provider_request_failed"
         run.latency_ms = int((time.monotonic() - started) * 1000)
@@ -600,6 +637,23 @@ async def test_agent_profile(
         status_code, detail, _ = describe_provider_error(exc, spec.label if spec else "Provider")
         raise HTTPException(status_code, detail) from exc
     except (httpx.HTTPError, ModelRouteExhausted, TimeoutError, ValueError, TypeError):
+        if model_provider is not None and not usage_recorded:
+            record_model_usage(
+                session,
+                user_id=user.id,
+                agent_role=role,
+                provider=profile.provider,
+                requested_model=profile.model,
+                served_model=None,
+                prompt_tokens=None,
+                completion_tokens=None,
+                total_tokens=None,
+                cost_usd=None,
+                latency_ms=int((time.monotonic() - started) * 1000),
+                status="failed",
+                error_code="provider_request_failed",
+                profile_id=profile.id,
+            )
         run.status = "failed"
         run.error_code = "provider_request_failed"
         run.latency_ms = int((time.monotonic() - started) * 1000)
