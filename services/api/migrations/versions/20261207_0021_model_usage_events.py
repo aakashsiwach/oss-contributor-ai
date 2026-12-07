@@ -61,13 +61,17 @@ def upgrade() -> None:
         "ix_model_usage_events_user_id_created_at", "model_usage_events", ["user_id", "created_at"]
     )
     op.create_index(
-        "ix_model_usage_events_provider_created_at", "model_usage_events", ["provider", "created_at"]
+        "ix_model_usage_events_provider_created_at",
+        "model_usage_events",
+        ["provider", "created_at"],
     )
     op.create_index(
         "ix_model_usage_events_task_id_created_at", "model_usage_events", ["task_id", "created_at"]
     )
     op.create_index(
-        "ix_model_usage_events_workflow_id_created_at", "model_usage_events", ["workflow_id", "created_at"]
+        "ix_model_usage_events_workflow_id_created_at",
+        "model_usage_events",
+        ["workflow_id", "created_at"],
     )
 
 
