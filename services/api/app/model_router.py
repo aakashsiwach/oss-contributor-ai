@@ -233,7 +233,11 @@ class BedrockConverseModelProvider:
                 "prompt_tokens": int(usage.get("inputTokens") or 0),
                 "completion_tokens": int(usage.get("outputTokens") or 0),
                 "total_tokens": int(usage.get("totalTokens") or 0),
+                "prompt_tokens_reported": usage.get("inputTokens") is not None,
+                "completion_tokens_reported": usage.get("outputTokens") is not None,
+                "total_tokens_reported": usage.get("totalTokens") is not None,
                 "cost_usd": 0.0,
+                "cost_reported": False,
                 "source": "bedrock",
             }
             return parse_json_object(text)
@@ -380,7 +384,7 @@ class FallbackModelProvider:
         self._targets = targets
         self._max_attempts = max_attempts
         self._max_total_seconds = max_total_seconds
-        self.last_usage: dict[str, int | float | str] = {}
+        self.last_usage: dict[str, Any] = {}
         self.last_route: RouteResult | None = None
         # Totals across calls, so a schema-repair request does not hide the first one's cost.
         self.total_prompt_tokens = 0
