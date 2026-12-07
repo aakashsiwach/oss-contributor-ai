@@ -889,3 +889,11 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **Compatibility contract:** standard `GET /v1/models` and `POST /v1/chat/completions`; virtual routing, fusion, tool calling and provider-specific extensions remain unclaimed until tested. Existing direct providers and Ollama must remain unchanged.
 - **Verification:** not yet run. Do not claim Phase 1 complete until provider, router, API, Ruff and CI checks pass. No usage migration, deployment, production secret change, merge or PR creation has occurred.
 - **Next handoff:** add endpoint, catalog, completion, router and user-isolation tests; inspect and correct any integration issues; then run API test/lint/format checks and report exact results.
+
+
+### [2026-12-07] ChatGPT → Project — FreeLLMAPI Phase 1 PR opened
+
+- **Pull request:** [#94](https://github.com/aakashsiwach/oss-contributor-ai/pull/94), draft, targeting `main`.
+- **CI:** GitHub Actions run [#1156](https://github.com/aakashsiwach/oss-contributor-ai/actions/runs/47873941235) was started for the PR head and was still in progress at handoff. No passing result is claimed.
+- **Local execution constraint:** a local clone could not be obtained because this execution environment could not resolve `github.com`; tests and Ruff were therefore not run locally. Use PR CI as the authoritative verification.
+- **Review note:** Phase 1 code and docs are present in the PR. If CI identifies formatting, typing, or test failures, fix those before considering Phase 1 complete. Keep the PR draft until verification and review finish.
