@@ -79,6 +79,9 @@ class SandboxRunnerClient:
     ) -> dict[str, Any]:
         ref = sandbox_ref or str(workspace_id)
         if isinstance(self._provider, VercelSandboxProvider):
+            # Install before the patch exists in the tree, so model-written manifests never
+            # choose what is downloaded while the network is open.
+            await self._provider.install_dependencies(ref, commands)
             # The sandbox starts from a clean clone with the patch only uploaded beside it.
             # Apply it first, or the checks would pass or fail on the unpatched code.
             applied = await self._provider.execute_validation(

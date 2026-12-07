@@ -14,6 +14,13 @@ import httpx
 
 from app.config import SandboxSettings
 from app.sandbox_http import SandboxHttpClient, SandboxUnavailableError
+from app.sandbox_install import (
+    DEPENDENCY_FILES,
+    DependencyInstallError,
+    needs_install,
+    plan_install,
+    python_module_command,
+)
 from app.task_planner import is_policy_safe_command
 
 logger = logging.getLogger(__name__)
@@ -209,8 +216,9 @@ class VercelSandboxProvider:
         self,
         sandbox_ref: str,
         cmd_id: str,
+        timeout_seconds: float,
     ) -> SandboxExecutionStatus:
-        deadline = time.monotonic() + float(self._settings.max_poll_seconds)
+        deadline = time.monotonic() + timeout_seconds
         while True:
             status = await self.get_execution_status(sandbox_ref, cmd_id)
             if status.status != "running":
@@ -221,11 +229,55 @@ class VercelSandboxProvider:
                     cmd_id=cmd_id,
                     status="failed",
                     exit_code=124,
-                    duration_ms=int(self._settings.max_poll_seconds * 1000),
+                    duration_ms=int(timeout_seconds * 1000),
                     stderr="Command exceeded sandbox polling timeout and was cancelled.",
                     telemetry=status.telemetry,
                 )
             await asyncio.sleep(min(self._settings.poll_interval_seconds, 2.0))
+
+    async def install_dependencies(self, sandbox_ref: str, commands: list[str]) -> None:
+        """Install what the checks need, with network access to package registries only.
+
+        Every later command is started with ``deny-all``, which closes that access first.
+        """
+        safe_commands = [cmd for cmd in commands if is_policy_safe_command(cmd)]
+        if not needs_install(safe_commands):
+            return
+        read = await self.download_files(sandbox_ref, list(DEPENDENCY_FILES))
+        files = {
+            path: str(entry["content"])
+            for path, entry in (read.get("files") or {}).items()
+            if entry.get("content") is not None
+        }
+        timeout = self._settings.install_timeout_seconds
+        started = time.monotonic()
+        for parts in plan_install(safe_commands, files):
+            launch = await self._client.request(
+                "POST",
+                f"{self._prefix}/sandboxes/{sandbox_ref}/commands",
+                json={
+                    "cmd": parts[0],
+                    "args": parts[1:],
+                    "networkMode": "registries",
+                    "timeoutMs": timeout * 1000,
+                },
+            )
+            finished = await self._poll_until_finished(sandbox_ref, str(launch["cmdId"]), timeout)
+            if finished.exit_code == 0:
+                continue
+            command = shlex.join(parts)
+            output = "\n".join(p for p in [finished.stdout, finished.stderr] if p).strip()
+            raise DependencyInstallError(
+                f"Dependencies could not be installed, so the patch was not tested: "
+                f"'{command}' failed (exit code {finished.exit_code}).",
+                {
+                    "resource_usage": _telemetry_to_resource_usage(
+                        finished.telemetry, round(time.monotonic() - started)
+                    ),
+                    # Installers report the cause last.
+                    "logs_excerpt": f"$ {command}\n{output[-7000:]}",
+                },
+            )
 
     async def execute_validation(
         self,
@@ -245,6 +297,7 @@ class VercelSandboxProvider:
             parts = shlex.split(raw_cmd)
             if not parts:
                 continue
+            parts = python_module_command(parts)
             launch = await self._client.request(
                 "POST",
                 f"{self._prefix}/sandboxes/{sandbox_ref}/commands",
@@ -256,7 +309,9 @@ class VercelSandboxProvider:
                 },
             )
             cmd_id = str(launch["cmdId"])
-            finished = await self._poll_until_finished(sandbox_ref, cmd_id)
+            finished = await self._poll_until_finished(
+                sandbox_ref, cmd_id, self._settings.max_poll_seconds
+            )
             latest_telemetry = finished.telemetry or latest_telemetry
             passed = finished.exit_code == 0
             combined = "\n".join(p for p in [finished.stdout, finished.stderr] if p).strip()

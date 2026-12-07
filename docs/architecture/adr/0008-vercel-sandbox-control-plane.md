@@ -37,7 +37,7 @@ Adopt **Option A** as the primary free-tier isolated sandbox control plane:
    - If `SANDBOX_RUNNER_URL` is unset in `services/api`, both `CodingAgent` execution and `ValidationEngine` fail closed with HTTP `503`.
 4. **Network Isolation & Policy Enforcement:**
    - Default `networkPolicy` is `"deny-all"`.
-   - Optional dependency-installation mode accepts only an explicit curated registry allowlist (`registry.npmjs.org`, `pypi.org`, `files.pythonhosted.org`, `github.com`) combined with `subnets.deny` blocking RFC 1918 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), loopback (`127.0.0.0/8`, `::1/128`), and cloud metadata/link-local ranges (`169.254.0.0/16`, `fe80::/10`), then switches to `"deny-all"` via `sandbox.updateNetworkPolicy("deny-all")` before test execution.
+   - Optional dependency-installation mode accepts only an explicit curated registry allowlist (npm, Yarn, PyPI, crates.io and the Go module proxy; see `ALLOWED_PACKAGE_DOMAINS`. `github.com` was removed on 2026-12-07 because it is not a registry and accepts uploads) combined with `subnets.deny` blocking RFC 1918 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), loopback (`127.0.0.0/8`, `::1/128`), and cloud metadata/link-local ranges (`169.254.0.0/16`, `fe80::/10`), then switches to `"deny-all"` via `sandbox.updateNetworkPolicy("deny-all")` before test execution.
    - Untrusted repo commands are filtered against shell metacharacters, network fetchers, and traversal/symlink escape vectors; rootfs secrets, GitHub tokens, and platform env vars are never passed into `Sandbox.create` or `runCommand`.
 5. **Pinned Image & Conservative Quota Guardrails:**
    - Default runtime image is pinned (`vercel/sandbox/universal`, configurable via `VERCEL_SANDBOX_IMAGE`).

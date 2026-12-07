@@ -122,6 +122,8 @@ def test_vercel_sandbox_provider_async_polling_telemetry_and_quota(
                     "telemetry": {"vcpus": 1, "memoryMb": 2048},
                 },
             )
+        if path == "/vercel-sandbox/sandboxes/oss-sbx-1/files":
+            return httpx.Response(200, json={"files": {}})
         if request.method == "POST" and path == "/vercel-sandbox/sandboxes/oss-sbx-1/commands":
             return httpx.Response(
                 202,
@@ -260,6 +262,8 @@ def test_vercel_sandbox_cancels_timed_out_command_and_cleans_up(
             )
         if request.method == "POST" and path == "/vercel-sandbox/sandboxes":
             return httpx.Response(201, json={"sandboxName": "oss-sbx-to", "status": "running"})
+        if path == "/vercel-sandbox/sandboxes/oss-sbx-to/files":
+            return httpx.Response(200, json={"files": {}})
         if request.method == "POST" and path == "/vercel-sandbox/sandboxes/oss-sbx-to/commands":
             return httpx.Response(
                 202, json={"sandboxName": "oss-sbx-to", "cmdId": "cmd-hang", "status": "running"}

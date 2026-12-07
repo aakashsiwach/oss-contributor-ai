@@ -88,6 +88,11 @@ const recorded = {
         );
         return;
       }
+      if (req.method === "POST" && path === "/vercel-sandbox/sandboxes/oss-e2e-sbx-1/files") {
+        const manifest = { content: '{"devDependencies":{"vitest":"1.0.0"}}', truncated: false };
+        res.end(JSON.stringify({ files: { "package.json": manifest } }));
+        return;
+      }
       if (req.method === "POST" && path === "/vercel-sandbox/sandboxes/oss-e2e-sbx-1/commands") {
         res.statusCode = 202;
         res.end(JSON.stringify({ sandboxName: "oss-e2e-sbx-1", cmdId: "cmd-e2e-1", status: "running" }));

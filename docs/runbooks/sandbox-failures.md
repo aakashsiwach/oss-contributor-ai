@@ -9,6 +9,7 @@
 | `502` / `401` when calling Vercel adapter | Token mismatch between Render and Vercel, or expired `VERCEL_OIDC_TOKEN` / `VERCEL_TOKEN` | Re-sync `SANDBOX_RUNNER_TOKEN` across Render & Vercel; verify Vercel OIDC or `VERCEL_TOKEN` + `VERCEL_PROJECT_ID` + `VERCEL_TEAM_ID`. |
 | `429` citing `Free-tier circuit breaker` | Conservative monthly Active CPU (`14,400,000 ms` = 4h) or run limit reached in `sandbox_usage_ledger` | Check `GET /api/v1/sandbox/quota` and Vercel Dashboard Hobby usage. Do **not** blindly raise limits above 5 Active CPU hrs/month on Hobby. Wait for next UTC month reset (`YYYY-MM`) or clean orphaned `"running"` workspace rows. |
 | `Command exceeded sandbox polling timeout` (`exit_code: 124`) | Test command hung or exceeded `SANDBOX_MAX_POLL_SECONDS` | Inspect workspace logs (`GET /api/v1/sandbox/workspaces/{id}`); verify task commands don't spawn blocking watch-mode runners (`vitest` without `run`). |
+| `422` on `/validate`: `Dependencies could not be installed` | Missing tool in the image, blocked host, stale lockfile, or `SANDBOX_INSTALL_TIMEOUT_SECONDS` reached (`exit code 124`) | Read the end of the workspace log. See "Dependency installation" in `docs/deployment/vercel-sandbox.md`. The patch is kept, so validate again after fixing the cause. |
 | Workspace `cleanup_status: cleanup_failed` | Network error during `/stop` | Retry `POST /api/v1/sandbox/workspaces/{id}/destroy` via API or stop sandbox directly in Vercel Dashboard. |
 
 ## Reconciling stuck active sandboxes

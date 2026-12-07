@@ -191,6 +191,8 @@ test("policy helpers reject path traversal, unsafe images, forbidden cmds, and u
     allow?: string[];
     subnets?: { deny?: string[] };
   };
+  assert.ok(regPolicy.allow?.includes("registry.npmjs.org"));
+  assert.ok(!regPolicy.allow?.some((host) => host.includes("github") || host.includes("*")));
   assert.ok(regPolicy.subnets?.deny?.includes("169.254.0.0/16"));
   assert.equal(regPolicy.subnets?.deny?.length, BLOCKED_SUBNETS_CIDR.length);
   assert.throws(() => buildSafeNetworkPolicy("allow-all"));

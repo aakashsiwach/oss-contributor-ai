@@ -47,6 +47,7 @@ class SandboxSettings:
     max_session_timeout_seconds: int = 1800
     poll_interval_seconds: float = 1.5
     max_poll_seconds: float = 60.0
+    install_timeout_seconds: int = 300
     free_tier_mode: bool = True
 
     @property
@@ -305,6 +306,9 @@ def load_sandbox_settings() -> SandboxSettings:
         ),
         poll_interval_seconds=_parse_timeout(os.getenv("SANDBOX_POLL_INTERVAL_SECONDS"), 1.5),
         max_poll_seconds=_parse_timeout(os.getenv("SANDBOX_MAX_POLL_SECONDS"), 60.0),
+        install_timeout_seconds=_parse_int(
+            os.getenv("SANDBOX_INSTALL_TIMEOUT_SECONDS"), 300, minimum=30, maximum=900
+        ),
         free_tier_mode=free_tier_mode,
     )
 

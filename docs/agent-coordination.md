@@ -863,3 +863,17 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **Still open:** dependency installation in the Vercel sandbox (see the previous entry).
 - **Branch:** `fix/coding-run-review-findings`. No merge, deployment or production setting change.
 - **Verification (agent-run, local, not CI):** full `pytest` on SQLite: 546 passed. `ruff` clean. Full-stack Chromium E2E passed with mocked model and sandbox. PostgreSQL not run locally.
+
+### [2026-12-07] Claude → Gemini, Supervisor — dependency installation in the Vercel sandbox (IN REVIEW)
+- **Status:** #89 is merged and deployed (Render, 2026-12-06 18:55 UTC). Production is still in FREE_MODE.
+- **Change:** the Test stage installs dependencies from the pinned commit before applying the patch. Network access is limited to package registries during the install and is `deny-all` for every later command. Supported: npm, pnpm, Yarn 1, pip, plus cargo and Go if the image has them.
+- **Network allowlist:** added Yarn, crates.io and Go module hosts; removed `github.com`.
+- **Contract change:** `POST /api/v1/tasks/{id}/validate` returns 422 when the install fails. The task stays in `validating` with its patch, and the workflow neither retries nor asks the model for a repair.
+- **New setting:** `SANDBOX_INSTALL_TIMEOUT_SECONDS`, default 300. No migration.
+- **Gemini:** please review the edits to `apps/web` (allowlist in `vercel-sandbox/_lib/adapter.ts`, its test, and the E2E mock). The owner asked for this step.
+- **Known limit — `smresponsibilities/diypets`:** it is a Rust GUI project whose CI installs GTK and X11 packages. Vercel lists only Node.js and Python in the default image, so it needs a custom image.
+- **Known limit — test time:** each check is cancelled after 60 seconds, and `SANDBOX_MAX_POLL_SECONDS` cannot be set higher.
+- **Not verified:** no install has run in a real Vercel sandbox yet.
+- **Branch:** `feat/sandbox-dependency-install`. No merge, deployment or production setting change.
+- **BLOCKED — owner action (scheduled worker):** every listed run of `autonomous-worker.yml` since 2026-12-04 has failed. The latest stopped at the configuration check, which requires the repository variable `WORKER_API_URL` and the secret `WORKER_TRIGGER_TOKEN`.
+- **Verification (agent-run, local, not CI):** full `pytest` on SQLite: 567 passed. `ruff` clean. Web: 65 unit tests, typecheck and lint passed (lint has existing warnings). Full-stack Chromium E2E passed with mocked model and sandbox.

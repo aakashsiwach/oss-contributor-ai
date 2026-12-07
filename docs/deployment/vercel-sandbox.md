@@ -39,10 +39,11 @@ This guide configures the Option A control-plane adapter ([ADR-0008](../architec
 | `SANDBOX_USER_MONTHLY_RUN_LIMIT` | Per-user monthly run cap | `30` |
 | `SANDBOX_MAX_CONCURRENT` | Concurrent active microVMs cap | `2` |
 | `SANDBOX_SESSION_TIMEOUT_SECONDS` | Per-sandbox TTL (`<= 2700` Hobby max) | `1800` |
+| `SANDBOX_INSTALL_TIMEOUT_SECONDS` | Limit for each dependency install (30-900) | `300` |
 
 ## Security invariants enforced
 
-1. Default egress policy is `"deny-all"`. Temporary dependency mode (`registries`) allows only `registry.npmjs.org`, `pypi.org`, `files.pythonhosted.org`, and `github.com` while blocking `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `127.0.0.0/8`, `::1/128`, `169.254.0.0/16`, and `fe80::/10`, and switches back to `"deny-all"` before tests run.
+1. Default egress policy is `"deny-all"`. Temporary dependency mode (`registries`) allows only the npm, Yarn, PyPI, crates.io and Go module hosts in `ALLOWED_PACKAGE_DOMAINS` while blocking `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `127.0.0.0/8`, `::1/128`, `169.254.0.0/16`, and `fe80::/10`, and switches back to `"deny-all"` before tests run.
 2. Secret env keys (`GITHUB_*`, `VERCEL_OIDC*`, `*TOKEN*`, `*SECRET*`, `DATABASE_URL`) are stripped from every command payload.
 3. Paths are constrained strictly to relative workspace paths or `/vercel/sandbox/...` (`..`, `%2e%2e`, backslashes, null bytes rejected).
 4. Destructive executables (`sh`, `bash`, `curl`, `wget`, `nc`, `sudo`, etc.) and shell metacharacters are rejected prior to `runCommand`.
@@ -63,3 +64,21 @@ abbreviated SHAs, URL userinfo, query strings, fragments, encoded path separator
 and extra path segments are rejected. This keeps the sandbox checkout tied to the
 commit inspected by the workflow and prevents credentials from being embedded in clone
 URLs. The source depth must be a finite integer and is clamped to the supported range.
+
+## Dependency installation
+
+Before the patch is applied, the API reads the dependency files in the repository root and
+runs a fixed install command for the tools the checks use (`services/api/app/sandbox_install.py`).
+
+- The network is open to package registries for the install only. Every later command starts
+  with `deny-all`. Vercel does not document whether open connections are cut at that point.
+- Dependencies come from the pinned commit, never from the patch. A patch that changes a
+  dependency file gets a quality warning.
+- npm, pnpm and Yarn 1 run with `--ignore-scripts`, so packages that build or download binaries
+  in an install script may not work. Python builds can run code from the repository and its
+  dependencies. That happens only inside the disposable sandbox, which holds no secrets.
+- A failed install returns 422 and leaves the task in `validating` with its patch.
+- Not supported: Yarn 2+, Git dependencies, private registries, system packages, dependency files
+  outside the root, and checks started through `make`, `uv`, `poetry` or similar.
+- Vercel lists only Node.js and Python in the default image. Rust and Go projects need a
+  digest-pinned custom image (`VERCEL_SANDBOX_IMAGE`) with the toolchain and system libraries.
