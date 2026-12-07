@@ -543,9 +543,15 @@ async def plan_task(
             user_id=owner.user_id,
             agent_role=agent_profile.role if agent_profile else "planning",
             provider=route_info.provider if route_info else user_router.name,
-            served_provider=str(user_router.last_usage.get("routed_via")) if user_router.last_usage.get("routed_via") else None,
+            served_provider=str(user_router.last_usage.get("routed_via"))
+            if user_router.last_usage.get("routed_via")
+            else None,
             requested_model=agent_profile.model if agent_profile else None,
-            served_model=str(user_router.last_usage.get("served_model") or (route_info.model if route_info else "")) or None,
+            served_model=str(
+                user_router.last_usage.get("served_model")
+                or (route_info.model if route_info else "")
+            )
+            or None,
             prompt_tokens=user_router.total_prompt_tokens,
             completion_tokens=user_router.total_completion_tokens,
             total_tokens=used_tokens,
@@ -876,10 +882,7 @@ async def execute_task(
             or budget.used_tokens + result.used_tokens > budget.max_tokens
             or budget.used_seconds + result.used_seconds > budget.max_wall_seconds
             or budget.used_cost_usd + result.used_cost_usd > budget.max_cost_usd
-            or (
-                agent_profile is not None
-                and result.used_cost_usd > agent_profile.max_cost_usd
-            )
+            or (agent_profile is not None and result.used_cost_usd > agent_profile.max_cost_usd)
         )
         route_event = next(
             (event for event in result.events if getattr(event, "kind", "") == "patch_verified"),
@@ -892,7 +895,9 @@ async def execute_task(
                 user_id=owner.user_id,
                 agent_role="coding",
                 provider=str(route_details.get("provider") or result.provider),
-                served_provider=str(route_details.get("served_provider")) if route_details.get("served_provider") else None,
+                served_provider=str(route_details.get("served_provider"))
+                if route_details.get("served_provider")
+                else None,
                 requested_model=agent_profile.model if agent_profile else None,
                 served_model=route_details.get("served_model") or route_details.get("model"),
                 prompt_tokens=route_details.get("prompt_tokens"),
