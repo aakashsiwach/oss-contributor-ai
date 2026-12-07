@@ -549,9 +549,7 @@ async def test_agent_profile(
         run.total_tokens = total_tokens
         run.cost_usd = cost_usd
         run.completed_at = datetime.now(UTC)
-        budget_exceeded = (
-            prompt_tokens > profile.context_budget or cost_usd > profile.max_cost_usd
-        )
+        budget_exceeded = prompt_tokens > profile.context_budget or cost_usd > profile.max_cost_usd
         record_model_usage(
             session,
             user_id=user.id,
@@ -559,7 +557,9 @@ async def test_agent_profile(
             provider=route_info.provider if route_info else profile.provider,
             served_provider=str(usage.get("routed_via")) if usage.get("routed_via") else None,
             requested_model=profile.model,
-            served_model=str(usage.get("served_model") or (route_info.model if route_info else profile.model)),
+            served_model=str(
+                usage.get("served_model") or (route_info.model if route_info else profile.model)
+            ),
             prompt_tokens=prompt_tokens,
             completion_tokens=completion_tokens,
             total_tokens=total_tokens,
