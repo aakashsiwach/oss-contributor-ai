@@ -440,7 +440,6 @@ def test_freellmapi_router_loads_the_users_validated_gateway_only(
     assert targets[0].adapter._api_key == "user-owned-gateway-key"
 
 
-
 def test_freellmapi_model_preview_uses_user_gateway_endpoint(
     api_client,
     session_factory,
