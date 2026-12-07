@@ -525,7 +525,7 @@ async def plan_task(
             agent_role=agent_profile.role if agent_profile else "planning",
             provider=route_info.provider if route_info else user_router.name,
             requested_model=agent_profile.model if agent_profile else None,
-            served_model=route_info.model if route_info else None,
+            served_model=str(user_router.last_usage.get("served_model") or (route_info.model if route_info else "")) or None,
             prompt_tokens=int(user_router.last_usage.get("prompt_tokens") or 0),
             completion_tokens=int(user_router.last_usage.get("completion_tokens") or 0),
             total_tokens=used_tokens,
@@ -538,12 +538,7 @@ async def plan_task(
             task_id=task.id,
             profile_id=agent_profile.id if agent_profile else None,
         )
-        if (
-            budget.used_tokens > budget.max_tokens
-            or budget.used_cost_usd > budget.max_cost_usd
-            or budget.used_seconds > budget.max_wall_seconds
-            or (agent_profile is not None and used_cost > agent_profile.max_cost_usd)
-        ):
+        if budget_exceeded:
             record_audit_event(
                 session,
                 task=task,
@@ -876,7 +871,7 @@ async def execute_task(
                 agent_role="coding",
                 provider=str(route_details.get("provider") or result.provider),
                 requested_model=agent_profile.model if agent_profile else None,
-                served_model=route_details.get("model"),
+                served_model=route_details.get("served_model") or route_details.get("model"),
                 prompt_tokens=None,
                 completion_tokens=None,
                 total_tokens=result.used_tokens,
@@ -893,14 +888,7 @@ async def execute_task(
         budget.used_seconds += result.used_seconds
         budget.used_cost_usd += result.used_cost_usd
         task.budget = budget.model_dump(mode="json")
-        if (
-            result.used_tokens > agent_input.max_tokens
-            or result.used_seconds > agent_input.max_wall_seconds
-            or budget.used_tokens > budget.max_tokens
-            or budget.used_seconds > budget.max_wall_seconds
-            or budget.used_cost_usd > budget.max_cost_usd
-            or (agent_profile is not None and result.used_cost_usd > agent_profile.max_cost_usd)
-        ):
+        if coding_budget_exceeded:
             transition_task_state(
                 session,
                 task,
