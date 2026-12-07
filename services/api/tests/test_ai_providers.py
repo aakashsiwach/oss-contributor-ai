@@ -344,6 +344,7 @@ def test_freellmapi_completion_uses_validated_gateway_and_extracts_usage() -> No
         return httpx.Response(
             200,
             json={
+                "model": "vendor/model-served",
                 "choices": [{"message": {"content": '{"plan": "gateway"}'}}],
                 "usage": {"prompt_tokens": 11, "completion_tokens": 5, "total_tokens": 16},
             },
@@ -363,6 +364,7 @@ def test_freellmapi_completion_uses_validated_gateway_and_extracts_usage() -> No
     assert str(seen[0].url) == "https://gateway.example.com/v1/chat/completions"
     assert seen[0].headers["Authorization"] == "Bearer gateway-user-key"
     assert adapter.last_usage["total_tokens"] == 16
+    assert adapter.last_usage["served_model"] == "vendor/model-served"
 
 
 def test_freellmapi_model_catalog_uses_gateway_models_endpoint() -> None:
