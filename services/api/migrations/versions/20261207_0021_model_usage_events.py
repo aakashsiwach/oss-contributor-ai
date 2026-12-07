@@ -39,7 +39,9 @@ def upgrade() -> None:
         sa.Column("fallback_used", sa.Boolean(), server_default=sa.false(), nullable=False),
         sa.Column("attempt_count", sa.Integer(), server_default="1", nullable=False),
         sa.Column("error_code", sa.String(length=64), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+        sa.Column(
+            "created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+        ),
         sa.CheckConstraint(
             "status IN ('completed', 'failed', 'cancelled')", name="model_usage_status"
         ),
@@ -48,15 +50,25 @@ def upgrade() -> None:
             name="model_usage_cost_source",
         ),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["workflow_id"], ["contribution_workflows.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(
+            ["workflow_id"], ["contribution_workflows.id"], ondelete="SET NULL"
+        ),
         sa.ForeignKeyConstraint(["task_id"], ["contribution_tasks.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["profile_id"], ["user_agent_profiles.id"], ondelete="SET NULL"),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index("ix_model_usage_events_user_id_created_at", "model_usage_events", ["user_id", "created_at"])
-    op.create_index("ix_model_usage_events_provider_created_at", "model_usage_events", ["provider", "created_at"])
-    op.create_index("ix_model_usage_events_task_id_created_at", "model_usage_events", ["task_id", "created_at"])
-    op.create_index("ix_model_usage_events_workflow_id_created_at", "model_usage_events", ["workflow_id", "created_at"])
+    op.create_index(
+        "ix_model_usage_events_user_id_created_at", "model_usage_events", ["user_id", "created_at"]
+    )
+    op.create_index(
+        "ix_model_usage_events_provider_created_at", "model_usage_events", ["provider", "created_at"]
+    )
+    op.create_index(
+        "ix_model_usage_events_task_id_created_at", "model_usage_events", ["task_id", "created_at"]
+    )
+    op.create_index(
+        "ix_model_usage_events_workflow_id_created_at", "model_usage_events", ["workflow_id", "created_at"]
+    )
 
 
 def downgrade() -> None:
