@@ -555,7 +555,7 @@ async def test_agent_profile(
             agent_role=role,
             provider=route_info.provider if route_info else profile.provider,
             requested_model=profile.model,
-            served_model=route_info.model if route_info else profile.model,
+            served_model=str(usage.get("served_model") or (route_info.model if route_info else profile.model)),
             prompt_tokens=prompt_tokens,
             completion_tokens=completion_tokens,
             total_tokens=total_tokens,
