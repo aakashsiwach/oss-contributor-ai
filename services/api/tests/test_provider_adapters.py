@@ -52,8 +52,11 @@ CSRF = {"X-Requested-With": "oss-contributor-ai"}
 def test_registry_has_fixed_https_endpoints_for_hosted_providers() -> None:
     assert {"openrouter", "anthropic", "openai", "gemini", "groq", "mistral"} <= set(PROVIDERS)
     for spec in PROVIDERS.values():
-        if spec.kind == "openai_compatible":
+        if spec.kind == "openai_compatible" and spec.id != "freellmapi":
             assert spec.base_url and spec.base_url.startswith("https://")
+    gateway = PROVIDERS["freellmapi"]
+    assert gateway.base_url is None
+    assert gateway.requires_api_key is True
             assert spec.requires_api_key
     assert PROVIDERS["ollama"].requires_api_key is False
 
