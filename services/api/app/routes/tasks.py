@@ -552,11 +552,21 @@ async def plan_task(
                 or (route_info.model if route_info else "")
             )
             or None,
-            prompt_tokens=user_router.total_prompt_tokens,
-            completion_tokens=user_router.total_completion_tokens,
-            total_tokens=used_tokens,
+            prompt_tokens=(
+                user_router.total_prompt_tokens
+                if user_router.usage_calls and user_router.prompt_tokens_reported
+                else None
+            ),
+            completion_tokens=(
+                user_router.total_completion_tokens
+                if user_router.usage_calls and user_router.completion_tokens_reported
+                else None
+            ),
+            total_tokens=(
+                used_tokens if user_router.usage_calls and user_router.total_tokens_reported else None
+            ),
             cost_usd=used_cost,
-            cost_reported=bool(user_router.last_usage.get("cost_reported")),
+            cost_reported=bool(user_router.usage_calls and user_router.all_costs_reported),
             latency_ms=user_router.total_latency_ms,
             status="failed" if budget_exceeded else "completed",
             fallback_used=bool(route_info and route_info.fallback_used),
@@ -900,9 +910,19 @@ async def execute_task(
                 else None,
                 requested_model=agent_profile.model if agent_profile else None,
                 served_model=route_details.get("served_model") or route_details.get("model"),
-                prompt_tokens=route_details.get("prompt_tokens"),
-                completion_tokens=route_details.get("completion_tokens"),
-                total_tokens=result.used_tokens,
+                prompt_tokens=(
+                    route_details.get("prompt_tokens")
+                    if route_details.get("prompt_tokens_reported")
+                    else None
+                ),
+                completion_tokens=(
+                    route_details.get("completion_tokens")
+                    if route_details.get("completion_tokens_reported")
+                    else None
+                ),
+                total_tokens=(
+                    result.used_tokens if route_details.get("total_tokens_reported") else None
+                ),
                 cost_usd=result.used_cost_usd,
                 cost_reported=bool(route_details.get("cost_reported")),
                 latency_ms=max(0, result.used_seconds * 1000),
