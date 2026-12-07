@@ -7,6 +7,7 @@ type ModelUsage = {
   id: string;
   agent_role: string;
   provider: string;
+  served_provider: string | null;
   requested_model: string | null;
   served_model: string | null;
   prompt_tokens: number | null;
@@ -130,7 +131,7 @@ export default function AgentUsagePanel({ apiBaseUrl }: { apiBaseUrl: string }) 
           <div className="search-panel">
             <h3>Recent model requests</h3>
             {modelUsage.length ? <div className="results-list">{modelUsage.slice(0, 30).map(item => <article className="result-card" key={item.id}>
-              <div className="result-title"><div><strong>{item.agent_role} · {item.provider}</strong><p>{item.served_model ?? item.requested_model ?? "Model not reported"}</p></div><span className="status-pill">{item.status}</span></div>
+              <div className="result-title"><div><strong>{item.agent_role} · {item.provider}</strong><p>{item.served_model ?? item.requested_model ?? "Model not reported"}{item.served_provider ? " · routed via " + item.served_provider : ""}</p></div><span className="status-pill">{item.status}</span></div>
               <p>{number(item.total_tokens ?? 0)} tokens · {item.cost_source === "provider_reported" && item.cost_usd !== null ? money(item.cost_usd) + " reported" : "Cost not reported"} · {number(item.latency_ms)} ms · {new Date(item.created_at).toLocaleString()}</p>
               {item.fallback_used ? <p className="hint">Fallback route used ({item.attempt_count} attempts)</p> : null}
               {item.error_code ? <p className="hint">Failure code: {item.error_code}</p> : null}
