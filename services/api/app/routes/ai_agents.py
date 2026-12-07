@@ -560,9 +560,13 @@ async def test_agent_profile(
             served_model=str(
                 usage.get("served_model") or (route_info.model if route_info else profile.model)
             ),
-            prompt_tokens=prompt_tokens,
-            completion_tokens=completion_tokens,
-            total_tokens=total_tokens,
+            prompt_tokens=(
+                prompt_tokens if usage.get("prompt_tokens_reported") else None
+            ),
+            completion_tokens=(
+                completion_tokens if usage.get("completion_tokens_reported") else None
+            ),
+            total_tokens=total_tokens if usage.get("total_tokens_reported") else None,
             cost_usd=cost_usd,
             cost_reported=bool(usage.get("cost_reported")),
             latency_ms=latency_ms,
