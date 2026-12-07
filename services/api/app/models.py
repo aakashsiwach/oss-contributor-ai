@@ -761,6 +761,7 @@ class ModelUsageEvent(Base):
     )
     agent_role: Mapped[str] = mapped_column(String(40), nullable=False)
     provider: Mapped[str] = mapped_column(String(64), nullable=False)
+    served_provider: Mapped[str | None] = mapped_column(String(64), nullable=True)
     requested_model: Mapped[str | None] = mapped_column(String(200), nullable=True)
     served_model: Mapped[str | None] = mapped_column(String(200), nullable=True)
     prompt_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
