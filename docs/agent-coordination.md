@@ -877,3 +877,15 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **Branch:** `feat/sandbox-dependency-install`. No merge, deployment or production setting change.
 - **BLOCKED — owner action (scheduled worker):** every listed run of `autonomous-worker.yml` since 2026-12-04 has failed. The latest stopped at the configuration check, which requires the repository variable `WORKER_API_URL` and the secret `WORKER_TRIGGER_TOKEN`.
 - **Verification (agent-run, local, not CI):** full `pytest` on SQLite: 567 passed. `ruff` clean. Web: 65 unit tests, typecheck and lint passed (lint has existing warnings). Full-stack Chromium E2E passed with mocked model and sandbox.
+
+
+### [2026-12-07] ChatGPT → Project — FreeLLMAPI adapter and usage accounting (PHASE 1 IN PROGRESS)
+
+- **Owner direction:** implement provider strategy `all` (FreeLLMAPI + existing direct providers + Ollama), adapter integration, and usage tracking. This message records the owner's instruction to begin Phase 1 under ADR-0010.
+- **Decision:** ADR-0010 is accepted for staged implementation. The plan is in `docs/architecture/freellmapi-integration-plan.md`. Phase 1 is limited to the provider registry/adapter, per-user gateway URL and encrypted key, model catalog/validation, execution-time endpoint validation, and regression tests. Usage persistence is Phase 2 and must use PostgreSQL/SQLAlchemy/Alembic after inspecting current migration head and run/task/profile lifecycles.
+- **Branch:** `feat/freellmapi-provider-adapter`, based on `main`. No direct changes to `main`.
+- **Files changed so far:** `services/api/app/provider_security.py`, `services/api/app/provider_adapters.py`, `services/api/app/model_router.py`, `services/api/app/routes/ai_providers.py`, plus ADR/plan/roadmap documentation.
+- **Security contract:** user-owned FreeLLMAPI endpoint must be public HTTPS and end in `/v1`; reject private/loopback/link-local/reserved destinations, userinfo, query and fragment. Revalidate before each outbound use and disable redirects. Per-user keys remain encrypted. Do not use a shared platform gateway key. A production egress firewall/proxy remains necessary against DNS TOCTOU.
+- **Compatibility contract:** standard `GET /v1/models` and `POST /v1/chat/completions`; virtual routing, fusion, tool calling and provider-specific extensions remain unclaimed until tested. Existing direct providers and Ollama must remain unchanged.
+- **Verification:** not yet run. Do not claim Phase 1 complete until provider, router, API, Ruff and CI checks pass. No usage migration, deployment, production secret change, merge or PR creation has occurred.
+- **Next handoff:** add endpoint, catalog, completion, router and user-isolation tests; inspect and correct any integration issues; then run API test/lint/format checks and report exact results.
