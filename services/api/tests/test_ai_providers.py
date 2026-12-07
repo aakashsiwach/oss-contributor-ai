@@ -290,7 +290,6 @@ def test_openrouter_catalog_and_selected_model_validation_are_provider_scoped(
     assert "not present" in invalid.json()["detail"]
 
 
-
 def test_freellmapi_registry_and_public_v1_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
     import socket
 
