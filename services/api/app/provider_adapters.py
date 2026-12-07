@@ -432,6 +432,7 @@ class OpenAICompatibleModelProvider:
             "cost_usd": _safe_float(usage.get("cost") or usage.get("total_cost")),
             "source": self.name,
             "served_model": str(body.get("model") or self._model_name),
+            "routed_via": response.headers.get("X-Routed-Via") if self.name == "freellmapi" else None,
         }
         return parsed
 
