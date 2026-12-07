@@ -52,6 +52,20 @@ PROVIDERS: dict[str, ProviderSpec] = {
     spec.id: spec
     for spec in (
         ProviderSpec(
+            id="freellmapi",
+            label="FreeLLMAPI",
+            kind="openai_compatible",
+            base_url=None,  # user-owned gateway; validated before every outbound request
+            requires_api_key=True,
+            key_placeholder="freellmapi-...",
+            key_url="https://github.com/tashfeenahmed/freellmapi#quick-start",
+            default_model="",
+            description=(
+                "Your own FreeLLMAPI gateway. Connect its HTTPS /v1 endpoint and unified "
+                "API key to route across the providers configured in that gateway."
+            ),
+        ),
+        ProviderSpec(
             id="openrouter",
             label="OpenRouter",
             kind="openai_compatible",
@@ -179,6 +193,7 @@ PROVIDERS: dict[str, ProviderSpec] = {
 }
 
 ProviderName = Literal[
+    "freellmapi",
     "openrouter",
     "anthropic",
     "openai",
@@ -335,12 +350,21 @@ class OpenAICompatibleModelProvider:
         timeout_seconds: float,
         max_output_tokens: int | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
+        base_url_override: str | None = None,
     ) -> None:
         spec = get_spec(provider)
-        if spec.kind != "openai_compatible" or not spec.base_url:
+        if spec.kind != "openai_compatible":
             raise ValueError(f"{provider} is not an OpenAI-compatible provider.")
+        if provider == "freellmapi":
+            if not base_url_override:
+                raise ValueError("FreeLLMAPI requires a validated gateway base URL.")
+            resolved_base_url = base_url_override.rstrip("/")
+        else:
+            if base_url_override is not None or not spec.base_url:
+                raise ValueError(f"{provider} uses its fixed API endpoint.")
+            resolved_base_url = spec.base_url
         self.name = provider
-        self._base_url = spec.base_url
+        self._base_url = resolved_base_url
         self._api_key = api_key
         self._model_name = model_name
         self._timeout = timeout_seconds
@@ -523,8 +547,8 @@ async def fetch_model_catalog(
 ) -> list[dict[str, Any]]:
     """Return ``[{id, name, free, context_length}]`` from the provider's live catalog.
 
-    A successful call also proves the credentials work. ``base_url`` is only used for
-    Ollama and must already have passed ``validate_ollama_base_url``.
+    A successful call also proves the credentials work. ``base_url`` is used only for
+    user-owned Ollama and FreeLLMAPI endpoints and must pass outbound URL validation.
     """
     spec = get_spec(provider)
     if spec.kind == "bedrock":
@@ -621,7 +645,12 @@ async def fetch_model_catalog(
     else:
         if not api_key:
             raise ProviderHTTPError(provider, 401)
-        url, headers = f"{spec.base_url}/models", {"Authorization": f"Bearer {api_key}"}
+        catalog_base_url = base_url if provider == "freellmapi" else spec.base_url
+        if not catalog_base_url:
+            raise ProviderHTTPError(provider, 404)
+        url, headers = f"{catalog_base_url.rstrip('/')}/models", {
+            "Authorization": f"Bearer {api_key}"
+        }
 
     try:
         async with httpx.AsyncClient(
