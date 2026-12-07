@@ -22,8 +22,8 @@ from app.model_router import (
     ModelRouteExhausted,
     load_user_model_targets,
 )
-from app.models import ModelUsageEvent, User
-from app.model_usage_store import list_model_usage, summarize_model_usage
+from app.models import User
+from app.model_usage_store import list_model_usage, record_model_usage, summarize_model_usage
 from app.provider_adapters import (
     PROVIDERS,
     ProviderConnectionError,
@@ -546,6 +546,27 @@ async def test_agent_profile(
         run.total_tokens = total_tokens
         run.cost_usd = cost_usd
         run.completed_at = datetime.now(UTC)
+        budget_exceeded = (
+            prompt_tokens > profile.context_budget or cost_usd > profile.max_cost_usd
+        )
+        record_model_usage(
+            session,
+            user_id=user.id,
+            agent_role=role,
+            provider=route_info.provider if route_info else profile.provider,
+            requested_model=profile.model,
+            served_model=route_info.model if route_info else profile.model,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            total_tokens=total_tokens,
+            cost_usd=cost_usd if cost_usd > 0 else None,
+            latency_ms=latency_ms,
+            status="failed" if budget_exceeded else "completed",
+            fallback_used=bool(route_info and route_info.fallback_used),
+            attempt_count=route_info.attempts if route_info else 1,
+            error_code="profile_budget_exceeded" if budget_exceeded else None,
+            profile_id=profile.id,
+        )
         if prompt_tokens > profile.context_budget:
             run.status = "failed"
             run.error_code = "profile_context_budget_exceeded"
