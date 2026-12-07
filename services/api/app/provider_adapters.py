@@ -52,20 +52,6 @@ PROVIDERS: dict[str, ProviderSpec] = {
     spec.id: spec
     for spec in (
         ProviderSpec(
-            id="freellmapi",
-            label="FreeLLMAPI",
-            kind="openai_compatible",
-            base_url=None,  # user-owned gateway; validated before every outbound request
-            requires_api_key=True,
-            key_placeholder="freellmapi-...",
-            key_url="https://github.com/tashfeenahmed/freellmapi#quick-start",
-            default_model="",
-            description=(
-                "Your own FreeLLMAPI gateway. Connect its HTTPS /v1 endpoint and unified "
-                "API key to route across the providers configured in that gateway."
-            ),
-        ),
-        ProviderSpec(
             id="openrouter",
             label="OpenRouter",
             kind="openai_compatible",
@@ -188,6 +174,20 @@ PROVIDERS: dict[str, ProviderSpec] = {
                 "Your own Ollama server. It must be reachable from the internet over "
                 "HTTPS; a localhost URL points at this API server, not your computer."
             ),
+        ProviderSpec(
+            id="freellmapi",
+            label="FreeLLMAPI",
+            kind="openai_compatible",
+            base_url=None,  # user-owned gateway; validated before every outbound request
+            requires_api_key=True,
+            key_placeholder="freellmapi-...",
+            key_url="https://github.com/tashfeenahmed/freellmapi#quick-start",
+            default_model="",
+            description=(
+                "Your own FreeLLMAPI gateway. Connect its HTTPS /v1 endpoint and unified "
+                "API key to route across the providers configured in that gateway."
+            ),
+        ),
         ),
     )
 }
