@@ -36,8 +36,8 @@ from app.model_router import (
     load_user_model_targets,
     prioritize_agent_model_targets,
 )
-from app.models import ContributionTask, User
 from app.model_usage_store import record_model_usage
+from app.models import ContributionTask, User
 from app.patch_rebase import SourceContext
 from app.provider_adapters import (
     ProviderConnectionError,
