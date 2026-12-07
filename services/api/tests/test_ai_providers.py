@@ -343,6 +343,7 @@ def test_freellmapi_completion_uses_validated_gateway_and_extracts_usage() -> No
         seen.append(request)
         return httpx.Response(
             200,
+            headers={"X-Routed-Via": "openrouter"},
             json={
                 "model": "vendor/model-served",
                 "choices": [{"message": {"content": '{"plan": "gateway"}'}}],
@@ -365,6 +366,7 @@ def test_freellmapi_completion_uses_validated_gateway_and_extracts_usage() -> No
     assert seen[0].headers["Authorization"] == "Bearer gateway-user-key"
     assert adapter.last_usage["total_tokens"] == 16
     assert adapter.last_usage["served_model"] == "vendor/model-served"
+    assert adapter.last_usage["routed_via"] == "openrouter"
 
 
 def test_freellmapi_model_catalog_uses_gateway_models_endpoint() -> None:
