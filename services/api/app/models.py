@@ -769,7 +769,9 @@ class ModelUsageEvent(Base):
     completion_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     total_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
-    cost_source: Mapped[str] = mapped_column(String(24), default="unknown", server_default="unknown")
+    cost_source: Mapped[str] = mapped_column(
+        String(24), default="unknown", server_default="unknown"
+    )
     latency_ms: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     status: Mapped[str] = mapped_column(String(16), nullable=False)
     fallback_used: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
