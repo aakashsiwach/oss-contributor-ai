@@ -103,6 +103,7 @@ class AgentProfileUpsert(BaseModel):
     max_wall_seconds: int = Field(default=60, ge=1, le=300)
     max_cost_usd: float = Field(default=1.0, ge=0, le=25)
     fallback_enabled: bool = False
+    fallback_agent: Literal["mini-swe-agent", "openhands"] = "openhands"
     autonomy_policy: Literal["review_before_submit", "autonomous_pr_submission"] = (
         "review_before_submit"
     )
@@ -148,6 +149,7 @@ class AgentProfileItem(BaseModel):
     max_wall_seconds: int
     max_cost_usd: float
     fallback_enabled: bool
+    fallback_agent: Literal["mini-swe-agent", "openhands"]
     autonomy_policy: Literal["review_before_submit", "autonomous_pr_submission"]
     updated_at: datetime | None = None
     last_test_run_status: str | None = None
@@ -220,6 +222,7 @@ def _profile_response(
         max_wall_seconds=row.max_wall_seconds if row else 60,
         max_cost_usd=row.max_cost_usd if row else 1.0,
         fallback_enabled=row.fallback_enabled if row else False,
+        fallback_agent=row.fallback_agent if row else "openhands",
         autonomy_policy=(row.autonomy_policy if row else "review_before_submit"),
         updated_at=row.updated_at if row else None,
         last_test_run_status=last_test_run_status,
@@ -291,9 +294,9 @@ def save_agent_profile(
     enforce_csrf(request, get_settings(request))
     _approved(user)
     definition = _definition(role)
-    if role != "coding" and payload.autonomy_policy != "review_before_submit":
+    if role != "coding" and (payload.autonomy_policy != "review_before_submit" or payload.fallback_enabled):
         raise HTTPException(
-            422, "Submission autonomy can only be configured on the Coding profile."
+            422, "Coding fallback and submission autonomy can only be configured on the Coding profile."
         )
     supported_tools = set(definition["supported_tools"])  # type: ignore[arg-type]
     if not set(payload.allowed_tools).issubset(supported_tools):
