@@ -462,6 +462,7 @@ async def plan_task(
             )
         # No personal provider is a supported free-first state. Leave user_router
         # unset so generate_bounded_task_plan selects deterministic evidence mode.
+    usage_recorded = False
     try:
         plan = await generate_bounded_task_plan(
             title=task.title,
@@ -489,6 +490,24 @@ async def plan_task(
         session.commit()
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except (httpx.HTTPError, ModelRouteExhausted, ValueError, TypeError, TimeoutError) as exc:
+        if user_router is not None and owner.user_id is not None and not usage_recorded:
+            record_model_usage(
+                session,
+                user_id=owner.user_id,
+                agent_role=agent_profile.role if agent_profile else "planning",
+                provider=user_router.name,
+                requested_model=agent_profile.model if agent_profile else None,
+                served_model=None,
+                prompt_tokens=None,
+                completion_tokens=None,
+                total_tokens=None,
+                cost_usd=None,
+                latency_ms=user_router.total_latency_ms,
+                status="failed",
+                error_code="provider_request_failed",
+                task_id=task.id,
+                profile_id=agent_profile.id if agent_profile else None,
+            )
         transition_task_state(
             session,
             task,
@@ -538,6 +557,7 @@ async def plan_task(
             task_id=task.id,
             profile_id=agent_profile.id if agent_profile else None,
         )
+        usage_recorded = True
         if budget_exceeded:
             record_audit_event(
                 session,
