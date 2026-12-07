@@ -182,7 +182,7 @@ class OpenRouterModelProvider:
         self._model_name = model_name
         self._timeout = timeout_seconds
         self._max_output_tokens = max_output_tokens
-        self.last_usage: dict[str, int | float | str] = {}
+        self.last_usage: dict[str, Any] = {}
 
     async def generate_plan_json(
         self,
@@ -223,7 +223,11 @@ class OpenRouterModelProvider:
             "prompt_tokens": int(usage.get("prompt_tokens") or 0),
             "completion_tokens": int(usage.get("completion_tokens") or 0),
             "total_tokens": int(usage.get("total_tokens") or 0),
+            "prompt_tokens_reported": usage.get("prompt_tokens") is not None,
+            "completion_tokens_reported": usage.get("completion_tokens") is not None,
+            "total_tokens_reported": usage.get("total_tokens") is not None,
             "cost_usd": _safe_usage_cost(usage.get("cost") or usage.get("total_cost")),
+            "cost_reported": usage.get("cost") is not None or usage.get("total_cost") is not None,
             "source": "openrouter",
         }
         return dict(json.loads(content))
@@ -281,7 +285,11 @@ class OllamaModelProvider:
             "prompt_tokens": prompt_tokens,
             "completion_tokens": completion_tokens,
             "total_tokens": prompt_tokens + completion_tokens,
+            "prompt_tokens_reported": "prompt_eval_count" in body,
+            "completion_tokens_reported": "eval_count" in body,
+            "total_tokens_reported": "prompt_eval_count" in body and "eval_count" in body,
             "cost_usd": 0.0,
+            "cost_reported": False,
             "source": "ollama",
         }
         return dict(json.loads(content))
