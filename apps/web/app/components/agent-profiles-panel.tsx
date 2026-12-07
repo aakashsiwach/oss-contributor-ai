@@ -26,7 +26,6 @@ type AgentProfile = {
   max_wall_seconds: number;
   max_cost_usd: number;
   fallback_enabled: boolean;
-  fallback_agent: "mini-swe-agent" | "openhands";
   autonomy_policy: "review_before_submit" | "autonomous_pr_submission";
 };
 type AgentRun = {
@@ -69,7 +68,6 @@ function toFormState(profile?: AgentProfile): FormState {
     max_wall_seconds: profile.max_wall_seconds,
     max_cost_usd: profile.max_cost_usd,
     fallback_enabled: profile.fallback_enabled,
-    fallback_agent: profile.fallback_agent || "openhands",
     autonomy_policy: profile.autonomy_policy,
   };
 }
@@ -85,7 +83,6 @@ const defaults: FormState = {
   max_wall_seconds: 60,
   max_cost_usd: 1,
   fallback_enabled: false,
-  fallback_agent: "openhands",
   autonomy_policy: "review_before_submit",
 };
 
@@ -265,23 +262,13 @@ export default function AgentProfilesPanel({
             />
           </label>
           <label className="control-group">
-            <span>Allow fallback model provider</span>
+            <span>Allow fallback provider</span>
             <input
               type="checkbox"
               checked={form.fallback_enabled}
               onChange={event => updateForm({ fallback_enabled: event.target.checked })}
             />
           </label>
-          {role === "coding" && (
-            <label className="control-group">
-              Fallback coding agent
-              <select value={form.fallback_agent} onChange={event => updateForm({ fallback_agent: event.target.value as FormState["fallback_agent"] })}>
-                <option value="openhands">OpenHands</option>
-                <option value="mini-swe-agent">Mini-SWE-Agent</option>
-              </select>
-              <span className="hint">Used only when the primary coding agent encounters a retryable execution failure.</span>
-            </label>
-          )}
         </div>
         {role === "coding" && (
           <label className="control-group">
