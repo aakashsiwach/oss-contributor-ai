@@ -295,9 +295,7 @@ async def validate_provider(
     # Re-resolve immediately before use. This catches DNS changes since save;
     # production egress firewalling is still required to close DNS TOCTOU.
     base_url = (
-        _validate_base_url(provider, row.base_url)
-        if provider in {"ollama", "freellmapi"}
-        else None
+        _validate_base_url(provider, row.base_url) if provider in {"ollama", "freellmapi"} else None
     )
     try:
         catalog = await fetch_model_catalog(
