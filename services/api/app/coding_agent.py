@@ -307,6 +307,7 @@ class VercelSandboxCodingAgent:
                 metadata={
                     "provider": route.provider if route else self.name,
                     "model": route.model if route else None,
+                    "served_model": usage.get("served_model") or (route.model if route else None),
                     "latency_ms": route.latency_ms if route else None,
                     "attempts": route.attempts if route else None,
                     "fallback_used": route.fallback_used if route else None,
