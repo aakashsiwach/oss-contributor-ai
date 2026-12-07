@@ -30,13 +30,7 @@ def validate_public_https_base_url(
     parsed = urlparse(raw)
     if parsed.scheme != "https":
         raise UnsafeProviderEndpoint(f"{provider_label} connections must use HTTPS.")
-    if (
-        not parsed.hostname
-        or parsed.username
-        or parsed.password
-        or parsed.query
-        or parsed.fragment
-    ):
+    if not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
         raise UnsafeProviderEndpoint(f"{provider_label} URL is invalid.")
     try:
         port = parsed.port or 443
@@ -59,9 +53,7 @@ def validate_public_https_base_url(
                 f"{provider_label} hostname could not be safely resolved."
             ) from exc
         if not resolved:
-            raise UnsafeProviderEndpoint(
-                f"{provider_label} hostname could not be safely resolved."
-            )
+            raise UnsafeProviderEndpoint(f"{provider_label} hostname could not be safely resolved.")
         for item in resolved:
             try:
                 resolved_address = ipaddress.ip_address(item[4][0])
