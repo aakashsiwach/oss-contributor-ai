@@ -22,8 +22,8 @@ from app.model_router import (
     ModelRouteExhausted,
     load_user_model_targets,
 )
-from app.models import User
 from app.model_usage_store import list_model_usage, record_model_usage, summarize_model_usage
+from app.models import User
 from app.provider_adapters import (
     PROVIDERS,
     ProviderConnectionError,
