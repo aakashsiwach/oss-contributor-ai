@@ -871,8 +871,8 @@ async def execute_task(
         route_details = getattr(route_event, "metadata", {}) if route_event else {}
         if owner.user_id is not None:
             record_model_usage(
-                    session,
-                    user_id=owner.user_id,
+                session,
+                user_id=owner.user_id,
                 agent_role="coding",
                 provider=str(route_details.get("provider") or result.provider),
                 requested_model=agent_profile.model if agent_profile else None,
@@ -888,7 +888,7 @@ async def execute_task(
                 error_code="coding_model_budget_exceeded" if coding_budget_exceeded else None,
                 task_id=task.id,
                 profile_id=agent_profile.id if agent_profile else None,
-        )
+            )
         budget.used_tokens += result.used_tokens
         budget.used_seconds += result.used_seconds
         budget.used_cost_usd += result.used_cost_usd
