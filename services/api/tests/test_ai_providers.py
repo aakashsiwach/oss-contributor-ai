@@ -467,7 +467,9 @@ def test_freellmapi_model_preview_uses_user_gateway_endpoint(
         return httpx.Response(200, json={"data": [{"id": "auto"}, {"id": "provider/model"}]})
 
     monkeypatch.setitem(app.dependency_overrides, require_user, lambda: user)
-    monkeypatch.setattr(app.state, "model_http_transport", httpx.MockTransport(handler), raising=False)
+    monkeypatch.setattr(
+        app.state, "model_http_transport", httpx.MockTransport(handler), raising=False
+    )
     response = api_client.post(
         "/api/v1/ai/providers/freellmapi/models/preview",
         headers={"X-Requested-With": "oss-contributor-ai"},
