@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -22,7 +22,8 @@ from app.model_router import (
     ModelRouteExhausted,
     load_user_model_targets,
 )
-from app.models import User
+from app.models import ModelUsageEvent, User
+from app.model_usage_store import list_model_usage, summarize_model_usage
 from app.provider_adapters import (
     PROVIDERS,
     ProviderConnectionError,
@@ -178,6 +179,42 @@ class AgentRunItem(BaseModel):
 
 class AgentRunList(BaseModel):
     items: list[AgentRunItem]
+
+
+class ModelUsageItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    agent_role: str
+    provider: str
+    requested_model: str | None
+    served_model: str | None
+    prompt_tokens: int | None
+    completion_tokens: int | None
+    total_tokens: int | None
+    cost_usd: float | None
+    cost_source: str
+    latency_ms: int
+    status: str
+    fallback_used: bool
+    attempt_count: int
+    error_code: str | None
+    task_id: uuid.UUID | None
+    workflow_id: uuid.UUID | None
+    created_at: datetime
+
+
+class ModelUsageSummary(BaseModel):
+    requests: int
+    total_tokens: int
+    reported_cost_usd: float
+    completed: int
+    failed: int
+
+
+class ModelUsageResponse(BaseModel):
+    summary: ModelUsageSummary
+    items: list[ModelUsageItem]
 
 
 class AgentTestRunResponse(BaseModel):
@@ -399,6 +436,21 @@ def list_agent_runs(
         .limit(20)
     ).all()
     return AgentRunList(items=[_run_response(row) for row in rows])
+
+
+@router.get("/usage", response_model=ModelUsageResponse)
+def get_model_usage(
+    session: DbSession,
+    user: CurrentUser,
+    limit: int = Query(default=100, ge=1, le=200),
+) -> ModelUsageResponse:
+    """Return the signed-in user's content-free model usage history and totals."""
+    _approved(user)
+    rows = list_model_usage(session, user_id=user.id, limit=limit)
+    return ModelUsageResponse(
+        summary=ModelUsageSummary(**summarize_model_usage(session, user_id=user.id)),
+        items=[ModelUsageItem.model_validate(row) for row in rows],
+    )
 
 
 @router.post("/{role}/test-run", response_model=AgentTestRunResponse)
