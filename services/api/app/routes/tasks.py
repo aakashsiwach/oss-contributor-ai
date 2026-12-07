@@ -865,28 +865,29 @@ async def execute_task(
             )
         )
         route_event = next(
-            (event for event in result.events if getattr(event, "event_type", "") == "model_request_completed"),
+            (event for event in result.events if getattr(event, "kind", "") == "patch_verified"),
             None,
         )
-        route_details = getattr(route_event, "details", {}) if route_event else {}
-        record_model_usage(
-            session,
-            user_id=owner.user_id,
-            agent_role="coding",
-            provider=str(route_details.get("provider") or result.provider),
-            requested_model=agent_profile.model if agent_profile else None,
-            served_model=route_details.get("model"),
-            prompt_tokens=None,
-            completion_tokens=None,
-            total_tokens=result.used_tokens,
-            cost_usd=result.used_cost_usd if result.used_cost_usd > 0 else None,
-            latency_ms=max(0, result.used_seconds * 1000),
-            status="failed" if coding_budget_exceeded else "completed",
-            fallback_used=bool(route_details.get("fallback_used")),
-            attempt_count=int(route_details.get("attempts") or 1),
-            error_code="coding_model_budget_exceeded" if coding_budget_exceeded else None,
-            task_id=task.id,
-            profile_id=agent_profile.id if agent_profile else None,
+        route_details = getattr(route_event, "metadata", {}) if route_event else {}
+        if owner.user_id is not None:
+            record_model_usage(
+                    session,
+                    user_id=owner.user_id,
+                agent_role="coding",
+                provider=str(route_details.get("provider") or result.provider),
+                requested_model=agent_profile.model if agent_profile else None,
+                served_model=route_details.get("model"),
+                prompt_tokens=None,
+                completion_tokens=None,
+                total_tokens=result.used_tokens,
+                cost_usd=result.used_cost_usd if result.used_cost_usd > 0 else None,
+                latency_ms=max(0, result.used_seconds * 1000),
+                status="failed" if coding_budget_exceeded else "completed",
+                fallback_used=bool(route_details.get("fallback_used")),
+                attempt_count=int(route_details.get("attempts") or 1),
+                error_code="coding_model_budget_exceeded" if coding_budget_exceeded else None,
+                task_id=task.id,
+                profile_id=agent_profile.id if agent_profile else None,
         )
         budget.used_tokens += result.used_tokens
         budget.used_seconds += result.used_seconds
