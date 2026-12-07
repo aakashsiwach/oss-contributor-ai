@@ -347,7 +347,12 @@ def test_freellmapi_completion_uses_validated_gateway_and_extracts_usage() -> No
             json={
                 "model": "vendor/model-served",
                 "choices": [{"message": {"content": '{"plan": "gateway"}'}}],
-                "usage": {"prompt_tokens": 11, "completion_tokens": 5, "total_tokens": 16, "cost": 0},
+                "usage": {
+                    "prompt_tokens": 11,
+                    "completion_tokens": 5,
+                    "total_tokens": 16,
+                    "cost": 0,
+                },
             },
         )
 
@@ -396,7 +401,6 @@ def test_freellmapi_model_catalog_uses_gateway_models_endpoint() -> None:
     assert [item["id"] for item in catalog] == ["auto", "vendor/model-a"]
     assert str(seen[0].url) == "https://gateway.example.com/v1/models"
     assert seen[0].headers["Authorization"] == "Bearer gateway-user-key"
-
 
 
 def test_freellmapi_router_loads_the_users_validated_gateway_only(
