@@ -383,6 +383,8 @@ class FallbackModelProvider:
         self.last_usage: dict[str, int | float | str] = {}
         self.last_route: RouteResult | None = None
         # Totals across calls, so a schema-repair request does not hide the first one's cost.
+        self.total_prompt_tokens = 0
+        self.total_completion_tokens = 0
         self.total_tokens = 0
         self.total_cost_usd = 0.0
         self.total_latency_ms = 0
@@ -410,6 +412,8 @@ class FallbackModelProvider:
         usage = getattr(target.adapter, "last_usage", {}) if target is not None else {}
         self.last_usage = dict(usage or {})
         self.last_route = result
+        self.total_prompt_tokens += int(self.last_usage.get("prompt_tokens") or 0)
+        self.total_completion_tokens += int(self.last_usage.get("completion_tokens") or 0)
         self.total_tokens += int(self.last_usage.get("total_tokens") or 0)
         self.total_cost_usd += float(self.last_usage.get("cost_usd") or 0.0)
         self.total_latency_ms += result.latency_ms
