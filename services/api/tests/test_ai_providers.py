@@ -288,3 +288,106 @@ def test_openrouter_catalog_and_selected_model_validation_are_provider_scoped(
     invalid = api_client.post("/api/v1/ai/providers/openrouter/validate", headers=csrf)
     assert invalid.status_code == 422
     assert "not present" in invalid.json()["detail"]
+
+
+
+def test_freellmapi_registry_and_public_v1_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
+    import socket
+
+    from app.provider_adapters import get_spec, public_registry
+
+    public = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443))]
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: public)
+
+    assert get_spec("freellmapi").kind == "openai_compatible"
+    assert any(item["id"] == "freellmapi" for item in public_registry())
+    assert (
+        _validate_base_url("freellmapi", "https://gateway.example.com/v1")
+        == "https://gateway.example.com/v1"
+    )
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://gateway.example.com/v1",
+        "https://127.0.0.1/v1",
+        "https://10.0.0.8/v1",
+        "https://169.254.169.254/v1",
+        "https://user:pass@gateway.example.com/v1",
+        "https://gateway.example.com/v1?token=secret",
+        "https://gateway.example.com/v2",
+    ],
+)
+def test_freellmapi_rejects_unsafe_or_invalid_gateway_urls(
+    url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import socket
+
+    public = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443))]
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: public)
+    with pytest.raises(HTTPException) as exc:
+        _validate_base_url("freellmapi", url)
+    assert exc.value.status_code == 422
+
+
+def test_freellmapi_completion_uses_validated_gateway_and_extracts_usage() -> None:
+    import asyncio
+
+    import httpx
+
+    from app.provider_adapters import OpenAICompatibleModelProvider
+
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": '{"plan": "gateway"}'}}],
+                "usage": {"prompt_tokens": 11, "completion_tokens": 5, "total_tokens": 16},
+            },
+        )
+
+    adapter = OpenAICompatibleModelProvider(
+        provider="freellmapi",
+        api_key="gateway-user-key",
+        model_name="auto",
+        timeout_seconds=5,
+        base_url_override="https://gateway.example.com/v1",
+        transport=httpx.MockTransport(handler),
+    )
+    output = asyncio.run(adapter.generate_plan_json(system_prompt="Plan", user_payload={"x": 1}))
+
+    assert output == {"plan": "gateway"}
+    assert str(seen[0].url) == "https://gateway.example.com/v1/chat/completions"
+    assert seen[0].headers["Authorization"] == "Bearer gateway-user-key"
+    assert adapter.last_usage["total_tokens"] == 16
+
+
+def test_freellmapi_model_catalog_uses_gateway_models_endpoint() -> None:
+    import asyncio
+
+    import httpx
+
+    from app.provider_adapters import fetch_model_catalog
+
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"data": [{"id": "auto"}, {"id": "vendor/model-a"}]})
+
+    catalog = asyncio.run(
+        fetch_model_catalog(
+            "freellmapi",
+            api_key="gateway-user-key",
+            base_url="https://gateway.example.com/v1",
+            transport=httpx.MockTransport(handler),
+        )
+    )
+
+    assert [item["id"] for item in catalog] == ["auto", "vendor/model-a"]
+    assert str(seen[0].url) == "https://gateway.example.com/v1/models"
+    assert seen[0].headers["Authorization"] == "Bearer gateway-user-key"
