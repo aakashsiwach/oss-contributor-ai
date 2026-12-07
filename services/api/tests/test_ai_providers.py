@@ -347,7 +347,7 @@ def test_freellmapi_completion_uses_validated_gateway_and_extracts_usage() -> No
             json={
                 "model": "vendor/model-served",
                 "choices": [{"message": {"content": '{"plan": "gateway"}'}}],
-                "usage": {"prompt_tokens": 11, "completion_tokens": 5, "total_tokens": 16},
+                "usage": {"prompt_tokens": 11, "completion_tokens": 5, "total_tokens": 16, "cost": 0},
             },
         )
 
@@ -367,6 +367,8 @@ def test_freellmapi_completion_uses_validated_gateway_and_extracts_usage() -> No
     assert adapter.last_usage["total_tokens"] == 16
     assert adapter.last_usage["served_model"] == "vendor/model-served"
     assert adapter.last_usage["routed_via"] == "openrouter"
+    assert adapter.last_usage["cost_reported"] is True
+    assert adapter.last_usage["cost_usd"] == 0.0
 
 
 def test_freellmapi_model_catalog_uses_gateway_models_endpoint() -> None:
