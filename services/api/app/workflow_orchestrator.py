@@ -346,6 +346,42 @@ def resume_workflow(
     return workflow
 
 
+def _reset_failed_develop_budget(session: Session, workflow: ContributionWorkflow) -> None:
+    """Give an explicit manual retry of a failed Develop stage a fresh coding budget.
+
+    Automatic stage retries spend the task's coding budget; once it is exhausted every
+    further Develop attempt fails immediately. A human choosing to retry is the review the
+    budget asks for, so both manual retry paths reset it and record an audit event.
+    """
+    if workflow.current_stage != "Develop":
+        return
+    task = session.get(ContributionTask, workflow.task_id)
+    if task is None or task.state not in {"failed", "executing"}:
+        return
+    previous_retry_count = task.retry_count
+    task.retry_count = 0
+    task.patch_metadata = None
+    task.validation_results = None
+    task.run_id = None
+    task.error_detail = None
+    if previous_retry_count:
+        record_audit_event(
+            session,
+            task=task,
+            event_type="coding_retry_budget_reset",
+            actor="workflow-owner" if workflow.user_id else "operator",
+            from_state=task.state,
+            to_state=task.state,
+            user_id=workflow.user_id,
+            details={
+                "previous_retry_count": previous_retry_count,
+                "max_retries": int((task.budget or {}).get("max_retries", 2)),
+                "workflow_id": str(workflow.id),
+                "reason": "explicit_manual_workflow_retry",
+            },
+        )
+
+
 def _rewind_failed_validation(session: Session, workflow: ContributionWorkflow) -> None:
     """Send a manual retry of a failed Test stage back to Develop for a new patch.
 
@@ -406,6 +442,7 @@ def retry_workflow(
 ) -> ContributionWorkflow:
     if workflow.status != "failed":
         raise WorkflowConflictError(f"Workflow cannot be retried from '{workflow.status}'.")
+    _reset_failed_develop_budget(session, workflow)
     _rewind_failed_validation(session, workflow)
     workflow.status = "queued"
     workflow.retry_count = 0
@@ -445,31 +482,7 @@ def retry_failed_stage(
         raise WorkflowConflictError(
             "The current workflow checkpoint has no failed stage attempt to retry."
         )
-    if workflow.current_stage == "Develop":
-        task = session.get(ContributionTask, workflow.task_id)
-        if task is not None and task.state in {"failed", "executing"}:
-            previous_retry_count = task.retry_count
-            task.retry_count = 0
-            task.patch_metadata = None
-            task.validation_results = None
-            task.run_id = None
-            task.error_detail = None
-            if previous_retry_count:
-                record_audit_event(
-                    session,
-                    task=task,
-                    event_type="coding_retry_budget_reset",
-                    actor="workflow-owner" if workflow.user_id else "operator",
-                    from_state=task.state,
-                    to_state=task.state,
-                    user_id=workflow.user_id,
-                    details={
-                        "previous_retry_count": previous_retry_count,
-                        "max_retries": int((task.budget or {}).get("max_retries", 2)),
-                        "workflow_id": str(workflow.id),
-                        "reason": "explicit_manual_workflow_retry",
-                    },
-                )
+    _reset_failed_develop_budget(session, workflow)
     _rewind_failed_validation(session, workflow)
 
     workflow.status = "queued"
