@@ -10,7 +10,7 @@ from app.auth import require_user
 from app.crypto import TokenCipher
 from app.main import app
 from app.model_router import ModelTarget
-from app.models import GitHubCredential, User
+from app.models import GitHubCredential, ModelUsageEvent, User
 
 
 def _create_user(session_factory, github_id: int, login: str) -> User:
@@ -276,3 +276,71 @@ def test_agent_profile_requires_a_provider_for_enabled_state() -> None:
 
     with pytest.raises(ValueError):
         AgentProfileUpsert(enabled=True, provider=None, model=None)
+
+
+
+def test_model_usage_endpoint_is_owner_scoped_and_content_free(
+    api_client,
+    session_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    alice = _create_user(session_factory, 92041, "usage-alice")
+    bob = _create_user(session_factory, 92042, "usage-bob")
+    with session_factory() as session:
+        session.add_all(
+            [
+                ModelUsageEvent(
+                    user_id=alice.id,
+                    agent_role="planning",
+                    provider="freellmapi",
+                    requested_model="auto",
+                    served_model="vendor/model-a",
+                    prompt_tokens=120,
+                    completion_tokens=40,
+                    total_tokens=160,
+                    cost_usd=0.002,
+                    cost_source="provider_reported",
+                    latency_ms=800,
+                    status="completed",
+                    fallback_used=True,
+                    attempt_count=2,
+                ),
+                ModelUsageEvent(
+                    user_id=bob.id,
+                    agent_role="coding",
+                    provider="openrouter",
+                    requested_model="openrouter/free",
+                    served_model="openrouter/free",
+                    prompt_tokens=50,
+                    completion_tokens=10,
+                    total_tokens=60,
+                    cost_usd=None,
+                    cost_source="unknown",
+                    latency_ms=300,
+                    status="completed",
+                ),
+            ]
+        )
+        session.commit()
+
+    active = {"user": alice}
+    monkeypatch.setitem(app.dependency_overrides, require_user, lambda: active["user"])
+    response = api_client.get("/api/v1/ai/agents/usage?limit=20")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["summary"] == {
+        "requests": 1,
+        "total_tokens": 160,
+        "reported_cost_usd": 0.002,
+        "completed": 1,
+        "failed": 0,
+    }
+    assert len(payload["items"]) == 1
+    item = payload["items"][0]
+    assert item["provider"] == "freellmapi"
+    assert item["served_model"] == "vendor/model-a"
+    assert item["fallback_used"] is True
+    assert item["cost_source"] == "provider_reported"
+    assert "prompt" not in item
+    assert "completion" not in item
