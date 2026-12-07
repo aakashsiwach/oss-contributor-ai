@@ -2,7 +2,8 @@
 
 > This document is the implementation roadmap: it tracks delivery stages, acceptance criteria, current status, and verification evidence. Canonical product requirements and target architecture live in [docs/product-spec.md](product-spec.md); repository-wide AI instructions live in [AGENTS.md](../AGENTS.md).
 
-**Current status (6 December 2026 — evidence snapshot):**
+**Current status (7 December 2026 — evidence snapshot):**
+- **FreeLLMAPI integration:** ADR-0010 accepted for staged implementation. Phase 1 provider-adapter work is in progress on `feat/freellmapi-provider-adapter`; no migration is planned in this phase. Phase 2 will add per-inference usage accounting after migration-head and event-lifecycle review. Do not mark Phase 1 complete until branch CI and regression tests pass.
 - **Free-first Phase 1 implementation in review:** branch `feat/free-first-agent-optional` makes GitHub sign-in sufficient for workspace access, separates read identity scope from explicit `public_repo` reauthorization, adds `FREE_MODE` (default) / `AI_MODE`, and allows deterministic signed-in planning without an agent/provider. CI and E2E verification are pending; do not mark this change complete until the branch checks pass.
 - Main includes PR #47 and the later sandbox hardening changes from PR #48 (immutable trusted GitHub repository source pinning) and PR #49 (main-only Vercel Sandbox deployment restriction); PRs #48 and #49 are merged.
 - Main commit `5ffa8dcb0189c35233c5725b7e92a1957a639ee3` has passing CI runs `47640775187` and `47638151550`.
