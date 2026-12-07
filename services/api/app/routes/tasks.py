@@ -563,7 +563,9 @@ async def plan_task(
                 else None
             ),
             total_tokens=(
-                used_tokens if user_router.usage_calls and user_router.total_tokens_reported else None
+                used_tokens
+                if user_router.usage_calls and user_router.total_tokens_reported
+                else None
             ),
             cost_usd=used_cost,
             cost_reported=bool(user_router.usage_calls and user_router.all_costs_reported),
