@@ -430,3 +430,46 @@ def test_freellmapi_router_loads_the_users_validated_gateway_only(
     assert targets[0].model == "auto"
     assert targets[0].adapter._base_url == "https://gateway.example.com/v1"
     assert targets[0].adapter._api_key == "user-owned-gateway-key"
+
+
+
+def test_freellmapi_model_preview_uses_user_gateway_endpoint(
+    api_client,
+    session_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import socket
+
+    import httpx
+
+    from app.main import app
+
+    user = User(github_user_id=91993, github_login="freellmapi-preview", access_status="approved")
+    with session_factory() as session:
+        session.add(user)
+        session.commit()
+        session.refresh(user)
+
+    public = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443))]
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: public)
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"data": [{"id": "auto"}, {"id": "provider/model"}]})
+
+    monkeypatch.setitem(app.dependency_overrides, require_user, lambda: user)
+    monkeypatch.setattr(app.state, "model_http_transport", httpx.MockTransport(handler), raising=False)
+    response = api_client.post(
+        "/api/v1/ai/providers/freellmapi/models/preview",
+        headers={"X-Requested-With": "oss-contributor-ai"},
+        json={
+            "api_key": "gateway-preview-key",
+            "base_url": "https://gateway.example.com/v1",
+        },
+    )
+
+    assert response.status_code == 200
+    assert [item["id"] for item in response.json()["items"]] == ["auto", "provider/model"]
+    assert str(seen[0].url) == "https://gateway.example.com/v1/models"
+    assert seen[0].headers["Authorization"] == "Bearer gateway-preview-key"
