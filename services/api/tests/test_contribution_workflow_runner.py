@@ -189,26 +189,43 @@ def test_worker_runner_executes_all_eight_stages_and_never_merges(
             attempt=1,
             input_data={"stage": stage},
         )
-        if stage == "Discover":
-            with pytest.raises(ValueError, match="disabled in FREE_MODE"):
-                __import__("asyncio").run(
-                    runner.execute_workflow_stage(
-                        db_session,
-                        workflow=workflow,
-                        run=run,
-                        settings=SimpleNamespace(execution_mode="FREE_MODE"),
-                        http_client=object(),
-                    )
-                )
-        result = __import__("asyncio").run(
-            runner.execute_workflow_stage(
-                db_session,
-                workflow=workflow,
-                run=run,
-                settings=settings,
-                http_client=object(),
+        if stage in {"Discover", "Understand", "Qualify", "Plan"}:
+            # Deterministic lifecycle stages must remain usable in FREE_MODE.
+            free_settings = SimpleNamespace(
+                **vars(settings),
+                execution_mode="FREE_MODE",
             )
-        )
+            result = __import__("asyncio").run(
+                runner.execute_workflow_stage(
+                    db_session,
+                    workflow=workflow,
+                    run=run,
+                    settings=free_settings,
+                    http_client=object(),
+                )
+            )
+        else:
+            if stage == "Develop":
+                # Only generation of a new patch requires explicit AI_MODE opt-in.
+                with pytest.raises(ValueError, match="AI-assisted Develop is disabled in FREE_MODE"):
+                    __import__("asyncio").run(
+                        runner.execute_workflow_stage(
+                            db_session,
+                            workflow=workflow,
+                            run=run,
+                            settings=SimpleNamespace(**vars(settings), execution_mode="FREE_MODE"),
+                            http_client=object(),
+                        )
+                    )
+            result = __import__("asyncio").run(
+                runner.execute_workflow_stage(
+                    db_session,
+                    workflow=workflow,
+                    run=run,
+                    settings=settings,
+                    http_client=object(),
+                )
+            )
         assert result.get("status") == "succeeded"
 
     assert workflow.status == "completed"
