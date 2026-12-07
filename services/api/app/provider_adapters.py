@@ -174,6 +174,7 @@ PROVIDERS: dict[str, ProviderSpec] = {
                 "Your own Ollama server. It must be reachable from the internet over "
                 "HTTPS; a localhost URL points at this API server, not your computer."
             ),
+        ),
         ProviderSpec(
             id="freellmapi",
             label="FreeLLMAPI",
