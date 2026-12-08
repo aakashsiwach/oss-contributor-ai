@@ -58,3 +58,21 @@ Trade-offs:
 - MCP is a protocol adapter only. It does not own workflow state or execute repository code itself.
 - PR submission remains governed by the existing server-side review/autonomy policy. Maintainers retain merge authority; the platform never auto-merges.
 - Keep this feature behind review and CI. No production tokens, environment values, deployment, or workflow replay are part of this decision.
+
+
+## ChatGPT custom MCP OAuth interoperability
+
+The ChatGPT custom MCP connection uses the same FastAPI MCP resource server and the stable public Vercel origin; no second backend or authorization service is introduced.
+
+The authorization layer exposes:
+- RFC 9728 protected-resource metadata at `/.well-known/oauth-protected-resource` and the path-aware `/.well-known/oauth-protected-resource/mcp`.
+- RFC 8414 authorization-server metadata at `/.well-known/oauth-authorization-server`.
+- RFC 7591 public dynamic client registration at `/oauth/register`.
+- Authorization-code + PKCE (S256) at `/oauth/authorize`, followed by token exchange at `/oauth/token`.
+- Rotating refresh tokens when the registered public client requests the refresh-token grant.
+
+The public MCP resource identifier is `{MCP_PUBLIC_URL}/mcp/`. The authorization server returns the same issuer in resource metadata and authorization metadata, echoes the `resource` value through authorization and token exchange, and includes the issuer identifier on successful and denied authorization redirects. The OAuth access token is an opaque MCP bearer token; only its SHA-256 hash, approved scopes, owning user, OAuth client id, and resource audience are persisted. The MCP middleware re-checks owner approval, expiration, revocation, scopes at tool invocation, and the OAuth resource audience on every request. Refresh rotates both access and refresh hashes. Existing manually issued `ossmcp_` desktop/IDE tokens remain accepted, but they are not used for ChatGPT OAuth.
+
+Users authenticate with the existing GitHub sign-in session and see a consent screen listing requested tool scopes before a one-use authorization code is issued. OAuth does not grant additional GitHub permissions or bypass the workflow approval, sandbox, or contribution submission controls.
+
+The Next.js proxy must forward `/.well-known/*` and `/oauth/*` to the same API origin as `/mcp/*`. Production must set `MCP_PUBLIC_URL` to the exact public HTTPS origin, and configure the MCP host/origin allowlists. Implementation and regression tests are on `feature/chatgpt-mcp-oauth`; do not call this production verified until CI passes and the ChatGPT connection completes an end-to-end handshake.

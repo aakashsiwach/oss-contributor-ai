@@ -111,6 +111,20 @@ def _internal_request(app: FastAPI) -> Request:
     return Request(scope)
 
 
+def _www_authenticate_header() -> str:
+    """Point MCP clients at RFC 9728 metadata on the stable public Vercel origin."""
+    public_url = (
+        (os.getenv("MCP_PUBLIC_URL") or os.getenv("FRONTEND_URL") or "https://localhost")
+        .strip()
+        .rstrip("/")
+    )
+    metadata_url = f"{public_url}/.well-known/oauth-protected-resource/mcp"
+    return (
+        f'Bearer resource_metadata="{metadata_url}", '
+        'error="invalid_token", error_description="Sign in to authorize this MCP connection"'
+    )
+
+
 class MCPBearerAuthMiddleware:
     """Validate per-user MCP access tokens before the protocol handler sees a request."""
 
@@ -133,7 +147,7 @@ class MCPBearerAuthMiddleware:
             response = JSONResponse(
                 {"detail": "A valid OSSAI MCP bearer token is required."},
                 status_code=401,
-                headers={"WWW-Authenticate": "Bearer"},
+                headers={"WWW-Authenticate": _www_authenticate_header()},
             )
             await response(scope, receive, send)
             return
@@ -155,8 +169,22 @@ class MCPBearerAuthMiddleware:
                     )
                 ).one_or_none()
                 now = datetime.now(UTC)
+                auth_settings = getattr(
+                    getattr(self.parent_app.state, "settings", None), "auth", None
+                )
+                public_url = (
+                    os.getenv("MCP_PUBLIC_URL")
+                    or (auth_settings.frontend_url if auth_settings is not None else None)
+                    or os.getenv("FRONTEND_URL")
+                )
+                expected_resource = f"{public_url.rstrip('/')}/mcp/" if public_url else None
+                audience_valid = row is not None and (
+                    row.oauth_client_id is None
+                    or (expected_resource is not None and row.resource == expected_resource)
+                )
                 if (
-                    row is None
+                    not audience_valid
+                    or row is None
                     or row.revoked_at is not None
                     or (
                         row.expires_at.replace(tzinfo=UTC)
@@ -193,7 +221,7 @@ class MCPBearerAuthMiddleware:
                     "detail": "MCP token is expired, revoked, or not authorized for workspace access."
                 },
                 status_code=401,
-                headers={"WWW-Authenticate": "Bearer"},
+                headers={"WWW-Authenticate": _www_authenticate_header()},
             )
             await response(scope, receive, send)
             return

@@ -3,7 +3,7 @@ import json
 import logging
 from collections.abc import Iterator
 from typing import Annotated
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit, urlunsplit
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -60,9 +60,28 @@ def get_token_cipher(request: Request) -> TokenCipher:
     return cipher
 
 
-def _frontend_redirect(settings: Settings, error_code: str | None = None) -> RedirectResponse:
+def _safe_return_to(value: str | None) -> str | None:
+    """Allow only a same-origin relative MCP authorization continuation."""
+    if not value or len(value) > 4096 or not value.startswith("/") or value.startswith("//"):
+        return None
+    if "\\" in value:
+        return None
+    parsed = urlsplit(value)
+    if parsed.scheme or parsed.netloc or parsed.fragment or parsed.path != "/oauth/authorize":
+        return None
+    return urlunsplit(("", "", parsed.path, parsed.query, ""))
+
+
+def _frontend_redirect(
+    settings: Settings,
+    error_code: str | None = None,
+    return_to: str | None = None,
+) -> RedirectResponse:
     base = (settings.auth.frontend_url or "").rstrip("/")
-    target = f"{base}/dashboard" if base else "/dashboard"
+    safe_return = _safe_return_to(return_to)
+    target = (
+        f"{base}{safe_return}" if safe_return else (f"{base}/dashboard" if base else "/dashboard")
+    )
     if error_code:
         target = f"{base}/?{urlencode({'auth_error': error_code})}"
     return RedirectResponse(target, status_code=status.HTTP_302_FOUND, headers=NO_STORE)
@@ -78,15 +97,28 @@ def _clear_oauth_cookie(response: Response, settings: Settings) -> None:
     )
 
 
-def _read_pending_login(request: Request, cipher: TokenCipher) -> PendingLogin | None:
+def _read_oauth_cookie(request: Request, cipher: TokenCipher) -> dict[str, object] | None:
     raw = request.cookies.get(auth_core.OAUTH_COOKIE)
     if not raw:
         return None
     try:
         data = json.loads(cipher.decrypt(raw, ttl_seconds=auth_core.OAUTH_STATE_TTL_SECONDS))
-        return PendingLogin(state=str(data["s"]), code_verifier=str(data["v"]))
-    except (DecryptionError, ValueError, KeyError, TypeError):
+        return data if isinstance(data, dict) else None
+    except (DecryptionError, ValueError, TypeError):
         return None
+
+
+def _read_pending_login(request: Request, cipher: TokenCipher) -> PendingLogin | None:
+    data = _read_oauth_cookie(request, cipher)
+    if data is None or not data.get("s") or not data.get("v"):
+        return None
+    return PendingLogin(state=str(data["s"]), code_verifier=str(data["v"]))
+
+
+def _read_pending_return_to(request: Request, cipher: TokenCipher) -> str | None:
+    data = _read_oauth_cookie(request, cipher)
+    value = data.get("r") if data else None
+    return _safe_return_to(value if isinstance(value, str) else None)
 
 
 @router.get("/config", response_model=AuthConfigResponse)
@@ -107,6 +139,7 @@ def github_login(
     settings: SettingsDep,
     cipher: Annotated[TokenCipher, Depends(get_token_cipher)],
     write_access: bool = False,
+    return_to: str | None = None,
 ) -> RedirectResponse:
     """Start sign-in or request public-repository write permission explicitly."""
     _require_configured(settings)
@@ -118,7 +151,15 @@ def github_login(
     )
     response.set_cookie(
         auth_core.OAUTH_COOKIE,
-        cipher.encrypt(json.dumps({"s": pending.state, "v": pending.code_verifier})),
+        cipher.encrypt(
+            json.dumps(
+                {
+                    "s": pending.state,
+                    "v": pending.code_verifier,
+                    "r": _safe_return_to(return_to),
+                }
+            )
+        ),
         max_age=auth_core.OAUTH_STATE_TTL_SECONDS,
         path=auth_core.OAUTH_COOKIE_PATH,
         secure=settings.auth.cookie_secure,
@@ -147,6 +188,7 @@ def github_callback(
     """GitHub redirects here. Always answers with a redirect to the frontend."""
     _require_configured(settings)
     pending = _read_pending_login(request, cipher)
+    return_to = _read_pending_return_to(request, cipher)
 
     def fail(error_code: str) -> RedirectResponse:
         response = _frontend_redirect(settings, error_code)
@@ -183,7 +225,7 @@ def github_callback(
     session.commit()
     logger.info("User signed in: user_id=%s", user.id)
 
-    response = _frontend_redirect(settings)
+    response = _frontend_redirect(settings, return_to=return_to)
     auth_core.set_session_cookie(response, session_token, settings.auth)
     _clear_oauth_cookie(response, settings)
     return response
