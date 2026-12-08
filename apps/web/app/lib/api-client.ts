@@ -340,7 +340,7 @@ async function requestVoid(
       isNetworkError: true,
     });
   }
-  if (!response.ok && !acceptedErrorStatuses.includes(response.status)) {
+  if (!response.ok) {
     throw await parseErrorResponse(response, fallbackContext);
   }
 }
@@ -364,7 +364,7 @@ async function requestJson(
     });
   }
 
-  if (!response.ok) {
+  if (!response.ok && !acceptedErrorStatuses.includes(response.status)) {
     throw await parseErrorResponse(response, fallbackContext);
   }
 
