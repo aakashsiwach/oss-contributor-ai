@@ -134,6 +134,7 @@ class MCPAccessToken(Base):
         server_default=text("'[]'"),
     )
     oauth_client_id: Mapped[str | None] = mapped_column(String(128))
+    resource: Mapped[str | None] = mapped_column(String(512))
     refresh_token_hash: Mapped[str | None] = mapped_column(String(64))
     refresh_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = _created_at()
