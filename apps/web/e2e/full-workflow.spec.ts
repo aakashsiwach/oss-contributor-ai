@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import { expect, test } from "@playwright/test";
 
 test("setup-to-PR journey executes all eight durable contribution stages", async ({ page }) => {
+  // The durable worker runs multiple bounded stages; the workflow completion poll
+  // below already allows 180 seconds, so the enclosing test must not stop at 60s.
+  test.setTimeout(240_000);
+
   const consoleErrors: string[] = [];
   const pageErrors: string[] = [];
   const apiBase = process.env.E2E_API_URL;
