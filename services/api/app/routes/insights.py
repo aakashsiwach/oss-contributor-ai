@@ -10,16 +10,16 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.auth import OpportunityOwner, auth_common_responses, get_opportunity_owner, owned_by
+from app.auth import auth_common_responses, owned_by, require_user
 from app.db import get_db_session
 from app.github_client import GitHubAPIError, GitHubClient
-from app.models import GitHubBuildRun, RepoContext
+from app.models import GitHubBuildRun, RepoContext, User
 from app.routes.github import get_github_client
 from app.schemas import ErrorResponse
 
 router = APIRouter(prefix="/api/v1/insights", tags=["insights"])
 DbSession = Annotated[Session, Depends(get_db_session)]
-Owner = Annotated[OpportunityOwner, Depends(get_opportunity_owner)]
+Owner = Annotated[User, Depends(require_user)]
 COMMON = auth_common_responses(ErrorResponse)
 _REPOSITORY = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")
 
@@ -63,7 +63,7 @@ async def list_builds(
         run_id = int(item["id"])
         record = session.scalars(
             select(GitHubBuildRun).where(
-                GitHubBuildRun.user_id == owner.user_id,
+                GitHubBuildRun.user_id == owner.id,
                 GitHubBuildRun.repository_full_name == name,
                 GitHubBuildRun.workflow_run_id == run_id,
             )
@@ -89,7 +89,7 @@ async def list_builds(
         if record is None:
             session.add(
                 GitHubBuildRun(
-                    user_id=owner.user_id,
+                    user_id=owner.id,
                     repository_full_name=name,
                     workflow_run_id=run_id,
                     **values,
@@ -103,7 +103,7 @@ async def list_builds(
         session.scalars(
             select(GitHubBuildRun)
             .where(
-                GitHubBuildRun.user_id == owner.user_id,
+                GitHubBuildRun.user_id == owner.id,
                 GitHubBuildRun.repository_full_name == name,
             )
             .order_by(GitHubBuildRun.upstream_updated_at.desc(), GitHubBuildRun.created_at.desc())
@@ -330,7 +330,7 @@ def quality_overview(session: DbSession, owner: Owner) -> dict[str, Any]:
     records = list(
         session.scalars(
             select(RepoContext)
-            .where(owned_by(RepoContext, owner.user_id))
+            .where(owned_by(RepoContext, owner.id))
             .order_by(RepoContext.created_at.desc())
             .limit(100)
         )
