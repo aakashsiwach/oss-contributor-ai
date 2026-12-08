@@ -159,6 +159,92 @@ def get_ready_agent_profile(
     return profile
 
 
+def select_agent_for_stage(
+    session: Session,
+    *,
+    user_id: uuid.UUID,
+    stage: str,
+    executor: str,
+    required_tools: set[str] | None = None,
+) -> tuple[dict[str, object], UserAgentProfile | None] | None:
+    """Select one registry agent for an existing executor, with an optional custom profile.
+
+    Registry-defined built-in agents remain eligible without per-agent setup.
+    An explicitly saved but disabled or unready custom profile is not selected.
+    """
+    if not has_public_repository_write_scope(session, user_id):
+        return None
+
+    required = required_tools or set()
+    ranked: list[tuple[float, int, dict[str, object], UserAgentProfile | None]] = []
+    for index, definition in enumerate(agent_definitions_for_stage(stage, executor)):
+        role = str(definition["role"])
+        supported = set(definition.get("supported_tools") or [])
+        if not required.issubset(supported):
+            continue
+
+        profile_row = session.scalar(
+            select(UserAgentProfile).where(
+                UserAgentProfile.user_id == user_id,
+                UserAgentProfile.role == role,
+            )
+        )
+        profile: UserAgentProfile | None = None
+        if profile_row is not None:
+            if not profile_row.enabled:
+                continue
+            profile = get_ready_agent_profile(session, user_id=user_id, role=role)
+            if profile is None or not required.issubset(set(profile.allowed_tools or [])):
+                continue
+
+        recent_runs = session.scalars(
+            select(UserAgentRun)
+            .where(UserAgentRun.user_id == user_id, UserAgentRun.role == role)
+            .order_by(UserAgentRun.created_at.desc())
+            .limit(20)
+        ).all()
+        usage_events = session.scalars(
+            select(ModelUsageEvent)
+            .where(
+                ModelUsageEvent.user_id == user_id,
+                ModelUsageEvent.agent_role == role,
+            )
+            .order_by(ModelUsageEvent.created_at.desc())
+            .limit(100)
+        ).all()
+
+        usage_success_rate = (
+            (sum(event.status == "completed" for event in usage_events) + 1)
+            / (len(usage_events) + 2)
+            if usage_events
+            else 0.5
+        )
+        run_success_rate = (
+            (sum(run.status == "completed" for run in recent_runs) + 1)
+            / (len(recent_runs) + 2)
+            if recent_runs
+            else 0.5
+        )
+        success_rate = 0.7 * usage_success_rate + 0.3 * run_success_rate
+        latency_samples = [event.latency_ms for event in usage_events] or [
+            run.latency_ms for run in recent_runs
+        ]
+        average_latency = (
+            sum(max(0, latency) for latency in latency_samples) / len(latency_samples)
+            if latency_samples
+            else 0.0
+        )
+        score = success_rate * 100 - min(average_latency / 1000, 120) * 0.05
+        ranked.append((score, -index, definition, profile))
+
+    if not ranked:
+        return None
+    _score, _stable_order, definition, profile = max(
+        ranked, key=lambda item: (item[0], item[1])
+    )
+    return definition, profile
+
+
 def get_ready_agent_profile_for_stage(
     session: Session,
     *,

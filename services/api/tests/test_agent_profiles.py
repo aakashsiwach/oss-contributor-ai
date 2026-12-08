@@ -4,7 +4,12 @@ from typing import ClassVar
 import pytest
 from cryptography.fernet import Fernet
 
-from app.agent_profile_store import UserAgentProfile, UserAgentRun, get_ready_agent_profile
+from app.agent_profile_store import (
+    UserAgentProfile,
+    UserAgentRun,
+    get_ready_agent_profile,
+    select_agent_for_stage,
+)
 from app.ai_provider_store import UserAIProvider
 from app.auth import require_user
 from app.crypto import TokenCipher
@@ -347,3 +352,68 @@ def test_model_usage_endpoint_is_owner_scoped_and_content_free(
     assert item["cost_source"] == "provider_reported"
     assert "prompt" not in item
     assert "completion" not in item
+
+
+def test_registry_agents_are_autoselected_without_custom_profiles(
+    session_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = _create_user(session_factory, 92019, "registry-auto-select")
+    definitions = [
+        {
+            "role": "planner_fast",
+            "stage": "Plan",
+            "executor": "structured_planner",
+            "supported_tools": ["repository.read"],
+        },
+        {
+            "role": "planner_slow",
+            "stage": "Plan",
+            "executor": "structured_planner",
+            "supported_tools": ["repository.read"],
+        },
+    ]
+    monkeypatch.setattr(
+        "app.agent_profile_store.agent_definitions_for_stage",
+        lambda stage, executor: definitions,
+    )
+
+    with session_factory() as session:
+        session.add_all(
+            [
+                ModelUsageEvent(
+                    user_id=user.id,
+                    agent_role="planner_fast",
+                    provider="freellmapi",
+                    status="completed",
+                    latency_ms=250,
+                ),
+                ModelUsageEvent(
+                    user_id=user.id,
+                    agent_role="planner_fast",
+                    provider="freellmapi",
+                    status="completed",
+                    latency_ms=300,
+                ),
+                ModelUsageEvent(
+                    user_id=user.id,
+                    agent_role="planner_slow",
+                    provider="freellmapi",
+                    status="failed",
+                    latency_ms=8000,
+                ),
+            ]
+        )
+        session.commit()
+        selection = select_agent_for_stage(
+            session,
+            user_id=user.id,
+            stage="Plan",
+            executor="structured_planner",
+            required_tools={"repository.read"},
+        )
+
+    assert selection is not None
+    definition, profile = selection
+    assert definition["role"] == "planner_fast"
+    assert profile is None

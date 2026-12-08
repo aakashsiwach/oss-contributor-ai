@@ -14,7 +14,7 @@ The product specification requires provider-neutral agents, stable stage contrac
 ## Decision
 
 1. Centralize agent definitions in a declarative registry. Each definition includes a stable role, lifecycle stage, existing executor contract, description, and supported tools. A ready custom profile overrides the built-in default; for Plan and Develop, a connected FreeLLMAPI gateway is sufficient to run the built-in agent without configuring/testing a separate profile. New specialists for an existing executor can be added through the registry and optionally customized with a profile.
-2. Select one compatible, enabled, tested profile per integrated stage. Use recent per-role model-usage success as the dominant signal, blend in agent-profile test-run success, and use latency as a tie-breaker. Preserve tool allowlists and existing GitHub scope/readiness gates.
+2. Select one compatible registry agent per integrated stage. Built-in definitions are eligible without a profile; if a custom profile row exists, it must be enabled, tested and tool-compatible. Rank agents using recent per-role model-usage success, blend in profile test-run success when available, and use latency as a tie-breaker. Preserve registry tool contracts and existing GitHub scope/readiness gates.
 3. Connect FreeLLMAPI once per user in Provider Settings. Resolve credentials only from the authenticated user's provider rows. Use a ready custom profile's provider/model as primary when present; otherwise the built-in Plan/Develop agent uses the connected FreeLLMAPI catalog directly.
 4. When FreeLLMAPI is configured, discover its current model catalog during routing. Only catalog items with an explicit `free: true` value may be added as automatic free fallbacks. Missing pricing metadata is not evidence of zero cost.
 5. Rank free candidates using recent `ModelUsageEvent` outcomes for the same user and agent role: smoothed success rate first, then lower latency, then stable catalog order. Keep one primary and at most two fallbacks under the existing time/token/cost budgets.
@@ -34,7 +34,7 @@ The product specification requires provider-neutral agents, stable stage contrac
 ## Acceptance criteria
 
 - Agent definitions and stage/executor mappings live in one registry.
-- Adding a compatible profile role to the registry makes it eligible for stage selection without editing task-route role branches.
+- Adding a compatible registry definition for an existing executor makes it eligible for autonomous stage selection without creating a profile or editing task-route role branches.
 - A validated user-owned FreeLLMAPI connection enables the built-in Plan and Develop agents without custom profile creation/testing.
 - Stage selection considers only enabled, tested profiles whose configured tool allowlist satisfies executor requirements.
 - FreeLLMAPI fallback candidates come only from the current authenticated user's validated gateway and catalog entries explicitly marked free.

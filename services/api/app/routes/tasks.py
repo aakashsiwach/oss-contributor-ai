@@ -10,11 +10,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app import context_store, github_pr_service, review_service, task_store, workflow_orchestrator
-from app.agent_profile_store import (
-    UserAgentProfile,
-    get_ready_agent_profile,
-    get_ready_agent_profile_for_stage,
-)
+from app.agent_profile_store import UserAgentProfile, select_agent_for_stage
 from app.auth import (
     OpportunityOwner,
     auth_common_responses,
@@ -333,32 +329,27 @@ async def plan_task(
         raise HTTPException(status_code=404, detail=NOT_FOUND_DETAIL)
 
     agent_profile: UserAgentProfile | None = None
+    agent_definition: dict[str, object] | None = None
+    agent_role = "planning"
     if owner.user_id is not None:
-        # Planning and coding are separate agent roles. Keep compatibility with
-        # existing workspaces by falling back to the validated Coding profile
-        # until the user configures a dedicated Planning profile.
-        agent_profile = get_ready_agent_profile_for_stage(
+        selection = select_agent_for_stage(
             session,
             user_id=owner.user_id,
             stage="Plan",
             executor="structured_planner",
             required_tools={"repository.read"},
         )
-        if agent_profile is None:
-            agent_profile = get_ready_agent_profile_for_stage(
+        if selection is None:
+            selection = select_agent_for_stage(
                 session,
                 user_id=owner.user_id,
                 stage="Develop",
                 executor="coding_patch",
                 required_tools={"sandbox.write"},
             )
-        # AI profiles are optional. Without a ready profile, planning uses the
-        # deterministic evidence planner and does not require provider credentials.
-        if agent_profile is not None and "repository.read" not in agent_profile.allowed_tools:
-            raise HTTPException(
-                status_code=403,
-                detail="The selected Planning agent profile does not allow repository.read.",
-            )
+        if selection is not None:
+            agent_definition, agent_profile = selection
+            agent_role = str(agent_definition["role"])
 
     actor = actor_label(owner.user_id)
     # A worker retry may resume after the previous attempt committed the
@@ -705,18 +696,25 @@ async def execute_task(
         )
 
     agent_profile: UserAgentProfile | None = None
+    agent_definition: dict[str, object] | None = None
+    agent_role = "coding"
     if owner.user_id is not None:
-        agent_profile = get_ready_agent_profile_for_stage(
+        selection = select_agent_for_stage(
             session,
             user_id=owner.user_id,
             stage="Develop",
             executor="coding_patch",
             required_tools={"sandbox.write"},
         )
-        # A ready profile customizes the agent. Without one, the built-in Coding
-        # agent can still run through the user's validated FreeLLMAPI gateway.
-        # The task's existing scope, sandbox, budget and approval controls remain
-        # authoritative; no additional tools are granted by this default.
+        if selection is None:
+            raise HTTPException(
+                status_code=409,
+                detail="No enabled registry agent is available for the Develop stage.",
+            )
+        agent_definition, agent_profile = selection
+        agent_role = str(agent_definition["role"])
+        # A ready profile customizes the selected registry agent. Otherwise the
+        # built-in role uses the user's validated FreeLLMAPI gateway automatically.
     try:
         enforce_sandbox_quota(session, owner_id=owner.user_id, settings=settings.sandbox)
     except SandboxQuotaExceededError as exc:
@@ -751,7 +749,7 @@ async def execute_task(
                     if isinstance(getattr(request.app.state, "token_cipher", None), TokenCipher)
                     else None
                 ),
-                agent_role=agent_profile.role if agent_profile else "coding",
+                agent_role=agent_role,
                 primary_provider=agent_profile.provider if agent_profile else None,
                 primary_model=agent_profile.model if agent_profile else None,
                 fallback_enabled=agent_profile.fallback_enabled if agent_profile else False,
@@ -1256,7 +1254,14 @@ def start_contribution_workflow(
     # FreeLLMAPI-backed agent defaults to review-before-submit when no ready
     # Coding profile exists; model connectivity never grants submission autonomy.
     autonomy_policy = "review_before_submit"
-    profile = get_ready_agent_profile(session, user_id=owner.user_id, role="coding")
+    selection = select_agent_for_stage(
+        session,
+        user_id=owner.user_id,
+        stage="Develop",
+        executor="coding_patch",
+        required_tools={"sandbox.write"},
+    )
+    profile = selection[1] if selection is not None else None
     if profile is not None:
         autonomy_policy = profile.autonomy_policy
     try:
