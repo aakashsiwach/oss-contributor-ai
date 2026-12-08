@@ -489,3 +489,28 @@ Every error response is JSON with a `detail` field, including unexpected server 
 | `500` | Internal error | Unexpected failure, including non-transient database errors (such as a schema mismatch): `{"detail": "Internal server error."}`. Retrying will not help; the incident is logged server-side. |
 | `503` | Database unavailable | Saved-opportunity endpoints only: `DATABASE_URL` not configured, or a transient database failure (connection lost, pool exhausted, timeout). Safe to retry. Never exposes connection details. |
 | `504` | GitHub API timeout | Upstream GitHub request exceeded configured timeout (`GITHUB_TIMEOUT_SECONDS`, default `15.0`s). |
+
+
+## MCP personal access tokens and Streamable HTTP
+
+The MCP protocol endpoint is mounted at `/mcp/` and uses Streamable HTTP (JSON responses, stateless transport). It requires `Authorization: Bearer ossmcp_...`; tokens are issued through the signed-in workspace API and are never returned again after the initial creation response.
+
+### Token management
+- `GET /api/v1/mcp/tokens` — list current user's token metadata (no raw token).
+- `POST /api/v1/mcp/tokens` — create a token; requires workspace session, CSRF header, approved access, token name, one or more scopes, and an expiry between 1 and 90 days. The raw token is returned only once.
+- `DELETE /api/v1/mcp/tokens/{token_id}` — revoke a token owned by the current user; requires workspace session and CSRF header.
+
+Allowed scopes: `tasks:read`, `repository:read`, `ci:read`, `workflow:run`, `workflow:control`. A user may hold at most five active tokens. The database stores only a SHA-256 token hash. Expired, revoked, or unapproved-user tokens are rejected on every MCP request.
+
+### Initial MCP tools
+
+Read tools:
+- `list_my_tasks`, `get_pipeline_status` (`tasks:read`)
+- `inspect_repository_context`, `read_scoped_source_files` (`repository:read`); source files are pinned to the task's commit and limited to approved task paths.
+- `get_recent_ci_runs`, `get_ci_job_logs` (`ci:read`); logs are available only for repositories in the user's task history and are bounded/redacted.
+
+Workflow control tools:
+- `start_pipeline` (`workflow:run`)
+- `retry_failed_pipeline`, `pause_pipeline`, `resume_pipeline` (`workflow:control`)
+
+The workflow tools call the existing contribution orchestrator. They do not bypass AI_MODE, task ownership, retry budgets, sandbox isolation, validation, patch approvals, GitHub write authorization, or the configured submission policy. No direct file-write, arbitrary-command, or auto-merge tool is exposed.
