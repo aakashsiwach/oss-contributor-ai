@@ -57,7 +57,9 @@ def _safe_text(value: Any, limit: int = 1200) -> str | None:
         return None
     text = str(value)
     for pattern in _SECRET_PATTERNS:
-        text = pattern.sub(lambda match: (match.group(1) if match.lastindex else "") + "[REDACTED]", text)
+        text = pattern.sub(
+            lambda match: (match.group(1) if match.lastindex else "") + "[REDACTED]", text
+        )
     return text[:limit]
 
 
@@ -122,7 +124,11 @@ class MCPBearerAuthMiddleware:
         headers = {key.lower(): value for key, value in scope.get("headers", [])}
         authorization = headers.get(b"authorization", b"").decode("latin-1")
         scheme, _, raw_token = authorization.partition(" ")
-        if scheme.lower() != "bearer" or not raw_token.startswith("ossmcp_") or len(raw_token) > 160:
+        if (
+            scheme.lower() != "bearer"
+            or not raw_token.startswith("ossmcp_")
+            or len(raw_token) > 160
+        ):
             response = JSONResponse(
                 {"detail": "A valid OSSAI MCP bearer token is required."},
                 status_code=401,
@@ -133,7 +139,9 @@ class MCPBearerAuthMiddleware:
 
         session_factory = getattr(self.parent_app.state, "session_factory", None)
         if session_factory is None:
-            response = JSONResponse({"detail": "Workspace database is unavailable."}, status_code=503)
+            response = JSONResponse(
+                {"detail": "Workspace database is unavailable."}, status_code=503
+            )
             await response(scope, receive, send)
             return
 
@@ -141,7 +149,8 @@ class MCPBearerAuthMiddleware:
             with session_factory() as session:
                 row = session.scalars(
                     select(MCPAccessToken).where(
-                        MCPAccessToken.token_hash == hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+                        MCPAccessToken.token_hash
+                        == hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
                     )
                 ).one_or_none()
                 now = datetime.now(UTC)
@@ -171,13 +180,17 @@ class MCPBearerAuthMiddleware:
                         row.last_used_at = now
                         session.commit()
         except Exception:  # noqa: BLE001
-            response = JSONResponse({"detail": "MCP authentication could not be completed."}, status_code=503)
+            response = JSONResponse(
+                {"detail": "MCP authentication could not be completed."}, status_code=503
+            )
             await response(scope, receive, send)
             return
 
         if identity is None:
             response = JSONResponse(
-                {"detail": "MCP token is expired, revoked, or not authorized for workspace access."},
+                {
+                    "detail": "MCP token is expired, revoked, or not authorized for workspace access."
+                },
                 status_code=401,
                 headers={"WWW-Authenticate": "Bearer"},
             )
@@ -214,7 +227,9 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
             query = select(ContributionTask).where(ContributionTask.user_id == identity.user_id)
             if state:
                 query = query.where(ContributionTask.state == state)
-            tasks = list(session.scalars(query.order_by(ContributionTask.updated_at.desc()).limit(limit)))
+            tasks = list(
+                session.scalars(query.order_by(ContributionTask.updated_at.desc()).limit(limit))
+            )
             items = []
             for task in tasks:
                 workflow = workflow_orchestrator.get_workflow(
@@ -307,7 +322,9 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
         with _session(parent_app) as session:
             task = _owned_task(session, identity, task_id)
             if not task.pinned_commit_sha or task.context_id is None:
-                raise ValueError("Task must have a pinned repository context before source inspection.")
+                raise ValueError(
+                    "Task must have a pinned repository context before source inspection."
+                )
             context = context_store.get_repo_context(
                 session, task.context_id, owner_id=identity.user_id
             )
@@ -352,10 +369,12 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
             raise ValueError("limit must be between 1 and 20.")
         with _session(parent_app) as session:
             tracked = session.scalar(
-                select(ContributionTask.id).where(
+                select(ContributionTask.id)
+                .where(
                     ContributionTask.user_id == identity.user_id,
                     ContributionTask.repository_full_name == repository,
-                ).limit(1)
+                )
+                .limit(1)
             )
             if tracked is None:
                 raise PermissionError("This repository is not associated with one of your tasks.")
@@ -380,7 +399,9 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                         "status": row.status,
                         "conclusion": row.conclusion,
                         "url": row.html_url,
-                        "updated_at": row.upstream_updated_at.isoformat() if row.upstream_updated_at else None,
+                        "updated_at": row.upstream_updated_at.isoformat()
+                        if row.upstream_updated_at
+                        else None,
                     }
                     for row in rows
                 ],
@@ -402,7 +423,9 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                 )
             ).one_or_none()
             if build is None:
-                raise PermissionError("The CI run is not in this user's synchronized build history.")
+                raise PermissionError(
+                    "The CI run is not in this user's synchronized build history."
+                )
             request = _internal_request(parent_app)
             client = get_user_github_client(request, session, identity.user_id)
             owner_name, repo_name = repository.split("/", 1)
@@ -412,7 +435,9 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                 params={"per_page": 100},
             )
             jobs = payload.get("jobs", []) if isinstance(payload, dict) else []
-            if not any(isinstance(item, dict) and int(item.get("id") or 0) == job_id for item in jobs):
+            if not any(
+                isinstance(item, dict) and int(item.get("id") or 0) == job_id for item in jobs
+            ):
                 raise ValueError("The requested job does not belong to the tracked workflow run.")
             content = await client.download_job_logs(owner_name, repo_name, job_id)
             safe_log = _safe_text(content, 180_000) or ""
@@ -425,7 +450,11 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                 "redaction_applied": True,
             }
 
-    @server.tool(annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False, idempotent_hint=True))
+    @server.tool(
+        annotations=ToolAnnotations(
+            read_only_hint=False, open_world_hint=False, idempotent_hint=True
+        )
+    )
     async def start_pipeline(task_id: str) -> dict[str, Any]:
         """Start an owned task's contribution pipeline; requires the explicit workflow:run token scope."""
         identity = _identity("workflow:run")
@@ -473,7 +502,9 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
             if workflow is None:
                 raise ValueError("This task does not have a contribution workflow.")
             if workflow.status != "failed":
-                raise ValueError(f"Only failed workflows can be retried (current: {workflow.status}).")
+                raise ValueError(
+                    f"Only failed workflows can be retried (current: {workflow.status})."
+                )
             workflow_orchestrator.retry_failed_stage(session, workflow)
             return {
                 "task_id": str(task.id),
@@ -517,7 +548,11 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
             ):
                 raise ValueError("Approve the validated patch before resuming the Submit PR stage.")
             workflow_orchestrator.resume_workflow(session, workflow)
-            return {"task_id": str(task.id), "status": workflow.status, "current_stage": workflow.current_stage}
+            return {
+                "task_id": str(task.id),
+                "status": workflow.status,
+                "current_stage": workflow.current_stage,
+            }
 
     security = TransportSecuritySettings(
         allowed_hosts=[
