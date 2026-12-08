@@ -908,3 +908,13 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **Privacy:** ledger stores provider/model/role/token/cost/latency/status/fallback/task/profile metadata only. It does not store prompts, completions, code, credentials, or raw provider responses.
 - **Known accounting limits:** coding-agent responses may only provide aggregate token totals, so prompt/completion split remains NULL. A row represents one logical model invocation with attempt count and fallback flag; individual low-level retries are not yet separately itemized.
 - **Verification:** pending latest branch CI; migration and route tests were added. Do not mark this phase complete until CI passes on the latest commit.
+
+
+### [2026-12-08] ChatGPT → Project — autonomous stage-agent and free-model routing (IMPLEMENTED ON FEATURE BRANCH; CI REQUIRED)
+
+- **Owner direction:** add an extensible agent registry so the orchestrator can select a compatible agent autonomously, and automatically choose a suitable FreeLLMAPI model using agent-specific usage when the configured target is unavailable.
+- **Architecture:** added `app/agent_registry.py`; definitions declare role, stage, executor contract and supported tools. The orchestrator selects one ready profile for the existing Plan/Develop executors using recent test-run success and latency. A new specialist for an existing executor can be added as a registry entry and a configured/tested profile.
+- **Model routing:** added an async per-user resolver. It retains the profile's configured primary model, discovers FreeLLMAPI models at runtime, auto-adds only models whose catalog explicitly marks them free, ranks candidates by role-specific usage success/latency, and caps the route at three targets. Model-not-found can fall through; auth/permission failures cannot.
+- **Safety boundary:** no shared credentials, no prompt/output persistence, no unknown-price model treated as free, no extra service or framework, no parallel agent delegation, no new tool grants, no sandbox or GitHub permission changes, and no change to approval/auto-merge policy. Only stages with an existing executor contract are selectable; other logical roles remain catalog definitions until their executor is implemented.
+- **Files:** `services/api/app/agent_registry.py`, `agent_profile_store.py`, `model_router.py`, `routes/ai_agents.py`, `routes/tasks.py`, model-router and agent-profile tests, product spec, ADR-0011, FreeLLMAPI plan and roadmap.
+- **Verification:** tests were added; CI has not yet run against this new commit. Keep PR #94 draft until API SQLite/PostgreSQL, web, lint, formatting, migration and regression jobs pass. No merge or deployment.

@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.ai_provider_store import UserAIProvider
 from app.crypto import DecryptionError, TokenCipher
+from app.models import ModelUsageEvent
 from app.provider_adapters import (
     AnthropicModelProvider,
     OpenAICompatibleModelProvider,
@@ -25,6 +26,7 @@ from app.provider_adapters import (
     ProviderHTTPError,
     ProviderInvalidResponseError,
     ProviderRefusalError,
+    fetch_model_catalog,
     get_spec,
     parse_bedrock_credentials,
     parse_json_object,
@@ -108,7 +110,12 @@ def is_retryable_provider_error(error: BaseException) -> bool:
     if isinstance(error, (ProviderConnectionError, ProviderInvalidResponseError, TimeoutError)):
         return True
     if isinstance(error, ProviderHTTPError):
-        return error.retryable or (error.provider == "openrouter" and error.status_code == 402)
+        # A 404 from a validated provider endpoint usually means the selected model
+        # is no longer available. Try the next bounded candidate; auth/permission
+        # failures remain non-retryable.
+        return error.retryable or error.status_code == 404 or (
+            error.provider == "openrouter" and error.status_code == 402
+        )
     if isinstance(error, (httpx.TimeoutException, httpx.ConnectError, httpx.NetworkError)):
         return True
     if isinstance(error, httpx.HTTPStatusError):
@@ -451,7 +458,120 @@ def prioritize_agent_model_targets(
     """Put the profile-selected provider first and honor its fallback policy."""
     primary = next((target for target in targets if target.provider == primary_provider), None)
     if primary is None:
-        return []
+        return targets[:3] if fallback_enabled else []
     if not fallback_enabled:
         return [primary]
     return [primary, *(target for target in targets if target is not primary)]
+
+
+def rank_free_model_catalog(catalog: list[dict[str, Any]], usage_events: list[ModelUsageEvent]) -> list[dict[str, Any]]:
+    """Rank catalog-confirmed free models using this user's role-specific outcomes."""
+    ranked: list[tuple[float, float, int, dict[str, Any]]] = []
+    for index, item in enumerate(catalog):
+        model_id = str(item.get("id") or "")
+        if not model_id or item.get("free") is not True:
+            continue
+        events = [event for event in usage_events if event.requested_model == model_id or event.served_model == model_id]
+        if events:
+            completed = sum(event.status == "completed" for event in events)
+            success_rate = (completed + 1) / (len(events) + 2)
+            average_latency = sum(max(0, event.latency_ms) for event in events) / len(events)
+        else:
+            success_rate, average_latency = 0.5, 0.0
+        ranked.append((success_rate, -average_latency, -index, item))
+    ranked.sort(key=lambda entry: (entry[0], entry[1], entry[2]), reverse=True)
+    return [entry[3] for entry in ranked]
+
+
+async def load_agent_model_targets(
+    session: Session,
+    *,
+    user_id: Any,
+    cipher: TokenCipher | None,
+    agent_role: str,
+    primary_provider: str | None,
+    primary_model: str | None,
+    fallback_enabled: bool,
+    timeout_seconds: float = 30.0,
+    max_output_tokens: int | None = None,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> list[ModelTarget]:
+    """Resolve the configured primary plus usage-ranked, catalog-confirmed free fallbacks."""
+    overrides = {primary_provider: primary_model} if primary_provider and primary_model else None
+    configured = load_user_model_targets(
+        session, user_id=user_id, cipher=cipher, timeout_seconds=timeout_seconds,
+        max_output_tokens=max_output_tokens, model_overrides=overrides, transport=transport,
+    )
+    ordered = prioritize_agent_model_targets(
+        configured, primary_provider=primary_provider or "", fallback_enabled=fallback_enabled
+    ) if primary_provider else []
+    primary = next(
+        (target for target in configured if primary_provider and target.provider == primary_provider
+         and (primary_model is None or target.model == primary_model)),
+        None,
+    )
+    other_targets = [target for target in ordered if target is not primary] if fallback_enabled else []
+
+    free_targets: list[ModelTarget] = []
+    catalog: list[dict[str, Any]] = []
+    catalog_loaded = False
+    gateway = session.scalar(select(UserAIProvider).where(
+        UserAIProvider.user_id == user_id,
+        UserAIProvider.provider == "freellmapi",
+        UserAIProvider.enabled.is_(True),
+        UserAIProvider.last_validation_status == "valid",
+    ))
+    if gateway is not None and cipher is not None and gateway.encrypted_api_key and gateway.base_url:
+        try:
+            key = cipher.decrypt(gateway.encrypted_api_key)
+            safe_base_url = validate_public_https_base_url(
+                gateway.base_url, provider_label="FreeLLMAPI", required_path_suffix="/v1"
+            )
+            catalog = await fetch_model_catalog(
+                "freellmapi", api_key=key, base_url=safe_base_url, transport=transport
+            )
+            catalog_loaded = True
+            usage_events = session.scalars(
+                select(ModelUsageEvent)
+                .where(ModelUsageEvent.user_id == user_id, ModelUsageEvent.agent_role == agent_role)
+                .order_by(ModelUsageEvent.created_at.desc())
+                .limit(200)
+            ).all()
+            for item in rank_free_model_catalog(catalog, usage_events)[:8]:
+                model_id = str(item["id"])
+                if primary_provider == "freellmapi" and model_id == primary_model:
+                    continue
+                adapter = OpenAICompatibleModelProvider(
+                    provider="freellmapi", api_key=key, model_name=model_id,
+                    timeout_seconds=timeout_seconds, max_output_tokens=max_output_tokens,
+                    transport=transport, base_url_override=safe_base_url,
+                )
+                free_targets.append(ModelTarget("freellmapi", model_id, adapter))
+        except (DecryptionError, UnsafeProviderEndpoint, ProviderConnectionError, ProviderHTTPError, ValueError, TypeError):
+            free_targets = []
+            catalog_loaded = False
+
+    if primary is not None and primary.provider == "freellmapi" and catalog_loaded:
+        if not any(item.get("id") == primary.model for item in catalog):
+            primary = None
+
+    candidates: list[ModelTarget] = []
+    if primary is not None:
+        candidates.append(primary)
+    elif free_targets:
+        candidates.append(free_targets.pop(0))
+    elif other_targets:
+        candidates.append(other_targets.pop(0))
+    candidates.extend(free_targets)
+    candidates.extend(other_targets)
+
+    unique: list[ModelTarget] = []
+    seen: set[tuple[str, str]] = set()
+    for target in candidates:
+        key = (target.provider, target.model)
+        if key not in seen:
+            seen.add(key)
+            unique.append(target)
+        if len(unique) == 3:
+            break
+    return unique

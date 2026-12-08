@@ -3,7 +3,7 @@
 **Decision:** ADR-0010 (Accepted for staged implementation)  
 **Selected configuration:** provider strategy `all`; adapter integration; usage tracking enabled  
 **Current branch:** `feat/freellmapi-provider-adapter`  
-**Current implementation status:** Phase 1 provider adapter and settings UI, Phase 2 usage ledger/API/dashboard, and the existing Phase 3 budget/fallback controls are implemented on the feature branch. CI verification is in progress.
+**Current implementation status:** Phase 1 provider adapter and settings UI, Phase 2 usage ledger/API/dashboard, and the first stage-based agent/model selection slice are implemented on the feature branch. CI verification is required before review.
 
 ## Goals
 
@@ -66,6 +66,14 @@ Schema fields include UUID, user/workflow/task/profile identifiers, agent role, 
 **Verification:** SQLite migration and route tests are included in CI. PostgreSQL migration parity must also pass before the PR is marked ready.
 
 ## Phase 3 — agent routing and budgets
+
+**Autonomous selection slice (implemented on this branch):**
+- Agent definitions are centralized in `app/agent_registry.py` and declare lifecycle stage plus an existing executor contract. Stage selection chooses one ready profile for the integrated Plan/Develop executors using recent run success and latency.
+- Adding another agent for an integrated executor is a registry entry plus a configured/tested user profile; task routes do not need a new role-specific branch.
+- Model routing uses the configured profile target first, then discovers FreeLLMAPI catalog models explicitly marked free. Free candidates are ranked by user- and role-scoped usage success/latency and capped by the existing three-target routing limit.
+- A missing primary provider can fall back to a ready free FreeLLMAPI candidate. Unknown-price and paid catalog entries are never auto-selected as free fallbacks.
+- This does not activate other registered logical roles as executors, add parallel multi-agent delegation, or bypass profile readiness, tool allowlists, sandbox isolation, or human approval policy.
+
 
 Existing bounded fallback and task/profile token, wall-time and cost checks are retained. This integration does not expand autonomy or alter human approval gates.
 

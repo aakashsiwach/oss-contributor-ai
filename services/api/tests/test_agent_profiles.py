@@ -57,6 +57,8 @@ def test_agent_registry_returns_fixed_roles_for_signed_in_user(
     }
     assert all(item["configured"] is False for item in items)
     assert all(item["enabled"] is False for item in items)
+    assert next(item for item in items if item["role"] == "planning")["stage"] == "Plan"
+    assert next(item for item in items if item["role"] == "coding")["executor"] == "coding_patch"
 
 
 def test_agent_profile_is_user_scoped_and_tools_are_role_bounded(

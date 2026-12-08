@@ -9,6 +9,7 @@ from app.model_router import (
     describe_model_failure,
     generate_with_fallback,
     prioritize_agent_model_targets,
+    rank_free_model_catalog,
 )
 from app.provider_adapters import ProviderHTTPError, ProviderInvalidResponseError
 
@@ -214,3 +215,39 @@ def test_total_timeout_keeps_earlier_failures_and_names_the_running_target():
         "openrouter (paid-model): bad JSON; "
         "ollama (local-model): did not finish within the time limit"
     )
+
+
+def test_missing_primary_uses_configured_provider_fallback_when_enabled():
+    backup = ModelTarget("openrouter", "backup", StubProvider("backup"))
+    assert prioritize_agent_model_targets(
+        [backup], primary_provider="freellmapi", fallback_enabled=True
+    ) == [backup]
+    assert prioritize_agent_model_targets(
+        [backup], primary_provider="freellmapi", fallback_enabled=False
+    ) == []
+
+
+def test_free_model_catalog_is_ranked_by_agent_success_then_latency():
+    from types import SimpleNamespace
+
+    catalog = [
+        {"id": "slow", "free": True},
+        {"id": "reliable", "free": True},
+        {"id": "unknown", "free": True},
+        {"id": "paid", "free": False},
+        {"id": "unknown-price", "free": None},
+    ]
+    events = [
+        SimpleNamespace(requested_model="slow", served_model="slow", status="completed", latency_ms=9000),
+        SimpleNamespace(requested_model="slow", served_model="slow", status="failed", latency_ms=11000),
+        SimpleNamespace(requested_model="reliable", served_model="reliable", status="completed", latency_ms=700),
+        SimpleNamespace(requested_model="reliable", served_model="reliable", status="completed", latency_ms=800),
+    ]
+    ranked = rank_free_model_catalog(catalog, events)
+    assert [item["id"] for item in ranked] == ["reliable", "unknown", "slow"]
+    assert all(item["free"] is True for item in ranked)
+
+
+def test_model_not_found_can_fall_back_but_auth_errors_cannot():
+    assert is_retryable_provider_error(ProviderHTTPError("freellmapi", 404))
+    assert not is_retryable_provider_error(ProviderHTTPError("freellmapi", 401))

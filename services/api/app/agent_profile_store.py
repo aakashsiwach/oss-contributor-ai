@@ -26,6 +26,7 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 from app.ai_provider_store import UserAIProvider
 from app.db import Base
 from app.github_permissions import has_public_repository_write_scope
+from app.agent_registry import agent_definitions_for_stage
 
 
 class UserAgentProfile(Base):
@@ -155,3 +156,39 @@ def get_ready_agent_profile(
     if as_utc(latest_run.created_at) < as_utc(provider.last_validated_at):
         return None
     return profile
+
+
+def get_ready_agent_profile_for_stage(
+    session: Session,
+    *,
+    user_id: uuid.UUID,
+    stage: str,
+    executor: str,
+    required_tools: set[str] | None = None,
+) -> UserAgentProfile | None:
+    """Choose one ready, tool-compatible agent using its observed run history.
+
+    This is single-agent routing. A new specialist can join an existing executor
+    by adding a registry definition and a configured, successfully tested profile.
+    """
+    required = required_tools or set()
+    ranked: list[tuple[float, int, UserAgentProfile]] = []
+    for index, definition in enumerate(agent_definitions_for_stage(stage, executor)):
+        role = str(definition["role"])
+        profile = get_ready_agent_profile(session, user_id=user_id, role=role)
+        if profile is None or not required.issubset(set(profile.allowed_tools or [])):
+            continue
+        recent_runs = session.scalars(
+            select(UserAgentRun)
+            .where(UserAgentRun.user_id == user_id, UserAgentRun.role == role)
+            .order_by(UserAgentRun.created_at.desc())
+            .limit(20)
+        ).all()
+        if not recent_runs:
+            continue
+        completed = sum(run.status == "completed" for run in recent_runs)
+        success_rate = (completed + 1) / (len(recent_runs) + 2)
+        average_latency = sum(max(0, run.latency_ms) for run in recent_runs) / len(recent_runs)
+        score = success_rate * 100 - min(average_latency / 1000, 120) * 0.05
+        ranked.append((score, -index, profile))
+    return max(ranked, key=lambda item: (item[0], item[1]))[2] if ranked else None

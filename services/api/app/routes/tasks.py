@@ -10,7 +10,11 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app import context_store, github_pr_service, review_service, task_store, workflow_orchestrator
-from app.agent_profile_store import UserAgentProfile, get_ready_agent_profile
+from app.agent_profile_store import (
+    UserAgentProfile,
+    get_ready_agent_profile,
+    get_ready_agent_profile_for_stage,
+)
 from app.auth import (
     OpportunityOwner,
     auth_common_responses,
@@ -33,8 +37,7 @@ from app.model_router import (
     FallbackModelProvider,
     ModelRouteExhausted,
     describe_model_failure,
-    load_user_model_targets,
-    prioritize_agent_model_targets,
+    load_agent_model_targets,
 )
 from app.model_usage_store import record_model_usage
 from app.models import ContributionTask, User
@@ -334,9 +337,15 @@ async def plan_task(
         # Planning and coding are separate agent roles. Keep compatibility with
         # existing workspaces by falling back to the validated Coding profile
         # until the user configures a dedicated Planning profile.
-        agent_profile = get_ready_agent_profile(session, user_id=owner.user_id, role="planning")
+        agent_profile = get_ready_agent_profile_for_stage(
+            session, user_id=owner.user_id, stage="Plan",
+            executor="structured_planner", required_tools={"repository.read"},
+        )
         if agent_profile is None:
-            agent_profile = get_ready_agent_profile(session, user_id=owner.user_id, role="coding")
+            agent_profile = get_ready_agent_profile_for_stage(
+            session, user_id=owner.user_id, stage="Develop",
+            executor="coding_patch", required_tools={"sandbox.write"},
+        )
         # AI profiles are optional. Without a ready profile, planning uses the
         # deterministic evidence planner and does not require provider credentials.
         if agent_profile is not None and "repository.read" not in agent_profile.allowed_tools:
@@ -430,25 +439,18 @@ async def plan_task(
             max(1, budget.max_tokens - budget.used_tokens),
             agent_profile.max_output_tokens if agent_profile else 8192,
         )
-        targets = load_user_model_targets(
+        targets = await load_agent_model_targets(
             session,
             user_id=owner.user_id,
             cipher=cipher if isinstance(cipher, TokenCipher) else None,
+            agent_role=agent_profile.role if agent_profile else "planning",
+            primary_provider=agent_profile.provider if agent_profile else None,
+            primary_model=agent_profile.model if agent_profile else None,
+            fallback_enabled=agent_profile.fallback_enabled if agent_profile else False,
             timeout_seconds=settings.model.llm_timeout_seconds,
             max_output_tokens=max_output_tokens,
-            model_overrides=(
-                {agent_profile.provider: agent_profile.model}
-                if agent_profile and agent_profile.provider and agent_profile.model
-                else None
-            ),
             transport=getattr(request.app.state, "model_http_transport", None),
         )
-        if agent_profile is not None and agent_profile.provider:
-            targets = prioritize_agent_model_targets(
-                targets,
-                primary_provider=agent_profile.provider,
-                fallback_enabled=agent_profile.fallback_enabled,
-            )
         if targets:
             remaining_wall = max(1, budget.max_wall_seconds - budget.used_seconds)
             user_router = FallbackModelProvider(
@@ -702,7 +704,7 @@ async def execute_task(
         if agent_profile is None:
             raise HTTPException(
                 status_code=409,
-                detail="Configure and successfully test the Coding agent before execution.",
+                detail="Configure and successfully test an enabled Develop-stage agent before execution.",
             )
         if "sandbox.write" not in agent_profile.allowed_tools:
             raise HTTPException(
@@ -736,7 +738,7 @@ async def execute_task(
                 remaining_wall_seconds,
                 agent_profile.max_wall_seconds if agent_profile else 90,
             )
-            targets = load_user_model_targets(
+            targets = await load_agent_model_targets(
                 session,
                 user_id=owner.user_id,
                 cipher=(
@@ -744,25 +746,14 @@ async def execute_task(
                     if isinstance(getattr(request.app.state, "token_cipher", None), TokenCipher)
                     else None
                 ),
+                agent_role=agent_profile.role,
+                primary_provider=agent_profile.provider,
+                primary_model=agent_profile.model,
+                fallback_enabled=agent_profile.fallback_enabled,
                 timeout_seconds=call_seconds,
-                max_output_tokens=min(
-                    8192,
-                    max(1, remaining_tokens // 2),
-                    agent_profile.max_output_tokens if agent_profile else 8192,
-                ),
-                model_overrides=(
-                    {agent_profile.provider: agent_profile.model}
-                    if agent_profile and agent_profile.provider and agent_profile.model
-                    else None
-                ),
+                max_output_tokens=min(8192, max(1, remaining_tokens // 2), agent_profile.max_output_tokens),
                 transport=getattr(request.app.state, "model_http_transport", None),
             )
-            if agent_profile is not None and agent_profile.provider:
-                targets = prioritize_agent_model_targets(
-                    targets,
-                    primary_provider=agent_profile.provider,
-                    fallback_enabled=agent_profile.fallback_enabled,
-                )
             if not targets:
                 raise HTTPException(
                     409,
@@ -905,7 +896,7 @@ async def execute_task(
             record_model_usage(
                 session,
                 user_id=owner.user_id,
-                agent_role="coding",
+                agent_role=agent_profile.role if agent_profile else "coding",
                 provider=str(route_details.get("provider") or result.provider),
                 served_provider=str(route_details.get("served_provider"))
                 if route_details.get("served_provider")

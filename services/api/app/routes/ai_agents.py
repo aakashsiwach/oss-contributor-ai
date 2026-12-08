@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.agent_profile_store import UserAgentProfile, UserAgentRun
+from app.agent_registry import AGENT_REGISTRY, AgentRole
 from app.ai_provider_store import UserAIProvider
 from app.auth import enforce_csrf, get_settings, require_user
 from app.crypto import TokenCipher
@@ -36,62 +37,6 @@ from app.provider_adapters import (
 router = APIRouter(prefix="/api/v1/ai/agents", tags=["ai-agents"])
 DbSession = Annotated[Session, Depends(get_db_session)]
 CurrentUser = Annotated[User, Depends(require_user)]
-AgentRole = Literal[
-    "research",
-    "issue_qualification",
-    "repository_analysis",
-    "planning",
-    "coding",
-    "testing",
-    "code_review",
-]
-
-AGENT_REGISTRY: tuple[dict[str, object], ...] = (
-    {
-        "role": "research",
-        "name": "Research",
-        "description": "Collects source-backed context and technical references.",
-        "supported_tools": ["github.read", "issue.search", "repository.inspect"],
-    },
-    {
-        "role": "issue_qualification",
-        "name": "Issue Qualification",
-        "description": "Checks issue freshness, scope, maintainers and competing work.",
-        "supported_tools": ["github.read", "issue.search"],
-    },
-    {
-        "role": "repository_analysis",
-        "name": "Repository Analysis & Security",
-        "description": "Inspects repository structure, dependencies and security leads.",
-        "supported_tools": ["repository.inspect", "repository.read", "security.scan"],
-    },
-    {
-        "role": "planning",
-        "name": "Planning",
-        "description": "Builds a bounded implementation plan and validation strategy.",
-        "supported_tools": ["repository.read", "issue.read"],
-    },
-    {
-        "role": "coding",
-        "name": "Coding",
-        "description": "Proposes scoped patches for execution in an isolated sandbox.",
-        "supported_tools": ["repository.read", "sandbox.write"],
-    },
-    {
-        "role": "testing",
-        "name": "Testing",
-        "description": "Selects safe checks and interprets isolated test results.",
-        "supported_tools": ["repository.read", "sandbox.test"],
-    },
-    {
-        "role": "code_review",
-        "name": "Code Review",
-        "description": "Reviews diffs for correctness, maintainability and security.",
-        "supported_tools": ["repository.read", "diff.read", "security.scan"],
-    },
-)
-
-
 class AgentProfileUpsert(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     enabled: bool = False
@@ -137,6 +82,8 @@ class AgentProfileItem(BaseModel):
     role: AgentRole
     name: str
     description: str
+    stage: str
+    executor: str
     supported_tools: list[str]
     configured: bool
     enabled: bool
@@ -246,6 +193,8 @@ def _profile_response(
         role=definition["role"],  # type: ignore[arg-type]
         name=str(definition["name"]),
         description=str(definition["description"]),
+        stage=str(definition["stage"]),
+        executor=str(definition["executor"]),
         supported_tools=list(definition["supported_tools"]),  # type: ignore[arg-type]
         configured=bool(row and row.provider and row.model),
         enabled=bool(row.enabled) if row else False,
@@ -329,7 +278,7 @@ def save_agent_profile(
     enforce_csrf(request, get_settings(request))
     _approved(user)
     definition = _definition(role)
-    if role != "coding" and payload.autonomy_policy != "review_before_submit":
+    if definition["executor"] != "coding_patch" and payload.autonomy_policy != "review_before_submit":
         raise HTTPException(
             422, "Submission autonomy can only be configured on the Coding profile."
         )
