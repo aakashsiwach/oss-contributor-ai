@@ -34,7 +34,7 @@ def test_mcp_mount_rejects_requests_without_a_bearer_token(api_client: TestClien
         json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
     )
     assert response.status_code == 401
-    assert response.headers["www-authenticate"] == "Bearer"
+    assert response.headers["www-authenticate"].startswith("Bearer resource_metadata=")
 
 
 def test_mcp_token_is_hashed_scoped_listed_and_revocable(api_client: TestClient, session_factory):
