@@ -487,3 +487,103 @@ def test_registry_selector_explores_untried_agent_before_reusing_known_agent(
     assert selection is not None
     assert selection[0]["role"] == "new_agent"
     assert selection[1] is None
+
+
+def test_debug_chat_uses_signed_in_users_provider_and_records_usage_only(
+    api_client,
+    session_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = _create_user(session_factory, 92101, "debug-chat-user")
+
+    class StubModel:
+        name = "openrouter"
+        last_usage: ClassVar[dict[str, object]] = {
+            "prompt_tokens": 80,
+            "completion_tokens": 30,
+            "total_tokens": 110,
+            "prompt_tokens_reported": True,
+            "completion_tokens_reported": True,
+            "total_tokens_reported": True,
+            "cost_usd": 0.004,
+            "cost_reported": True,
+            "routed_via": "freellmapi",
+        }
+
+        async def generate_plan_json(self, *, system_prompt, user_payload):
+            assert "cannot edit files" in system_prompt
+            assert user_payload["conversation"][-1]["content"] == "Why is Develop failing?"
+            return {"reply": "The failure occurs before sandbox execution. Inspect the saved plan paths."}
+
+    monkeypatch.setitem(app.dependency_overrides, require_user, lambda: user)
+    monkeypatch.setattr(
+        "app.routes.ai_agents.load_user_model_targets",
+        lambda *args, **kwargs: [
+            ModelTarget("openrouter", "provider/debug-model", StubModel())
+        ],
+    )
+    monkeypatch.setattr(
+        app.state,
+        "token_cipher",
+        TokenCipher((Fernet.generate_key().decode(),)),
+        raising=False,
+    )
+
+    response = api_client.post(
+        "/api/v1/ai/agents/chat",
+        headers={"X-Requested-With": "oss-contributor-ai"},
+        json={
+            "messages": [
+                {"role": "user", "content": "Why is Develop failing?"}
+            ]
+        },
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert "before sandbox execution" in body["reply"]
+    assert body["provider"] == "openrouter"
+    assert body["model"] == "provider/debug-model"
+    assert body["fallback_used"] is False
+    assert body["usage"] == {
+        "prompt_tokens": 80,
+        "completion_tokens": 30,
+        "total_tokens": 110,
+        "cost_usd": 0.004,
+        "latency_ms": body["usage"]["latency_ms"],
+    }
+
+    with session_factory() as session:
+        events = session.query(ModelUsageEvent).filter_by(user_id=user.id).all()
+        assert len(events) == 1
+        assert events[0].agent_role == "debug_chat"
+        assert events[0].status == "completed"
+        assert events[0].total_tokens == 110
+        assert events[0].cost_source == "provider_reported"
+        assert not hasattr(events[0], "prompt")
+        assert not hasattr(events[0], "output")
+
+
+def test_debug_chat_rejects_missing_provider_and_invalid_history(
+    api_client,
+    session_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = _create_user(session_factory, 92102, "debug-chat-unconfigured")
+    monkeypatch.setitem(app.dependency_overrides, require_user, lambda: user)
+    monkeypatch.setattr("app.routes.ai_agents.load_user_model_targets", lambda *args, **kwargs: [])
+
+    missing_provider = api_client.post(
+        "/api/v1/ai/agents/chat",
+        headers={"X-Requested-With": "oss-contributor-ai"},
+        json={"messages": [{"role": "user", "content": "Help debug this."}]},
+    )
+    assert missing_provider.status_code == 409
+    assert "No validated AI provider" in missing_provider.json()["detail"]
+
+    invalid_history = api_client.post(
+        "/api/v1/ai/agents/chat",
+        headers={"X-Requested-With": "oss-contributor-ai"},
+        json={"messages": [{"role": "assistant", "content": "This cannot be the latest message."}]},
+    )
+    assert invalid_history.status_code == 422
