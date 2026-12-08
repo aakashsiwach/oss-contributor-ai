@@ -460,7 +460,7 @@ def prioritize_agent_model_targets(
     """Put the profile-selected provider first and honor its fallback policy."""
     primary = next((target for target in targets if target.provider == primary_provider), None)
     if primary is None:
-        return targets[:3] if fallback_enabled else []
+        return []
     if not fallback_enabled:
         return [primary]
     return [primary, *(target for target in targets if target is not primary)]

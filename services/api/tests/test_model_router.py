@@ -218,18 +218,20 @@ def test_total_timeout_keeps_earlier_failures_and_names_the_running_target():
     )
 
 
-def test_missing_primary_uses_configured_provider_fallback_when_enabled():
+def test_missing_primary_stays_empty_for_configured_provider_policy():
     backup = ModelTarget("openrouter", "backup", StubProvider("backup"))
-    assert prioritize_agent_model_targets(
-        [backup], primary_provider="freellmapi", fallback_enabled=True
-    ) == [backup]
+    assert (
+        prioritize_agent_model_targets(
+            [backup], primary_provider="freellmapi", fallback_enabled=True
+        )
+        == []
+    )
     assert (
         prioritize_agent_model_targets(
             [backup], primary_provider="freellmapi", fallback_enabled=False
         )
         == []
     )
-
 
 def test_free_model_catalog_is_ranked_by_agent_success_then_latency():
     from types import SimpleNamespace
