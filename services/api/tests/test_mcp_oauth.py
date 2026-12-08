@@ -165,6 +165,7 @@ def test_oauth_dynamic_registration_authorize_consent_exchange_and_refresh(
         with session_factory() as session:
             row = session.query(MCPAccessToken).filter_by(user_id=user_id).one()
             assert row.oauth_client_id == client_id
+            assert row.resource == RESOURCE
             assert row.token_hash == hashlib.sha256(access_token.encode()).hexdigest()
             assert row.refresh_token_hash == hashlib.sha256(refresh_token.encode()).hexdigest()
             assert refresh_token not in row.refresh_token_hash
