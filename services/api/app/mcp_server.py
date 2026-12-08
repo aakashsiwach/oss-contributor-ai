@@ -32,6 +32,7 @@ from app.models import (
 from app.source_context import collect_source_context
 from app.user_github_client import get_user_github_client
 
+
 @dataclass(frozen=True)
 class MCPIdentity:
     user_id: uuid.UUID
