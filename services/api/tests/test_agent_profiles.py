@@ -580,10 +580,6 @@ def test_debug_chat_rejects_missing_provider_and_invalid_history(
     invalid_history = api_client.post(
         "/api/v1/ai/agents/chat",
         headers={"X-Requested-With": "oss-contributor-ai"},
-        json={
-            "messages": [
-                {"role": "assistant", "content": "This cannot be the latest message."}
-            ]
-        },
+        json={"messages": [{"role": "assistant", "content": "This cannot be the latest message."}]},
     )
     assert invalid_history.status_code == 422
