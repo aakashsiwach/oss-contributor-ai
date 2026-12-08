@@ -48,7 +48,7 @@ export type TaskWorkspaceProps = {
     maxTokens: number;
     maxWallSeconds: number;
   }) => void;
-  onGeneratePlan: (taskId: string) => void;
+  onGeneratePlan: (taskId: string, allowedPaths?: string[]) => void;
   onExecuteTask?: (taskId: string) => void;
   onValidateTask?: (taskId: string) => void;
   onApproveTask?: (
@@ -218,6 +218,7 @@ export default function TaskWorkspace({
   const [title, setTitle] = useState("");
   const [taskDescription, setTaskDescription] = useState("");
   const [allowedPathsInput, setAllowedPathsInput] = useState("");
+  const [replanAllowedPathsInput, setReplanAllowedPathsInput] = useState("");
   const [maxTokens, setMaxTokens] = useState(40000);
   const [maxWallSeconds, setMaxWallSeconds] = useState(600);
   const [reviewComment, setReviewComment] = useState("");
@@ -233,6 +234,7 @@ export default function TaskWorkspace({
     setWaiverReason("");
     setReviewComment("");
     setPrConfirmed(false);
+    setReplanAllowedPathsInput(activeTask?.scope_controls.allowed_paths.join(", ") ?? "");
     if (activeTask) {
       setPrTitle(activeTask.title.slice(0, 180));
       setPrBranch(`oss-ai/task-${activeTask.id.slice(0, 8)}`);
@@ -297,6 +299,10 @@ export default function TaskWorkspace({
     activeTask?.state === "validating";
   const canRetry = Boolean(onRetryTask) && !workflow && runActions.includes("retry");
   const canCancel = runActions.includes("cancel");
+  const replanAllowedPaths = replanAllowedPathsInput
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
 
   return (
     <section id="tasks" className="task-workspace" aria-labelledby="task-workspace-heading">
@@ -560,6 +566,35 @@ export default function TaskWorkspace({
               )}
             </div>
           </div>
+
+          {!isTerminal && (
+            <details className="advanced-details task-replan-scope">
+              <summary>Re-plan with explicit file scope</summary>
+              <p className="doc-meta">
+                Enter repository-relative paths (comma-separated) that the planner may inspect and
+                change. Use paths from the pinned repository commit; no files outside this scope
+                are eligible for the coding stage. Pause an actively running workflow before changing its plan.
+              </p>
+              <div className="task-field">
+                <label htmlFor="task-replan-paths-input">Allowed file paths (up to 25)</label>
+                <input
+                  id="task-replan-paths-input"
+                  type="text"
+                  value={replanAllowedPathsInput}
+                  onChange={(event) => setReplanAllowedPathsInput(event.target.value)}
+                  placeholder="src/module.rs, tests/module.rs"
+                />
+              </div>
+              <button
+                type="button"
+                className="save-button"
+                disabled={isPlanning || workflow?.status === "running" || replanAllowedPaths.length === 0 || replanAllowedPaths.length > 25}
+                onClick={() => onGeneratePlan(activeTask.id, replanAllowedPaths)}
+              >
+                {isPlanning ? "Generating plan…" : "Generate plan with these paths"}
+              </button>
+            </details>
+          )}
 
           {workflow && (
             <div className="context-box" role="region" aria-label="Durable contribution workflow">

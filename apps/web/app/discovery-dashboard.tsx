@@ -978,12 +978,12 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
     }
   }
 
-  function handleGeneratePlan(taskId: string) {
+  function handleGeneratePlan(taskId: string, allowedPaths?: string[]) {
     return runTaskMutation(
       taskId,
       planningTaskId,
       setPlanningTaskId,
-      () => apiClient.planTask(taskId, {}),
+      () => apiClient.planTask(taskId, allowedPaths?.length ? { allowed_paths: allowedPaths } : {}),
       "Failed to generate AI plan.",
       (updated) => ({
         kind: updated.state === "rejected" ? "error" : "success",
@@ -1558,7 +1558,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
         error={taskError}
         onSelectTask={(id) => void handleSelectTask(id)}
         onCreateTask={(input) => void handleCreateTask(input)}
-        onGeneratePlan={(id) => void handleGeneratePlan(id)}
+        onGeneratePlan={(id, allowedPaths) => void handleGeneratePlan(id, allowedPaths)}
         onExecuteTask={(id) => void handleExecuteTask(id)}
         onValidateTask={(id) => void handleValidateTask(id)}
         onApproveTask={(id, input) => void handleApproveTask(id, input)}
