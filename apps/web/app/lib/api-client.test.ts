@@ -848,3 +848,41 @@ test("current user is read from /auth/session without a 401 when signed out", as
   // Never fell back to /auth/me.
   assert.ok(urls.every((url) => url.endsWith("/api/v1/auth/session")));
 });
+
+
+
+test("readiness client preserves structured diagnostics from HTTP 503", async () => {
+  const client = createApiClient({
+    baseUrl: "http://localhost:8000",
+    fetchImpl: async () =>
+      new Response(
+        JSON.stringify({
+          status: "not_ready",
+          service: "oss-contributor-api",
+          database: {
+            status: "error",
+            code: "DATABASE_UNREACHABLE",
+            detail: "Database health check failed (OperationalError).",
+          },
+          sandbox: {
+            status: "error",
+            code: "SANDBOX_AUTH_REJECTED",
+            detail: "Sandbox runner rejected its configured token.",
+          },
+          auth: { status: "ok" },
+          redis: { status: "unconfigured" },
+          ai_provider: { status: "unconfigured", code: "AI_PROVIDER_USER_SCOPED" },
+          webhooks: { status: "ok" },
+          sandbox_provider: "vercel",
+          sandbox_configured: false,
+          free_tier_mode: true,
+        }),
+        { status: 503, headers: { "Content-Type": "application/json" } },
+      ),
+  });
+
+  const readiness = await client.getReadiness();
+  assert.equal(readiness.status, "not_ready");
+  assert.equal(readiness.database.code, "DATABASE_UNREACHABLE");
+  assert.equal(readiness.sandbox.code, "SANDBOX_AUTH_REJECTED");
+});
