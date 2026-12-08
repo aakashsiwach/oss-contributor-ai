@@ -4,7 +4,6 @@ import hashlib
 import re
 import secrets
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlparse
 
 from cryptography.fernet import Fernet
@@ -13,6 +12,7 @@ from fastapi.testclient import TestClient
 from app.auth import SESSION_COOKIE, create_session
 from app.config import AuthSettings, load_settings
 from app.main import app
+from app.crypto import TokenCipher
 from app.models import MCPAccessToken, User
 
 FRONTEND = "http://testserver"
@@ -24,6 +24,7 @@ VERIFIER = "A" * 43
 def _configure_oauth_app(session_factory):
     previous_factory = getattr(app.state, "session_factory", None)
     previous_settings = getattr(app.state, "settings", None)
+    previous_cipher = getattr(app.state, "token_cipher", None)
     key = Fernet.generate_key().decode()
     settings = replace(
         load_settings(),
@@ -42,11 +43,12 @@ def _configure_oauth_app(session_factory):
     )
     app.state.session_factory = session_factory
     app.state.settings = settings
-    return previous_factory, previous_settings
+    app.state.token_cipher = TokenCipher((key,))
+    return previous_factory, previous_settings, previous_cipher
 
 
 def _restore_oauth_app(previous):
-    app.state.session_factory, app.state.settings = previous
+    app.state.session_factory, app.state.settings, app.state.token_cipher = previous
 
 
 def _create_approved_user(session_factory):
@@ -76,26 +78,6 @@ def _register_client(client: TestClient) -> str:
     )
     assert response.status_code == 201, response.text
     return response.json()["client_id"]
-
-
-def _authorize(client: TestClient, client_id: str, cookie: str) -> str:
-    response = client.get(
-        "/oauth/authorize",
-        params={
-            "client_id": client_id,
-            "response_type": "code",
-            "redirect_uri": REDIRECT_URI,
-            "state": "state-from-chatgpt",
-            "code_challenge": "2jmj7l5rSw0yVb/vlWAYkK/YBwk=",  # overwritten below
-            "code_challenge_method": "S256",
-            "scope": "tasks:read repository:read ci:read",
-            "resource": RESOURCE,
-        },
-        cookies={SESSION_COOKIE: cookie},
-    )
-    assert response.status_code == 400
-    # PKCE challenge in the next request is generated from the verifier by the test.
-    return ""
 
 
 def _pkce_s256(verifier: str) -> str:
