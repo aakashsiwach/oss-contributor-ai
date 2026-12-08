@@ -918,3 +918,6 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **Safety boundary:** no shared credentials, no prompt/output persistence, no unknown-price model treated as free, no extra service or framework, no parallel agent delegation, no new tool grants, no sandbox or GitHub permission changes, and no change to approval/auto-merge policy. Only stages with an existing executor contract are selectable; other logical roles remain catalog definitions until their executor is implemented.
 - **Files:** `services/api/app/agent_registry.py`, `agent_profile_store.py`, `model_router.py`, `routes/ai_agents.py`, `routes/tasks.py`, model-router and agent-profile tests, product spec, ADR-0011, FreeLLMAPI plan and roadmap.
 - **Verification:** tests were added; CI has not yet run against this new commit. Keep PR #94 draft until API SQLite/PostgreSQL, web, lint, formatting, migration and regression jobs pass. No merge or deployment.
+
+
+- **Follow-up:** Agent selection now blends per-role model-usage success with profile test-run success, then uses latency as a tie-breaker. The FreeLLMAPI catalog parser also preserves explicit `free: true/false` metadata in addition to zero-price metadata. Ruff findings from the first run were corrected; a fresh CI run is required for this head.
