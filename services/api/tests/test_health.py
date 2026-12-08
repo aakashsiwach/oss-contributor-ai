@@ -16,19 +16,19 @@ def test_health_returns_ok() -> None:
     assert response.json() == {"status": "ok", "service": "oss-contributor-api"}
 
 
-def test_ready_reports_missing_sandbox_and_worker_hook_configuration(monkeypatch):
+def test_ready_reports_missing_sandbox_and_worker_hook_configuration(api_client: TestClient, monkeypatch):
     settings = replace(
-        app.state.settings,
+        api_client.app.state.settings,
         database_url=None,
         redis_url=None,
         execution_mode="FREE_MODE",
         sandbox=SandboxSettings(),
         worker_trigger_token=None,
     )
-    monkeypatch.setattr(app.state, "settings", settings)
+    monkeypatch.setattr(api_client.app.state, "settings", settings)
+    monkeypatch.setattr(api_client.app.state, "session_factory", None)
 
-    with TestClient(app) as test_client:
-        response = test_client.get("/ready")
+    response = api_client.get("/ready")
 
     payload = response.json()
     assert response.status_code == 503
@@ -39,7 +39,7 @@ def test_ready_reports_missing_sandbox_and_worker_hook_configuration(monkeypatch
     assert payload["webhooks"]["code"] == "WORKER_HOOK_TOKEN_MISSING"
 
 
-def test_ready_classifies_sandbox_authentication_failure(monkeypatch):
+def test_ready_classifies_sandbox_authentication_failure(api_client: TestClient, monkeypatch):
     class UnhealthySandbox:
         async def check_health(self):
             raise SandboxUnavailableError(
@@ -47,7 +47,7 @@ def test_ready_classifies_sandbox_authentication_failure(monkeypatch):
                 code="SANDBOX_AUTH_REJECTED",
             )
 
-    base_settings = app.state.settings
+    base_settings = api_client.app.state.settings
     settings = replace(
         base_settings,
         database_url=None,
@@ -59,21 +59,20 @@ def test_ready_classifies_sandbox_authentication_failure(monkeypatch):
         ),
         worker_trigger_token="test-only-hook-token",
     )
-    monkeypatch.setattr(app.state, "settings", settings)
+    monkeypatch.setattr(api_client.app.state, "settings", settings)
     monkeypatch.setattr(
         app_main,
         "select_sandbox_provider",
         lambda *args, **kwargs: UnhealthySandbox(),
     )
 
-    with TestClient(app) as test_client:
-        payload = test_client.get("/ready").json()
+    payload = api_client.get("/ready").json()
 
     assert payload["sandbox"]["status"] == "error"
     assert payload["sandbox"]["code"] == "SANDBOX_AUTH_REJECTED"
 
 
-def test_ready_distinguishes_runner_from_missing_vercel_credentials(monkeypatch):
+def test_ready_distinguishes_runner_from_missing_vercel_credentials(api_client: TestClient, monkeypatch):
     class RunnerWithoutVercelCredentials:
         async def check_health(self):
             return {
@@ -83,7 +82,7 @@ def test_ready_distinguishes_runner_from_missing_vercel_credentials(monkeypatch)
             }
 
     settings = replace(
-        app.state.settings,
+        api_client.app.state.settings,
         database_url=None,
         redis_url=None,
         execution_mode="FREE_MODE",
@@ -93,15 +92,14 @@ def test_ready_distinguishes_runner_from_missing_vercel_credentials(monkeypatch)
         ),
         worker_trigger_token="test-only-hook-token",
     )
-    monkeypatch.setattr(app.state, "settings", settings)
+    monkeypatch.setattr(api_client.app.state, "settings", settings)
     monkeypatch.setattr(
         app_main,
         "select_sandbox_provider",
         lambda *args, **kwargs: RunnerWithoutVercelCredentials(),
     )
 
-    with TestClient(app) as test_client:
-        payload = test_client.get("/ready").json()
+    payload = api_client.get("/ready").json()
 
     assert payload["sandbox"]["status"] == "error"
     assert payload["sandbox"]["code"] == "SANDBOX_PROVIDER_CREDENTIALS_MISSING"
