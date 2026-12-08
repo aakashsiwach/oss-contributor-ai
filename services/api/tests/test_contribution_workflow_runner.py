@@ -263,7 +263,6 @@ def test_worker_runner_executes_all_eight_stages_and_never_merges(
     assert submit_evidence["policy"] == "autonomous_pr_submission"
 
 
-
 def test_develop_retry_replans_empty_stored_plan_without_consuming_coding_retry(
     db_session,
     monkeypatch,
