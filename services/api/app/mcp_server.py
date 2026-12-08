@@ -580,9 +580,7 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                 "redaction_applied": True,
             }
 
-    @server.tool(
-        annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False)
-    )
+    @server.tool(annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False))
     async def replan_task(task_id: str, allowed_paths: list[str]) -> dict[str, Any]:
         """Regenerate an owned task plan with explicit approved paths; requires workflow:run."""
         identity = _identity("workflow:run")
