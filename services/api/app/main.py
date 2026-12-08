@@ -22,6 +22,7 @@ from app.db import create_db_engine, create_session_factory
 from app.e2e_model_transport import create_e2e_model_transport
 from app.errors import MaxBodySizeMiddleware, UnhandledErrorMiddleware, database_error_handler
 from app.github_client import build_timeout
+from app.mcp_server import build_mcp_app
 from app.rate_limit import RateLimitMiddleware, build_redis_client, mark_redis_unavailable
 from app.routes.admin_access import router as admin_access_router
 from app.routes.ai_agents import router as ai_agents_router
@@ -34,6 +35,7 @@ from app.routes.github import router as github_router
 from app.routes.insights import router as insights_router
 from app.routes.jobs import router as jobs_router
 from app.routes.metrics import router as metrics_router
+from app.routes.mcp import router as mcp_router
 from app.routes.opportunities import router as opportunities_router
 from app.routes.preferences import router as preferences_router
 from app.routes.reviews import router as reviews_router
@@ -106,13 +108,18 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             "REDIS_URL is not configured; using explicitly local, per-process rate limits. "
             "This mode is not safe for multi-instance production deployments."
         )
+    mcp_manager = getattr(app.state, "mcp_session_manager", None)
     try:
         async with httpx.AsyncClient(
             timeout=build_timeout(settings.github_timeout_seconds),
             follow_redirects=False,
         ) as client:
             app.state.http_client = client
-            yield
+            if mcp_manager is not None:
+                async with mcp_manager.run():
+                    yield
+            else:
+                yield
     finally:
         # The limiter may have rebuilt the client lazily; close whichever is attached.
         active_redis = getattr(app.state, "redis_client", None) or redis_client
@@ -261,7 +268,12 @@ def create_app() -> FastAPI:
     application.include_router(jobs_router)
     application.include_router(insights_router)
     application.include_router(metrics_router)
+    application.include_router(mcp_router)
     application.include_router(sandbox_router)
+
+    mcp_asgi, mcp_manager = build_mcp_app(application)
+    application.state.mcp_session_manager = mcp_manager
+    application.mount("/mcp", mcp_asgi)
 
     @application.get("/health", tags=["health"], response_model=HealthResponse)
     async def health() -> HealthResponse:
