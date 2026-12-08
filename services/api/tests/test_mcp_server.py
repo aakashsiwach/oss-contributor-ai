@@ -78,7 +78,9 @@ def test_mcp_token_is_hashed_scoped_listed_and_revocable(api_client: TestClient,
         assert row is not None and row.revoked_at is not None
 
 
-def test_mcp_token_creation_requires_csrf_and_approved_account(api_client: TestClient, session_factory):
+def test_mcp_token_creation_requires_csrf_and_approved_account(
+    api_client: TestClient, session_factory
+):
     _, cookie = _signed_in_user(session_factory)
     missing_csrf = api_client.post(
         "/api/v1/mcp/tokens",
@@ -119,7 +121,9 @@ async def test_mcp_bearer_middleware_scopes_identity_and_rejects_bad_tokens(
     async def endpoint(scope, receive, send):
         identity = _MCP_IDENTITY.get()
         observed.append(identity)
-        response = JSONResponse({"user_id": str(identity.user_id), "scopes": sorted(identity.scopes)})
+        response = JSONResponse(
+            {"user_id": str(identity.user_id), "scopes": sorted(identity.scopes)}
+        )
         await response(scope, receive, send)
 
     middleware = MCPBearerAuthMiddleware(endpoint, app)
