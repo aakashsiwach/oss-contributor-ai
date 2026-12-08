@@ -111,11 +111,8 @@ def test_deterministic_file_fallback_uses_only_inspected_source_files() -> None:
         )
         == []
     )
-    assert (
-        _fallback_repository_files(
-            [*inspected_paths, "src/format.ts", "tests/parser.test.ts"],
-            allowed_paths=["src"],
-            limit=2,
-        )
-        == ["src/index.ts", "src/format.ts"]
-    )
+    assert _fallback_repository_files(
+        [*inspected_paths, "src/format.ts", "tests/parser.test.ts"],
+        allowed_paths=["src"],
+        limit=2,
+    ) == ["src/index.ts", "src/format.ts"]
