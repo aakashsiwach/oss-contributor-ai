@@ -320,6 +320,74 @@ async def execute_workflow_stage(
                 raise ValueError(
                     "AI-assisted Develop is disabled in FREE_MODE. Enable AI_MODE to generate a patch."
                 )
+            # A retry can enter Develop with a legacy plan that was persisted before
+            # file-scope validation existed. Re-plan it from pinned repository evidence
+            # before any sandbox work or coding-retry accounting.
+            plan_data = task.execution_plan if isinstance(task.execution_plan, dict) else {}
+            scope_data = task.scope_controls if isinstance(task.scope_controls, dict) else {}
+            planned_paths = plan_data.get("files_likely_to_change")
+            scoped_paths = scope_data.get("allowed_paths")
+            has_planned_paths = isinstance(planned_paths, list) and any(
+                isinstance(path, str) and path.strip() for path in planned_paths
+            )
+            has_scoped_paths = isinstance(scoped_paths, list) and any(
+                isinstance(path, str) and path.strip() for path in scoped_paths
+            )
+            if not has_planned_paths and not has_scoped_paths:
+                # A worker can be interrupted after marking the task executing. Move it
+                # back to a state from which the canonical planner is allowed to recover.
+                # This is not a coding retry: no usable source scope reached the sandbox.
+                if task.state == "executing":
+                    transition_task_state(
+                        session,
+                        task,
+                        "failed",
+                        event_type="execution_interrupted",
+                        actor="contribution-orchestrator",
+                        user_id=workflow.user_id,
+                        details={
+                            "workflow_id": str(workflow.id),
+                            "correlation_id": workflow.correlation_id,
+                            "interrupted_run_id": task.run_id,
+                            "reason": "empty_execution_plan_scope",
+                        },
+                        error_detail=(
+                            "The previous Develop attempt stopped before a usable file scope "
+                            "was available; the plan must be regenerated."
+                        ),
+                    )
+                    session.commit()
+                    task = _task(session, workflow)
+
+                if task.state not in {
+                    "created",
+                    "failed",
+                    "awaiting_execution",
+                    "revision_requested",
+                    "planning",
+                }:
+                    raise ValueError(
+                        "The stored execution plan has no file paths and cannot be safely "
+                        f"regenerated from task state '{task.state}'."
+                    )
+                if client is None:
+                    raise ValueError(
+                        "GitHub authentication is required to recover an empty execution plan."
+                    )
+                replanned = await plan_task(
+                    task.id, session, owner, client, request, TaskPlanRequest()
+                )
+                if replanned.state != "awaiting_execution":
+                    detail = (
+                        replanned.error_detail
+                        or "The stored execution plan has no safe file paths."
+                    )
+                    raise ValueError(
+                        "The stored plan must be regenerated before Develop can run "
+                        f"(task state: '{replanned.state}'): {detail}"
+                    )
+                task = _task(session, workflow)
+
             _recover_failed_task_for_coding(session, task=task, workflow=workflow)
             result = await execute_task(task.id, session, owner, request, TaskExecuteRequest())
             if result.state != "validating":
