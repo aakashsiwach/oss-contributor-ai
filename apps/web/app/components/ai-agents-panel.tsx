@@ -32,6 +32,20 @@ type ProviderDiagnostics = {
   items: ProviderDiagnosticItem[];
 };
 
+type ChatMessage = { role: "user" | "assistant"; content: string };
+type DebugChatResult = {
+  provider: string;
+  model: string;
+  fallback_used: boolean;
+  usage: {
+    prompt_tokens?: number | null;
+    completion_tokens?: number | null;
+    total_tokens?: number | null;
+    cost_usd?: number | null;
+    latency_ms: number;
+  };
+};
+
 const csrf = { "X-Requested-With": "oss-contributor-ai" };
 
 export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: { apiBaseUrl?: string }) {
@@ -47,6 +61,11 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [chatInput, setChatInput] = useState("");
+  const [chatBusy, setChatBusy] = useState(false);
+  const [chatError, setChatError] = useState("");
+  const [chatResult, setChatResult] = useState<DebugChatResult | null>(null);
   const agentSettingsRef = useRef<HTMLDetailsElement>(null);
 
   useEffect(() => {
@@ -210,6 +229,51 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
     }
   }
 
+  async function sendDebugMessage() {
+    const content = chatInput.trim();
+    if (!content || chatBusy) return;
+
+    const conversation = [...chatMessages, { role: "user" as const, content }].slice(-12);
+    setChatMessages(conversation);
+    setChatInput("");
+    setChatBusy(true);
+    setChatError("");
+
+    try {
+      const response = await fetch(apiBaseUrl + "/api/v1/ai/agents/chat", {
+        method: "POST",
+        credentials: "include",
+        headers: { ...csrf, "Content-Type": "application/json" },
+        body: JSON.stringify({ messages: conversation }),
+      });
+      const payload = await response.json() as {
+        reply?: string;
+        detail?: string;
+        provider?: string;
+        model?: string;
+        fallback_used?: boolean;
+        usage?: DebugChatResult["usage"];
+      };
+      if (!response.ok) {
+        throw new Error(payload.detail || "Debug chat request failed.");
+      }
+      if (!payload.reply || !payload.provider || !payload.model || !payload.usage) {
+        throw new Error("The connected provider returned an incomplete chat response.");
+      }
+      setChatMessages([...conversation, { role: "assistant", content: payload.reply }].slice(-12));
+      setChatResult({
+        provider: payload.provider,
+        model: payload.model,
+        fallback_used: Boolean(payload.fallback_used),
+        usage: payload.usage,
+      });
+    } catch (error) {
+      setChatError(error instanceof Error ? error.message : "Debug chat request failed.");
+    } finally {
+      setChatBusy(false);
+    }
+  }
+
   async function remove(target: Provider) {
     setBusy(true);
     try {
@@ -276,6 +340,72 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
             </div>
           </div>
         ))}
+      </div>
+      <div className="search-panel" aria-label="Provider debug chat">
+        <div className="section-heading">
+          <div>
+            <p className="eyebrow">REAL CODE DEBUGGING</p>
+            <h3>Chat with your connected provider</h3>
+            <p className="hint">
+              Ask about code snippets, CI output, runtime logs and pipeline failures. The chat uses
+              your validated account provider; it does not edit files or run workflows.
+            </p>
+          </div>
+          <button
+            className="remove-button"
+            type="button"
+            disabled={chatBusy || chatMessages.length === 0}
+            onClick={() => { setChatMessages([]); setChatResult(null); setChatError(""); }}
+          >
+            Clear chat
+          </button>
+        </div>
+        <div className="results-list" aria-live="polite" aria-label="Debug chat messages">
+          {chatMessages.length === 0 ? (
+            <p className="hint">Example: “Here is my Develop-stage error and the relevant function. Find the root cause and suggest the smallest safe fix.”</p>
+          ) : chatMessages.map((item, index) => (
+            <article className="result-card" key={index}>
+              <strong>{item.role === "user" ? "You" : "Debug assistant"}</strong>
+              <p style={{ whiteSpace: "pre-wrap" }}>{item.content}</p>
+            </article>
+          ))}
+        </div>
+        <form
+          className="search-controls"
+          onSubmit={event => { event.preventDefault(); void sendDebugMessage(); }}
+        >
+          <label className="control-group">
+            Message
+            <textarea
+              value={chatInput}
+              onChange={event => setChatInput(event.target.value)}
+              placeholder="Paste a real error, log excerpt or code snippet…"
+              maxLength={4000}
+              rows={4}
+              disabled={chatBusy}
+            />
+          </label>
+          <button className="search-button" type="submit" disabled={chatBusy || !chatInput.trim()}>
+            {chatBusy ? "Thinking…" : "Send message"}
+          </button>
+        </form>
+        {chatError ? <p role="alert" className="hint">{chatError}</p> : null}
+        {chatResult ? (
+          <p className="hint" role="status">
+            Used {chatResult.provider} · {chatResult.model}
+            {chatResult.fallback_used ? " · fallback model" : ""}
+            {" · "}
+            {chatResult.usage.total_tokens == null ? "Token usage not reported" : chatResult.usage.total_tokens + " tokens"}
+            {" · "}
+            {chatResult.usage.cost_usd == null ? "Cost not reported" : "$" + chatResult.usage.cost_usd.toFixed(4)}
+            {" · "}
+            {chatResult.usage.latency_ms} ms
+          </p>
+        ) : null}
+        <p className="hint">
+          Chat text is sent to your provider. This app does not save the conversation; it records
+          content-free usage metadata. Never paste API keys, passwords or private access tokens here.
+        </p>
       </div>
       <div className="results-list">
         {items.map(item => <article className="result-card" key={item.provider}>
