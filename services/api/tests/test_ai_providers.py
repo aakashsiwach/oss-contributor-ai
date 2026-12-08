@@ -8,6 +8,7 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 from sqlalchemy import select
 
+from app import provider_security
 from app.agent_profile_store import UserAgentProfile
 from app.ai_provider_store import UserAIProvider
 from app.auth import require_user
@@ -86,12 +87,11 @@ def test_openrouter_fixed_endpoint_is_valid() -> None:
 def test_ollama_dns_rebinding_is_rechecked_before_each_provider_call(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import socket
 
-    public = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443))]
-    private = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443))]
+    public = [(provider_security.socket.AF_INET, provider_security.socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443))]
+    private = [(provider_security.socket.AF_INET, provider_security.socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443))]
     answers = iter([public, private])
-    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: next(answers))
+    monkeypatch.setattr(provider_security, "_resolve_hostname", lambda *args, **kwargs: next(answers))
 
     # Save-time validation passes, but the second resolution before use must fail.
     assert (
@@ -292,12 +292,11 @@ def test_openrouter_catalog_and_selected_model_validation_are_provider_scoped(
 
 
 def test_freellmapi_registry_and_public_v1_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
-    import socket
 
     from app.provider_adapters import get_spec, public_registry
 
-    public = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443))]
-    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: public)
+    public = [(provider_security.socket.AF_INET, provider_security.socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443))]
+    monkeypatch.setattr(provider_security, "_resolve_hostname", lambda *args, **kwargs: public)
 
     assert get_spec("freellmapi").kind == "openai_compatible"
     assert any(item["id"] == "freellmapi" for item in public_registry())
@@ -322,10 +321,9 @@ def test_freellmapi_registry_and_public_v1_endpoint(monkeypatch: pytest.MonkeyPa
 def test_freellmapi_rejects_unsafe_or_invalid_gateway_urls(
     url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import socket
 
-    public = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443))]
-    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: public)
+    public = [(provider_security.socket.AF_INET, provider_security.socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443))]
+    monkeypatch.setattr(provider_security, "_resolve_hostname", lambda *args, **kwargs: public)
     with pytest.raises(HTTPException) as exc:
         _validate_base_url("freellmapi", url)
     assert exc.value.status_code == 422
@@ -410,12 +408,11 @@ def test_freellmapi_model_catalog_uses_gateway_models_endpoint() -> None:
 def test_freellmapi_router_loads_the_users_validated_gateway_only(
     session_factory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import socket
 
     from app.model_router import load_user_model_targets
 
-    public = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443))]
-    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: public)
+    public = [(provider_security.socket.AF_INET, provider_security.socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443))]
+    monkeypatch.setattr(provider_security, "_resolve_hostname", lambda *args, **kwargs: public)
     cipher = TokenCipher((Fernet.generate_key().decode(),))
 
     with session_factory() as session:
@@ -449,7 +446,6 @@ def test_freellmapi_model_preview_uses_user_gateway_endpoint(
     session_factory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import socket
 
     import httpx
 
@@ -461,8 +457,8 @@ def test_freellmapi_model_preview_uses_user_gateway_endpoint(
         session.commit()
         session.refresh(user)
 
-    public = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443))]
-    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: public)
+    public = [(provider_security.socket.AF_INET, provider_security.socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443))]
+    monkeypatch.setattr(provider_security, "_resolve_hostname", lambda *args, **kwargs: public)
     seen: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -491,14 +487,13 @@ def test_freellmapi_model_preview_uses_user_gateway_endpoint(
 def test_free_gateway_is_automatically_selected_without_agent_profile(
     session_factory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import socket
 
     import httpx
 
     from app.model_router import load_agent_model_targets
 
-    public = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443))]
-    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: public)
+    public = [(provider_security.socket.AF_INET, provider_security.socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443))]
+    monkeypatch.setattr(provider_security, "_resolve_hostname", lambda *args, **kwargs: public)
     cipher = TokenCipher((Fernet.generate_key().decode(),))
     seen: list[httpx.Request] = []
 
