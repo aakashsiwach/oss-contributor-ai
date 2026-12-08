@@ -567,13 +567,13 @@ export default function TaskWorkspace({
             </div>
           </div>
 
-          {!workflow && !isTerminal && (
+          {!isTerminal && (
             <details className="advanced-details task-replan-scope">
               <summary>Re-plan with explicit file scope</summary>
               <p className="doc-meta">
                 Enter repository-relative paths (comma-separated) that the planner may inspect and
                 change. Use paths from the pinned repository commit; no files outside this scope
-                are eligible for the coding stage.
+                are eligible for the coding stage. Pause an actively running workflow before changing its plan.
               </p>
               <div className="task-field">
                 <label htmlFor="task-replan-paths-input">Allowed file paths (up to 25)</label>
@@ -588,7 +588,7 @@ export default function TaskWorkspace({
               <button
                 type="button"
                 className="save-button"
-                disabled={isPlanning || replanAllowedPaths.length === 0 || replanAllowedPaths.length > 25}
+                disabled={isPlanning || workflow?.status === "running" || replanAllowedPaths.length === 0 || replanAllowedPaths.length > 25}
                 onClick={() => onGeneratePlan(activeTask.id, replanAllowedPaths)}
               >
                 {isPlanning ? "Generating plan…" : "Generate plan with these paths"}
