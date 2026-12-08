@@ -26,7 +26,8 @@ class HealthResponse(BaseModel):
 
 
 class ReadinessCheck(BaseModel):
-    status: Literal["ok", "unconfigured", "error"]
+    status: Literal["ok", "unconfigured", "error", "disabled"]
+    code: str | None = None
     detail: str | None = None
 
 
@@ -37,6 +38,8 @@ class ReadinessResponse(BaseModel):
     sandbox: ReadinessCheck
     auth: ReadinessCheck
     redis: ReadinessCheck
+    ai_provider: ReadinessCheck
+    webhooks: ReadinessCheck
     sandbox_provider: str
     sandbox_configured: bool
     free_tier_mode: bool = True
