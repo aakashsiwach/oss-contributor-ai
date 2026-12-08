@@ -11,7 +11,7 @@ from starlette.responses import JSONResponse
 
 from app.auth import SESSION_COOKIE, create_session
 from app.main import app
-from app.mcp_server import MCPIdentity, _MCP_IDENTITY, MCPBearerAuthMiddleware, _replan_owned_task
+from app.mcp_server import _MCP_IDENTITY, MCPBearerAuthMiddleware, MCPIdentity, _replan_owned_task
 from app.models import ContributionTask, MCPAccessToken, RepoContext, User
 
 
