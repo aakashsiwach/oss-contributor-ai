@@ -443,6 +443,7 @@ async def exchange_authorization_code(
         access_token = "ossmcp_" + secrets.token_urlsafe(32)
         next_refresh = "ossmcp_rt_" + secrets.token_urlsafe(40)
         existing.token_hash = auth_core.hash_token(access_token)
+        # Keep the original audience bound to the refreshed access token.
         existing.refresh_token_hash = auth_core.hash_token(next_refresh)
         existing.expires_at = now + timedelta(seconds=ACCESS_TOKEN_TTL_SECONDS)
         existing.refresh_expires_at = now + timedelta(seconds=REFRESH_TOKEN_TTL_SECONDS)
@@ -540,6 +541,7 @@ async def exchange_authorization_code(
             name=f"{client.client_name[:65]} (OAuth)",
             scopes=scopes,
             oauth_client_id=client.client_id,
+            resource=authorization.resource,
             refresh_token_hash=auth_core.hash_token(refresh_token),
             refresh_expires_at=now + timedelta(seconds=REFRESH_TOKEN_TTL_SECONDS),
             created_at=now,
