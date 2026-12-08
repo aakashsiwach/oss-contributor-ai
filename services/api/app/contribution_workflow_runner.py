@@ -286,8 +286,9 @@ async def execute_workflow_stage(
         else:
             result = await plan_task(task.id, session, owner, client, request, TaskPlanRequest())
             if result.state != "awaiting_execution":
+                detail = result.error_detail or "Contribution plan did not pass policy checks."
                 raise ValueError(
-                    f"Contribution plan did not pass policy checks (task state: '{result.state}')."
+                    f"Contribution plan needs attention (task state: '{result.state}'): {detail}"
                 )
             output = result.model_dump(mode="json")
             evidence = {
