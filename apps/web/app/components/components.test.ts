@@ -562,6 +562,31 @@ test("TaskWorkspace renders Stage 4 bounded plan, scope controls, and audit trai
   const html = renderToStaticMarkup(React.createElement(TaskWorkspace, taskWorkspaceProps));
   assert.match(html, /Re-plan with explicit file scope/);
   assert.match(html, /Generate plan with these paths/);
+
+  const queuedWorkflowHtml = renderToStaticMarkup(
+    React.createElement(TaskWorkspace, {
+      ...taskWorkspaceProps,
+      workflow: {
+        id: "workflow-1",
+        task_id: sampleTask.id,
+        status: "queued",
+        current_stage: "Develop",
+        autonomy_policy: "review_before_submit",
+        policy_version: 1,
+        correlation_id: "workflow-correlation-1",
+        retry_count: 0,
+        max_retries: 3,
+        last_error: "A previous Develop attempt failed.",
+        started_at: null,
+        ended_at: null,
+        created_at: "2026-12-08T00:00:00Z",
+        updated_at: "2026-12-08T00:00:00Z",
+        stage_runs: [],
+      },
+    }),
+  );
+  assert.match(queuedWorkflowHtml, /Re-plan with explicit file scope/);
+  assert.match(queuedWorkflowHtml, /Generate plan with these paths/);
   const formHtml = renderToStaticMarkup(
     React.createElement(TaskWorkspace, {
       ...taskWorkspaceProps,
