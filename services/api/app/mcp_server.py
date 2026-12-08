@@ -488,7 +488,11 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                 "submission_note": "The existing server-side review and GitHub authorization policy remains in force; pull requests are never auto-merged.",
             }
 
-    @server.tool(annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False, idempotent_hint=True))
+    @server.tool(
+        annotations=ToolAnnotations(
+            read_only_hint=False, open_world_hint=False, idempotent_hint=True
+        )
+    )
     async def retry_failed_pipeline(task_id: str) -> dict[str, Any]:
         """Retry the failed stage of an owned pipeline using the existing bounded retry and idempotency rules."""
         identity = _identity("workflow:control")
@@ -514,7 +518,11 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                 "message": "The failed stage was queued for a bounded retry.",
             }
 
-    @server.tool(annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False, idempotent_hint=True))
+    @server.tool(
+        annotations=ToolAnnotations(
+            read_only_hint=False, open_world_hint=False, idempotent_hint=True
+        )
+    )
     async def pause_pipeline(task_id: str) -> dict[str, Any]:
         """Pause an owned running contribution pipeline without deleting task or checkpoint data."""
         identity = _identity("workflow:control")
@@ -528,7 +536,11 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
             workflow_orchestrator.pause_workflow(session, workflow)
             return {"task_id": str(task.id), "status": workflow.status}
 
-    @server.tool(annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False, idempotent_hint=True))
+    @server.tool(
+        annotations=ToolAnnotations(
+            read_only_hint=False, open_world_hint=False, idempotent_hint=True
+        )
+    )
     async def resume_pipeline(task_id: str) -> dict[str, Any]:
         """Resume a paused owned pipeline; existing patch approval is still required before Submit PR."""
         identity = _identity("workflow:control")
