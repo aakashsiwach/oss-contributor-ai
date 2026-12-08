@@ -181,6 +181,20 @@ function findingDescription(finding: QualityFinding): string {
   return finding.description ?? finding.message ?? finding.caveat ?? "";
 }
 
+function findingSeverityState(finding: QualityFinding): string {
+  const raw = (finding.severity ?? finding.level ?? "unknown").trim().toLowerCase();
+  if (raw === "moderate" || raw === "medium") return "medium";
+  if (raw === "critical" || raw === "high" || raw === "low") return raw;
+  const cvss = raw.match(/^cvss_v[34]:\s*(\d+(?:\.\d+)?)/);
+  if (!cvss) return "unknown";
+  const score = Number(cvss[1]);
+  if (!Number.isFinite(score) || score <= 0) return "unknown";
+  if (score >= 9) return "critical";
+  if (score >= 7) return "high";
+  if (score >= 4) return "medium";
+  return "low";
+}
+
 function findingLocation(finding: QualityFinding): string | null {
   if (!finding.file_path) return null;
   return finding.line_number
@@ -717,7 +731,7 @@ export default function EngineeringInsights({ apiBaseUrl }: Props) {
                           <p>
                             <span
                               className="insight-state"
-                              data-state={(finding.severity ?? finding.level ?? "unknown").toLowerCase()}
+                              data-state={findingSeverityState(finding)}
                             >
                               {finding.severity ?? finding.level ?? "Unknown"}
                             </span>
