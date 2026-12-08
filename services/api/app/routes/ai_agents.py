@@ -749,9 +749,7 @@ async def debug_chat(
             total_tokens=(
                 int(usage.get("total_tokens") or 0) if usage.get("total_tokens_reported") else None
             ),
-            cost_usd=(
-                float(usage.get("cost_usd") or 0.0) if usage.get("cost_reported") else None
-            ),
+            cost_usd=(float(usage.get("cost_usd") or 0.0) if usage.get("cost_reported") else None),
             cost_reported=bool(usage.get("cost_reported")),
             latency_ms=router_model.total_latency_ms or int((time.monotonic() - started) * 1000),
             status=status_value,
