@@ -24,9 +24,10 @@ External MCP clients authenticate with user-created, revocable bearer tokens:
 
 The initial tools are:
 - Read: `list_my_tasks`, `get_pipeline_status`, `inspect_repository_context`, `read_scoped_source_files`, `get_recent_ci_runs`, and `get_ci_job_logs`.
-- Explicit control: `start_pipeline`, `retry_failed_pipeline`, `pause_pipeline`, and `resume_pipeline`.
+- Planning: `replan_task` regenerates an owned task's plan from explicit repository-relative paths (`workflow:run`).
+- Workflow control: `start_pipeline` (`workflow:run`) and `retry_failed_pipeline`, `pause_pipeline`, and `resume_pipeline` (`workflow:control`).
 
-Source inspection is pinned to the task's inspected commit and restricted to task-approved paths. CI log output is bounded and redacted. Repository files, issues, CI output, and generated content remain untrusted input.
+Source inspection is pinned to the task's inspected commit and restricted to task-approved paths. `replan_task` accepts one to 25 safe repository-relative paths, validates them against the pinned task context, refuses to alter a running workflow, and calls the existing planner; it does not write source files or start a sandbox. CI log output is bounded and redacted. Repository files, issues, CI output, and generated content remain untrusted input.
 
 Workflow tools call the existing durable orchestrator. Starting or retrying work is an explicit MCP tool invocation and requires the corresponding token scope. The backend continues to enforce AI_MODE, ownership, budgets, idempotency, sandbox validation, and the selected submission policy. MCP cannot write files directly, run arbitrary shell commands, bypass patch approval, invoke GitHub write endpoints directly, or auto-merge a pull request.
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import uuid
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -10,8 +11,8 @@ from starlette.responses import JSONResponse
 
 from app.auth import SESSION_COOKIE, create_session
 from app.main import app
-from app.mcp_server import _MCP_IDENTITY, MCPBearerAuthMiddleware
-from app.models import MCPAccessToken, User
+from app.mcp_server import _MCP_IDENTITY, MCPBearerAuthMiddleware, MCPIdentity, _replan_owned_task
+from app.models import ContributionTask, MCPAccessToken, RepoContext, User
 
 
 def _signed_in_user(session_factory):
@@ -102,6 +103,137 @@ def test_mcp_token_creation_requires_csrf_and_approved_account(
         json={"name": "pending", "scopes": ["tasks:read"]},
     )
     assert pending.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_mcp_replan_task_persists_explicit_scope_and_returns_plan(
+    session_factory, monkeypatch
+):
+    user_id = uuid.uuid4()
+    pinned_sha = "c" * 40
+    with session_factory() as session:
+        user = User(
+            id=user_id,
+            github_user_id=9_000_000 + uuid.uuid4().int % 900_000,
+            github_login="mcp-replan-test",
+            access_status="approved",
+        )
+        session.add(user)
+        session.flush()
+        context = RepoContext(
+            user_id=user.id,
+            repository_full_name="example/project",
+            github_url="https://github.com/example/project",
+            commit_sha=pinned_sha,
+            status="ready",
+            trust_warning="Repository content is untrusted.",
+            osv_status="completed",
+            detected_stack={"languages": ["Python"], "test_commands": ["pytest"]},
+            repo_map={
+                "default_branch": "main",
+                "total_files": 1,
+                "directories": [],
+                "entrypoints": [],
+                "manifests": [],
+            },
+            project_docs=[],
+            dependencies=[],
+            vulnerabilities=[],
+            analysis_findings=[],
+        )
+        session.add(context)
+        session.flush()
+        task = ContributionTask(
+            user_id=user.id,
+            context_id=context.id,
+            repository_full_name="example/project",
+            issue_number=23,
+            github_url="https://github.com/example/project/issues/23",
+            pinned_commit_sha=pinned_sha,
+            title="Fix scoped re-planning",
+            task_description="Recover a task whose prior plan had no files.",
+            state="failed",
+            scope_controls={"pinned_commit_sha": pinned_sha, "allowed_paths": []},
+            execution_plan={"files_likely_to_change": []},
+        )
+        session.add(task)
+        session.commit()
+        task_id = str(task.id)
+
+    parent_app = SimpleNamespace(
+        state=SimpleNamespace(
+            session_factory=session_factory,
+            settings=SimpleNamespace(execution_mode="FREE_MODE"),
+        )
+    )
+    fake_github = object()
+    monkeypatch.setattr(
+        "app.mcp_server.get_user_github_client",
+        lambda request, session, owner_id: fake_github,
+    )
+
+    async def fake_plan(task_id, session, owner, client, request, payload):
+        assert client is fake_github
+        assert payload.allowed_paths == ["src/parser.py", "tests/test_parser.py"]
+        stored = session.get(ContributionTask, task_id)
+        stored.scope_controls = {
+            **stored.scope_controls,
+            "allowed_paths": payload.allowed_paths,
+        }
+        stored.execution_plan = {
+            "recommended_action": "proceed",
+            "files_likely_to_change": ["src/parser.py"],
+            "planner_provider": "deterministic-evidence",
+        }
+        stored.state = "awaiting_execution"
+        session.commit()
+        return SimpleNamespace(
+            state="awaiting_execution",
+            error_detail=None,
+            scope_controls=SimpleNamespace(allowed_paths=payload.allowed_paths),
+            execution_plan=SimpleNamespace(
+                recommended_action="proceed",
+                files_likely_to_change=["src/parser.py"],
+                planner_provider="deterministic-evidence",
+            ),
+        )
+
+    monkeypatch.setattr("app.routes.tasks.plan_task", fake_plan)
+    identity = MCPIdentity(
+        user_id=user_id,
+        token_id=uuid.uuid4(),
+        scopes=frozenset({"workflow:run"}),
+    )
+    result = await _replan_owned_task(
+        parent_app,
+        identity,
+        task_id,
+        ["src/parser.py", "tests/test_parser.py"],
+    )
+
+    assert result["state"] == "awaiting_execution"
+    assert result["next_action"] == "start_pipeline"
+    assert result["allowed_paths"] == ["src/parser.py", "tests/test_parser.py"]
+    assert result["files_likely_to_change"] == ["src/parser.py"]
+    with session_factory() as session:
+        saved = session.get(ContributionTask, uuid.UUID(task_id))
+        assert saved is not None
+        assert saved.scope_controls["allowed_paths"] == ["src/parser.py", "tests/test_parser.py"]
+        assert saved.execution_plan["files_likely_to_change"] == ["src/parser.py"]
+
+
+@pytest.mark.asyncio
+async def test_mcp_replan_task_rejects_empty_or_unsafe_paths(session_factory):
+    identity = MCPIdentity(
+        user_id=uuid.uuid4(),
+        token_id=uuid.uuid4(),
+        scopes=frozenset({"workflow:run"}),
+    )
+    parent_app = SimpleNamespace(state=SimpleNamespace(session_factory=session_factory))
+    with pytest.raises(ValueError, match="between one and 25"):
+        await _replan_owned_task(parent_app, identity, str(uuid.uuid4()), [])
+    with pytest.raises(ValueError, match="unique, safe"):
+        await _replan_owned_task(parent_app, identity, str(uuid.uuid4()), ["../secrets.txt"])
 
 
 @pytest.mark.asyncio
