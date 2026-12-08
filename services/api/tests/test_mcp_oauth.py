@@ -83,7 +83,9 @@ def _register_client(client: TestClient) -> str:
 def _pkce_s256(verifier: str) -> str:
     import base64
 
-    return base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    return (
+        base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    )
 
 
 def test_oauth_discovery_documents_are_exposed(api_client: TestClient, session_factory):
@@ -196,8 +198,14 @@ def test_oauth_dynamic_registration_authorize_consent_exchange_and_refresh(
 
         with session_factory() as session:
             row = session.query(MCPAccessToken).filter_by(user_id=user_id).one()
-            assert row.token_hash == hashlib.sha256(refreshed_payload["access_token"].encode()).hexdigest()
-            assert row.refresh_token_hash == hashlib.sha256(refreshed_payload["refresh_token"].encode()).hexdigest()
+            assert (
+                row.token_hash
+                == hashlib.sha256(refreshed_payload["access_token"].encode()).hexdigest()
+            )
+            assert (
+                row.refresh_token_hash
+                == hashlib.sha256(refreshed_payload["refresh_token"].encode()).hexdigest()
+            )
     finally:
         _restore_oauth_app(previous)
 
