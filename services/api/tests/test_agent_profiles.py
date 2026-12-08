@@ -513,14 +513,14 @@ def test_debug_chat_uses_signed_in_users_provider_and_records_usage_only(
         async def generate_plan_json(self, *, system_prompt, user_payload):
             assert "cannot edit files" in system_prompt
             assert user_payload["conversation"][-1]["content"] == "Why is Develop failing?"
-            return {"reply": "The failure occurs before sandbox execution. Inspect the saved plan paths."}
+            return {
+                "reply": "The failure occurs before sandbox execution. Inspect the saved plan paths."
+            }
 
     monkeypatch.setitem(app.dependency_overrides, require_user, lambda: user)
     monkeypatch.setattr(
         "app.routes.ai_agents.load_user_model_targets",
-        lambda *args, **kwargs: [
-            ModelTarget("openrouter", "provider/debug-model", StubModel())
-        ],
+        lambda *args, **kwargs: [ModelTarget("openrouter", "provider/debug-model", StubModel())],
     )
     monkeypatch.setattr(
         app.state,
@@ -532,11 +532,7 @@ def test_debug_chat_uses_signed_in_users_provider_and_records_usage_only(
     response = api_client.post(
         "/api/v1/ai/agents/chat",
         headers={"X-Requested-With": "oss-contributor-ai"},
-        json={
-            "messages": [
-                {"role": "user", "content": "Why is Develop failing?"}
-            ]
-        },
+        json={"messages": [{"role": "user", "content": "Why is Develop failing?"}]},
     )
 
     assert response.status_code == 200
@@ -584,6 +580,10 @@ def test_debug_chat_rejects_missing_provider_and_invalid_history(
     invalid_history = api_client.post(
         "/api/v1/ai/agents/chat",
         headers={"X-Requested-With": "oss-contributor-ai"},
-        json={"messages": [{"role": "assistant", "content": "This cannot be the latest message."}]},
+        json={
+            "messages": [
+                {"role": "assistant", "content": "This cannot be the latest message."}
+            ]
+        },
     )
     assert invalid_history.status_code == 422
