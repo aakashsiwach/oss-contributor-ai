@@ -9,12 +9,12 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.auth import auth_common_responses, enforce_csrf, hash_token, require_user
 from app.db import get_db_session
-from app.models import MCPAccessToken, User
+from app.models import MCPAccessToken, User, UserAuditEvent
 
 router = APIRouter(prefix="/api/v1/mcp", tags=["mcp"])
 DbSession = Annotated[Session, Depends(get_db_session)]
@@ -49,8 +49,10 @@ def _token_response(token: MCPAccessToken) -> dict[str, object]:
     }
 
 
-@router.get("/tokens", responses=auth_common_responses(dict))
+@router.get("/tokens")
 def list_mcp_tokens(session: DbSession, owner: Owner) -> dict[str, object]:
+    if owner.access_status != "approved":
+        raise HTTPException(status_code=403, detail="Portal access is not approved.")
     tokens = list(
         session.scalars(
             select(MCPAccessToken)
@@ -75,24 +77,17 @@ def create_mcp_token(
     if not scopes or any(scope not in MCP_SCOPE_VALUES for scope in scopes):
         raise HTTPException(status_code=422, detail="Select at least one supported MCP permission.")
 
+    if owner.access_status != "approved":
+        raise HTTPException(status_code=403, detail="Portal access is not approved.")
     active_count = session.scalar(
-        select(MCPAccessToken.id)
-        .where(MCPAccessToken.user_id == owner.id, MCPAccessToken.revoked_at.is_(None))
-        .limit(6)
-    )
-    if active_count is not None:
-        count = len(
-            list(
-                session.scalars(
-                    select(MCPAccessToken.id).where(
-                        MCPAccessToken.user_id == owner.id,
-                        MCPAccessToken.revoked_at.is_(None),
-                    )
-                )
-            )
+        select(func.count()).select_from(MCPAccessToken).where(
+            MCPAccessToken.user_id == owner.id,
+            MCPAccessToken.revoked_at.is_(None),
+            MCPAccessToken.expires_at > datetime.now(UTC),
         )
-        if count >= 5:
-            raise HTTPException(status_code=409, detail="Revoke an existing MCP token before creating another.")
+    )
+    if int(active_count or 0) >= 5:
+        raise HTTPException(status_code=409, detail="Revoke an existing MCP token before creating another.")
 
     raw_token = "ossmcp_" + secrets.token_urlsafe(32)
     now = datetime.now(UTC)
@@ -106,6 +101,15 @@ def create_mcp_token(
         expires_at=now + timedelta(days=payload.expires_in_days),
     )
     session.add(row)
+    session.add(
+        UserAuditEvent(
+            user_id=owner.id,
+            action="mcp_token_created",
+            outcome="succeeded",
+            target=name,
+            details={"token_id": str(row.id), "scopes": scopes, "expires_at": row.expires_at.isoformat()},
+        )
+    )
     session.commit()
     session.refresh(row)
     # The raw token is returned exactly once. Only its SHA-256 hash is stored.
@@ -128,6 +132,17 @@ def revoke_mcp_token(
     ).one_or_none()
     if row is None:
         raise HTTPException(status_code=404, detail="MCP token not found.")
+    if owner.access_status != "approved":
+        raise HTTPException(status_code=403, detail="Portal access is not approved.")
     if row.revoked_at is None:
         row.revoked_at = datetime.now(UTC)
+        session.add(
+            UserAuditEvent(
+                user_id=owner.id,
+                action="mcp_token_revoked",
+                outcome="succeeded",
+                target=row.name,
+                details={"token_id": str(row.id)},
+            )
+        )
         session.commit()
