@@ -725,6 +725,9 @@ async def generate_bounded_task_plan(
     raw_plan["planner_provider"] = (
         "deterministic-evidence-path-fallback" if path_fallback_used else provider.name
     )
-    if baseline.recommended_action == "reject":
-        raw_plan["recommended_action"] = "reject"
+    if baseline.recommended_action != "proceed":
+        # The model may refine the explanation, but cannot override a deterministic
+        # qualification or context veto established from server-owned evidence.
+        raw_plan["recommended_action"] = baseline.recommended_action
+        raw_plan["insufficient_context"] = baseline.insufficient_context
     return StructuredTaskPlan.model_validate(raw_plan)
