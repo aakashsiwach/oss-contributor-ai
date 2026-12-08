@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import AgentProfilesPanel from "./agent-profiles-panel";
+import { MCPConnectionPanel } from "./mcp-connection-panel";
 
 type Provider = string;
 type ProviderDefinition = { id: Provider; label: string; requires_api_key: boolean; key_placeholder: string; default_model: string; description: string };
@@ -423,6 +424,7 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
         </article>)}
       </div>
       </section>
+      <MCPConnectionPanel apiBaseUrl={apiBaseUrl} />
       <details ref={agentSettingsRef} className="search-panel agent-advanced-settings">
         <summary>Configure Coding agent · required for contribution workflows</summary>
         <p className="hint">
