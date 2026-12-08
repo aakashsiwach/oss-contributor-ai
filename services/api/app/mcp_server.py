@@ -115,7 +115,10 @@ def _www_authenticate_header() -> str:
     """Point MCP clients at RFC 9728 metadata on the stable public Vercel origin."""
     public_url = (os.getenv("MCP_PUBLIC_URL") or os.getenv("FRONTEND_URL") or "https://localhost").strip().rstrip("/")
     metadata_url = f"{public_url}/.well-known/oauth-protected-resource/mcp"
-    return f'Bearer resource_metadata="{metadata_url}"'
+    return (
+        f'Bearer resource_metadata="{metadata_url}", '
+        'error="invalid_token", error_description="Sign in to authorize this MCP connection"'
+    )
 
 
 class MCPBearerAuthMiddleware:
@@ -162,11 +165,13 @@ class MCPBearerAuthMiddleware:
                     )
                 ).one_or_none()
                 now = datetime.now(UTC)
+                auth_settings = getattr(
+                    getattr(self.parent_app.state, "settings", None), "auth", None
+                )
                 public_url = (
                     os.getenv("MCP_PUBLIC_URL")
-                    or getattr(getattr(self.parent_app.state, "settings", None), "auth", None).frontend_url
-                    if getattr(getattr(self.parent_app.state, "settings", None), "auth", None) is not None
-                    else os.getenv("MCP_PUBLIC_URL") or os.getenv("FRONTEND_URL")
+                    or (auth_settings.frontend_url if auth_settings is not None else None)
+                    or os.getenv("FRONTEND_URL")
                 )
                 expected_resource = (
                     f"{public_url.rstrip('/')}/mcp/" if public_url else None
