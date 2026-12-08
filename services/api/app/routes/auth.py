@@ -64,7 +64,7 @@ def _safe_return_to(value: str | None) -> str | None:
     """Allow only a same-origin relative MCP authorization continuation."""
     if not value or len(value) > 4096 or not value.startswith("/") or value.startswith("//"):
         return None
-    if "\\\\" in value:
+    if "\\" in value:
         return None
     parsed = urlsplit(value)
     if parsed.scheme or parsed.netloc or parsed.fragment or parsed.path != "/oauth/authorize":
