@@ -835,8 +835,7 @@ async def execute_task(
             else "Registry-defined specialist instructions:"
         )
         problem_statement += (
-            f"\n\n{guidance_label}\n"
-            + agent_guidance[: min(4000, agent_context_chars // 4)]
+            f"\n\n{guidance_label}\n" + agent_guidance[: min(4000, agent_context_chars // 4)]
         )
 
     allowed_paths = scope.allowed_paths or plan.files_likely_to_change
