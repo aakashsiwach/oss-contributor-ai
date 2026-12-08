@@ -13,6 +13,15 @@ const nextConfig: NextConfig = {
         destination: `${apiProxyTarget}/api/:path*`,
       },
       {
+        // OAuth discovery must stay on the same public origin as the MCP endpoint.
+        source: "/.well-known/:path*",
+        destination: `${apiProxyTarget}/.well-known/:path*`,
+      },
+      {
+        source: "/oauth/:path*",
+        destination: `${apiProxyTarget}/oauth/:path*`,
+      },
+      {
         // Streamable HTTP MCP endpoint for remote IDE/desktop clients.
         source: "/mcp",
         destination: `${apiProxyTarget}/mcp/`,
