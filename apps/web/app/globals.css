@@ -1308,3 +1308,31 @@ html { scroll-padding-top: 148px; }
 .insight-detail ul { padding-left:1.25rem; }
 .insight-logs { max-height:28rem; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; padding:1rem; border-radius:10px; background:var(--surface-inverted,#111827); color:var(--text-inverted,#f9fafb); font-size:.78rem; }
 @media(max-width:640px){.insight-actions{margin-top:.5rem}.insight-logs{max-height:18rem}}
+
+
+/* Engineering insights: contribution feedback and evidence-backed quality details. */
+.engineering-insights .insight-item-copy { min-width: 0; overflow-wrap: anywhere; }
+.insight-meta { color: var(--muted, #94a3b8); font-size: .78rem; line-height: 1.5; overflow-wrap: anywhere; }
+.insight-pr-summary { padding: .9rem; border: 1px solid var(--border, #334155); border-radius: 10px; margin: .75rem 0 1rem; }
+.insight-state { display: inline-flex; align-items: center; padding: .2rem .5rem; border: 1px solid var(--border, #475569); border-radius: 999px; font-size: .72rem; font-weight: 700; text-transform: capitalize; }
+.insight-state[data-state="success"], .insight-state[data-state="merged"], .insight-state[data-state="completed"] { color: #6ee7b7; border-color: #24634d; background: #102b22; }
+.insight-state[data-state="failure"], .insight-state[data-state="failed"], .insight-state[data-state="critical"], .insight-state[data-state="high"], .insight-state[data-state="changes_requested"] { color: #fda4af; border-color: #743747; background: #321a25; }
+.insight-state[data-state="draft"], .insight-state[data-state="pending"], .insight-state[data-state="in_progress"], .insight-state[data-state="medium"] { color: #fcd34d; border-color: #715a2d; background: #2d2617; }
+.insight-severity-summary { font-size: .82rem; line-height: 1.6; text-transform: capitalize; overflow-wrap: anywhere; }
+.insight-feedback-list { display: grid; gap: .65rem; }
+.insight-feedback-list article { min-width: 0; padding: .8rem; border: 1px solid var(--border, #334155); border-radius: 10px; overflow-wrap: anywhere; }
+.insight-feedback-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem .75rem; }
+.insight-feedback-heading span { color: var(--muted, #94a3b8); font-size: .8rem; text-transform: capitalize; }
+.insight-feedback-heading time { margin-left: auto; color: var(--muted, #94a3b8); font-size: .72rem; }
+.insight-feedback-body { margin: .65rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+.insight-evidence-list { padding-left: 1.2rem; overflow-wrap: anywhere; }
+.insight-evidence-list li { margin: .45rem 0; line-height: 1.55; }
+.insight-finding-details { margin-top: .7rem; padding: .65rem .8rem; border: 1px solid var(--border, #334155); border-radius: 9px; }
+.insight-finding-details summary { cursor: pointer; font-weight: 650; font-size: .82rem; }
+.insight-finding-details p { margin: .65rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
+.insight-findings .insight-list article { align-items: flex-start; }
+@media(max-width:640px) {
+  .insight-feedback-heading time { margin-left: 0; }
+  .insight-pr-summary { padding: .7rem; }
+  .insight-finding-details { padding: .6rem; }
+}
