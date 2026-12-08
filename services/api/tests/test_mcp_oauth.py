@@ -11,8 +11,8 @@ from fastapi.testclient import TestClient
 
 from app.auth import SESSION_COOKIE, create_session
 from app.config import AuthSettings, load_settings
-from app.main import app
 from app.crypto import TokenCipher
+from app.main import app
 from app.models import MCPAccessToken, User
 
 FRONTEND = "http://testserver"
