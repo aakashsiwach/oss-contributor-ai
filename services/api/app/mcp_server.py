@@ -52,6 +52,7 @@ _SECRET_PATTERNS = (
     re.compile(r"(?i)(api[_-]?key|access[_-]?token|secret|password)\s*([=:])\s*['\"]?[^\s,'\";]+"),
 )
 
+
 def _safe_text(value: Any, limit: int = 1200) -> str | None:
     if value is None:
         return None
