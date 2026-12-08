@@ -1,4 +1,4 @@
-# OSS Contributor AI — Backend API Contract (Stage 1)
+# OSS Contributor AI — Backend API Contract
 
 Base URL (local development): `http://localhost:8000`  
 OpenAPI / Swagger UI: `http://localhost:8000/docs`
@@ -375,13 +375,13 @@ Persisted disposable sandbox workspace tracking (`sandbox_workspaces`, migration
 
 All provider routes require an authenticated, approved user. Reads and writes are scoped to the current user ID. Writes require the same CSRF header as other cookie-authenticated mutations: `X-Requested-With: oss-contributor-ai`.
 
-Supported providers (`ProviderName`): `openrouter`, `anthropic`, `openai`, `gemini`, `groq`, `mistral`, `deepseek`, `xai`, `together`, `ollama`. Any other path value returns `422`. Provider credentials are encrypted with the application's `TOKEN_ENCRYPTION_KEY` key ring. Raw API keys and ciphertext are never returned by these routes.
+Supported providers (`ProviderName`): `openrouter`, `anthropic`, `openai`, `gemini`, `groq`, `mistral`, `deepseek`, `xai`, `together`, `ollama`, and `freellmapi`. Any other path value returns `422`. Provider credentials are encrypted with the application's `TOKEN_ENCRYPTION_KEY` key ring. Raw API keys and ciphertext are never returned by these routes.
 
 - `GET /api/v1/ai/providers/registry` (**new, additive**): lists the supported providers so the UI can render them. Item: `{ "id", "label", "kind": "openai_compatible" | "anthropic" | "ollama", "requires_api_key", "key_placeholder", "key_url", "default_model", "description" }`. `default_model` may be `""`, in which case the user should pick from the catalog.
 - `GET /api/v1/ai/providers`: lists only the current user's connections. Each item includes `provider`, `label` (**new, additive**), `configured`, `enabled`, `selected_model`, `priority`, `key_hint`, `last_validation_status`, `last_validated_at`, and (for Ollama) `base_url`.
 - `PUT /api/v1/ai/providers/{provider}`: creates or replaces the current user's provider configuration. Body: `{ "provider": ProviderName, "api_key"?: string, "base_url"?: string, "selected_model": string, "priority"?: integer, "enabled"?: boolean }`.
   - `api_key` is required on the first save for every provider except Ollama. It may be omitted on later updates to keep the stored key.
-  - `base_url` is accepted only for Ollama; hosted providers return `422` if one is sent.
+  - `base_url` is accepted only for Ollama and FreeLLMAPI; fixed-host providers return `422` if one is sent. FreeLLMAPI requires a user-owned public HTTPS endpoint ending in `/v1`.
   - `priority` is bounded to `0..1000` (default `100`); lower values are tried first.
 - `POST /api/v1/ai/providers/{provider}/models/preview` (**new, additive**; requires CSRF): body `{ "api_key"?: string, "base_url"?: string }`. Returns the same shape as `GET .../models`, using credentials that have **not** been saved, so the user can pick a real model before the first save. The key is used for that single request and is never stored or logged. If `api_key` is omitted, the saved key is used.
 - `POST /api/v1/ai/providers/{provider}/validate`: tests the stored credentials by fetching the live catalog, then checks that `selected_model` is in it. Failures return actionable messages that never include provider response bodies or keys:
@@ -395,14 +395,14 @@ Supported providers (`ProviderName`): `openrouter`, `anthropic`, `openai`, `gemi
   | Provider timed out | `504` | `failed` |
   | Key works but `selected_model` is not in the catalog | `422` | `invalid_model` |
 
-- `GET /api/v1/ai/providers/{provider}/models`: retrieves a provider-sourced catalog (at most 500 items) for the current user's enabled connection. Free/paid flags appear only when the provider returns pricing (OpenRouter); Anthropic models are marked paid, and only `active` models are listed.
+- `GET /api/v1/ai/providers/{provider}/models`: retrieves a provider-sourced catalog (at most 500 items) for the current user's enabled connection. Free/paid flags appear only when the provider returns pricing (OpenRouter and FreeLLMAPI); Anthropic models are marked paid, and only `active` models are listed.
 - `DELETE /api/v1/ai/providers/{provider}`: deletes only the current user's connection.
 
 ### Network and execution constraints
 
-- Every hosted provider uses a fixed HTTPS endpoint compiled into `app/provider_adapters.py` (OpenRouter `https://openrouter.ai/api/v1`, OpenAI `https://api.openai.com/v1`, Gemini `https://generativelanguage.googleapis.com/v1beta/openai`, Groq `https://api.groq.com/openai/v1`, Mistral `https://api.mistral.ai/v1`, DeepSeek `https://api.deepseek.com`, xAI `https://api.x.ai/v1`, Together `https://api.together.xyz/v1`). Anthropic is called through the official `anthropic` Python SDK on its default endpoint. Users cannot change these URLs, so hosted providers add no SSRF surface.
+- Fixed-host providers use HTTPS endpoints compiled into `app/provider_adapters.py` (OpenRouter `https://openrouter.ai/api/v1`, OpenAI `https://api.openai.com/v1`, Gemini `https://generativelanguage.googleapis.com/v1beta/openai`, Groq `https://api.groq.com/openai/v1`, Mistral `https://api.mistral.ai/v1`, DeepSeek `https://api.deepseek.com`, xAI `https://api.x.ai/v1`, Together `https://api.together.xyz/v1`). Anthropic is called through the official `anthropic` Python SDK on its default endpoint. Ollama and FreeLLMAPI use a per-user configurable HTTPS endpoint and are subject to public-IP/DNS validation; production egress filtering remains required to reduce DNS rebinding/metadata risks.
 - Generation requests a JSON object: OpenAI-compatible providers get `response_format: json_object` (retried once without it if the model rejects it with `400`), and every provider's system prompt asks for JSON only. Output is parsed tolerantly (Markdown fences and preambles are stripped). An Anthropic `refusal` stop reason fails the run without retrying.
-- Cloud-configured Ollama endpoints must use HTTPS, omit URL credentials/query/fragment, and resolve only to public IP addresses. The endpoint is revalidated before provider catalog/validation and model-router use; redirects are disabled.
+- Cloud-configured Ollama and FreeLLMAPI endpoints must use HTTPS, omit URL credentials/query/fragment, and resolve only to public IP addresses. FreeLLMAPI endpoints must end in `/v1`. The endpoint is revalidated before provider catalog/validation and model-router use; redirects are disabled.
 - DNS checks performed in application code do not completely eliminate DNS time-of-check/time-of-use races. Production use of user-supplied Ollama endpoints still requires an outbound egress firewall/proxy that blocks private, loopback, link-local, and cloud-metadata networks. Treat that infrastructure control as a release gate.
 - Signed-in task planning and coding use only the authenticated user's enabled provider rows. If no provider is configured, planning falls back to deterministic evidence and coding is rejected until the user connects a provider. Process-wide provider keys are not used for signed-in tasks.
 - Model routing uses ascending per-user priority, bounded retries (only transient network, HTTP 429 and HTTP 5xx failures), a total inference timeout, and an output-token cap. Usage metadata (provider/model, latency, attempts, fallback, token counts and provider-reported cost) is recorded without prompts or secrets. Cost is only measurable when the provider returns a cost field; Ollama usage reports tokens but not a currency cost.
@@ -439,7 +439,28 @@ The registry is fixed to seven role types: `research`, `issue_qualification`, `r
 
 Test-run history stores status, provider/model, latency, token counts, reported cost, an error code, and timestamps only. Prompts and model outputs are not persisted. A short output preview is returned only in the immediate test-run response.
 
-Profile instructions are treated as untrusted configuration and cannot override platform safety rules. The allowlisted tool names are configuration for subsequent orchestration; this milestone's test-run does not invoke them. Agent profiles are not yet wired into multi-agent task orchestration; that is the next orchestration milestone.
+Profile instructions are treated as untrusted configuration and cannot override platform safety rules. The allowlisted tool names are configuration for subsequent orchestration; this milestone's test-run does not invoke them. The current contribution workflow uses the integrated bounded Plan/Develop executors and registry-defined specialist instructions. Custom profiles remain optional overrides; multi-agent delegation across all specialist roles is still gated and is not implied by the profile registry.
+
+---
+
+## 15. Per-user model usage ledger
+
+- `GET /api/v1/ai/agents/usage?limit=100` — Returns the authenticated user's content-free model usage history and aggregate totals. The limit is bounded by the route schema. Each event may include workflow/task/profile identifiers, role, configured and served provider, requested and served model, nullable prompt/completion/total token counts, nullable reported cost and its source, latency, status, fallback flag, attempt count, normalized error code, and timestamp.
+- Events are recorded for agent profile test-runs, task planning, and completed coding-agent invocations. Failed calls are recorded only when the invocation boundary was reached; unavailable upstream usage values remain `null` rather than being estimated or fabricated.
+- The ledger never persists prompts, completions, source code, API keys, authorization headers, or raw provider payloads. Rows are scoped to the current user and stored in `model_usage_events` (migration `0021`).
+
+## 16. Engineering insights: builds, pull requests, and quality evidence
+
+These endpoints require the same authenticated owner context as other user-scoped workspace data. GitHub REST reads use the connected user's credential when available; no platform-wide GitHub token is used for signed-in reads.
+
+- `GET /api/v1/insights/builds?repository=owner/repository&per_page=20&page=1` — Retrieves recent GitHub Actions workflow runs for a repository the user can access, upserts owner-scoped snapshots in `github_build_runs`, and returns normalized run status, conclusion, event, branch, head SHA, run number/attempt, timestamps, and GitHub URL.
+- `GET /api/v1/insights/builds/{run_id}/jobs?repository=owner/repository` — Returns workflow jobs and individual step status. The repository is validated and GitHub authorizes the read.
+- `GET /api/v1/insights/builds/{run_id}/jobs/{job_id}/logs?repository=owner/repository` — Verifies the job belongs to the requested run before retrieving logs. The short-lived signed GitHub redirect URL is not exposed to the browser; log content is bounded/truncated by the API.
+- `GET /api/v1/insights/pull-requests?state=open|closed|all&per_page=30` — Lists pull requests authored by the connected GitHub identity, including contributions opened outside this application.
+- `GET /api/v1/insights/pull-requests/{repository_owner}/{repository_name}/{number}` — Returns PR state (including draft/merged metadata), reviews, issue discussion comments, commits, and head commit check-runs for the selected PR.
+- `GET /api/v1/insights/quality` — Aggregates the current user's persisted repository-context evidence: repositories/scan records, observed dependencies, severity counts, and up to 200 dependency-advisory/static-analysis findings. Finding records may include package/version, advisory URL/fixed versions, scanner rule/category, confidence, file/line, evidence, remediation, and caveats. Scanner outputs remain unconfirmed investigation signals unless independently reproduced.
+
+The dashboard renders these read-only views in the **Builds & Quality** workspace tab. GitHub Actions build and pull-request activity are upstream snapshots; repository quality is based on saved inspection evidence and does not run arbitrary repository code during dashboard rendering.
 
 ---
 
