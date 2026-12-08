@@ -135,7 +135,7 @@ The current repository has these verified foundations:
 - FastAPI backend in `services/api`.
 - SQLAlchemy 2, Alembic migrations, and PostgreSQL persistence.
 - GitHub authentication/session code and GitHub integration routes.
-- API routers registered for AI providers, AI agents, connected GitHub, opportunities, contexts, tasks, reviews, contributions, preferences, jobs, metrics, and sandbox operations.
+- API routers registered for authentication, AI providers, AI agents, GitHub discovery/connected repositories, opportunities, contexts, tasks, reviews, contributions, preferences, durable jobs, Build Monitor/PR/quality insights, usage/operations metrics, readiness, and sandbox operations.
 - A persistent PostgreSQL-backed job queue (documented in ADR-0005); do not introduce Redis/Celery by default.
 - A sandbox provider abstraction and a Vercel Sandbox control-plane integration using `@vercel/sandbox`, with a legacy provider path documented in ADR-0008.
 - Existing tests, migrations, deployment constraints, quotas, rate limits, readiness checks, and operational runbooks.
