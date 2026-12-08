@@ -440,7 +440,7 @@ async def plan_task(
             session,
             user_id=owner.user_id,
             cipher=cipher if isinstance(cipher, TokenCipher) else None,
-            agent_role=agent_profile.role if agent_profile else "planning",
+            agent_role=agent_role,
             primary_provider=agent_profile.provider if agent_profile else None,
             primary_model=agent_profile.model if agent_profile else None,
             fallback_enabled=agent_profile.fallback_enabled if agent_profile else False,

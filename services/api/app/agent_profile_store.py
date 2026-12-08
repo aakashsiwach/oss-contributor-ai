@@ -176,7 +176,7 @@ def select_agent_for_stage(
         return None
 
     required = required_tools or set()
-    ranked: list[tuple[float, int, dict[str, object], UserAgentProfile | None]] = []
+    ranked: list[tuple[int, float, int, dict[str, object], UserAgentProfile | None]] = []
     for index, definition in enumerate(agent_definitions_for_stage(stage, executor)):
         role = str(definition["role"])
         supported = set(definition.get("supported_tools") or [])
@@ -235,12 +235,13 @@ def select_agent_for_stage(
             else 0.0
         )
         score = success_rate * 100 - min(average_latency / 1000, 120) * 0.05
-        ranked.append((score, -index, definition, profile))
+        exploration_priority = 1 if not recent_runs and not usage_events else 0
+        ranked.append((exploration_priority, score, -index, definition, profile))
 
     if not ranked:
         return None
-    _score, _stable_order, definition, profile = max(
-        ranked, key=lambda item: (item[0], item[1])
+    _exploration, _score, _stable_order, definition, profile = max(
+        ranked, key=lambda item: (item[0], item[1], item[2])
     )
     return definition, profile
 

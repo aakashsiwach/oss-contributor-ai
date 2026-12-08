@@ -417,3 +417,51 @@ def test_registry_agents_are_autoselected_without_custom_profiles(
     definition, profile = selection
     assert definition["role"] == "planner_fast"
     assert profile is None
+
+
+def test_registry_selector_explores_untried_agent_before_reusing_known_agent(
+    session_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = _create_user(session_factory, 92020, "registry-exploration")
+    definitions = [
+        {
+            "role": "known_agent",
+            "stage": "Plan",
+            "executor": "structured_planner",
+            "supported_tools": ["repository.read"],
+        },
+        {
+            "role": "new_agent",
+            "stage": "Plan",
+            "executor": "structured_planner",
+            "supported_tools": ["repository.read"],
+        },
+    ]
+    monkeypatch.setattr(
+        "app.agent_profile_store.agent_definitions_for_stage",
+        lambda stage, executor: definitions,
+    )
+
+    with session_factory() as session:
+        session.add(
+            ModelUsageEvent(
+                user_id=user.id,
+                agent_role="known_agent",
+                provider="freellmapi",
+                status="completed",
+                latency_ms=200,
+            )
+        )
+        session.commit()
+        selection = select_agent_for_stage(
+            session,
+            user_id=user.id,
+            stage="Plan",
+            executor="structured_planner",
+            required_tools={"repository.read"},
+        )
+
+    assert selection is not None
+    assert selection[0]["role"] == "new_agent"
+    assert selection[1] is None
