@@ -72,3 +72,39 @@ def test_ready_classifies_sandbox_authentication_failure(monkeypatch):
 
     assert payload["sandbox"]["status"] == "error"
     assert payload["sandbox"]["code"] == "SANDBOX_AUTH_REJECTED"
+
+
+
+def test_ready_distinguishes_runner_from_missing_vercel_credentials(monkeypatch):
+    class RunnerWithoutVercelCredentials:
+        async def check_health(self):
+            return {
+                "status": "degraded",
+                "provider": "vercel-sandbox",
+                "credentials_configured": False,
+            }
+
+    settings = replace(
+        app.state.settings,
+        database_url=None,
+        redis_url=None,
+        execution_mode="FREE_MODE",
+        sandbox=SandboxSettings(
+            runner_url="https://sandbox.example.com",
+            runner_token="test-only-token",
+        ),
+        worker_trigger_token="test-only-hook-token",
+    )
+    monkeypatch.setattr(app.state, "settings", settings)
+    monkeypatch.setattr(
+        app_main,
+        "select_sandbox_provider",
+        lambda *args, **kwargs: RunnerWithoutVercelCredentials(),
+    )
+
+    with TestClient(app) as test_client:
+        payload = test_client.get("/ready").json()
+
+    assert payload["sandbox"]["status"] == "error"
+    assert payload["sandbox"]["code"] == "SANDBOX_PROVIDER_CREDENTIALS_MISSING"
+    assert "VERCEL_OIDC_TOKEN" in payload["sandbox"]["detail"]
