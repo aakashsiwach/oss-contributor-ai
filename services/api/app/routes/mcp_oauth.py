@@ -553,6 +553,7 @@ async def exchange_authorization_code(
             MCPAuthorizationCode.expires_at > now,
         )
         .values(used_at=now)
+        .execution_options(synchronize_session=False)
     )
     if consumed.rowcount != 1:
         session.rollback()
