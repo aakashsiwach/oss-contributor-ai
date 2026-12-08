@@ -32,6 +32,13 @@ from app.models import (
 from app.source_context import collect_source_context
 from app.user_github_client import get_user_github_client
 
+@dataclass(frozen=True)
+class MCPIdentity:
+    user_id: uuid.UUID
+    token_id: uuid.UUID
+    scopes: frozenset[str]
+
+
 _MCP_IDENTITY: contextvars.ContextVar[MCPIdentity | None] = contextvars.ContextVar(
     "oss_contributor_mcp_identity", default=None
 )
@@ -43,14 +50,6 @@ _SECRET_PATTERNS = (
     re.compile(r"(?i)(authorization\s*:\s*bearer\s+)[^\s,;]+"),
     re.compile(r"(?i)(api[_-]?key|access[_-]?token|secret|password)\s*([=:])\s*['\"]?[^\s,'\";]+"),
 )
-
-
-@dataclass(frozen=True)
-class MCPIdentity:
-    user_id: uuid.UUID
-    token_id: uuid.UUID
-    scopes: frozenset[str]
-
 
 def _safe_text(value: Any, limit: int = 1200) -> str | None:
     if value is None:
