@@ -4,6 +4,7 @@ Revision ID: 0023
 Revises: 0022
 Create Date: 2026-12-08
 """
+
 from collections.abc import Sequence
 
 import sqlalchemy as sa
@@ -17,10 +18,17 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    op.add_column("mcp_access_tokens", sa.Column("oauth_client_id", sa.String(length=128), nullable=True))
+    op.add_column(
+        "mcp_access_tokens", sa.Column("oauth_client_id", sa.String(length=128), nullable=True)
+    )
     op.add_column("mcp_access_tokens", sa.Column("resource", sa.String(length=512), nullable=True))
-    op.add_column("mcp_access_tokens", sa.Column("refresh_token_hash", sa.String(length=64), nullable=True))
-    op.add_column("mcp_access_tokens", sa.Column("refresh_expires_at", sa.DateTime(timezone=True), nullable=True))
+    op.add_column(
+        "mcp_access_tokens", sa.Column("refresh_token_hash", sa.String(length=64), nullable=True)
+    )
+    op.add_column(
+        "mcp_access_tokens",
+        sa.Column("refresh_expires_at", sa.DateTime(timezone=True), nullable=True),
+    )
     op.create_index(
         "ix_mcp_access_tokens_refresh_token_hash",
         "mcp_access_tokens",
@@ -35,7 +43,9 @@ def upgrade() -> None:
         sa.Column("redirect_uris", sa.JSON().with_variant(JSONB(), "postgresql"), nullable=False),
         sa.Column("grant_types", sa.JSON().with_variant(JSONB(), "postgresql"), nullable=False),
         sa.Column("response_types", sa.JSON().with_variant(JSONB(), "postgresql"), nullable=False),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+        sa.Column(
+            "created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+        ),
         sa.PrimaryKeyConstraint("client_id"),
     )
 
@@ -57,9 +67,13 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("code_hash", name="uq_mcp_authorization_codes_code_hash"),
     )
-    op.create_index("ix_mcp_authorization_codes_client_id", "mcp_authorization_codes", ["client_id"])
+    op.create_index(
+        "ix_mcp_authorization_codes_client_id", "mcp_authorization_codes", ["client_id"]
+    )
     op.create_index("ix_mcp_authorization_codes_user_id", "mcp_authorization_codes", ["user_id"])
-    op.create_index("ix_mcp_authorization_codes_expires_at", "mcp_authorization_codes", ["expires_at"])
+    op.create_index(
+        "ix_mcp_authorization_codes_expires_at", "mcp_authorization_codes", ["expires_at"]
+    )
 
 
 def downgrade() -> None:
