@@ -444,7 +444,7 @@ def create_app() -> FastAPI:
             ai_provider=ai_check,
             webhooks=webhook_check,
             sandbox_provider=sandbox_cfg.effective_provider,
-            sandbox_configured=bool(sandbox_cfg.runner_url and sandbox_cfg.runner_token),
+            sandbox_configured=sandbox_check.status == "ok",
             free_tier_mode=app_settings.free_tier_mode,
         )
         return JSONResponse(
