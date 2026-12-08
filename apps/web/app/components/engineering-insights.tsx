@@ -204,6 +204,7 @@ export default function EngineeringInsights({ apiBaseUrl }: Props) {
   const [quality, setQuality] = useState<Quality | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [buildLoading, setBuildLoading] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -219,13 +220,6 @@ export default function EngineeringInsights({ apiBaseUrl }: Props) {
       ]);
       setPrs(p.items);
       setQuality(q);
-      if (repository.trim()) {
-        const b = await get<{ items: Build[] }>(
-          apiBaseUrl,
-          `/api/v1/insights/builds?repository=${encodeURIComponent(repository.trim())}&per_page=30`,
-        );
-        setBuilds(b.items);
-      }
     } catch (e) {
       setError(
         e instanceof Error ? e.message : "Could not load engineering insights.",
@@ -233,7 +227,29 @@ export default function EngineeringInsights({ apiBaseUrl }: Props) {
     } finally {
       setLoading(false);
     }
-  }, [apiBaseUrl, repository]);
+  }, [apiBaseUrl]);
+
+  const loadBuilds = async () => {
+    const repositoryName = repository.trim();
+    if (!repositoryName) return;
+    setBuildLoading(true);
+    setError("");
+    setBuilds([]);
+    setSelectedRun(null);
+    setJobs([]);
+    setLogs("");
+    try {
+      const result = await get<{ items: Build[] }>(
+        apiBaseUrl,
+        `/api/v1/insights/builds?repository=${encodeURIComponent(repositoryName)}&per_page=30`,
+      );
+      setBuilds(result.items);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not load workflow runs.");
+    } finally {
+      setBuildLoading(false);
+    }
+  };
 
   useEffect(() => {
     void refresh();
@@ -331,7 +347,7 @@ export default function EngineeringInsights({ apiBaseUrl }: Props) {
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            void refresh();
+            void loadBuilds();
           }}
         >
           <label htmlFor="insights-repository">Repository</label>
@@ -342,8 +358,8 @@ export default function EngineeringInsights({ apiBaseUrl }: Props) {
             placeholder="owner/repository"
             required
           />
-          <button className="primary" type="submit" disabled={loading}>
-            Load builds
+          <button className="primary" type="submit" disabled={loading || buildLoading}>
+            {buildLoading ? "Loading builds…" : "Load builds"}
           </button>
         </form>
         {builds.length ? (
