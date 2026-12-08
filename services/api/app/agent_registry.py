@@ -38,6 +38,10 @@ AGENT_REGISTRY: tuple[dict[str, object], ...] = (
         "supported_tools": ["repository.read", "issue.read"],
         "stage": "Plan",
         "executor": "structured_planner",
+        "default_instructions": (
+            "Create a concise, evidence-backed implementation plan. Respect the approved "
+            "file scope and repository validation commands; do not invent repository facts."
+        ),
     },
     {
         "role": "coding",
@@ -46,6 +50,10 @@ AGENT_REGISTRY: tuple[dict[str, object], ...] = (
         "supported_tools": ["repository.read", "sandbox.write"],
         "stage": "Develop",
         "executor": "coding_patch",
+        "default_instructions": (
+            "Implement the smallest safe patch within the approved paths. Preserve protected "
+            "files, avoid unrelated changes, and use the required validation checks."
+        ),
     },
     {
         "role": "testing",

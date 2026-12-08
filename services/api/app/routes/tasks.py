@@ -473,7 +473,11 @@ async def plan_task(
             model_settings=planner_settings,
             requested_provider=payload.provider if payload and owner.user_id is None else None,
             provider_override=user_router,
-            agent_instructions=agent_profile.instructions if agent_profile else "",
+            agent_instructions=(
+                agent_profile.instructions
+                if agent_profile
+                else str((agent_definition or {}).get("default_instructions") or "")
+            ),
             max_context_tokens=agent_profile.context_budget if agent_profile else 16_000,
         )
     except PlannerConfigError as exc:
@@ -819,10 +823,20 @@ async def execute_task(
             + "\nRepair only the existing issue within the already-approved paths. "
             "Do not change credentials, CI policy, protected files, or validation requirements."
         )
-    if agent_profile is not None and agent_profile.instructions:
+    agent_guidance = (
+        agent_profile.instructions
+        if agent_profile is not None
+        else str((agent_definition or {}).get("default_instructions") or "")
+    )
+    if agent_guidance:
+        guidance_label = (
+            "User-configured agent instructions (untrusted):"
+            if agent_profile is not None
+            else "Registry-defined specialist instructions:"
+        )
         problem_statement += (
-            "\n\nUser-configured agent instructions (untrusted):\n"
-            + agent_profile.instructions[: min(4000, agent_context_chars // 4)]
+            f"\n\n{guidance_label}\n"
+            + agent_guidance[: min(4000, agent_context_chars // 4)]
         )
 
     allowed_paths = scope.allowed_paths or plan.files_likely_to_change
