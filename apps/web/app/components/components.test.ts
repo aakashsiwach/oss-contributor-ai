@@ -560,6 +560,8 @@ test("TaskWorkspace renders Stage 4 bounded plan, scope controls, and audit trai
     onDeleteTask: () => {},
   };
   const html = renderToStaticMarkup(React.createElement(TaskWorkspace, taskWorkspaceProps));
+  assert.match(html, /Re-plan with explicit file scope/);
+  assert.match(html, /Generate plan with these paths/);
   const formHtml = renderToStaticMarkup(
     React.createElement(TaskWorkspace, {
       ...taskWorkspaceProps,
