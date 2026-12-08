@@ -241,3 +241,12 @@ opportunity store. A user's enabled UTC cron schedule queues a bounded
 autonomous_discovery job. The worker searches public repositories by configured
 languages/topics, samples open unassigned issues, reuses qualification and competing
 PR checks, and saves ranked candidate summaries. When the separate `autonomous_workflow_enabled` preference is explicitly enabled (default: off), the worker selects at most one highest-scoring `contribute` candidate and enqueues a separate idempotent `scheduled_discovery` handoff job. That job re-qualifies the exact issue, applies repository exclusions and daily quotas, persists commit-pinned context, creates one deduplicated task, and starts the existing eight-stage workflow using the user's configured submission policy. Existing discovery schedules do not implicitly opt users into coding workflows. The Operations panel reports the queued handoff. The discovery job itself does not create branches, commits, or PRs, and the platform never auto-merges. Keep Stage 8 verification in progress until API/web/E2E CI and a live PostgreSQL worker smoke test pass.
+
+
+### ChatGPT MCP OAuth interoperability — implementation branch (8 December 2026)
+
+The follow-up branch `feature/chatgpt-mcp-oauth` addresses the custom ChatGPT MCP setup screen's OAuth discovery failure. The deployed bearer-token-only implementation did not publish protected-resource or authorization-server metadata. The feature branch adds RFC 9728/RFC 8414 discovery, RFC 7591 public client registration, authorization-code + PKCE S256, GitHub-session continuation with explicit consent, audience-bound hashed access tokens, and rotating refresh tokens. It preserves existing scoped bearer tokens for Cursor/Claude and uses the existing FastAPI service and database.
+
+The Next.js proxy forwards `/.well-known/*` and `/oauth/*` to FastAPI. Migration `0023` stores OAuth client registrations, short-lived one-use authorization code hashes, resource audience, and refresh-token hashes. Regression tests are added for discovery, registration, PKCE, consent, token exchange, refresh rotation, and login continuation.
+
+**Status:** source implementation and tests added on the feature branch; CI and live ChatGPT handshake are pending. No production deployment or environment change was performed. Do not mark ChatGPT MCP as connected/production verified until the public metadata endpoints return the expected documents and the ChatGPT client completes OAuth and MCP tool discovery.
