@@ -113,7 +113,11 @@ def _internal_request(app: FastAPI) -> Request:
 
 def _www_authenticate_header() -> str:
     """Point MCP clients at RFC 9728 metadata on the stable public Vercel origin."""
-    public_url = (os.getenv("MCP_PUBLIC_URL") or os.getenv("FRONTEND_URL") or "https://localhost").strip().rstrip("/")
+    public_url = (
+        (os.getenv("MCP_PUBLIC_URL") or os.getenv("FRONTEND_URL") or "https://localhost")
+        .strip()
+        .rstrip("/")
+    )
     metadata_url = f"{public_url}/.well-known/oauth-protected-resource/mcp"
     return (
         f'Bearer resource_metadata="{metadata_url}", '
@@ -173,15 +177,10 @@ class MCPBearerAuthMiddleware:
                     or (auth_settings.frontend_url if auth_settings is not None else None)
                     or os.getenv("FRONTEND_URL")
                 )
-                expected_resource = (
-                    f"{public_url.rstrip('/')}/mcp/" if public_url else None
-                )
-                audience_valid = (
-                    row is not None
-                    and (
-                        row.oauth_client_id is None
-                        or (expected_resource is not None and row.resource == expected_resource)
-                    )
+                expected_resource = f"{public_url.rstrip('/')}/mcp/" if public_url else None
+                audience_valid = row is not None and (
+                    row.oauth_client_id is None
+                    or (expected_resource is not None and row.resource == expected_resource)
                 )
                 if (
                     not audience_valid
