@@ -509,6 +509,9 @@ Read tools:
 - `inspect_repository_context`, `read_scoped_source_files` (`repository:read`); source files are pinned to the task's commit and limited to approved task paths.
 - `get_recent_ci_runs`, `get_ci_job_logs` (`ci:read`); logs are available only for repositories in the user's task history and are bounded/redacted.
 
+Planning and recovery tools:
+- `replan_task` (`workflow:run`) — accepts one to 25 unique, safe repository-relative paths, validates the task's pinned context, and regenerates its plan. It refuses to run while a workflow is active and does not execute code or write source files.
+
 Workflow control tools:
 - `start_pipeline` (`workflow:run`)
 - `retry_failed_pipeline`, `pause_pipeline`, `resume_pipeline` (`workflow:control`)
