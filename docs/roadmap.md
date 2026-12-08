@@ -18,18 +18,27 @@
 
 | Delivery area | Implementation / CI evidence | Remaining exit evidence |
 |---|---|---|
-| Stage 0 — Foundation | Repository scaffold, canonical product spec, ADRs, threat model, CI, and operating instructions exist. | Re-run full threat-model/security review against current code; verify a clean contributor setup from scratch. |
+| Stage 0 — Foundation | Repository scaffold, canonical product spec, ADRs, threat model, CI, and operating instructions exist. | Re-run full threat-model/security review against the current code and verify a clean contributor setup from scratch. |
 | Stage 1 — Discover + GitHub authorization | OAuth/PKCE, sessions, per-user data, permission checks, discovery, saved opportunities, and authenticated workspace E2E are implemented. | Owner GitHub App production credentials and live OAuth/write-scope verification. |
 | Stage 2 — Understand | Commit-pinned GitHub API repository inspection and provenance-backed context bundle are implemented and exercised in tests/E2E. | Verify against a representative matrix of live repositories and edge cases. |
 | Stage 3 — Qualify / analysis | Qualification, duplicate/competing-PR checks, OSV/dependency and static-analysis finding flows are implemented. | Evidence quality and coverage review across real repositories; confirm false-positive handling. |
-| Stage 4 — Plan / Develop | Provider-neutral model adapter, bounded planner, single Coding agent, patch validation, and workflow dispatch are implemented. | Live provider credential run and representative task-quality benchmark. Multi-agent remains gated, not production-ready. |
+| Stage 4 — Plan / Develop | Provider-neutral adapters, bounded planner/coding execution, FreeLLMAPI per-user routing and usage accounting are implemented on PR #94. | Verify current PR CI, exercise a user-configured gateway, and run a representative task-quality benchmark. Multi-agent remains gated, not production-ready. |
 | Stage 5 — Test / sandbox | Validation engine, sandbox policy, Vercel adapter contract tests, quotas, and fail-closed readiness behavior are implemented. | Owner-configured live Vercel microVM create/run/poll/cleanup smoke test and hostile-repository isolation review. |
 | Stage 6 — Authorization | Patch-digest-bound review approval and setup-time autonomous submission policy are implemented in the workflow path. | Failure-injection and concurrency proof that policy cannot be bypassed at any write boundary. |
-| Stage 7 — Submit PR / Track | Audited GitHub write gateway, per-task submission claim, remote PR reconciliation, draft PR creation, and PR/CI sync are implemented. | Live GitHub write-scope verification and external-side-effect recovery proof under injected failures. |
+| Stage 7 — Submit PR / Track | Audited GitHub write gateway, per-task submission claim, remote PR reconciliation, draft PR creation, PR/CI sync, and the Builds & Quality UI for authored PR discussion/reviews/checks are implemented. | Live GitHub write-scope verification and external-side-effect recovery proof under injected failures. |
 | Stage 8 — Scheduling / feedback | UTC scheduled discovery, bounded candidate qualification, separate default-off workflow handoff, and PostgreSQL idempotency are implemented; PR #47 E2E passes. | Live deployed worker/cron execution, lease-expiry recovery, and observability over a real schedule interval. |
 | Stage 9 — Production / community | Runbooks, docs, CI, quotas, readiness probes, deployment guardrails, and the main-only sandbox build policy (PR #49) are merged. | Production secrets, live sandbox, backup/restore drill, threat-model/egress sign-off, release/rollback drill, and 5–10 genuine upstream PR proof. |
 
 The milestone checkboxes in Sections 4 and 9 preserve the original planning history. Use this dated evidence matrix—not stale checkbox state—as the current implementation/verification summary. A stage is not production-complete until its remaining exit evidence is closed.
+
+
+### 8 December 2026 — implementation reconciliation
+
+- The free-first Phase 1 work is merged in PR #84; do not describe it as an open review branch.
+- PR #83 is closed unmerged. PRs #48 and #49 are merged. PR #94 is the current open draft integration branch.
+- The **Builds & Quality** tab is mounted in the workspace navigation. Its dashboard consumes the existing insights API and now renders build run metadata, job/step/log details, authored PR state, review bodies, discussion comments, head checks, commits, and persisted quality finding evidence/remediation.
+- The FreeLLMAPI integration is per-user, encrypted, and uses public HTTPS `/v1` endpoints with endpoint validation. Built-in Plan/Develop selection is registry-driven and uses role-specific user-owned usage history; this is not an assertion that all seven agent roles or every lifecycle stage has an LLM executor.
+- This snapshot is source-level implementation status only. Do not mark current PR #94 as verified until its own CI and E2E results are available. Do not perform production configuration, paid upgrades, deployment, database resume, or PR merge without separate owner authorization.
 
 
 ## 1. What we are building
