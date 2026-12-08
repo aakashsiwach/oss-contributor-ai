@@ -270,6 +270,9 @@ export default function AgentProfilesPanel({
               checked={form.fallback_enabled}
               onChange={event => updateForm({ fallback_enabled: event.target.checked })}
             />
+            <span className="hint">
+              FreeLLMAPI models explicitly marked free can still be selected automatically when the primary model is unavailable.
+            </span>
           </label>
         </div>
         {current?.executor === "coding_patch" && (
