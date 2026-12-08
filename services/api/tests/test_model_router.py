@@ -8,6 +8,7 @@ from app.model_router import (
     ModelTarget,
     describe_model_failure,
     generate_with_fallback,
+    is_retryable_provider_error,
     prioritize_agent_model_targets,
     rank_free_model_catalog,
 )

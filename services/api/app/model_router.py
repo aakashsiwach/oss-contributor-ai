@@ -615,9 +615,13 @@ async def load_agent_model_targets(
             free_targets = []
             catalog_loaded = False
 
-    if primary is not None and primary.provider == "freellmapi" and catalog_loaded:
-        if not any(item.get("id") == primary.model for item in catalog):
-            primary = None
+    if (
+        primary is not None
+        and primary.provider == "freellmapi"
+        and catalog_loaded
+        and not any(item.get("id") == primary.model for item in catalog)
+    ):
+        primary = None
 
     candidates: list[ModelTarget] = []
     if primary is not None:
