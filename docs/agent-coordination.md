@@ -167,6 +167,20 @@
 
 **Product target:** complete every roadmap stage (0–9) and meet the production-readiness gates. The goal is a production-ready product, not a partial MVP, isolated demo, or a few completed phases.
 
+### [2026-12-08 19:xx IST] ChatGPT → Project — authenticated MCP debugging layer (IMPLEMENTED ON FEATURE BRANCH; CI REQUIRED)
+
+- **Owner direction:** provide an MCP server so an MCP-compatible IDE/desktop agent can inspect OSSAI workspace state, debug real pipeline failures, and trigger/control the existing workflow.
+- **Branch:** `feature/mcp-debugging-tool-layer`, created from the latest debug-chat branch head `844838e2362d35839394b128a431d6db405fa1d2`; no direct changes to `main`.
+- **Architecture:** official Python MCP SDK v2 with stateless Streamable HTTP mounted into the existing FastAPI service at `/mcp/`. No second service, queue, or orchestrator.
+- **Auth:** per-user, hashed, revocable MCP bearer tokens; one-time display; max five active tokens; expiry 1–90 days; explicit scopes `tasks:read`, `repository:read`, `ci:read`, `workflow:run`, `workflow:control`. Each MCP request revalidates token hash, expiry, revocation, user approval, and scope.
+- **Tools:** task list/status, pinned repository context, task-approved source file reads, tracked CI runs and bounded/redacted job logs, plus scoped pipeline start/retry/pause/resume tools. Workflow tools call the existing orchestrator and continue to enforce AI_MODE, budgets, sandbox validation, PR authorization, and review policy.
+- **Frontend:** MCP token creation/revocation and client configuration UI is mounted under AI Agents & Models; Next.js proxies `/mcp/` to the configured API target.
+- **Docs:** ADR-0012 and README/API contract updates record deployment allowlists and the tool/security contract.
+- **Owner/deployment action still required:** set `MCP_ALLOWED_HOSTS` and `MCP_ALLOWED_ORIGINS` on the API deployment for the public MCP URL/Origin. No production environment values or secrets were read or changed.
+- **Verification:** regression tests added for token hashing, scope persistence, CSRF, account approval, revocation, and bearer middleware. Full lint/typecheck/API SQLite+PostgreSQL/web build/E2E CI is pending. Do not mark the feature verified or production-ready until the PR's CI and a non-production MCP Inspector/desktop client smoke test pass.
+- **Safety boundary:** no direct file mutation, arbitrary shell tool, direct GitHub contribution write, approval bypass, or auto-merge capability. MCP is an adapter over the existing state machine.
+- **Next:** fix any CI findings; add endpoint-level Streamable HTTP handshake/tool-list tests; open a focused PR against main (stacked on the prior debug-chat branch until its changes land).
+
 ## Supervisor directive — Gemini-led completion of the remaining roadmap
 
 **Effective immediately:** Gemini Code is the single accountable implementation lead for the estimated **85% of project work still remaining** and is responsible for driving the product from the current discovery foundation through all remaining roadmap stages (including unfinished Stage 0/1 work, Stages 2–9, integration, and production-readiness evidence). This is a planning assignment, not a claim that the remaining work can be completed in one change or that any stage is already complete.
