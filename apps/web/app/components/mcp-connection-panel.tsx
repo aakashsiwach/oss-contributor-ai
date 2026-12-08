@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 
 type MCPToken = {
   id: string;
@@ -52,7 +52,7 @@ export function MCPConnectionPanel({ apiBaseUrl }: { apiBaseUrl: string }) {
     setScopes(current => checked ? [...current, scope] : current.filter(item => item !== scope));
   }
 
-  async function createToken(event: React.FormEvent<HTMLFormElement>) {
+  async function createToken(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || scopes.length === 0) return;
     setBusy(true);
@@ -66,7 +66,9 @@ export function MCPConnectionPanel({ apiBaseUrl }: { apiBaseUrl: string }) {
         body: JSON.stringify({ name, scopes, expires_in_days: expiresInDays }),
       });
       const payload = await response.json() as MCPTokenResponse | { detail?: string };
-      if (!response.ok) throw new Error("detail" in payload ? payload.detail || "Could not create MCP token." : "Could not create MCP token.");
+      if (!response.ok || !("token" in payload)) {
+        throw new Error("detail" in payload ? payload.detail || "Could not create MCP token." : "Could not create MCP token.");
+      }
       setIssuedToken(payload.token);
       setMessage("Token created. Copy it now; the raw token will not be shown again.");
       await load();
