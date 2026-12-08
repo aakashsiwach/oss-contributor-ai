@@ -79,7 +79,9 @@ def _frontend_redirect(
 ) -> RedirectResponse:
     base = (settings.auth.frontend_url or "").rstrip("/")
     safe_return = _safe_return_to(return_to)
-    target = f"{base}{safe_return}" if safe_return else (f"{base}/dashboard" if base else "/dashboard")
+    target = (
+        f"{base}{safe_return}" if safe_return else (f"{base}/dashboard" if base else "/dashboard")
+    )
     if error_code:
         target = f"{base}/?{urlencode({'auth_error': error_code})}"
     return RedirectResponse(target, status_code=status.HTTP_302_FOUND, headers=NO_STORE)
@@ -149,11 +151,15 @@ def github_login(
     )
     response.set_cookie(
         auth_core.OAUTH_COOKIE,
-        cipher.encrypt(json.dumps({
-            "s": pending.state,
-            "v": pending.code_verifier,
-            "r": _safe_return_to(return_to),
-        })),
+        cipher.encrypt(
+            json.dumps(
+                {
+                    "s": pending.state,
+                    "v": pending.code_verifier,
+                    "r": _safe_return_to(return_to),
+                }
+            )
+        ),
         max_age=auth_core.OAUTH_STATE_TTL_SECONDS,
         path=auth_core.OAUTH_COOKIE_PATH,
         secure=settings.auth.cookie_secure,
