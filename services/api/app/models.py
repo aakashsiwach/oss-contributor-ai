@@ -115,10 +115,14 @@ class UserSession(Base):
 
 
 class MCPAccessToken(Base):
-    """Revocable per-user MCP bearer token. Only the SHA-256 token hash is stored."""
+    """Revocable per-user MCP bearer or OAuth access token. Only token hashes are stored."""
 
     __tablename__ = "mcp_access_tokens"
-    __table_args__ = (Index(None, "user_id"), Index(None, "expires_at"))
+    __table_args__ = (
+        Index(None, "user_id"),
+        Index(None, "expires_at"),
+        Index("ix_mcp_access_tokens_refresh_token_hash", "refresh_token_hash", unique=True),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"))
@@ -129,10 +133,61 @@ class MCPAccessToken(Base):
         default=list,
         server_default=text("'[]'"),
     )
+    oauth_client_id: Mapped[str | None] = mapped_column(String(128))
+    refresh_token_hash: Mapped[str | None] = mapped_column(String(64))
+    refresh_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = _created_at()
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class MCPOAuthClient(Base):
+    """Public OAuth client registered through RFC 7591 dynamic client registration."""
+
+    __tablename__ = "mcp_oauth_clients"
+
+    client_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    client_name: Mapped[str] = mapped_column(String(100))
+    redirect_uris: Mapped[list[str]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), default=list
+    )
+    grant_types: Mapped[list[str]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), default=list
+    )
+    response_types: Mapped[list[str]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), default=list
+    )
+    created_at: Mapped[datetime] = _created_at()
+
+
+class MCPAuthorizationCode(Base):
+    """Single-use, short-lived OAuth authorization code; only its hash is persisted."""
+
+    __tablename__ = "mcp_authorization_codes"
+    __table_args__ = (
+        Index(None, "client_id"),
+        Index(None, "user_id"),
+        Index(None, "expires_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    code_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    client_id: Mapped[str] = mapped_column(
+        String(128), ForeignKey("mcp_oauth_clients.client_id", ondelete="CASCADE")
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE")
+    )
+    redirect_uri: Mapped[str] = mapped_column(String(2048))
+    code_challenge: Mapped[str] = mapped_column(String(128))
+    scopes: Mapped[list[str]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), default=list
+    )
+    resource: Mapped[str] = mapped_column(String(512))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class SavedOpportunity(Base):
