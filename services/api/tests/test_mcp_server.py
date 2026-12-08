@@ -28,6 +28,15 @@ def _signed_in_user(session_factory):
         return user.id, cookie
 
 
+def test_mcp_mount_rejects_requests_without_a_bearer_token(api_client: TestClient):
+    response = api_client.post(
+        "/mcp/",
+        json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
+    )
+    assert response.status_code == 401
+    assert response.headers["www-authenticate"] == "Bearer"
+
+
 def test_mcp_token_is_hashed_scoped_listed_and_revocable(api_client: TestClient, session_factory):
     user_id, cookie = _signed_in_user(session_factory)
     created = api_client.post(
