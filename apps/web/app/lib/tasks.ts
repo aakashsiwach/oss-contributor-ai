@@ -291,11 +291,13 @@ export type SandboxQuotaSummary = {
 export type ReadinessSummary = {
   status: "ready" | "degraded" | "not_ready";
   service: string;
-  database: { status: string; detail?: string | null };
-  sandbox: { status: string; detail?: string | null };
-  auth: { status: string; detail?: string | null };
+  database: { status: string; code?: string | null; detail?: string | null };
+  sandbox: { status: string; code?: string | null; detail?: string | null };
+  auth: { status: string; code?: string | null; detail?: string | null };
   /** Shared rate-limit backend. Optional for compatibility with older API builds. */
-  redis?: { status: string; detail?: string | null };
+  redis?: { status: string; code?: string | null; detail?: string | null };
+  ai_provider?: { status: string; code?: string | null; detail?: string | null };
+  webhooks?: { status: string; code?: string | null; detail?: string | null };
   sandbox_provider: string;
   sandbox_configured: boolean;
   free_tier_mode: boolean;
