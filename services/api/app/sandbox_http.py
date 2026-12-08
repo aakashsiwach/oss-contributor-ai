@@ -64,6 +64,17 @@ class SandboxHttpClient:
                 "Isolated sandbox runner health or API route was not found.",
                 code="SANDBOX_ENDPOINT_NOT_FOUND",
             )
+        if response.status_code == 503:
+            try:
+                error_payload = response.json()
+            except ValueError:
+                error_payload = {}
+            error_detail = error_payload.get("detail") if isinstance(error_payload, dict) else None
+            if isinstance(error_detail, str) and "SANDBOX_RUNNER_TOKEN" in error_detail:
+                raise SandboxUnavailableError(
+                    "Sandbox runner is missing its control-plane token.",
+                    code="SANDBOX_RUNNER_TOKEN_MISSING",
+                )
         if response.status_code >= 500:
             raise SandboxUnavailableError(
                 f"Isolated sandbox runner error ({response.status_code}).",
