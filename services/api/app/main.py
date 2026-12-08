@@ -392,9 +392,9 @@ def create_app() -> FastAPI:
             )
             if app_settings.execution_mode != "AI_MODE"
             else ReadinessCheck(
-                status="ok",
+                status="unconfigured",
                 code="AI_PROVIDER_USER_SCOPED",
-                detail="AI_MODE is enabled. Each user's provider URL, key and model are validated in AI Agents & Models.",
+                detail="The public readiness probe cannot inspect per-user credentials. Check this signed-in account under AI Agents & Models for live gateway, key and model diagnostics.",
             )
         )
         webhook_check = ReadinessCheck(
@@ -406,7 +406,8 @@ def create_app() -> FastAPI:
         )
 
         critical_checks = (
-            db_failed
+            db_check.status != "ok"
+            or db_failed
             or (app_settings.rate_limit.require_redis and redis_configured and not redis_available)
             or (app_settings.execution_mode == "AI_MODE" and sandbox_check.status != "ok")
             or (app_settings.auth.auth_required and auth_check.status != "ok")
@@ -434,7 +435,7 @@ def create_app() -> FastAPI:
             free_tier_mode=app_settings.free_tier_mode,
         )
         return JSONResponse(
-            status_code=503 if db_failed else 200,
+            status_code=503 if critical_checks else 200,
             content=payload.model_dump(mode="json"),
         )
 
