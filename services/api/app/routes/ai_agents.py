@@ -30,6 +30,7 @@ from app.provider_adapters import (
     PROVIDERS,
     ProviderConnectionError,
     ProviderHTTPError,
+    ProviderInvalidResponseError,
     ProviderName,
     ProviderRefusalError,
     describe_provider_error,
@@ -810,7 +811,16 @@ async def debug_chat(
         )
     except HTTPException:
         raise
-    except (ModelRouteExhausted, ProviderHTTPError, ProviderConnectionError, ProviderRefusalError, TimeoutError) as exc:
+    except (
+        ModelRouteExhausted,
+        ProviderHTTPError,
+        ProviderConnectionError,
+        ProviderInvalidResponseError,
+        ProviderRefusalError,
+        TimeoutError,
+        ValueError,
+        TypeError,
+    ) as exc:
         record_usage(status_value="failed", error_code="debug_chat_provider_failed")
         session.commit()
         raise HTTPException(
