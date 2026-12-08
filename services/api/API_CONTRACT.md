@@ -451,7 +451,7 @@ Profile instructions are treated as untrusted configuration and cannot override 
 
 ## 16. Engineering insights: builds, pull requests, and quality evidence
 
-These endpoints require the same authenticated owner context as other user-scoped workspace data. GitHub REST reads use the connected user's credential when available; no platform-wide GitHub token is used for signed-in reads.
+These endpoints always require a signed-in GitHub user, even when the legacy `AUTH_REQUIRED` compatibility flag is disabled for shared saved-opportunity routes. Build snapshots and quality evidence are scoped to that user's ID. GitHub REST reads use the connected user's credential when available; no platform-wide GitHub token is used for signed-in reads.
 
 - `GET /api/v1/insights/builds?repository=owner/repository&per_page=20&page=1` — Retrieves recent GitHub Actions workflow runs for a repository the user can access, upserts owner-scoped snapshots in `github_build_runs`, and returns normalized run status, conclusion, event, branch, head SHA, run number/attempt, timestamps, and GitHub URL.
 - `GET /api/v1/insights/builds/{run_id}/jobs?repository=owner/repository` — Returns workflow jobs and individual step status. The repository is validated and GitHub authorizes the read.
