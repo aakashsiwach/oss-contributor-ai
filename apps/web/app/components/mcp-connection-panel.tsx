@@ -126,7 +126,7 @@ export function MCPConnectionPanel({ apiBaseUrl }: { apiBaseUrl: string }) {
           <p className="eyebrow">MODEL CONTEXT PROTOCOL</p>
           <h3>Connect an MCP client</h3>
           <p className="hint">
-            Connect Claude Desktop, Cursor, or another MCP host to inspect this account's tasks,
+            Connect Claude Desktop, Cursor, or another MCP host to inspect tasks for this account,
             repository context, CI logs, and (when granted) control the existing workflow.
           </p>
         </div>
