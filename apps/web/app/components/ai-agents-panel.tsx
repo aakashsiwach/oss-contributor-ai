@@ -290,7 +290,10 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
       <section id="ai-agents" className="discovery" aria-labelledby="ai-agents-title">
       <div className="section-heading">
         <div><p className="eyebrow">PERSONAL MODEL WORKSPACE</p><h2 id="ai-agents-title">AI Agents & Models</h2>
-          <p>Connect your own inference providers. Credentials are stored per account and never displayed again.</p></div>
+          <p>
+            Sign in with your workspace account, then connect a provider API key or FreeLLMAPI token below.
+            No API/frontend email or account password is needed; credentials are encrypted per account and never displayed again.
+          </p></div>
       </div>
       <div className="search-panel">
         <div className="tabs" role="tablist" aria-label="AI provider">
