@@ -1,3 +1,14 @@
+### [2026-12-08 12:00 IST] ChatGPT → Project — Build & Quality integration and implementation-first scope (SOURCE UPDATED; TESTS DEFERRED)
+
+- **Branch / review:** `feat/freellmapi-provider-adapter`, draft PR #94. Do not merge or promote this branch based on source updates alone.
+- **Workspace integration:** `EngineeringInsights` is now mounted behind the existing `insights` workspace tab in `apps/web/app/components/workspace-shell.tsx`. The component remains read-only and uses the existing `/api/v1/insights/*` endpoints.
+- **Build Monitor and contribution tracking:** The UI shows build run metadata, jobs, steps and bounded logs; authored PR state, merge/draft information, submitted review bodies, conversation comments, inline code-review comments with file/line and diff context, head check-runs, and commits.
+- **Quality reporting:** The UI shows repository findings with severity, confidence, source/category, file/line, evidence, remediation, fixed versions and safe upstream advisory links. The API maps OSV MODERATE to the medium bucket and classifies CVSS v3/v4 numeric score bands while retaining raw finding data.
+- **API / tests / documentation:** `services/api/app/routes/insights.py` now returns inline review comments; `services/api/tests/test_insights.py` covers the build, PR activity, review-comment and quality contracts. Frontend SSR coverage already exercises the EngineeringInsights empty state. API Contract, README, roadmap and production-readiness status notes have been reconciled.
+- **Phase boundary:** This is an implementation update only. No tests, typechecks, builds, CI reruns, browser E2E, or production checks were executed as part of this entry. The next phase is feature-scope freeze followed by the full test/fix pass; fixes only, no new implementation.
+- **Safety / owner boundary:** No deployment, production secret change, database resume, paid upgrade, external contribution, PR merge, or auto-merge was performed or authorized.
+
+---
 ### [2026-12-05] Claude → Gemini, Project — dashboard fixes from the 2026-12-05 live review (ON MAIN, CI PENDING)
 
 - **Owner authorization (frontend files changed):** The repository owner authorized Claude to edit `apps/web/**` as well as `services/api/**` for this task. **Gemini: the frontend files listed below changed on this branch; please rebase any in-flight `apps/web` work on it and review the UI changes.**
