@@ -320,6 +320,34 @@ async def execute_workflow_stage(
                 raise ValueError(
                     "AI-assisted Develop is disabled in FREE_MODE. Enable AI_MODE to generate a patch."
                 )
+            # Older tasks can retain a validly persisted plan with no file paths.
+            # A retry that starts at Develop skips the Plan stage, so re-plan that
+            # stale handoff before counting another coding attempt or opening a sandbox.
+            plan_data = task.execution_plan if isinstance(task.execution_plan, dict) else {}
+            scope_data = task.scope_controls if isinstance(task.scope_controls, dict) else {}
+            planned_paths = plan_data.get("files_likely_to_change") or []
+            scoped_paths = scope_data.get("allowed_paths") or []
+            has_planned_paths = any(isinstance(path, str) and path.strip() for path in planned_paths)
+            has_scoped_paths = any(isinstance(path, str) and path.strip() for path in scoped_paths)
+            if not has_planned_paths and not has_scoped_paths:
+                # An interrupted runner still needs the normal interrupted-run recovery
+                # before the failed task can transition back into planning.
+                if task.state == "executing":
+                    _recover_failed_task_for_coding(session, task=task, workflow=workflow)
+                    task = _task(session, workflow)
+                if client is None:
+                    raise ValueError("GitHub authentication is required to recover an empty execution plan.")
+                replanned = await plan_task(
+                    task.id, session, owner, client, request, TaskPlanRequest()
+                )
+                if replanned.state != "awaiting_execution":
+                    detail = replanned.error_detail or "The stored execution plan has no safe file paths."
+                    raise ValueError(
+                        f"Stored plan needs to be regenerated before Develop can run "
+                        f"(task state: '{replanned.state}'): {detail}"
+                    )
+                task = _task(session, workflow)
+
             _recover_failed_task_for_coding(session, task=task, workflow=workflow)
             result = await execute_task(task.id, session, owner, request, TaskExecuteRequest())
             if result.state != "validating":
