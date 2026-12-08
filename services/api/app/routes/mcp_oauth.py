@@ -97,10 +97,7 @@ def _valid_redirect_uri(value: str) -> bool:
             return False
         if parsed.scheme == "https":
             return True
-        return (
-            parsed.scheme == "http"
-            and parsed.hostname in {"localhost", "127.0.0.1", "::1"}
-        )
+        return parsed.scheme == "http" and parsed.hostname in {"localhost", "127.0.0.1", "::1"}
     except ValueError:
         return False
 
@@ -127,20 +124,28 @@ def _validate_authorization_request(
         raise HTTPException(status_code=400, detail="Unknown OAuth client_id.")
     redirect_uri = query.get("redirect_uri", "")
     if redirect_uri not in (client.redirect_uris or []):
-        raise HTTPException(status_code=400, detail="redirect_uri is not registered for this client.")
+        raise HTTPException(
+            status_code=400, detail="redirect_uri is not registered for this client."
+        )
     if query.get("response_type") != "code":
         raise HTTPException(status_code=400, detail="Only response_type=code is supported.")
     state = query.get("state", "")
     challenge = query.get("code_challenge", "")
     if not state or len(state) > 512:
         raise HTTPException(status_code=400, detail="A valid OAuth state parameter is required.")
-    if query.get("code_challenge_method") != "S256" or not re.fullmatch(r"[A-Za-z0-9_-]{43}", challenge):
-        raise HTTPException(status_code=400, detail="PKCE with code_challenge_method=S256 is required.")
+    if query.get("code_challenge_method") != "S256" or not re.fullmatch(
+        r"[A-Za-z0-9_-]{43}", challenge
+    ):
+        raise HTTPException(
+            status_code=400, detail="PKCE with code_challenge_method=S256 is required."
+        )
 
     requested_resource = query.get("resource") or _resource_url(request)
     accepted_resources = {_resource_url(request), _resource_url(request).rstrip("/")}
     if requested_resource not in accepted_resources:
-        raise HTTPException(status_code=400, detail="The requested resource is not this MCP server.")
+        raise HTTPException(
+            status_code=400, detail="The requested resource is not this MCP server."
+        )
 
     raw_scope = query.get("scope", " ".join(DEFAULT_SCOPES))
     scopes = list(dict.fromkeys(raw_scope.split()))
@@ -209,7 +214,10 @@ async def register_oauth_client(request: Request, session: DbSession) -> JSONRes
     if (
         not isinstance(redirect_uris, list)
         or not 1 <= len(redirect_uris) <= 10
-        or any(not isinstance(uri, str) or len(uri) > 2048 or not _valid_redirect_uri(uri) for uri in redirect_uris)
+        or any(
+            not isinstance(uri, str) or len(uri) > 2048 or not _valid_redirect_uri(uri)
+            for uri in redirect_uris
+        )
         or len(set(redirect_uris)) != len(redirect_uris)
     ):
         return _oauth_error(
@@ -234,7 +242,9 @@ async def register_oauth_client(request: Request, session: DbSession) -> JSONRes
 
     client_name = payload.get("client_name") or "MCP client"
     if not isinstance(client_name, str) or not client_name.strip() or len(client_name) > 100:
-        return _oauth_error("invalid_client_metadata", "client_name must be between 1 and 100 characters.")
+        return _oauth_error(
+            "invalid_client_metadata", "client_name must be between 1 and 100 characters."
+        )
 
     client_id = "ossai_client_" + secrets.token_urlsafe(24)
     now = datetime.now(UTC)
@@ -275,9 +285,7 @@ def authorize(
         raise HTTPException(status_code=503, detail="GitHub sign-in is not configured.")
 
     client, parameters = _validate_authorization_request(request, session)
-    user = auth_core.resolve_session_user(
-        session, request.cookies.get(auth_core.SESSION_COOKIE)
-    )
+    user = auth_core.resolve_session_user(session, request.cookies.get(auth_core.SESSION_COOKIE))
     if user is None:
         return_to = request.url.path + (f"?{request.url.query}" if request.url.query else "")
         login_query = urlencode({"return_to": return_to})
@@ -290,7 +298,9 @@ def authorize(
         raise HTTPException(status_code=403, detail="Workspace access has not been approved.")
 
     consent_payload = {**parameters, "user_id": str(user.id)}
-    consent_token = _token_cipher(request).encrypt(json.dumps(consent_payload, separators=(",", ":")))
+    consent_token = _token_cipher(request).encrypt(
+        json.dumps(consent_payload, separators=(",", ":"))
+    )
     scope_labels = {
         "tasks:read": "Read your tasks and pipeline status",
         "repository:read": "Read pinned repository context and approved source files",
@@ -339,18 +349,16 @@ async def complete_authorization(
         return _oauth_error("invalid_request", str(exc.detail), status_code=exc.status_code)
     consent_token = _first(form, "consent_token")
     try:
-        payload = json.loads(_token_cipher(request).decrypt(consent_token, ttl_seconds=CONSENT_TTL_SECONDS))
+        payload = json.loads(
+            _token_cipher(request).decrypt(consent_token, ttl_seconds=CONSENT_TTL_SECONDS)
+        )
     except (DecryptionError, ValueError, TypeError):
         return _oauth_error("invalid_request", "The consent form expired. Restart authorization.")
-    user = auth_core.resolve_session_user(
-        session, request.cookies.get(auth_core.SESSION_COOKIE)
-    )
-    if (
-        user is None
-        or user.access_status != "approved"
-        or str(user.id) != payload.get("user_id")
-    ):
-        return _oauth_error("access_denied", "Sign in again before granting MCP access.", status_code=401)
+    user = auth_core.resolve_session_user(session, request.cookies.get(auth_core.SESSION_COOKIE))
+    if user is None or user.access_status != "approved" or str(user.id) != payload.get("user_id"):
+        return _oauth_error(
+            "access_denied", "Sign in again before granting MCP access.", status_code=401
+        )
 
     redirect_uri = payload.get("redirect_uri")
     state = payload.get("state")
@@ -361,11 +369,15 @@ async def complete_authorization(
     if origin:
         expected_origin = _issuer(request)
         if origin.rstrip("/") != expected_origin:
-            return _oauth_error("invalid_request", "The consent form origin is not trusted.", status_code=403)
+            return _oauth_error(
+                "invalid_request", "The consent form origin is not trusted.", status_code=403
+            )
 
     if _first(form, "decision") != "approve":
         return RedirectResponse(
-            _append_query(redirect_uri, {"error": "access_denied", "state": state, "iss": _issuer(request)}),
+            _append_query(
+                redirect_uri, {"error": "access_denied", "state": state, "iss": _issuer(request)}
+            ),
             status_code=303,
             headers={"Cache-Control": "no-store"},
         )
@@ -423,7 +435,9 @@ async def exchange_authorization_code(
         if client is None:
             return _oauth_error("invalid_client", "The OAuth client is not registered.")
         if "refresh_token" not in (client.grant_types or []):
-            return _oauth_error("unauthorized_client", "This OAuth client is not authorized for refresh_token.")
+            return _oauth_error(
+                "unauthorized_client", "This OAuth client is not authorized for refresh_token."
+            )
         refresh_hash = hashlib.sha256(refresh_value.encode("utf-8")).hexdigest()
         existing = session.scalars(
             select(MCPAccessToken).where(
@@ -436,9 +450,16 @@ async def exchange_authorization_code(
         if (
             existing is None
             or existing.refresh_expires_at is None
-            or (existing.refresh_expires_at.replace(tzinfo=UTC) if existing.refresh_expires_at.tzinfo is None else existing.refresh_expires_at) <= now
+            or (
+                existing.refresh_expires_at.replace(tzinfo=UTC)
+                if existing.refresh_expires_at.tzinfo is None
+                else existing.refresh_expires_at
+            )
+            <= now
         ):
-            return _oauth_error("invalid_grant", "The refresh token is invalid, expired or revoked.")
+            return _oauth_error(
+                "invalid_grant", "The refresh token is invalid, expired or revoked."
+            )
         user = session.get(User, existing.user_id)
         if user is None or user.access_status != "approved":
             return _oauth_error("access_denied", "Workspace access is no longer approved.")
@@ -462,12 +483,16 @@ async def exchange_authorization_code(
             headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
         )
     if grant_type != "authorization_code":
-        return _oauth_error("unsupported_grant_type", "Only authorization_code and refresh_token are supported.")
+        return _oauth_error(
+            "unsupported_grant_type", "Only authorization_code and refresh_token are supported."
+        )
     code_value = _first(form, "code")
     redirect_uri = _first(form, "redirect_uri")
     verifier = _first(form, "code_verifier")
     if not all((client_id, code_value, redirect_uri, verifier)):
-        return _oauth_error("invalid_request", "client_id, code, redirect_uri and code_verifier are required.")
+        return _oauth_error(
+            "invalid_request", "client_id, code, redirect_uri and code_verifier are required."
+        )
 
     client = session.get(MCPOAuthClient, client_id)
     if client is None or redirect_uri not in (client.redirect_uris or []):
@@ -485,13 +510,22 @@ async def exchange_authorization_code(
         or authorization.client_id != client_id
         or authorization.redirect_uri != redirect_uri
         or authorization.used_at is not None
-        or (authorization.expires_at.replace(tzinfo=UTC) if authorization.expires_at.tzinfo is None else authorization.expires_at) <= now
+        or (
+            authorization.expires_at.replace(tzinfo=UTC)
+            if authorization.expires_at.tzinfo is None
+            else authorization.expires_at
+        )
+        <= now
     ):
-        return _oauth_error("invalid_grant", "The authorization code is invalid, expired or already used.")
+        return _oauth_error(
+            "invalid_grant", "The authorization code is invalid, expired or already used."
+        )
 
     resource = _first(form, "resource", authorization.resource)
     if resource != authorization.resource:
-        return _oauth_error("invalid_target", "The authorization code was issued for a different resource.")
+        return _oauth_error(
+            "invalid_target", "The authorization code was issued for a different resource."
+        )
     if not secrets.compare_digest(_pkce_challenge(verifier), authorization.code_challenge):
         return _oauth_error("invalid_grant", "PKCE verification failed.")
 
@@ -522,7 +556,9 @@ async def exchange_authorization_code(
         return _oauth_error("invalid_grant", "The authorization code was already used.")
 
     if "authorization_code" not in (client.grant_types or []):
-        return _oauth_error("unauthorized_client", "This OAuth client is not authorized for authorization_code.")
+        return _oauth_error(
+            "unauthorized_client", "This OAuth client is not authorized for authorization_code."
+        )
     active_count = session.scalar(
         select(func.count())
         .select_from(MCPAccessToken)
@@ -534,7 +570,11 @@ async def exchange_authorization_code(
     )
     if int(active_count or 0) >= 10:
         session.rollback()
-        return _oauth_error("access_denied", "Revoke an existing MCP token before connecting another client.", status_code=403)
+        return _oauth_error(
+            "access_denied",
+            "Revoke an existing MCP token before connecting another client.",
+            status_code=403,
+        )
 
     access_token = "ossmcp_" + secrets.token_urlsafe(32)
     refresh_allowed = "refresh_token" in (client.grant_types or [])
