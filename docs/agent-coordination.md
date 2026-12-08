@@ -925,3 +925,5 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **Formatting follow-up:** applied the Ruff formatter's six-file diff after the initial format-check failure; awaiting a fresh full CI run on the updated branch head.
 
 - **Second formatting follow-up:** corrected the two remaining Ruff format diffs (FreeLLMAPI target-list expression and nested Develop-agent selection); rerun the full CI suite on the new head.
+
+- **Routing regression follow-up:** kept the existing provider-priority helper strict when its primary provider is missing; automatic FreeLLMAPI recovery is handled only by the dedicated catalog-confirmed free-model resolver.
