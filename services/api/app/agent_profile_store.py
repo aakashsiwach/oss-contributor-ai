@@ -175,6 +175,16 @@ def select_agent_for_stage(
     if not has_public_repository_write_scope(session, user_id):
         return None
 
+    free_gateway_ready = session.scalar(
+        select(UserAIProvider.id).where(
+            UserAIProvider.user_id == user_id,
+            UserAIProvider.provider == "freellmapi",
+            UserAIProvider.enabled.is_(True),
+            UserAIProvider.last_validation_status == "valid",
+            UserAIProvider.encrypted_api_key.is_not(None),
+            UserAIProvider.base_url.is_not(None),
+        )
+    ) is not None
     required = required_tools or set()
     ranked: list[tuple[int, float, int, dict[str, object], UserAgentProfile | None]] = []
     for index, definition in enumerate(agent_definitions_for_stage(stage, executor)):
@@ -196,6 +206,8 @@ def select_agent_for_stage(
             profile = get_ready_agent_profile(session, user_id=user_id, role=role)
             if profile is None or not required.issubset(set(profile.allowed_tools or [])):
                 continue
+        elif not free_gateway_ready:
+            continue
 
         recent_runs = session.scalars(
             select(UserAgentRun)

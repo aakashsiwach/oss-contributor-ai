@@ -709,7 +709,10 @@ async def execute_task(
         if selection is None:
             raise HTTPException(
                 status_code=409,
-                detail="No enabled registry agent is available for the Develop stage.",
+                detail=(
+                    "Connect and validate FreeLLMAPI or configure and test a compatible "
+                    "Coding agent profile before running the Develop stage."
+                ),
             )
         agent_definition, agent_profile = selection
         agent_role = str(agent_definition["role"])

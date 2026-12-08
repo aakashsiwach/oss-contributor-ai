@@ -379,6 +379,17 @@ def test_registry_agents_are_autoselected_without_custom_profiles(
     )
 
     with session_factory() as session:
+        session.add(
+            UserAIProvider(
+                user_id=user.id,
+                provider="freellmapi",
+                encrypted_api_key="test-ciphertext",
+                base_url="https://gateway.example.com/v1",
+                selected_model="auto",
+                enabled=True,
+                last_validation_status="valid",
+            )
+        )
         session.add_all(
             [
                 ModelUsageEvent(
@@ -444,6 +455,17 @@ def test_registry_selector_explores_untried_agent_before_reusing_known_agent(
     )
 
     with session_factory() as session:
+        session.add(
+            UserAIProvider(
+                user_id=user.id,
+                provider="freellmapi",
+                encrypted_api_key="test-ciphertext",
+                base_url="https://gateway.example.com/v1",
+                selected_model="auto",
+                enabled=True,
+                last_validation_status="valid",
+            )
+        )
         session.add(
             ModelUsageEvent(
                 user_id=user.id,
