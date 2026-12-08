@@ -23,7 +23,6 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app import context_store, task_store, workflow_orchestrator
 from app.agent_profile_store import select_agent_for_stage
-from app.auth import hash_token
 from app.models import (
     ContributionTask,
     GitHubBuildRun,
@@ -33,7 +32,7 @@ from app.models import (
 from app.source_context import collect_source_context
 from app.user_github_client import get_user_github_client
 
-_MCP_IDENTITY: contextvars.ContextVar["MCPIdentity | None"] = contextvars.ContextVar(
+_MCP_IDENTITY: contextvars.ContextVar[MCPIdentity | None] = contextvars.ContextVar(
     "oss_contributor_mcp_identity", default=None
 )
 _SECRET_PATTERNS = (
@@ -146,9 +145,16 @@ class MCPBearerAuthMiddleware:
                     )
                 ).one_or_none()
                 now = datetime.now(UTC)
-                if row is None or row.revoked_at is not None:
-                    identity = None
-                elif (row.expires_at.replace(tzinfo=UTC) if row.expires_at.tzinfo is None else row.expires_at) <= now:
+                if (
+                    row is None
+                    or row.revoked_at is not None
+                    or (
+                        row.expires_at.replace(tzinfo=UTC)
+                        if row.expires_at.tzinfo is None
+                        else row.expires_at
+                    )
+                    <= now
+                ):
                     identity = None
                 else:
                     user = session.get(User, row.user_id)
