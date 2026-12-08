@@ -40,6 +40,8 @@ Users may optionally configure:
 
 When configured, AI may assist with issue summarization, planning, code generation, and review. Provider/model selection, agent mode, tool permissions, and cost/resource limits must be validated and enforced. No paid provider key, model service, or agent profile is required for essential workspace functionality.
 
+For AI_MODE lifecycle runs, a user may connect FreeLLMAPI once using their own gateway endpoint and API key. The built-in Planning and Coding agents may then select catalog-confirmed free models automatically; custom per-agent profiles remain optional overrides. This does not provision API accounts/keys, share a platform credential, or bypass GitHub authorization, sandbox, budget, or review controls.
+
 Agent orchestration is an optional execution capability, not a prerequisite for application startup, dashboard access, discovery, qualification, task management, or tracking. Multi-agent execution remains gated until it passes comparative task-quality, safety, cost, and reliability benchmarks.
 
 ### Core behavior without AI
