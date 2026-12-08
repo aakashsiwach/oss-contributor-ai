@@ -51,6 +51,17 @@ type PRComment = {
   user?: PRUser | null;
   html_url?: string;
 };
+type PRInlineComment = {
+  id?: number;
+  body?: string | null;
+  path?: string;
+  line?: number | null;
+  original_line?: number | null;
+  created_at?: string;
+  user?: PRUser | null;
+  html_url?: string;
+  diff_hunk?: string;
+};
 type PRCommit = { sha?: string; message?: string; html_url?: string };
 type PRCheck = {
   id?: number;
@@ -80,6 +91,7 @@ type PRDetail = {
   };
   reviews: PRReview[];
   comments: PRComment[];
+  review_comments: PRInlineComment[];
   commits: PRCommit[];
   checks: PRCheck[];
 };
@@ -551,6 +563,44 @@ export default function EngineeringInsights({ apiBaseUrl }: Props) {
                     </div>
                   ) : (
                     <p className="hint">No discussion comments were returned.</p>
+                  )}
+
+                  <h5>Inline review comments ({prDetail.review_comments.length})</h5>
+                  {prDetail.review_comments.length ? (
+                    <div className="insight-feedback-list">
+                      {prDetail.review_comments.slice(-30).reverse().map((comment, index) => (
+                        <article key={comment.id ?? index}>
+                          <div className="insight-feedback-heading">
+                            <strong>{userLogin(comment.user)}</strong>
+                            <span>
+                              {comment.path ?? "Changed file"}
+                              {comment.line ?? comment.original_line
+                                ? `:${comment.line ?? comment.original_line}`
+                                : ""}
+                            </span>
+                            <time>{formatTimestamp(comment.created_at)}</time>
+                          </div>
+                          <p className="insight-feedback-body">
+                            {comment.body || "Review comment has no text."}
+                          </p>
+                          {comment.diff_hunk ? (
+                            <details className="insight-finding-details">
+                              <summary>Show reviewed diff context</summary>
+                              <pre className="insight-logs">{comment.diff_hunk}</pre>
+                            </details>
+                          ) : null}
+                          {externalHttpUrl(comment.html_url) ? (
+                            <p>
+                              <a href={externalHttpUrl(comment.html_url) ?? undefined} target="_blank" rel="noreferrer">
+                                Open comment on GitHub
+                              </a>
+                            </p>
+                          ) : null}
+                        </article>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="hint">No inline review comments were returned.</p>
                   )}
 
                   <h5>CI checks ({prDetail.checks.length})</h5>
