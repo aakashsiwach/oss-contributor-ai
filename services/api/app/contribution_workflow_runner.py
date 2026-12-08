@@ -330,9 +330,7 @@ async def execute_workflow_stage(
             has_planned_paths = any(
                 isinstance(path, str) and path.strip() for path in planned_paths
             )
-            has_scoped_paths = any(
-                isinstance(path, str) and path.strip() for path in scoped_paths
-            )
+            has_scoped_paths = any(isinstance(path, str) and path.strip() for path in scoped_paths)
             if not has_planned_paths and not has_scoped_paths:
                 # An interrupted runner still needs the normal interrupted-run recovery
                 # before the failed task can transition back into planning.
