@@ -204,7 +204,7 @@ oss-contributor-ai/
 ├── apps/
 │   └── web/                    # Next.js 15 / React 19 dashboard + /vercel-sandbox control plane + Playwright E2E
 ├── services/
-│   ├── api/                    # FastAPI application, Alembic migrations (0001–0007), worker
+│   ├── api/                    # FastAPI application, Alembic migrations (0001–0021), worker
 │   └── sandbox/                # Optional VM gVisor container policy (see ADR-0008 for Vercel Sandbox default)
 ├── docs/
 │   ├── architecture/           # ADRs (0001–0008) and STRIDE threat model
@@ -222,8 +222,8 @@ oss-contributor-ai/
 ## Roadmap summary
 
 See **[docs/roadmap.md](docs/roadmap.md)** and **[docs/production-readiness.md](docs/production-readiness.md)** for the evidence-based status across **Stages 0–9**. Historical milestone checkboxes and proposal material are not proof of current implementation; use the dated status matrix and open review PRs as the source of current state:
-- **Implemented & tested (mocked external upstream / CI Postgres + SQLite / local Playwright E2E):** Discovery, PKCE GitHub App auth (`C-AUTH-1`), zero-execution repo inspection & OSV/static findings, AI task planner & coding agent adapters, `@vercel/sandbox` control-plane adapter (`ADR-0008`) & Hobby quota ledger (`0007`), validation engine, patch-hash-bound human review & draft PR gateway, PostgreSQL job queue (`ADR-0005`), `/ready` readiness checks, sliding-window rate limiting (`Threat T6`), preferences, and metrics.
-- **Pending owner/live verification:** Configure and verify the Vercel Sandbox token/OIDC and Render runner URL/token, confirm deployed API readiness and a harmless live microVM smoke test, perform the documented database backup/restore drill, verify the deployed PostgreSQL worker/recovery path, and complete the genuine 5–10 upstream PR acceptance exercise. PRs #48 and #49 have merged; current review work is tracked in PR #94.
+- **Implemented (with verification status tracked per commit/CI):** Discovery, PKCE GitHub auth (`C-AUTH-1`), zero-execution repo inspection and OSV/static findings, provider-neutral planning/coding adapters, per-user FreeLLMAPI configuration and model routing, content-free usage ledger (`0021`), `@vercel/sandbox` control-plane adapter (`ADR-0008`) and quota ledger (`0007`), validation engine, patch-hash-bound review and draft-PR gateway, PostgreSQL job queue (`ADR-0005`), readiness checks, rate limiting, preferences/metrics, GitHub Actions Build Monitor, authored-PR review/discussion/CI views, and detailed persisted quality evidence.
+- **Pending owner/live verification:** Configure and verify Vercel Sandbox token/OIDC and the Render runner URL/token, confirm deployed API readiness and a harmless live microVM smoke test, perform the database backup/restore drill, verify the deployed PostgreSQL worker/recovery path, complete the production OAuth/provider credential review and threat-model/egress sign-off, and complete the genuine 5–10 upstream PR acceptance exercise. PRs #48, #49, and #84 have merged; PR #83 closed unmerged; current review work is tracked in draft PR #94.
 
 ## Success metrics
 
