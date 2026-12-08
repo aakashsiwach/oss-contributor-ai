@@ -251,9 +251,7 @@ def select_agent_for_stage(
         score = success_rate * 100 - min(average_latency / 1000, 120) * 0.05
         profile_priority = 1 if profile is not None else 0
         exploration_priority = 1 if not recent_runs and not usage_events else 0
-        ranked.append(
-            (profile_priority, exploration_priority, score, -index, definition, profile)
-        )
+        ranked.append((profile_priority, exploration_priority, score, -index, definition, profile))
 
     if not ranked:
         return None
