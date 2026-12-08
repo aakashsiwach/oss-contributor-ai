@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.auth import auth_common_responses, enforce_csrf, hash_token, require_user
+from app.auth import enforce_csrf, hash_token, require_user
 from app.db import get_db_session
 from app.models import MCPAccessToken, User, UserAuditEvent
 
