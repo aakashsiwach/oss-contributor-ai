@@ -2,7 +2,12 @@ import json
 
 import pytest
 
-from app.task_planner import PlannerConfigError, _bound_prompt_context, rank_repository_files
+from app.task_planner import (
+    PlannerConfigError,
+    _bound_prompt_context,
+    _fallback_repository_files,
+    rank_repository_files,
+)
 
 
 def test_prompt_context_is_trimmed_to_agent_budget() -> None:
@@ -84,4 +89,33 @@ def test_repository_file_ranking_uses_issue_terms_and_respects_allowed_paths() -
             issue_text="Refund handler should reject duplicate refund requests",
         )
         == []
+    )
+
+
+
+def test_deterministic_file_fallback_uses_only_inspected_source_files() -> None:
+    inspected_paths = [
+        "README.md",
+        "package.json",
+        "src/index.ts",
+        "src/generated.lock",
+        ".github/workflows/ci.yml",
+        "docs/contributing.md",
+    ]
+
+    assert _fallback_repository_files(inspected_paths, allowed_paths=[]) == ["src/index.ts"]
+    assert (
+        _fallback_repository_files(
+            inspected_paths,
+            allowed_paths=["docs"],
+        )
+        == []
+    )
+    assert (
+        _fallback_repository_files(
+            [*inspected_paths, "src/format.ts", "tests/parser.test.ts"],
+            allowed_paths=["src"],
+            limit=2,
+        )
+        == ["src/index.ts", "src/format.ts"]
     )
