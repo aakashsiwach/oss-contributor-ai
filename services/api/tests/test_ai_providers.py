@@ -549,8 +549,6 @@ def test_free_gateway_is_automatically_selected_without_agent_profile(
             )
         )
 
-    assert [(target.provider, target.model) for target in targets] == [
-        ("freellmapi", "free/fast")
-    ]
+    assert [(target.provider, target.model) for target in targets] == [("freellmapi", "free/fast")]
     assert str(seen[0].url) == "https://gateway.example.com/v1/models"
     assert seen[0].headers["Authorization"] == "Bearer user-owned-gateway-key"
