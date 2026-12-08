@@ -3,6 +3,7 @@ import test from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import AgentProfilesPanel from "./agent-profiles-panel";
+import EngineeringInsights from "./engineering-insights";
 import SetupChecklist, { FOCUS_REFRESH_COOLDOWN_MS, hasReadyAgent, isProviderReady, shouldRefreshOnFocus } from "./setup-checklist";
 import GitHubConnectionStatus from "./github-connection-status";
 import OpportunityCard from "./opportunity-card";
@@ -994,4 +995,18 @@ test("setup checklist ignores window focus within 60s of the last successful che
   assert.equal(shouldRefreshOnFocus(null, 1_000), true);
   assert.equal(shouldRefreshOnFocus(100_000, 100_000 + 59_999), false);
   assert.equal(shouldRefreshOnFocus(100_000, 100_000 + 60_000), true);
+});
+
+
+test("EngineeringInsights exposes the Build Monitor, contribution feedback, and quality evidence workspace", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(EngineeringInsights, { apiBaseUrl: "https://api.example.test" }),
+  );
+
+  assert.match(html, /GitHub Actions Build Monitor/);
+  assert.match(html, /My pull requests/);
+  assert.match(html, /Code quality &amp; security/);
+  assert.match(html, /Enter a repository and load its recent GitHub Actions runs/);
+  assert.match(html, /No authored pull requests were found/);
+  assert.match(html, /No saved scan evidence yet/);
 });

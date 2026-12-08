@@ -4,13 +4,18 @@ from typing import ClassVar
 import pytest
 from cryptography.fernet import Fernet
 
-from app.agent_profile_store import UserAgentProfile, UserAgentRun, get_ready_agent_profile
+from app.agent_profile_store import (
+    UserAgentProfile,
+    UserAgentRun,
+    get_ready_agent_profile,
+    select_agent_for_stage,
+)
 from app.ai_provider_store import UserAIProvider
 from app.auth import require_user
 from app.crypto import TokenCipher
 from app.main import app
 from app.model_router import ModelTarget
-from app.models import GitHubCredential, User
+from app.models import GitHubCredential, ModelUsageEvent, User
 
 
 def _create_user(session_factory, github_id: int, login: str) -> User:
@@ -57,6 +62,8 @@ def test_agent_registry_returns_fixed_roles_for_signed_in_user(
     }
     assert all(item["configured"] is False for item in items)
     assert all(item["enabled"] is False for item in items)
+    assert next(item for item in items if item["role"] == "planning")["stage"] == "Plan"
+    assert next(item for item in items if item["role"] == "coding")["executor"] == "coding_patch"
 
 
 def test_agent_profile_is_user_scoped_and_tools_are_role_bounded(
@@ -276,3 +283,207 @@ def test_agent_profile_requires_a_provider_for_enabled_state() -> None:
 
     with pytest.raises(ValueError):
         AgentProfileUpsert(enabled=True, provider=None, model=None)
+
+
+def test_model_usage_endpoint_is_owner_scoped_and_content_free(
+    api_client,
+    session_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    alice = _create_user(session_factory, 92041, "usage-alice")
+    bob = _create_user(session_factory, 92042, "usage-bob")
+    with session_factory() as session:
+        session.add_all(
+            [
+                ModelUsageEvent(
+                    user_id=alice.id,
+                    agent_role="planning",
+                    provider="freellmapi",
+                    served_provider="openrouter",
+                    requested_model="auto",
+                    served_model="vendor/model-a",
+                    prompt_tokens=120,
+                    completion_tokens=40,
+                    total_tokens=160,
+                    cost_usd=0.002,
+                    cost_source="provider_reported",
+                    latency_ms=800,
+                    status="completed",
+                    fallback_used=True,
+                    attempt_count=2,
+                ),
+                ModelUsageEvent(
+                    user_id=bob.id,
+                    agent_role="coding",
+                    provider="openrouter",
+                    requested_model="openrouter/free",
+                    served_model="openrouter/free",
+                    prompt_tokens=50,
+                    completion_tokens=10,
+                    total_tokens=60,
+                    cost_usd=None,
+                    cost_source="unknown",
+                    latency_ms=300,
+                    status="completed",
+                ),
+            ]
+        )
+        session.commit()
+
+    active = {"user": alice}
+    monkeypatch.setitem(app.dependency_overrides, require_user, lambda: active["user"])
+    response = api_client.get("/api/v1/ai/agents/usage?limit=20")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["summary"] == {
+        "requests": 1,
+        "total_tokens": 160,
+        "reported_cost_usd": 0.002,
+        "completed": 1,
+        "failed": 0,
+    }
+    assert len(payload["items"]) == 1
+    item = payload["items"][0]
+    assert item["provider"] == "freellmapi"
+    assert item["served_provider"] == "openrouter"
+    assert item["served_model"] == "vendor/model-a"
+    assert item["fallback_used"] is True
+    assert item["cost_source"] == "provider_reported"
+    assert "prompt" not in item
+    assert "completion" not in item
+
+
+def test_registry_agents_are_autoselected_without_custom_profiles(
+    session_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = _create_user(session_factory, 92019, "registry-auto-select")
+    definitions = [
+        {
+            "role": "planner_fast",
+            "stage": "Plan",
+            "executor": "structured_planner",
+            "supported_tools": ["repository.read"],
+        },
+        {
+            "role": "planner_slow",
+            "stage": "Plan",
+            "executor": "structured_planner",
+            "supported_tools": ["repository.read"],
+        },
+    ]
+    monkeypatch.setattr(
+        "app.agent_profile_store.agent_definitions_for_stage",
+        lambda stage, executor: definitions,
+    )
+
+    with session_factory() as session:
+        session.add(
+            UserAIProvider(
+                user_id=user.id,
+                provider="freellmapi",
+                encrypted_api_key="test-ciphertext",
+                base_url="https://gateway.example.com/v1",
+                selected_model="auto",
+                enabled=True,
+                last_validation_status="valid",
+            )
+        )
+        session.add_all(
+            [
+                ModelUsageEvent(
+                    user_id=user.id,
+                    agent_role="planner_fast",
+                    provider="freellmapi",
+                    status="completed",
+                    latency_ms=250,
+                ),
+                ModelUsageEvent(
+                    user_id=user.id,
+                    agent_role="planner_fast",
+                    provider="freellmapi",
+                    status="completed",
+                    latency_ms=300,
+                ),
+                ModelUsageEvent(
+                    user_id=user.id,
+                    agent_role="planner_slow",
+                    provider="freellmapi",
+                    status="failed",
+                    latency_ms=8000,
+                ),
+            ]
+        )
+        session.commit()
+        selection = select_agent_for_stage(
+            session,
+            user_id=user.id,
+            stage="Plan",
+            executor="structured_planner",
+            required_tools={"repository.read"},
+        )
+
+    assert selection is not None
+    definition, profile = selection
+    assert definition["role"] == "planner_fast"
+    assert profile is None
+
+
+def test_registry_selector_explores_untried_agent_before_reusing_known_agent(
+    session_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = _create_user(session_factory, 92020, "registry-exploration")
+    definitions = [
+        {
+            "role": "known_agent",
+            "stage": "Plan",
+            "executor": "structured_planner",
+            "supported_tools": ["repository.read"],
+        },
+        {
+            "role": "new_agent",
+            "stage": "Plan",
+            "executor": "structured_planner",
+            "supported_tools": ["repository.read"],
+        },
+    ]
+    monkeypatch.setattr(
+        "app.agent_profile_store.agent_definitions_for_stage",
+        lambda stage, executor: definitions,
+    )
+
+    with session_factory() as session:
+        session.add(
+            UserAIProvider(
+                user_id=user.id,
+                provider="freellmapi",
+                encrypted_api_key="test-ciphertext",
+                base_url="https://gateway.example.com/v1",
+                selected_model="auto",
+                enabled=True,
+                last_validation_status="valid",
+            )
+        )
+        session.add(
+            ModelUsageEvent(
+                user_id=user.id,
+                agent_role="known_agent",
+                provider="freellmapi",
+                status="completed",
+                latency_ms=200,
+            )
+        )
+        session.commit()
+        selection = select_agent_for_stage(
+            session,
+            user_id=user.id,
+            stage="Plan",
+            executor="structured_planner",
+            required_tools={"repository.read"},
+        )
+
+    assert selection is not None
+    assert selection[0]["role"] == "new_agent"
+    assert selection[1] is None

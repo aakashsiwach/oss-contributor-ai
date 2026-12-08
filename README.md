@@ -6,7 +6,7 @@ OSS Contributor AI helps developers discover open-source repositories and issues
 
 The goal is not to generate large numbers of low-quality PRs. The goal is to make **small, useful, reviewable contributions** that respect each project's maintainers, contribution guidelines, tests, and security policies.
 
-**Project status (6 December 2026):** The eight-stage lifecycle, durable PostgreSQL workflow engine, setup-time submission policy, scheduled discovery/handoff, and Vercel Sandbox control-plane adapter are implemented in the current codebase and covered by automated CI at the boundaries described in [the roadmap](docs/roadmap.md). This is **not a production-readiness claim**: live microVM execution, deployed worker/database recovery, production credential configuration, backup/restore verification, and the 5–10 genuine upstream contribution exercise remain outstanding. Hardening PRs #48 (immutable GitHub source pinning) and #49 (main-only sandbox deployment) have since merged. Draft PR #83 is under separate worker-conflict review; draft PR #84 introduces the free-first, agent-optional workspace and is awaiting CI/review. No contribution PR is auto-merged.
+**Project status (8 December 2026):** The eight-stage contribution workflow, free-first workspace, durable PostgreSQL orchestration, scheduled discovery, GitHub build/PR tracking, deterministic repository quality evidence, Vercel Sandbox control-plane adapter, per-user AI provider configuration, FreeLLMAPI routing, and model-usage ledger are present in the current implementation. [PR #94](https://github.com/aakashsiwach/oss-contributor-ai/pull/94) is now **Ready for review**. GitHub Actions run [#1452](https://github.com/aakashsiwach/oss-contributor-ai/actions/runs/48009592561) passed web, API (SQLite and PostgreSQL 16), and full-stack Chromium E2E on the latest head. The separate Vercel preview status remains rate-limited by the Hobby build quota (retry in 24 hours); do not treat that external deployment status as a failing GitHub Actions test. PR #84 (free-first workspace) is merged; PRs #48 and #49 (sandbox source pinning and main-only deployment) are merged; PR #83 was closed unmerged. This is **not a production-readiness claim**: live microVM execution, deployed worker/database recovery, production credential verification, backup/restore, threat-model sign-off, and the 5–10 genuine upstream contribution acceptance exercise remain outstanding. No contribution PR is auto-merged.
 
 ## Project specification and AI contributor instructions
 
@@ -20,7 +20,7 @@ All AI assistants must read `AGENTS.md` and `docs/product-spec.md` before implem
 
 ## Current implementation and local development
 
-The repository includes the Next.js dashboard (`apps/web`), FastAPI service (`services/api`), Alembic migrations, PostgreSQL-backed queue and workflow worker, GitHub integration, agent/provider adapters, and the Vercel Sandbox control-plane adapter. The current production sandbox route remains fail-closed until its owner-provisioned credentials are configured and verified. Implementation status and live verification are tracked separately in the roadmap and production-readiness ledger.
+The repository includes the Next.js dashboard (`apps/web`), FastAPI service (`services/api`), Alembic migrations through revision `0021`, PostgreSQL-backed queue and workflow worker, GitHub integration, role registry and provider/model adapters, per-user usage ledger, and the Vercel Sandbox control-plane adapter. The production sandbox route remains fail-closed until its owner-provisioned credentials are configured and verified. Implementation status and live verification are tracked separately in the roadmap and production-readiness ledger.
 
 ### Backend API
 
@@ -43,7 +43,7 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:3000`. Use Node.js 20 or newer. The dashboard integrates Stage 1 GitHub discovery/auth, Stage 2–3 context inspection & findings, Stage 4–5 task planning/sandbox validation UI, Stage 6 diff approval controls, Stage 7 draft PR confirmation/sync, and Stage 8–9 preferences, job queue, and metrics against the FastAPI service.
+Open `http://localhost:3000`. Use Node.js 20 or newer. The dashboard integrates GitHub discovery and saved opportunities; repository context and deterministic quality/security findings; task planning, sandbox validation, diff approval and draft-PR submission; workflow/job tracking; GitHub Actions Build Monitor; authored pull-request discussion/review/CI details; agent profiles; provider settings; per-user model-usage analytics; preferences and operations metrics.
 
 ### Configuration
 
@@ -52,6 +52,17 @@ Copy `.env.example` to a local `.env` when integrations are introduced. Never co
 ### CI
 
 GitHub Actions is configured to run the FastAPI tests and frontend lint/build checks on pushes and pull requests to `main`. The workflow must complete successfully before treating the scaffold as verified.
+
+
+## Engineering insights
+
+The authenticated **Builds & Quality** workspace tab exposes:
+
+- Recent GitHub Actions workflow runs for a selected repository, including job/step status and bounded job logs.
+- Pull requests authored by the connected GitHub identity, including review decisions and bodies, discussion comments, merge/draft state, commit history, and head check-runs.
+- Persisted repository dependency-advisory and static-analysis findings, including severity, confidence, affected file and line, evidence, remediation guidance, fixed versions, and upstream advisory links when available.
+
+These views are read-only. Scanner results are investigation leads, not confirmed vulnerabilities; review the evidence and reproduce an issue before remediation. See the [API contract](services/api/API_CONTRACT.md) for endpoint and ownership behavior.
 
 ## Vision
 
@@ -193,7 +204,7 @@ oss-contributor-ai/
 ├── apps/
 │   └── web/                    # Next.js 15 / React 19 dashboard + /vercel-sandbox control plane + Playwright E2E
 ├── services/
-│   ├── api/                    # FastAPI application, Alembic migrations (0001–0007), worker
+│   ├── api/                    # FastAPI application, Alembic migrations (0001–0021), worker
 │   └── sandbox/                # Optional VM gVisor container policy (see ADR-0008 for Vercel Sandbox default)
 ├── docs/
 │   ├── architecture/           # ADRs (0001–0008) and STRIDE threat model
@@ -210,9 +221,9 @@ oss-contributor-ai/
 
 ## Roadmap summary
 
-See **[docs/roadmap.md](docs/roadmap.md)** and **[docs/production-readiness.md](docs/production-readiness.md)** for per-criterion checkboxes and verified status across **Stages 0–9**:
-- **Implemented & tested (mocked external upstream / CI Postgres + SQLite / local Playwright E2E):** Discovery, PKCE GitHub App auth (`C-AUTH-1`), zero-execution repo inspection & OSV/static findings, AI task planner & coding agent adapters, `@vercel/sandbox` control-plane adapter (`ADR-0008`) & Hobby quota ledger (`0007`), validation engine, patch-hash-bound human review & draft PR gateway, PostgreSQL job queue (`ADR-0005`), `/ready` readiness checks, sliding-window rate limiting (`Threat T6`), preferences, and metrics.
-- **Pending owner/live verification:** Configure and verify the Vercel Sandbox token/OIDC and Render runner URL/token, confirm deployed API readiness and a harmless live microVM smoke test, perform the documented database backup/restore drill, verify the deployed PostgreSQL worker/recovery path, and complete the genuine 5–10 upstream PR acceptance exercise. Open PRs #48 and #49 remain unmerged for manual review.
+See **[docs/roadmap.md](docs/roadmap.md)** and **[docs/production-readiness.md](docs/production-readiness.md)** for the evidence-based status across **Stages 0–9**. Historical milestone checkboxes and proposal material are not proof of current implementation; use the dated status matrix and open review PRs as the source of current state:
+- **Implemented (with verification status tracked per commit/CI):** Discovery, PKCE GitHub auth (`C-AUTH-1`), zero-execution repo inspection and OSV/static findings, provider-neutral planning/coding adapters, per-user FreeLLMAPI configuration and model routing, content-free usage ledger (`0021`), `@vercel/sandbox` control-plane adapter (`ADR-0008`) and quota ledger (`0007`), validation engine, patch-hash-bound review and draft-PR gateway, PostgreSQL job queue (`ADR-0005`), readiness checks, rate limiting, preferences/metrics, GitHub Actions Build Monitor, authored-PR review/discussion/CI views, and detailed persisted quality evidence.
+- **Pending owner/live verification:** Configure and verify Vercel Sandbox token/OIDC and the Render runner URL/token, confirm deployed API readiness and a harmless live microVM smoke test, perform the database backup/restore drill, verify the deployed PostgreSQL worker/recovery path, complete the production OAuth/provider credential review and threat-model/egress sign-off, and complete the genuine 5–10 upstream PR acceptance exercise. PRs #48, #49, and #84 have merged; PR #83 closed unmerged; PR #94 is Ready for review with GitHub Actions green and a separate Vercel quota status still unresolved.
 
 ## Success metrics
 

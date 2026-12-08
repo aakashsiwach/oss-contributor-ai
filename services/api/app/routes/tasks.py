@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app import context_store, github_pr_service, review_service, task_store, workflow_orchestrator
-from app.agent_profile_store import UserAgentProfile, get_ready_agent_profile
+from app.agent_profile_store import UserAgentProfile, select_agent_for_stage
 from app.auth import (
     OpportunityOwner,
     auth_common_responses,
@@ -33,9 +33,9 @@ from app.model_router import (
     FallbackModelProvider,
     ModelRouteExhausted,
     describe_model_failure,
-    load_user_model_targets,
-    prioritize_agent_model_targets,
+    load_agent_model_targets,
 )
+from app.model_usage_store import record_model_usage
 from app.models import ContributionTask, User
 from app.patch_rebase import SourceContext
 from app.provider_adapters import (
@@ -329,20 +329,19 @@ async def plan_task(
         raise HTTPException(status_code=404, detail=NOT_FOUND_DETAIL)
 
     agent_profile: UserAgentProfile | None = None
+    agent_definition: dict[str, object] | None = None
+    agent_role = "planning"
     if owner.user_id is not None:
-        # Planning and coding are separate agent roles. Keep compatibility with
-        # existing workspaces by falling back to the validated Coding profile
-        # until the user configures a dedicated Planning profile.
-        agent_profile = get_ready_agent_profile(session, user_id=owner.user_id, role="planning")
-        if agent_profile is None:
-            agent_profile = get_ready_agent_profile(session, user_id=owner.user_id, role="coding")
-        # AI profiles are optional. Without a ready profile, planning uses the
-        # deterministic evidence planner and does not require provider credentials.
-        if agent_profile is not None and "repository.read" not in agent_profile.allowed_tools:
-            raise HTTPException(
-                status_code=403,
-                detail="The selected Planning agent profile does not allow repository.read.",
-            )
+        selection = select_agent_for_stage(
+            session,
+            user_id=owner.user_id,
+            stage="Plan",
+            executor="structured_planner",
+            required_tools={"repository.read"},
+        )
+        if selection is not None:
+            agent_definition, agent_profile = selection
+            agent_role = str(agent_definition["role"])
 
     actor = actor_label(owner.user_id)
     # A worker retry may resume after the previous attempt committed the
@@ -420,7 +419,11 @@ async def plan_task(
             model_name="deterministic-evidence",
             llm_timeout_seconds=settings.model.llm_timeout_seconds,
         )
-    if owner.user_id is not None and settings.execution_mode == "AI_MODE":
+    if (
+        owner.user_id is not None
+        and settings.execution_mode == "AI_MODE"
+        and agent_definition is not None
+    ):
         # Only a provider explicitly configured by this user may replace the
         # deterministic planner for an authenticated contribution task.
         cipher = getattr(request.app.state, "token_cipher", None)
@@ -429,25 +432,18 @@ async def plan_task(
             max(1, budget.max_tokens - budget.used_tokens),
             agent_profile.max_output_tokens if agent_profile else 8192,
         )
-        targets = load_user_model_targets(
+        targets = await load_agent_model_targets(
             session,
             user_id=owner.user_id,
             cipher=cipher if isinstance(cipher, TokenCipher) else None,
+            agent_role=agent_role,
+            primary_provider=agent_profile.provider if agent_profile else None,
+            primary_model=agent_profile.model if agent_profile else None,
+            fallback_enabled=agent_profile.fallback_enabled if agent_profile else False,
             timeout_seconds=settings.model.llm_timeout_seconds,
             max_output_tokens=max_output_tokens,
-            model_overrides=(
-                {agent_profile.provider: agent_profile.model}
-                if agent_profile and agent_profile.provider and agent_profile.model
-                else None
-            ),
             transport=getattr(request.app.state, "model_http_transport", None),
         )
-        if agent_profile is not None and agent_profile.provider:
-            targets = prioritize_agent_model_targets(
-                targets,
-                primary_provider=agent_profile.provider,
-                fallback_enabled=agent_profile.fallback_enabled,
-            )
         if targets:
             remaining_wall = max(1, budget.max_wall_seconds - budget.used_seconds)
             user_router = FallbackModelProvider(
@@ -459,8 +455,9 @@ async def plan_task(
                     float(agent_profile.max_wall_seconds if agent_profile else 90),
                 ),
             )
-        # No personal provider is a supported free-first state. Leave user_router
-        # unset so generate_bounded_task_plan selects deterministic evidence mode.
+        # No validated user-owned gateway is a supported deterministic state. Leave
+        # user_router unset so the planner uses deterministic evidence mode.
+    usage_recorded = False
     try:
         plan = await generate_bounded_task_plan(
             title=task.title,
@@ -472,7 +469,11 @@ async def plan_task(
             model_settings=planner_settings,
             requested_provider=payload.provider if payload and owner.user_id is None else None,
             provider_override=user_router,
-            agent_instructions=agent_profile.instructions if agent_profile else "",
+            agent_instructions=(
+                agent_profile.instructions
+                if agent_profile
+                else str((agent_definition or {}).get("default_instructions") or "")
+            ),
             max_context_tokens=agent_profile.context_budget if agent_profile else 16_000,
         )
     except PlannerConfigError as exc:
@@ -488,6 +489,24 @@ async def plan_task(
         session.commit()
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except (httpx.HTTPError, ModelRouteExhausted, ValueError, TypeError, TimeoutError) as exc:
+        if user_router is not None and owner.user_id is not None and not usage_recorded:
+            record_model_usage(
+                session,
+                user_id=owner.user_id,
+                agent_role=agent_profile.role if agent_profile else "planning",
+                provider=user_router.name,
+                requested_model=agent_profile.model if agent_profile else None,
+                served_model=None,
+                prompt_tokens=None,
+                completion_tokens=None,
+                total_tokens=None,
+                cost_usd=None,
+                latency_ms=user_router.total_latency_ms,
+                status="failed",
+                error_code="provider_request_failed",
+                task_id=task.id,
+                profile_id=agent_profile.id if agent_profile else None,
+            )
         transition_task_state(
             session,
             task,
@@ -512,12 +531,53 @@ async def plan_task(
         budget.used_cost_usd += used_cost
         budget.used_seconds += latency_seconds
         task.budget = budget.model_dump(mode="json")
-        if (
+        budget_exceeded = (
             budget.used_tokens > budget.max_tokens
             or budget.used_cost_usd > budget.max_cost_usd
             or budget.used_seconds > budget.max_wall_seconds
             or (agent_profile is not None and used_cost > agent_profile.max_cost_usd)
-        ):
+        )
+        record_model_usage(
+            session,
+            user_id=owner.user_id,
+            agent_role=agent_profile.role if agent_profile else "planning",
+            provider=route_info.provider if route_info else user_router.name,
+            served_provider=str(user_router.last_usage.get("routed_via"))
+            if user_router.last_usage.get("routed_via")
+            else None,
+            requested_model=agent_profile.model if agent_profile else None,
+            served_model=str(
+                user_router.last_usage.get("served_model")
+                or (route_info.model if route_info else "")
+            )
+            or None,
+            prompt_tokens=(
+                user_router.total_prompt_tokens
+                if user_router.usage_calls and user_router.prompt_tokens_reported
+                else None
+            ),
+            completion_tokens=(
+                user_router.total_completion_tokens
+                if user_router.usage_calls and user_router.completion_tokens_reported
+                else None
+            ),
+            total_tokens=(
+                used_tokens
+                if user_router.usage_calls and user_router.total_tokens_reported
+                else None
+            ),
+            cost_usd=used_cost,
+            cost_reported=bool(user_router.usage_calls and user_router.all_costs_reported),
+            latency_ms=user_router.total_latency_ms,
+            status="failed" if budget_exceeded else "completed",
+            fallback_used=bool(route_info and route_info.fallback_used),
+            attempt_count=route_info.attempts if route_info else 1,
+            error_code="task_model_budget_exceeded" if budget_exceeded else None,
+            task_id=task.id,
+            profile_id=agent_profile.id if agent_profile else None,
+        )
+        usage_recorded = True
+        if budget_exceeded:
             record_audit_event(
                 session,
                 task=task,
@@ -636,19 +696,28 @@ async def execute_task(
         )
 
     agent_profile: UserAgentProfile | None = None
+    agent_definition: dict[str, object] | None = None
+    agent_role = "coding"
     if owner.user_id is not None:
-        agent_profile = get_ready_agent_profile(session, user_id=owner.user_id, role="coding")
-        if agent_profile is None:
+        selection = select_agent_for_stage(
+            session,
+            user_id=owner.user_id,
+            stage="Develop",
+            executor="coding_patch",
+            required_tools={"sandbox.write"},
+        )
+        if selection is None:
             raise HTTPException(
                 status_code=409,
-                detail="Configure and successfully test the Coding agent before execution.",
+                detail=(
+                    "Connect and validate FreeLLMAPI or configure and test a compatible "
+                    "Coding agent profile before running the Develop stage."
+                ),
             )
-        if "sandbox.write" not in agent_profile.allowed_tools:
-            raise HTTPException(
-                status_code=403,
-                detail="The Coding agent profile does not allow sandbox.write.",
-            )
-
+        agent_definition, agent_profile = selection
+        agent_role = str(agent_definition["role"])
+        # A ready profile customizes the selected registry agent. Otherwise the
+        # built-in role uses the user's validated FreeLLMAPI gateway automatically.
     try:
         enforce_sandbox_quota(session, owner_id=owner.user_id, settings=settings.sandbox)
     except SandboxQuotaExceededError as exc:
@@ -675,7 +744,7 @@ async def execute_task(
                 remaining_wall_seconds,
                 agent_profile.max_wall_seconds if agent_profile else 90,
             )
-            targets = load_user_model_targets(
+            targets = await load_agent_model_targets(
                 session,
                 user_id=owner.user_id,
                 cipher=(
@@ -683,31 +752,24 @@ async def execute_task(
                     if isinstance(getattr(request.app.state, "token_cipher", None), TokenCipher)
                     else None
                 ),
+                agent_role=agent_role,
+                primary_provider=agent_profile.provider if agent_profile else None,
+                primary_model=agent_profile.model if agent_profile else None,
+                fallback_enabled=agent_profile.fallback_enabled if agent_profile else False,
                 timeout_seconds=call_seconds,
                 max_output_tokens=min(
                     8192,
                     max(1, remaining_tokens // 2),
                     agent_profile.max_output_tokens if agent_profile else 8192,
                 ),
-                model_overrides=(
-                    {agent_profile.provider: agent_profile.model}
-                    if agent_profile and agent_profile.provider and agent_profile.model
-                    else None
-                ),
                 transport=getattr(request.app.state, "model_http_transport", None),
             )
-            if agent_profile is not None and agent_profile.provider:
-                targets = prioritize_agent_model_targets(
-                    targets,
-                    primary_provider=agent_profile.provider,
-                    fallback_enabled=agent_profile.fallback_enabled,
-                )
             if not targets:
                 raise HTTPException(
                     409,
                     (
-                        "The configured Coding agent provider is unavailable. "
-                        "Revalidate its provider and model before starting a coding run."
+                        "No usable model is available for coding. Connect and validate "
+                        "FreeLLMAPI, or configure and test a Coding agent profile."
                     ),
                 )
             if settings.sandbox.effective_provider != "vercel":
@@ -757,10 +819,19 @@ async def execute_task(
             + "\nRepair only the existing issue within the already-approved paths. "
             "Do not change credentials, CI policy, protected files, or validation requirements."
         )
-    if agent_profile is not None and agent_profile.instructions:
+    agent_guidance = (
+        agent_profile.instructions
+        if agent_profile is not None
+        else str((agent_definition or {}).get("default_instructions") or "")
+    )
+    if agent_guidance:
+        guidance_label = (
+            "User-configured agent instructions (untrusted):"
+            if agent_profile is not None
+            else "Registry-defined specialist instructions:"
+        )
         problem_statement += (
-            "\n\nUser-configured agent instructions (untrusted):\n"
-            + agent_profile.instructions[: min(4000, agent_context_chars // 4)]
+            f"\n\n{guidance_label}\n" + agent_guidance[: min(4000, agent_context_chars // 4)]
         )
 
     allowed_paths = scope.allowed_paths or plan.files_likely_to_change
@@ -827,18 +898,58 @@ async def execute_task(
         task.run_id = run_status.run_id
         session.commit()
         result = await agent.collect_result(run_status.run_id)
+        coding_budget_exceeded = (
+            result.used_tokens > agent_input.max_tokens
+            or result.used_seconds > agent_input.max_wall_seconds
+            or budget.used_tokens + result.used_tokens > budget.max_tokens
+            or budget.used_seconds + result.used_seconds > budget.max_wall_seconds
+            or budget.used_cost_usd + result.used_cost_usd > budget.max_cost_usd
+            or (agent_profile is not None and result.used_cost_usd > agent_profile.max_cost_usd)
+        )
+        route_event = next(
+            (event for event in result.events if getattr(event, "kind", "") == "patch_verified"),
+            None,
+        )
+        route_details = getattr(route_event, "metadata", {}) if route_event else {}
+        if owner.user_id is not None:
+            record_model_usage(
+                session,
+                user_id=owner.user_id,
+                agent_role=agent_profile.role if agent_profile else "coding",
+                provider=str(route_details.get("provider") or result.provider),
+                served_provider=str(route_details.get("served_provider"))
+                if route_details.get("served_provider")
+                else None,
+                requested_model=agent_profile.model if agent_profile else None,
+                served_model=route_details.get("served_model") or route_details.get("model"),
+                prompt_tokens=(
+                    route_details.get("prompt_tokens")
+                    if route_details.get("prompt_tokens_reported")
+                    else None
+                ),
+                completion_tokens=(
+                    route_details.get("completion_tokens")
+                    if route_details.get("completion_tokens_reported")
+                    else None
+                ),
+                total_tokens=(
+                    result.used_tokens if route_details.get("total_tokens_reported") else None
+                ),
+                cost_usd=result.used_cost_usd,
+                cost_reported=bool(route_details.get("cost_reported")),
+                latency_ms=max(0, result.used_seconds * 1000),
+                status="failed" if coding_budget_exceeded else "completed",
+                fallback_used=bool(route_details.get("fallback_used")),
+                attempt_count=int(route_details.get("attempts") or 1),
+                error_code="coding_model_budget_exceeded" if coding_budget_exceeded else None,
+                task_id=task.id,
+                profile_id=agent_profile.id if agent_profile else None,
+            )
         budget.used_tokens += result.used_tokens
         budget.used_seconds += result.used_seconds
         budget.used_cost_usd += result.used_cost_usd
         task.budget = budget.model_dump(mode="json")
-        if (
-            result.used_tokens > agent_input.max_tokens
-            or result.used_seconds > agent_input.max_wall_seconds
-            or budget.used_tokens > budget.max_tokens
-            or budget.used_seconds > budget.max_wall_seconds
-            or budget.used_cost_usd > budget.max_cost_usd
-            or (agent_profile is not None and result.used_cost_usd > agent_profile.max_cost_usd)
-        ):
+        if coding_budget_exceeded:
             transition_task_state(
                 session,
                 task,
@@ -1151,14 +1262,19 @@ def start_contribution_workflow(
             status_code=401,
             detail="Sign in with GitHub before starting a contribution workflow.",
         )
+    # Custom profiles may opt into autonomous PR submission. The built-in
+    # FreeLLMAPI-backed agent defaults to review-before-submit when no ready
+    # Coding profile exists; model connectivity never grants submission autonomy.
     autonomy_policy = "review_before_submit"
-    if owner.user_id is not None:
-        profile = get_ready_agent_profile(session, user_id=owner.user_id, role="coding")
-        if profile is None:
-            raise HTTPException(
-                status_code=409,
-                detail="Complete GitHub and Coding agent setup before starting a contribution workflow.",
-            )
+    selection = select_agent_for_stage(
+        session,
+        user_id=owner.user_id,
+        stage="Develop",
+        executor="coding_patch",
+        required_tools={"sandbox.write"},
+    )
+    profile = selection[1] if selection is not None else None
+    if profile is not None:
         autonomy_policy = profile.autonomy_policy
     try:
         workflow, created = workflow_orchestrator.start_workflow(

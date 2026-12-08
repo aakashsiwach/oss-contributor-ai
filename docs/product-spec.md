@@ -40,6 +40,8 @@ Users may optionally configure:
 
 When configured, AI may assist with issue summarization, planning, code generation, and review. Provider/model selection, agent mode, tool permissions, and cost/resource limits must be validated and enforced. No paid provider key, model service, or agent profile is required for essential workspace functionality.
 
+For AI_MODE lifecycle runs, a user may connect FreeLLMAPI once using their own gateway endpoint and API key. The built-in Planning and Coding agents may then select catalog-confirmed free models automatically; custom per-agent profiles remain optional overrides. This does not provision API accounts/keys, share a platform credential, or bypass GitHub authorization, sandbox, budget, or review controls.
+
 Agent orchestration is an optional execution capability, not a prerequisite for application startup, dashboard access, discovery, qualification, task management, or tracking. Multi-agent execution remains gated until it passes comparative task-quality, safety, cost, and reliability benchmarks.
 
 ### Core behavior without AI
@@ -113,6 +115,15 @@ Single-agent mode must support the same lifecycle contracts. The orchestrator ca
 - Treat every model response, tool result, and repository artifact as untrusted until validated.
 - Allow providers/agents to be replaced without rewriting the lifecycle engine.
 
+### Stage-based autonomous agent and model selection
+
+- The orchestrator selects one compatible, enabled, tested custom agent profile when available. For the integrated Plan and Develop stages, a built-in default agent can run without a custom profile when the authenticated user has connected a validated FreeLLMAPI gateway. Selection is registry-driven: previously untried compatible agents are explored first, then observed role-scoped model success, profile test success and latency determine the preferred agent. It does not launch parallel agents or allow an agent to change stage state.
+- Each agent definition declares a stable role, lifecycle stage, existing executor contract, description, bounded default instructions, and tool allowlist. To add a specialist for an already-integrated executor, add a registry definition; the stage router automatically considers it and selects among compatible agents using role-specific usage history. A custom profile is optional and only supplies user-specific model/instruction/tool preferences; no role-specific task-route branch is needed.
+- The user connects FreeLLMAPI once in Provider Settings with their own public HTTPS endpoint and API key. After that, built-in Plan and Develop agents discover the gateway's current catalog and automatically select a suitable model; no per-agent model selection is required. A custom profile's configured provider/model remains primary when present, with FreeLLMAPI as the automatic free fallback. Only catalog entries explicitly marked free are auto-selected; missing pricing metadata is not treated as free.
+- FreeLLMAPI free-model candidates are ranked per user and agent role using recent recorded success rate and latency. The router is bounded to one primary plus at most two fallbacks and uses the existing time/token/cost budgets.
+- Authentication, permission, refusal, and malformed-request failures do not trigger fallback. A model-not-found response may advance to the next candidate. Provider credentials and gateway URLs remain user-scoped and are revalidated before outbound calls.
+- This is single-agent stage selection, not multi-agent delegation. The LLM-backed lifecycle scope currently covers Plan and Develop; discovery/qualification, validation/testing and review retain their existing deterministic or non-LLM executors until dedicated LLM executor contracts are implemented. Starting a workflow without a custom Coding profile defaults to review-before-submit; only a ready custom profile can opt into the existing validated PR-submission policy. New executor contracts and parallel specialist delegation remain gated by comparative quality, safety, cost, and reliability benchmarks.
+
 ## 5. Architecture direction
 
 The architecture must evolve from the verified implementation, not from a greenfield diagram.
@@ -124,7 +135,7 @@ The current repository has these verified foundations:
 - FastAPI backend in `services/api`.
 - SQLAlchemy 2, Alembic migrations, and PostgreSQL persistence.
 - GitHub authentication/session code and GitHub integration routes.
-- API routers registered for AI providers, AI agents, connected GitHub, opportunities, contexts, tasks, reviews, contributions, preferences, jobs, metrics, and sandbox operations.
+- API routers registered for authentication, AI providers, AI agents, GitHub discovery/connected repositories, opportunities, contexts, tasks, reviews, contributions, preferences, durable jobs, Build Monitor/PR/quality insights, usage/operations metrics, readiness, and sandbox operations.
 - A persistent PostgreSQL-backed job queue (documented in ADR-0005); do not introduce Redis/Celery by default.
 - A sandbox provider abstraction and a Vercel Sandbox control-plane integration using `@vercel/sandbox`, with a legacy provider path documented in ADR-0008.
 - Existing tests, migrations, deployment constraints, quotas, rate limits, readiness checks, and operational runbooks.

@@ -93,6 +93,41 @@ def sanitize_repo_paths(paths: list[str], *, allowed_paths: list[str] | None = N
     return normalized[:25]
 
 
+def _fallback_repository_files(
+    paths: list[str],
+    *,
+    allowed_paths: list[str],
+    limit: int = 4,
+) -> list[str]:
+    """Select a few already-inspected source files when issue terms match no paths.
+
+    This is a conservative fallback, not an expansion of repository scope: candidates
+    still come from the pinned repository map, are path-sanitized, and remain subject
+    to any paths explicitly selected by the user.
+    """
+    source_extensions = {
+        ".py",
+        ".ts",
+        ".tsx",
+        ".js",
+        ".jsx",
+        ".go",
+        ".rs",
+        ".java",
+        ".rb",
+        ".cs",
+        ".cpp",
+        ".c",
+    }
+    source_paths = [
+        path for path in paths if any(path.lower().endswith(ext) for ext in source_extensions)
+    ]
+    return sanitize_repo_paths(
+        source_paths,
+        allowed_paths=allowed_paths or None,
+    )[: max(0, limit)]
+
+
 def rank_repository_files(
     paths: list[str],
     *,
@@ -182,7 +217,7 @@ class OpenRouterModelProvider:
         self._model_name = model_name
         self._timeout = timeout_seconds
         self._max_output_tokens = max_output_tokens
-        self.last_usage: dict[str, int | float | str] = {}
+        self.last_usage: dict[str, Any] = {}
 
     async def generate_plan_json(
         self,
@@ -223,7 +258,11 @@ class OpenRouterModelProvider:
             "prompt_tokens": int(usage.get("prompt_tokens") or 0),
             "completion_tokens": int(usage.get("completion_tokens") or 0),
             "total_tokens": int(usage.get("total_tokens") or 0),
+            "prompt_tokens_reported": usage.get("prompt_tokens") is not None,
+            "completion_tokens_reported": usage.get("completion_tokens") is not None,
+            "total_tokens_reported": usage.get("total_tokens") is not None,
             "cost_usd": _safe_usage_cost(usage.get("cost") or usage.get("total_cost")),
+            "cost_reported": usage.get("cost") is not None or usage.get("total_cost") is not None,
             "source": "openrouter",
         }
         return dict(json.loads(content))
@@ -281,7 +320,11 @@ class OllamaModelProvider:
             "prompt_tokens": prompt_tokens,
             "completion_tokens": completion_tokens,
             "total_tokens": prompt_tokens + completion_tokens,
+            "prompt_tokens_reported": "prompt_eval_count" in body,
+            "completion_tokens_reported": "eval_count" in body,
+            "total_tokens_reported": "prompt_eval_count" in body and "eval_count" in body,
             "cost_usd": 0.0,
+            "cost_reported": False,
             "source": "ollama",
         }
         return dict(json.loads(content))
@@ -336,6 +379,12 @@ def _build_deterministic_plan(
         issue_text=f"{title}\n{description}",
         allowed_paths=allowed_paths or None,
     )
+    keyword_matched_files = bool(candidate_files)
+    if not candidate_files:
+        candidate_files = _fallback_repository_files(
+            inspected_paths,
+            allowed_paths=allowed_paths,
+        )
     if not candidate_files:
         candidate_files = sanitize_repo_paths(allowed_paths[:4])
     test_targets = [path for path in context.repo_map.entrypoints if "test" in path.lower()]
@@ -358,9 +407,14 @@ def _build_deterministic_plan(
         f"{len(context.repo_map.directories)} directories and "
         f"{len(context.repo_map.manifests)} dependency/build manifests."
     )
-    if candidate_files:
+    if candidate_files and keyword_matched_files:
         confirmed_facts.append(
             f"Issue-keyword path matching identified likely files: {', '.join(candidate_files)}."
+        )
+    elif candidate_files:
+        confirmed_facts.append(
+            "No inspected path matched the issue vocabulary; bounded source-file fallback selected: "
+            f"{', '.join(candidate_files)}."
         )
     if context.detected_stack.languages:
         confirmed_facts.append(
@@ -380,7 +434,12 @@ def _build_deterministic_plan(
     ]
     if not candidate_files:
         assumptions.append(
-            "Exact target source files could not be narrowed from top-level entrypoints alone."
+            "Exact target source files could not be narrowed from the inspected repository map."
+        )
+    elif not keyword_matched_files:
+        assumptions.append(
+            "Issue vocabulary did not identify a matching path; fallback candidates require "
+            "verification against the issue before editing."
         )
     if not safe_commands:
         assumptions.append(

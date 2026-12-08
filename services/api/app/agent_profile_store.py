@@ -23,9 +23,11 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
+from app.agent_registry import agent_definitions_for_stage
 from app.ai_provider_store import UserAIProvider
 from app.db import Base
 from app.github_permissions import has_public_repository_write_scope
+from app.models import ModelUsageEvent
 
 
 class UserAgentProfile(Base):
@@ -155,3 +157,159 @@ def get_ready_agent_profile(
     if as_utc(latest_run.created_at) < as_utc(provider.last_validated_at):
         return None
     return profile
+
+
+def select_agent_for_stage(
+    session: Session,
+    *,
+    user_id: uuid.UUID,
+    stage: str,
+    executor: str,
+    required_tools: set[str] | None = None,
+) -> tuple[dict[str, object], UserAgentProfile | None] | None:
+    """Select one registry agent for an existing executor, with an optional custom profile.
+
+    Registry-defined built-in agents remain eligible without per-agent setup.
+    An explicitly saved but disabled or unready custom profile is not selected.
+    """
+    if not has_public_repository_write_scope(session, user_id):
+        return None
+
+    free_gateway_ready = (
+        session.scalar(
+            select(UserAIProvider.id).where(
+                UserAIProvider.user_id == user_id,
+                UserAIProvider.provider == "freellmapi",
+                UserAIProvider.enabled.is_(True),
+                UserAIProvider.last_validation_status == "valid",
+                UserAIProvider.encrypted_api_key.is_not(None),
+                UserAIProvider.base_url.is_not(None),
+            )
+        )
+        is not None
+    )
+    required = required_tools or set()
+    ranked: list[tuple[int, int, float, int, dict[str, object], UserAgentProfile | None]] = []
+    for index, definition in enumerate(agent_definitions_for_stage(stage, executor)):
+        role = str(definition["role"])
+        supported = set(definition.get("supported_tools") or [])
+        if not required.issubset(supported):
+            continue
+
+        profile_row = session.scalar(
+            select(UserAgentProfile).where(
+                UserAgentProfile.user_id == user_id,
+                UserAgentProfile.role == role,
+            )
+        )
+        profile: UserAgentProfile | None = None
+        if profile_row is not None:
+            if not profile_row.enabled:
+                continue
+            profile = get_ready_agent_profile(session, user_id=user_id, role=role)
+            if profile is None or not required.issubset(set(profile.allowed_tools or [])):
+                continue
+        elif not free_gateway_ready:
+            continue
+
+        recent_runs = session.scalars(
+            select(UserAgentRun)
+            .where(UserAgentRun.user_id == user_id, UserAgentRun.role == role)
+            .order_by(UserAgentRun.created_at.desc())
+            .limit(20)
+        ).all()
+        usage_events = session.scalars(
+            select(ModelUsageEvent)
+            .where(
+                ModelUsageEvent.user_id == user_id,
+                ModelUsageEvent.agent_role == role,
+            )
+            .order_by(ModelUsageEvent.created_at.desc())
+            .limit(100)
+        ).all()
+
+        usage_success_rate = (
+            (sum(event.status == "completed" for event in usage_events) + 1)
+            / (len(usage_events) + 2)
+            if usage_events
+            else 0.5
+        )
+        run_success_rate = (
+            (sum(run.status == "completed" for run in recent_runs) + 1) / (len(recent_runs) + 2)
+            if recent_runs
+            else 0.5
+        )
+        success_rate = 0.7 * usage_success_rate + 0.3 * run_success_rate
+        latency_samples = [event.latency_ms for event in usage_events] or [
+            run.latency_ms for run in recent_runs
+        ]
+        average_latency = (
+            sum(max(0, latency) for latency in latency_samples) / len(latency_samples)
+            if latency_samples
+            else 0.0
+        )
+        score = success_rate * 100 - min(average_latency / 1000, 120) * 0.05
+        profile_priority = 1 if profile is not None else 0
+        exploration_priority = 1 if not recent_runs and not usage_events else 0
+        ranked.append((profile_priority, exploration_priority, score, -index, definition, profile))
+
+    if not ranked:
+        return None
+    _profile_priority, _exploration, _score, _stable_order, definition, profile = max(
+        ranked, key=lambda item: (item[0], item[1], item[2], item[3])
+    )
+    return definition, profile
+
+
+def get_ready_agent_profile_for_stage(
+    session: Session,
+    *,
+    user_id: uuid.UUID,
+    stage: str,
+    executor: str,
+    required_tools: set[str] | None = None,
+) -> UserAgentProfile | None:
+    """Choose one ready, tool-compatible agent using its observed run history.
+
+    This is single-agent routing. A new specialist can join an existing executor
+    by adding a registry definition and a configured, successfully tested profile.
+    """
+    required = required_tools or set()
+    ranked: list[tuple[float, int, UserAgentProfile]] = []
+    for index, definition in enumerate(agent_definitions_for_stage(stage, executor)):
+        role = str(definition["role"])
+        profile = get_ready_agent_profile(session, user_id=user_id, role=role)
+        if profile is None or not required.issubset(set(profile.allowed_tools or [])):
+            continue
+        recent_runs = session.scalars(
+            select(UserAgentRun)
+            .where(UserAgentRun.user_id == user_id, UserAgentRun.role == role)
+            .order_by(UserAgentRun.created_at.desc())
+            .limit(20)
+        ).all()
+        if not recent_runs:
+            continue
+        completed_runs = sum(run.status == "completed" for run in recent_runs)
+        run_success_rate = (completed_runs + 1) / (len(recent_runs) + 2)
+        usage_events = session.scalars(
+            select(ModelUsageEvent)
+            .where(
+                ModelUsageEvent.user_id == user_id,
+                ModelUsageEvent.agent_role == role,
+            )
+            .order_by(ModelUsageEvent.created_at.desc())
+            .limit(100)
+        ).all()
+        if usage_events:
+            completed_usage = sum(event.status == "completed" for event in usage_events)
+            usage_success_rate = (completed_usage + 1) / (len(usage_events) + 2)
+            success_rate = 0.7 * usage_success_rate + 0.3 * run_success_rate
+            average_latency = sum(max(0, event.latency_ms) for event in usage_events) / len(
+                usage_events
+            )
+        else:
+            success_rate = run_success_rate
+            average_latency = sum(max(0, run.latency_ms) for run in recent_runs) / len(recent_runs)
+        score = success_rate * 100 - min(average_latency / 1000, 120) * 0.05
+        ranked.append((score, -index, profile))
+    return max(ranked, key=lambda item: (item[0], item[1]))[2] if ranked else None

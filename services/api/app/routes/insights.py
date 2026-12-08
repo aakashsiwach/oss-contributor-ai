@@ -10,16 +10,16 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.auth import OpportunityOwner, auth_common_responses, get_opportunity_owner, owned_by
+from app.auth import auth_common_responses, owned_by, require_user
 from app.db import get_db_session
 from app.github_client import GitHubAPIError, GitHubClient
-from app.models import GitHubBuildRun, RepoContext
+from app.models import GitHubBuildRun, RepoContext, User
 from app.routes.github import get_github_client
 from app.schemas import ErrorResponse
 
 router = APIRouter(prefix="/api/v1/insights", tags=["insights"])
 DbSession = Annotated[Session, Depends(get_db_session)]
-Owner = Annotated[OpportunityOwner, Depends(get_opportunity_owner)]
+Owner = Annotated[User, Depends(require_user)]
 COMMON = auth_common_responses(ErrorResponse)
 _REPOSITORY = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")
 
@@ -63,7 +63,7 @@ async def list_builds(
         run_id = int(item["id"])
         record = session.scalars(
             select(GitHubBuildRun).where(
-                GitHubBuildRun.user_id == owner.user_id,
+                GitHubBuildRun.user_id == owner.id,
                 GitHubBuildRun.repository_full_name == name,
                 GitHubBuildRun.workflow_run_id == run_id,
             )
@@ -89,7 +89,7 @@ async def list_builds(
         if record is None:
             session.add(
                 GitHubBuildRun(
-                    user_id=owner.user_id,
+                    user_id=owner.id,
                     repository_full_name=name,
                     workflow_run_id=run_id,
                     **values,
@@ -103,7 +103,7 @@ async def list_builds(
         session.scalars(
             select(GitHubBuildRun)
             .where(
-                GitHubBuildRun.user_id == owner.user_id,
+                GitHubBuildRun.user_id == owner.id,
                 GitHubBuildRun.repository_full_name == name,
             )
             .order_by(GitHubBuildRun.upstream_updated_at.desc(), GitHubBuildRun.created_at.desc())
@@ -273,6 +273,9 @@ async def pull_request_activity(
     comments = await _github(
         client, f"/repos/{name}/issues/{number}/comments", params={"per_page": 100}
     )
+    review_comments = await _github(
+        client, f"/repos/{name}/pulls/{number}/comments", params={"per_page": 100}
+    )
     commits = await _github(
         client, f"/repos/{name}/pulls/{number}/commits", params={"per_page": 100}
     )
@@ -303,6 +306,11 @@ async def pull_request_activity(
         },
         "reviews": reviews if isinstance(reviews, list) else reviews.get("items", []),
         "comments": comments if isinstance(comments, list) else comments.get("items", []),
+        "review_comments": (
+            review_comments
+            if isinstance(review_comments, list)
+            else review_comments.get("items", [])
+        ),
         "commits": [
             {
                 "sha": item.get("sha"),
@@ -322,7 +330,7 @@ def quality_overview(session: DbSession, owner: Owner) -> dict[str, Any]:
     records = list(
         session.scalars(
             select(RepoContext)
-            .where(owned_by(RepoContext, owner.user_id))
+            .where(owned_by(RepoContext, owner.id))
             .order_by(RepoContext.created_at.desc())
             .limit(100)
         )
@@ -341,8 +349,35 @@ def quality_overview(session: DbSession, owner: Owner) -> dict[str, Any]:
         dependency_count += len(record.dependencies or [])
     severity = {"critical": 0, "high": 0, "medium": 0, "low": 0, "unknown": 0}
     for finding in findings:
-        level = str(finding.get("severity") or finding.get("level") or "unknown").lower()
-        severity[level if level in severity else "unknown"] += 1
+        raw_level = (
+            str(finding.get("severity") or finding.get("level") or "unknown").strip().lower()
+        )
+        if raw_level in {"critical", "high", "low"}:
+            bucket = raw_level
+        elif raw_level in {"medium", "moderate", "moderately"}:
+            bucket = "medium"
+        elif raw_level.startswith(("cvss_v3:", "cvss_v4:")):
+            try:
+                score = float(raw_level.split(":", 1)[1].strip())
+            except ValueError:
+                bucket = "unknown"
+            else:
+                bucket = (
+                    "critical"
+                    if score >= 9.0
+                    else "high"
+                    if score >= 7.0
+                    else "medium"
+                    if score >= 4.0
+                    else "low"
+                    if score > 0
+                    else "unknown"
+                )
+        elif raw_level in {"informational", "info"}:
+            bucket = "low"
+        else:
+            bucket = "unknown"
+        severity[bucket] += 1
     return {
         "repositories_scanned": len({record.repository_full_name for record in records}),
         "scan_records": len(records),

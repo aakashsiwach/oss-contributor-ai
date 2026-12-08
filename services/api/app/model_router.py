@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.ai_provider_store import UserAIProvider
 from app.crypto import DecryptionError, TokenCipher
+from app.models import ModelUsageEvent
 from app.provider_adapters import (
     AnthropicModelProvider,
     OpenAICompatibleModelProvider,
@@ -25,11 +26,16 @@ from app.provider_adapters import (
     ProviderHTTPError,
     ProviderInvalidResponseError,
     ProviderRefusalError,
+    fetch_model_catalog,
     get_spec,
     parse_bedrock_credentials,
     parse_json_object,
 )
-from app.provider_security import UnsafeProviderEndpoint, validate_ollama_base_url
+from app.provider_security import (
+    UnsafeProviderEndpoint,
+    validate_ollama_base_url,
+    validate_public_https_base_url,
+)
 from app.task_planner import OllamaModelProvider
 
 
@@ -104,7 +110,14 @@ def is_retryable_provider_error(error: BaseException) -> bool:
     if isinstance(error, (ProviderConnectionError, ProviderInvalidResponseError, TimeoutError)):
         return True
     if isinstance(error, ProviderHTTPError):
-        return error.retryable or (error.provider == "openrouter" and error.status_code == 402)
+        # A 404 from a validated provider endpoint usually means the selected model
+        # is no longer available. Try the next bounded candidate; auth/permission
+        # failures remain non-retryable.
+        return (
+            error.retryable
+            or error.status_code == 404
+            or (error.provider == "openrouter" and error.status_code == 402)
+        )
     if isinstance(error, (httpx.TimeoutException, httpx.ConnectError, httpx.NetworkError)):
         return True
     if isinstance(error, httpx.HTTPStatusError):
@@ -186,7 +199,7 @@ class BedrockConverseModelProvider:
         self._model_name = model_name
         self._timeout = timeout_seconds
         self._max_output_tokens = max_output_tokens
-        self.last_usage: dict[str, int | float | str] = {}
+        self.last_usage: dict[str, Any] = {}
 
     async def generate_plan_json(
         self, *, system_prompt: str, user_payload: dict[str, Any]
@@ -229,7 +242,11 @@ class BedrockConverseModelProvider:
                 "prompt_tokens": int(usage.get("inputTokens") or 0),
                 "completion_tokens": int(usage.get("outputTokens") or 0),
                 "total_tokens": int(usage.get("totalTokens") or 0),
+                "prompt_tokens_reported": usage.get("inputTokens") is not None,
+                "completion_tokens_reported": usage.get("outputTokens") is not None,
+                "total_tokens_reported": usage.get("totalTokens") is not None,
                 "cost_usd": 0.0,
+                "cost_reported": False,
                 "source": "bedrock",
             }
             return parse_json_object(text)
@@ -293,6 +310,17 @@ def load_user_model_targets(
                 max_output_tokens=max_output_tokens,
             )
         else:
+            safe_base_url = None
+            if row.provider == "freellmapi":
+                try:
+                    safe_base_url = validate_public_https_base_url(
+                        row.base_url,
+                        provider_label="FreeLLMAPI",
+                        required_path_suffix="/v1",
+                    )
+                except UnsafeProviderEndpoint:
+                    # Revalidate at execution time; invalid endpoints fail closed.
+                    continue
             if cipher is None or not row.encrypted_api_key:
                 continue
             try:
@@ -325,6 +353,7 @@ def load_user_model_targets(
                     timeout_seconds=timeout_seconds,
                     max_output_tokens=max_output_tokens,
                     transport=transport,
+                    base_url_override=safe_base_url,
                 )
         targets.append(ModelTarget(row.provider, model_name, adapter))
         if row.provider == "openrouter" and model_name != "openrouter/free":
@@ -364,12 +393,19 @@ class FallbackModelProvider:
         self._targets = targets
         self._max_attempts = max_attempts
         self._max_total_seconds = max_total_seconds
-        self.last_usage: dict[str, int | float | str] = {}
+        self.last_usage: dict[str, Any] = {}
         self.last_route: RouteResult | None = None
         # Totals across calls, so a schema-repair request does not hide the first one's cost.
+        self.total_prompt_tokens = 0
+        self.total_completion_tokens = 0
         self.total_tokens = 0
         self.total_cost_usd = 0.0
         self.total_latency_ms = 0
+        self.usage_calls = 0
+        self.prompt_tokens_reported = True
+        self.completion_tokens_reported = True
+        self.total_tokens_reported = True
+        self.all_costs_reported = True
 
     async def generate_plan_json(
         self, *, system_prompt: str, user_payload: dict[str, Any]
@@ -394,8 +430,23 @@ class FallbackModelProvider:
         usage = getattr(target.adapter, "last_usage", {}) if target is not None else {}
         self.last_usage = dict(usage or {})
         self.last_route = result
+        self.total_prompt_tokens += int(self.last_usage.get("prompt_tokens") or 0)
+        self.total_completion_tokens += int(self.last_usage.get("completion_tokens") or 0)
         self.total_tokens += int(self.last_usage.get("total_tokens") or 0)
         self.total_cost_usd += float(self.last_usage.get("cost_usd") or 0.0)
+        self.prompt_tokens_reported = self.prompt_tokens_reported and bool(
+            self.last_usage.get("prompt_tokens_reported")
+        )
+        self.completion_tokens_reported = self.completion_tokens_reported and bool(
+            self.last_usage.get("completion_tokens_reported")
+        )
+        self.total_tokens_reported = self.total_tokens_reported and bool(
+            self.last_usage.get("total_tokens_reported")
+        )
+        self.all_costs_reported = self.all_costs_reported and bool(
+            self.last_usage.get("cost_reported")
+        )
+        self.usage_calls += 1
         self.total_latency_ms += result.latency_ms
         return result.output
 
@@ -413,3 +464,174 @@ def prioritize_agent_model_targets(
     if not fallback_enabled:
         return [primary]
     return [primary, *(target for target in targets if target is not primary)]
+
+
+def rank_free_model_catalog(
+    catalog: list[dict[str, Any]],
+    usage_events: list[ModelUsageEvent],
+) -> list[dict[str, Any]]:
+    """Rank catalog-confirmed free models using this user's role-specific outcomes."""
+    ranked: list[tuple[float, float, int, dict[str, Any]]] = []
+    for index, item in enumerate(catalog):
+        model_id = str(item.get("id") or "")
+        if not model_id or item.get("free") is not True:
+            continue
+        events = [
+            event
+            for event in usage_events
+            if event.provider.startswith("freellmapi")
+            and (event.requested_model == model_id or event.served_model == model_id)
+        ]
+        if events:
+            completed = sum(event.status == "completed" for event in events)
+            success_rate = (completed + 1) / (len(events) + 2)
+            average_latency = sum(max(0, event.latency_ms) for event in events) / len(events)
+        else:
+            success_rate, average_latency = 0.5, 0.0
+        ranked.append((success_rate, -average_latency, -index, item))
+
+    ranked.sort(key=lambda entry: (entry[0], entry[1], entry[2]), reverse=True)
+    return [entry[3] for entry in ranked]
+
+
+async def load_agent_model_targets(
+    session: Session,
+    *,
+    user_id: Any,
+    cipher: TokenCipher | None,
+    agent_role: str,
+    primary_provider: str | None,
+    primary_model: str | None,
+    fallback_enabled: bool,
+    timeout_seconds: float = 30.0,
+    max_output_tokens: int | None = None,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> list[ModelTarget]:
+    """Resolve the configured primary plus usage-ranked, catalog-confirmed free fallbacks."""
+    overrides = {primary_provider: primary_model} if primary_provider and primary_model else None
+    configured = load_user_model_targets(
+        session,
+        user_id=user_id,
+        cipher=cipher,
+        timeout_seconds=timeout_seconds,
+        max_output_tokens=max_output_tokens,
+        model_overrides=overrides,
+        transport=transport,
+    )
+    ordered = (
+        prioritize_agent_model_targets(
+            configured,
+            primary_provider=primary_provider,
+            fallback_enabled=fallback_enabled,
+        )
+        if primary_provider
+        else []
+    )
+    primary = next(
+        (
+            target
+            for target in configured
+            if primary_provider
+            and target.provider == primary_provider
+            and (primary_model is None or target.model == primary_model)
+        ),
+        None,
+    )
+    other_targets = (
+        [target for target in ordered if target is not primary] if fallback_enabled else []
+    )
+
+    free_targets: list[ModelTarget] = []
+    catalog: list[dict[str, Any]] = []
+    catalog_loaded = False
+    gateway = session.scalar(
+        select(UserAIProvider).where(
+            UserAIProvider.user_id == user_id,
+            UserAIProvider.provider == "freellmapi",
+            UserAIProvider.enabled.is_(True),
+            UserAIProvider.last_validation_status == "valid",
+        )
+    )
+    if (
+        gateway is not None
+        and cipher is not None
+        and gateway.encrypted_api_key
+        and gateway.base_url
+    ):
+        try:
+            key = cipher.decrypt(gateway.encrypted_api_key)
+            safe_base_url = validate_public_https_base_url(
+                gateway.base_url,
+                provider_label="FreeLLMAPI",
+                required_path_suffix="/v1",
+            )
+            catalog = await fetch_model_catalog(
+                "freellmapi",
+                api_key=key,
+                base_url=safe_base_url,
+                transport=transport,
+            )
+            catalog_loaded = True
+            usage_events = session.scalars(
+                select(ModelUsageEvent)
+                .where(
+                    ModelUsageEvent.user_id == user_id,
+                    ModelUsageEvent.agent_role == agent_role,
+                )
+                .order_by(ModelUsageEvent.created_at.desc())
+                .limit(200)
+            ).all()
+            for item in rank_free_model_catalog(catalog, usage_events)[:8]:
+                model_id = str(item["id"])
+                if primary_provider == "freellmapi" and model_id == primary_model:
+                    continue
+                adapter = OpenAICompatibleModelProvider(
+                    provider="freellmapi",
+                    api_key=key,
+                    model_name=model_id,
+                    timeout_seconds=timeout_seconds,
+                    max_output_tokens=max_output_tokens,
+                    transport=transport,
+                    base_url_override=safe_base_url,
+                )
+                free_targets.append(ModelTarget("freellmapi", model_id, adapter))
+        except (
+            DecryptionError,
+            UnsafeProviderEndpoint,
+            ProviderConnectionError,
+            ProviderHTTPError,
+            ValueError,
+            TypeError,
+        ):
+            # A stale gateway must not break an otherwise valid primary route.
+            free_targets = []
+            catalog_loaded = False
+
+    if (
+        primary is not None
+        and primary.provider == "freellmapi"
+        and catalog_loaded
+        and not any(item.get("id") == primary.model for item in catalog)
+    ):
+        primary = None
+
+    candidates: list[ModelTarget] = []
+    if primary is not None:
+        candidates.append(primary)
+    elif free_targets:
+        candidates.append(free_targets.pop(0))
+    elif other_targets:
+        candidates.append(other_targets.pop(0))
+    candidates.extend(free_targets)
+    candidates.extend(other_targets)
+
+    unique: list[ModelTarget] = []
+    seen: set[tuple[str, str]] = set()
+    for target in candidates:
+        key = (target.provider, target.model)
+        if key not in seen:
+            seen.add(key)
+            unique.append(target)
+        if len(unique) == 3:
+            break
+    return unique

@@ -92,13 +92,40 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
     return () => { cancelled = true; };
   }, [apiBaseUrl, items, provider]);
 
+  async function previewModels() {
+    setBusy(true);
+    setMessage("");
+    try {
+      const response = await fetch(apiBaseUrl + "/api/v1/ai/providers/" + provider + "/models/preview", {
+        method: "POST",
+        credentials: "include",
+        headers: { ...csrf, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          api_key: apiKey || undefined,
+          base_url: provider === "ollama" || provider === "freellmapi" ? baseUrl : undefined,
+        }),
+      });
+      const payload = await response.json() as { items?: CatalogItem[]; detail?: string };
+      if (!response.ok) throw new Error(payload.detail || "Could not load provider models.");
+      const models = payload.items ?? [];
+      if (!models.length) throw new Error("The provider returned an empty model catalog.");
+      setCatalog(models);
+      if (!models.some(item => item.id === model)) setModel(models[0].id);
+      setMessage("Loaded " + models.length + " models. Select one, then save and test the connection.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not load provider models.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function saveAndValidate() {
     setBusy(true); setMessage("");
     try {
       const body = {
         provider,
         api_key: apiKey || undefined,
-        base_url: provider === "ollama" ? baseUrl : undefined,
+        base_url: provider === "ollama" || provider === "freellmapi" ? baseUrl : undefined,
         selected_model: model,
         priority,
         enabled: true,
@@ -181,7 +208,9 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
           {registry.map(item => <button type="button" key={item.id} className={provider === item.id ? "tab active" : "tab"} onClick={() => selectProvider(item.id)}>{item.label}</button>)}
         </div>
         <div className="search-controls">
-          {registry.find(item => item.id === provider)?.requires_api_key ? <label className="control-group">{provider === "bedrock" ? "AWS credentials (JSON)" : "API key / credentials"} <input type="password" autoComplete="new-password" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder={registry.find(item => item.id === provider)?.key_placeholder ?? "Provider credentials"} />{provider === "bedrock" ? <span className="hint">Use access_key_id, secret_access_key, region, and optional session_token. Prefer temporary IAM credentials.</span> : null}</label> : <label className="control-group">Provider endpoint URL <input value={baseUrl} onChange={e => setBaseUrl(e.target.value)} placeholder="https://ollama.example.com" /></label>}
+          {registry.find(item => item.id === provider)?.requires_api_key ? <label className="control-group">{provider === "bedrock" ? "AWS credentials (JSON)" : "API key / credentials"} <input type="password" autoComplete="new-password" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder={registry.find(item => item.id === provider)?.key_placeholder ?? "Provider credentials"} />{provider === "bedrock" ? <span className="hint">Use access_key_id, secret_access_key, region, and optional session_token. Prefer temporary IAM credentials.</span> : null}</label> : null}
+          {provider === "ollama" || provider === "freellmapi" ? <label className="control-group">Provider endpoint URL <input value={baseUrl} onChange={e => setBaseUrl(e.target.value)} placeholder={provider === "freellmapi" ? "https://gateway.example.com/v1" : "https://ollama.example.com"} />{provider === "freellmapi" ? <span className="hint">Use a public HTTPS endpoint reachable by the OSSAI API, ending in /v1. Localhost and private-network URLs are blocked.</span> : null}</label> : null}
+          <button className="auth-button" type="button" disabled={busy || ((provider === "ollama" || provider === "freellmapi") && !baseUrl) || (Boolean(registry.find(item => item.id === provider)?.requires_api_key) && !apiKey && !items.some(x => x.provider === provider && x.configured))} onClick={() => void previewModels()}>{busy ? "Loading…" : "Load available models"}</button>
           <label className="control-group">Primary model
             {catalog.length ? <select value={model} onChange={e => setModel(e.target.value)}>
               {catalog.map(item => <option key={item.id} value={item.id}>{item.name}{item.free === true ? " · free" : item.free === false ? " · paid" : ""}</option>)}
@@ -195,7 +224,7 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
               <option value={200}>Last resort (200)</option>
             </select>
           </label>
-          <button className="search-button" type="button" disabled={busy || (Boolean(registry.find(item => item.id === provider)?.requires_api_key) && !apiKey && !items.some(x => x.provider === provider && x.configured))} onClick={() => void saveAndValidate()}>{busy ? "Working…" : "Save & test connection"}</button>
+          <button className="search-button" type="button" disabled={busy || !model || ((provider === "ollama" || provider === "freellmapi") && !baseUrl) || (Boolean(registry.find(item => item.id === provider)?.requires_api_key) && !apiKey && !items.some(x => x.provider === provider && x.configured))} onClick={() => void saveAndValidate()}>{busy ? "Working…" : "Save & test connection"}</button>
         </div>
         {catalogLoading ? <p role="status" className="hint">Loading available models…</p> : null}
         <p className="hint">Provider options and model catalogs are loaded from the server registry. Free/paid labels appear only when the provider supplies pricing metadata. Enabled providers are used in the server fallback order.</p>

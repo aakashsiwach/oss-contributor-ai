@@ -7,12 +7,13 @@ from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.agent_profile_store import UserAgentProfile, UserAgentRun
+from app.agent_registry import AGENT_REGISTRY, AgentRole
 from app.ai_provider_store import UserAIProvider
 from app.auth import enforce_csrf, get_settings, require_user
 from app.crypto import TokenCipher
@@ -22,6 +23,7 @@ from app.model_router import (
     ModelRouteExhausted,
     load_user_model_targets,
 )
+from app.model_usage_store import list_model_usage, record_model_usage, summarize_model_usage
 from app.models import User
 from app.provider_adapters import (
     PROVIDERS,
@@ -35,60 +37,6 @@ from app.provider_adapters import (
 router = APIRouter(prefix="/api/v1/ai/agents", tags=["ai-agents"])
 DbSession = Annotated[Session, Depends(get_db_session)]
 CurrentUser = Annotated[User, Depends(require_user)]
-AgentRole = Literal[
-    "research",
-    "issue_qualification",
-    "repository_analysis",
-    "planning",
-    "coding",
-    "testing",
-    "code_review",
-]
-
-AGENT_REGISTRY: tuple[dict[str, object], ...] = (
-    {
-        "role": "research",
-        "name": "Research",
-        "description": "Collects source-backed context and technical references.",
-        "supported_tools": ["github.read", "issue.search", "repository.inspect"],
-    },
-    {
-        "role": "issue_qualification",
-        "name": "Issue Qualification",
-        "description": "Checks issue freshness, scope, maintainers and competing work.",
-        "supported_tools": ["github.read", "issue.search"],
-    },
-    {
-        "role": "repository_analysis",
-        "name": "Repository Analysis & Security",
-        "description": "Inspects repository structure, dependencies and security leads.",
-        "supported_tools": ["repository.inspect", "repository.read", "security.scan"],
-    },
-    {
-        "role": "planning",
-        "name": "Planning",
-        "description": "Builds a bounded implementation plan and validation strategy.",
-        "supported_tools": ["repository.read", "issue.read"],
-    },
-    {
-        "role": "coding",
-        "name": "Coding",
-        "description": "Proposes scoped patches for execution in an isolated sandbox.",
-        "supported_tools": ["repository.read", "sandbox.write"],
-    },
-    {
-        "role": "testing",
-        "name": "Testing",
-        "description": "Selects safe checks and interprets isolated test results.",
-        "supported_tools": ["repository.read", "sandbox.test"],
-    },
-    {
-        "role": "code_review",
-        "name": "Code Review",
-        "description": "Reviews diffs for correctness, maintainability and security.",
-        "supported_tools": ["repository.read", "diff.read", "security.scan"],
-    },
-)
 
 
 class AgentProfileUpsert(BaseModel):
@@ -136,6 +84,8 @@ class AgentProfileItem(BaseModel):
     role: AgentRole
     name: str
     description: str
+    stage: str
+    executor: str
     supported_tools: list[str]
     configured: bool
     enabled: bool
@@ -180,6 +130,43 @@ class AgentRunList(BaseModel):
     items: list[AgentRunItem]
 
 
+class ModelUsageItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    agent_role: str
+    provider: str
+    served_provider: str | None
+    requested_model: str | None
+    served_model: str | None
+    prompt_tokens: int | None
+    completion_tokens: int | None
+    total_tokens: int | None
+    cost_usd: float | None
+    cost_source: str
+    latency_ms: int
+    status: str
+    fallback_used: bool
+    attempt_count: int
+    error_code: str | None
+    task_id: uuid.UUID | None
+    workflow_id: uuid.UUID | None
+    created_at: datetime
+
+
+class ModelUsageSummary(BaseModel):
+    requests: int
+    total_tokens: int
+    reported_cost_usd: float
+    completed: int
+    failed: int
+
+
+class ModelUsageResponse(BaseModel):
+    summary: ModelUsageSummary
+    items: list[ModelUsageItem]
+
+
 class AgentTestRunResponse(BaseModel):
     run: AgentRunItem
     output_preview: str | None = None
@@ -208,6 +195,8 @@ def _profile_response(
         role=definition["role"],  # type: ignore[arg-type]
         name=str(definition["name"]),
         description=str(definition["description"]),
+        stage=str(definition["stage"]),
+        executor=str(definition["executor"]),
         supported_tools=list(definition["supported_tools"]),  # type: ignore[arg-type]
         configured=bool(row and row.provider and row.model),
         enabled=bool(row.enabled) if row else False,
@@ -291,7 +280,10 @@ def save_agent_profile(
     enforce_csrf(request, get_settings(request))
     _approved(user)
     definition = _definition(role)
-    if role != "coding" and payload.autonomy_policy != "review_before_submit":
+    if (
+        definition["executor"] != "coding_patch"
+        and payload.autonomy_policy != "review_before_submit"
+    ):
         raise HTTPException(
             422, "Submission autonomy can only be configured on the Coding profile."
         )
@@ -401,6 +393,21 @@ def list_agent_runs(
     return AgentRunList(items=[_run_response(row) for row in rows])
 
 
+@router.get("/usage", response_model=ModelUsageResponse)
+def get_model_usage(
+    session: DbSession,
+    user: CurrentUser,
+    limit: int = Query(default=100, ge=1, le=200),
+) -> ModelUsageResponse:
+    """Return the signed-in user's content-free model usage history and totals."""
+    _approved(user)
+    rows = list_model_usage(session, user_id=user.id, limit=limit)
+    return ModelUsageResponse(
+        summary=ModelUsageSummary(**summarize_model_usage(session, user_id=user.id)),
+        items=[ModelUsageItem.model_validate(row) for row in rows],
+    )
+
+
 @router.post("/{role}/test-run", response_model=AgentTestRunResponse)
 async def test_agent_profile(
     role: str,
@@ -431,6 +438,8 @@ async def test_agent_profile(
     session.add(run)
     session.commit()
     started = time.monotonic()
+    model_provider: FallbackModelProvider | None = None
+    usage_recorded = False
 
     try:
         settings = get_settings(request)
@@ -494,6 +503,32 @@ async def test_agent_profile(
         run.total_tokens = total_tokens
         run.cost_usd = cost_usd
         run.completed_at = datetime.now(UTC)
+        budget_exceeded = prompt_tokens > profile.context_budget or cost_usd > profile.max_cost_usd
+        record_model_usage(
+            session,
+            user_id=user.id,
+            agent_role=role,
+            provider=route_info.provider if route_info else profile.provider,
+            served_provider=str(usage.get("routed_via")) if usage.get("routed_via") else None,
+            requested_model=profile.model,
+            served_model=str(
+                usage.get("served_model") or (route_info.model if route_info else profile.model)
+            ),
+            prompt_tokens=(prompt_tokens if usage.get("prompt_tokens_reported") else None),
+            completion_tokens=(
+                completion_tokens if usage.get("completion_tokens_reported") else None
+            ),
+            total_tokens=total_tokens if usage.get("total_tokens_reported") else None,
+            cost_usd=cost_usd,
+            cost_reported=bool(usage.get("cost_reported")),
+            latency_ms=latency_ms,
+            status="failed" if budget_exceeded else "completed",
+            fallback_used=bool(route_info and route_info.fallback_used),
+            attempt_count=route_info.attempts if route_info else 1,
+            error_code="profile_budget_exceeded" if budget_exceeded else None,
+            profile_id=profile.id,
+        )
+        usage_recorded = True
         if prompt_tokens > profile.context_budget:
             run.status = "failed"
             run.error_code = "profile_context_budget_exceeded"
@@ -508,6 +543,23 @@ async def test_agent_profile(
         preview = json.dumps(output, ensure_ascii=False, separators=(",", ":"))[:1000]
         return AgentTestRunResponse(run=_run_response(run), output_preview=preview)
     except HTTPException:
+        if model_provider is not None and not usage_recorded:
+            record_model_usage(
+                session,
+                user_id=user.id,
+                agent_role=role,
+                provider=profile.provider,
+                requested_model=profile.model,
+                served_model=None,
+                prompt_tokens=None,
+                completion_tokens=None,
+                total_tokens=None,
+                cost_usd=None,
+                latency_ms=int((time.monotonic() - started) * 1000),
+                status="failed",
+                error_code="provider_request_failed",
+                profile_id=profile.id,
+            )
         run.status = "failed"
         if run.error_code is None:
             run.error_code = "provider_unavailable"
@@ -516,6 +568,23 @@ async def test_agent_profile(
         session.commit()
         raise
     except (ProviderHTTPError, ProviderConnectionError, ProviderRefusalError) as exc:
+        if model_provider is not None and not usage_recorded:
+            record_model_usage(
+                session,
+                user_id=user.id,
+                agent_role=role,
+                provider=profile.provider,
+                requested_model=profile.model,
+                served_model=None,
+                prompt_tokens=None,
+                completion_tokens=None,
+                total_tokens=None,
+                cost_usd=None,
+                latency_ms=int((time.monotonic() - started) * 1000),
+                status="failed",
+                error_code="provider_request_failed",
+                profile_id=profile.id,
+            )
         run.status = "failed"
         run.error_code = "provider_request_failed"
         run.latency_ms = int((time.monotonic() - started) * 1000)
@@ -527,6 +596,23 @@ async def test_agent_profile(
         status_code, detail, _ = describe_provider_error(exc, spec.label if spec else "Provider")
         raise HTTPException(status_code, detail) from exc
     except (httpx.HTTPError, ModelRouteExhausted, TimeoutError, ValueError, TypeError):
+        if model_provider is not None and not usage_recorded:
+            record_model_usage(
+                session,
+                user_id=user.id,
+                agent_role=role,
+                provider=profile.provider,
+                requested_model=profile.model,
+                served_model=None,
+                prompt_tokens=None,
+                completion_tokens=None,
+                total_tokens=None,
+                cost_usd=None,
+                latency_ms=int((time.monotonic() - started) * 1000),
+                status="failed",
+                error_code="provider_request_failed",
+                profile_id=profile.id,
+            )
         run.status = "failed"
         run.error_code = "provider_request_failed"
         run.latency_ms = int((time.monotonic() - started) * 1000)

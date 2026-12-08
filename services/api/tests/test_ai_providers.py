@@ -1,3 +1,4 @@
+import asyncio
 import json
 from dataclasses import replace
 
@@ -7,6 +8,7 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 from sqlalchemy import select
 
+from app import provider_security
 from app.agent_profile_store import UserAgentProfile
 from app.ai_provider_store import UserAIProvider
 from app.auth import require_user
@@ -85,12 +87,29 @@ def test_openrouter_fixed_endpoint_is_valid() -> None:
 def test_ollama_dns_rebinding_is_rechecked_before_each_provider_call(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import socket
 
-    public = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443))]
-    private = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443))]
+    public = [
+        (
+            provider_security.socket.AF_INET,
+            provider_security.socket.SOCK_STREAM,
+            6,
+            "",
+            ("8.8.8.8", 443),
+        )
+    ]
+    private = [
+        (
+            provider_security.socket.AF_INET,
+            provider_security.socket.SOCK_STREAM,
+            6,
+            "",
+            ("127.0.0.1", 443),
+        )
+    ]
     answers = iter([public, private])
-    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: next(answers))
+    monkeypatch.setattr(
+        provider_security, "_resolve_hostname", lambda *args, **kwargs: next(answers)
+    )
 
     # Save-time validation passes, but the second resolution before use must fail.
     assert (
@@ -288,3 +307,301 @@ def test_openrouter_catalog_and_selected_model_validation_are_provider_scoped(
     invalid = api_client.post("/api/v1/ai/providers/openrouter/validate", headers=csrf)
     assert invalid.status_code == 422
     assert "not present" in invalid.json()["detail"]
+
+
+def test_freellmapi_registry_and_public_v1_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
+
+    from app.provider_adapters import get_spec, public_registry
+
+    public = [
+        (
+            provider_security.socket.AF_INET,
+            provider_security.socket.SOCK_STREAM,
+            6,
+            "",
+            ("8.8.8.8", 443),
+        )
+    ]
+    monkeypatch.setattr(provider_security, "_resolve_hostname", lambda *args, **kwargs: public)
+
+    assert get_spec("freellmapi").kind == "openai_compatible"
+    assert any(item["id"] == "freellmapi" for item in public_registry())
+    assert (
+        _validate_base_url("freellmapi", "https://gateway.example.com/v1")
+        == "https://gateway.example.com/v1"
+    )
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://gateway.example.com/v1",
+        "https://127.0.0.1/v1",
+        "https://10.0.0.8/v1",
+        "https://169.254.169.254/v1",
+        "https://user:pass@gateway.example.com/v1",
+        "https://gateway.example.com/v1?token=secret",
+        "https://gateway.example.com/v2",
+    ],
+)
+def test_freellmapi_rejects_unsafe_or_invalid_gateway_urls(
+    url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+
+    public = [
+        (
+            provider_security.socket.AF_INET,
+            provider_security.socket.SOCK_STREAM,
+            6,
+            "",
+            ("8.8.8.8", 443),
+        )
+    ]
+    monkeypatch.setattr(provider_security, "_resolve_hostname", lambda *args, **kwargs: public)
+    with pytest.raises(HTTPException) as exc:
+        _validate_base_url("freellmapi", url)
+    assert exc.value.status_code == 422
+
+
+def test_freellmapi_completion_uses_validated_gateway_and_extracts_usage() -> None:
+    import asyncio
+
+    import httpx
+
+    from app.provider_adapters import OpenAICompatibleModelProvider
+
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(
+            200,
+            headers={"X-Routed-Via": "openrouter"},
+            json={
+                "model": "vendor/model-served",
+                "choices": [{"message": {"content": '{"plan": "gateway"}'}}],
+                "usage": {
+                    "prompt_tokens": 11,
+                    "completion_tokens": 5,
+                    "total_tokens": 16,
+                    "cost": 0,
+                },
+            },
+        )
+
+    adapter = OpenAICompatibleModelProvider(
+        provider="freellmapi",
+        api_key="gateway-user-key",
+        model_name="auto",
+        timeout_seconds=5,
+        base_url_override="https://gateway.example.com/v1",
+        transport=httpx.MockTransport(handler),
+    )
+    output = asyncio.run(adapter.generate_plan_json(system_prompt="Plan", user_payload={"x": 1}))
+
+    assert output == {"plan": "gateway"}
+    assert str(seen[0].url) == "https://gateway.example.com/v1/chat/completions"
+    assert seen[0].headers["Authorization"] == "Bearer gateway-user-key"
+    assert adapter.last_usage["total_tokens"] == 16
+    assert adapter.last_usage["prompt_tokens_reported"] is True
+    assert adapter.last_usage["completion_tokens_reported"] is True
+    assert adapter.last_usage["total_tokens_reported"] is True
+    assert adapter.last_usage["served_model"] == "vendor/model-served"
+    assert adapter.last_usage["routed_via"] == "openrouter"
+    assert adapter.last_usage["cost_reported"] is True
+    assert adapter.last_usage["cost_usd"] == 0.0
+
+
+def test_freellmapi_model_catalog_uses_gateway_models_endpoint() -> None:
+    import asyncio
+
+    import httpx
+
+    from app.provider_adapters import fetch_model_catalog
+
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"data": [{"id": "auto"}, {"id": "vendor/model-a"}]})
+
+    catalog = asyncio.run(
+        fetch_model_catalog(
+            "freellmapi",
+            api_key="gateway-user-key",
+            base_url="https://gateway.example.com/v1",
+            transport=httpx.MockTransport(handler),
+        )
+    )
+
+    assert [item["id"] for item in catalog] == ["auto", "vendor/model-a"]
+    assert str(seen[0].url) == "https://gateway.example.com/v1/models"
+    assert seen[0].headers["Authorization"] == "Bearer gateway-user-key"
+
+
+def test_freellmapi_router_loads_the_users_validated_gateway_only(
+    session_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+
+    from app.model_router import load_user_model_targets
+
+    public = [
+        (
+            provider_security.socket.AF_INET,
+            provider_security.socket.SOCK_STREAM,
+            6,
+            "",
+            ("8.8.8.8", 443),
+        )
+    ]
+    monkeypatch.setattr(provider_security, "_resolve_hostname", lambda *args, **kwargs: public)
+    cipher = TokenCipher((Fernet.generate_key().decode(),))
+
+    with session_factory() as session:
+        user = User(github_user_id=91992, github_login="gateway-owner", access_status="approved")
+        session.add(user)
+        session.flush()
+        session.add(
+            UserAIProvider(
+                user_id=user.id,
+                provider="freellmapi",
+                encrypted_api_key=cipher.encrypt("user-owned-gateway-key"),
+                base_url="https://gateway.example.com/v1",
+                selected_model="auto",
+                enabled=True,
+                priority=10,
+                last_validation_status="valid",
+            )
+        )
+        session.commit()
+        targets = load_user_model_targets(session, user_id=user.id, cipher=cipher)
+
+    assert len(targets) == 1
+    assert targets[0].provider == "freellmapi"
+    assert targets[0].model == "auto"
+    assert targets[0].adapter._base_url == "https://gateway.example.com/v1"
+    assert targets[0].adapter._api_key == "user-owned-gateway-key"
+
+
+def test_freellmapi_model_preview_uses_user_gateway_endpoint(
+    api_client,
+    session_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+
+    import httpx
+
+    from app.main import app
+
+    user = User(github_user_id=91993, github_login="freellmapi-preview", access_status="approved")
+    with session_factory() as session:
+        session.add(user)
+        session.commit()
+        session.refresh(user)
+
+    public = [
+        (
+            provider_security.socket.AF_INET,
+            provider_security.socket.SOCK_STREAM,
+            6,
+            "",
+            ("8.8.8.8", 443),
+        )
+    ]
+    monkeypatch.setattr(provider_security, "_resolve_hostname", lambda *args, **kwargs: public)
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"data": [{"id": "auto"}, {"id": "provider/model"}]})
+
+    monkeypatch.setitem(app.dependency_overrides, require_user, lambda: user)
+    monkeypatch.setattr(
+        app.state, "model_http_transport", httpx.MockTransport(handler), raising=False
+    )
+    response = api_client.post(
+        "/api/v1/ai/providers/freellmapi/models/preview",
+        headers={"X-Requested-With": "oss-contributor-ai"},
+        json={
+            "api_key": "gateway-preview-key",
+            "base_url": "https://gateway.example.com/v1",
+        },
+    )
+
+    assert response.status_code == 200
+    assert [item["id"] for item in response.json()["items"]] == ["auto", "provider/model"]
+    assert str(seen[0].url) == "https://gateway.example.com/v1/models"
+    assert seen[0].headers["Authorization"] == "Bearer gateway-preview-key"
+
+
+def test_free_gateway_is_automatically_selected_without_agent_profile(
+    session_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+
+    import httpx
+
+    from app.model_router import load_agent_model_targets
+
+    public = [
+        (
+            provider_security.socket.AF_INET,
+            provider_security.socket.SOCK_STREAM,
+            6,
+            "",
+            ("8.8.8.8", 443),
+        )
+    ]
+    monkeypatch.setattr(provider_security, "_resolve_hostname", lambda *args, **kwargs: public)
+    cipher = TokenCipher((Fernet.generate_key().decode(),))
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "data": [
+                    {"id": "free/fast", "free": True},
+                    {"id": "paid/premium", "free": False},
+                    {"id": "unknown/price"},
+                ]
+            },
+        )
+
+    with session_factory() as session:
+        user = User(
+            github_user_id=91994,
+            github_login="free-first-agent",
+            access_status="approved",
+        )
+        session.add(user)
+        session.flush()
+        session.add(
+            UserAIProvider(
+                user_id=user.id,
+                provider="freellmapi",
+                encrypted_api_key=cipher.encrypt("user-owned-gateway-key"),
+                base_url="https://gateway.example.com/v1",
+                selected_model="free/fast",
+                enabled=True,
+                priority=10,
+                last_validation_status="valid",
+            )
+        )
+        session.commit()
+        targets = asyncio.run(
+            load_agent_model_targets(
+                session,
+                user_id=user.id,
+                cipher=cipher,
+                agent_role="coding",
+                primary_provider=None,
+                primary_model=None,
+                fallback_enabled=False,
+                transport=httpx.MockTransport(handler),
+            )
+        )
+
+    assert [(target.provider, target.model) for target in targets] == [("freellmapi", "free/fast")]
+    assert str(seen[0].url) == "https://gateway.example.com/v1/models"
+    assert seen[0].headers["Authorization"] == "Bearer user-owned-gateway-key"

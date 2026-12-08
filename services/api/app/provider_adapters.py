@@ -1,12 +1,11 @@
 """Registry of supported AI providers plus their completion and model-catalog adapters.
 
 Security model:
-- Every hosted provider has a fixed, hardcoded HTTPS base URL. Users supply only an
-  API key, so there is no user-controlled outbound URL (no SSRF surface).
-- Ollama is the only provider with a user-supplied URL; it keeps the public-HTTPS
-  check in ``provider_security``.
-- API keys come from the signed-in user's encrypted row, are sent only to that
-  provider's fixed endpoint, and never appear in errors, logs, or responses.
+- Hosted providers use fixed, hardcoded HTTPS base URLs. Users supply only an API key.
+- Ollama and FreeLLMAPI accept user-supplied endpoints; both are validated by
+  ``provider_security`` and revalidated before outbound model requests.
+- API keys come from the signed-in user's encrypted row and never appear in errors,
+  logs, or responses. FreeLLMAPI gateway credentials are never shared across users.
 
 Adapters raise ``ProviderHTTPError`` / ``ProviderConnectionError`` instead of
 library-specific exceptions, so the router can classify retryable failures the
@@ -175,10 +174,25 @@ PROVIDERS: dict[str, ProviderSpec] = {
                 "HTTPS; a localhost URL points at this API server, not your computer."
             ),
         ),
+        ProviderSpec(
+            id="freellmapi",
+            label="FreeLLMAPI",
+            kind="openai_compatible",
+            base_url=None,  # user-owned gateway; validated before every outbound request
+            requires_api_key=True,
+            key_placeholder="freellmapi-...",
+            key_url="https://github.com/tashfeenahmed/freellmapi#quick-start",
+            default_model="",
+            description=(
+                "Your own FreeLLMAPI gateway. Connect its HTTPS /v1 endpoint and unified "
+                "API key to route across the providers configured in that gateway."
+            ),
+        ),
     )
 }
 
 ProviderName = Literal[
+    "freellmapi",
     "openrouter",
     "anthropic",
     "openai",
@@ -324,7 +338,7 @@ def _safe_float(value: Any) -> float:
 
 
 class OpenAICompatibleModelProvider:
-    """JSON completions against a fixed OpenAI-compatible ``/chat/completions`` endpoint."""
+    """JSON completions against a registered or validated OpenAI-compatible endpoint."""
 
     def __init__(
         self,
@@ -335,18 +349,27 @@ class OpenAICompatibleModelProvider:
         timeout_seconds: float,
         max_output_tokens: int | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
+        base_url_override: str | None = None,
     ) -> None:
         spec = get_spec(provider)
-        if spec.kind != "openai_compatible" or not spec.base_url:
+        if spec.kind != "openai_compatible":
             raise ValueError(f"{provider} is not an OpenAI-compatible provider.")
+        if provider == "freellmapi":
+            if not base_url_override:
+                raise ValueError("FreeLLMAPI requires a validated gateway base URL.")
+            resolved_base_url = base_url_override.rstrip("/")
+        else:
+            if base_url_override is not None or not spec.base_url:
+                raise ValueError(f"{provider} uses its fixed API endpoint.")
+            resolved_base_url = spec.base_url
         self.name = provider
-        self._base_url = spec.base_url
+        self._base_url = resolved_base_url
         self._api_key = api_key
         self._model_name = model_name
         self._timeout = timeout_seconds
         self._max_output_tokens = max_output_tokens
         self._transport = transport
-        self.last_usage: dict[str, int | float | str] = {}
+        self.last_usage: dict[str, Any] = {}
 
     def _body(self, system_prompt: str, user_payload: dict[str, Any], json_mode: bool) -> dict:
         body: dict[str, Any] = {
@@ -401,12 +424,23 @@ class OpenAICompatibleModelProvider:
                 f"{self.name} returned an invalid structured response."
             ) from exc
         usage = body.get("usage") or {}
+        reported_cost = usage.get("cost")
+        if reported_cost is None:
+            reported_cost = usage.get("total_cost")
         self.last_usage = {
             "prompt_tokens": int(usage.get("prompt_tokens") or 0),
             "completion_tokens": int(usage.get("completion_tokens") or 0),
             "total_tokens": int(usage.get("total_tokens") or 0),
-            "cost_usd": _safe_float(usage.get("cost") or usage.get("total_cost")),
+            "prompt_tokens_reported": usage.get("prompt_tokens") is not None,
+            "completion_tokens_reported": usage.get("completion_tokens") is not None,
+            "total_tokens_reported": usage.get("total_tokens") is not None,
+            "cost_usd": _safe_float(reported_cost),
+            "cost_reported": reported_cost is not None,
             "source": self.name,
+            "served_model": str(body.get("model") or self._model_name),
+            "routed_via": response.headers.get("X-Routed-Via")
+            if self.name == "freellmapi"
+            else None,
         }
         return parsed
 
@@ -476,6 +510,9 @@ class AnthropicModelProvider:
             "prompt_tokens": input_tokens,
             "completion_tokens": output_tokens,
             "total_tokens": input_tokens + output_tokens,
+            "prompt_tokens_reported": True,
+            "completion_tokens_reported": True,
+            "total_tokens_reported": True,
             "cost_usd": 0.0,  # the Messages API does not report cost
             "source": "anthropic",
         }
@@ -523,8 +560,8 @@ async def fetch_model_catalog(
 ) -> list[dict[str, Any]]:
     """Return ``[{id, name, free, context_length}]`` from the provider's live catalog.
 
-    A successful call also proves the credentials work. ``base_url`` is only used for
-    Ollama and must already have passed ``validate_ollama_base_url``.
+    A successful call also proves the credentials work. ``base_url`` is used only for
+    user-owned Ollama and FreeLLMAPI endpoints and must pass outbound URL validation.
     """
     spec = get_spec(provider)
     if spec.kind == "bedrock":
@@ -621,7 +658,13 @@ async def fetch_model_catalog(
     else:
         if not api_key:
             raise ProviderHTTPError(provider, 401)
-        url, headers = f"{spec.base_url}/models", {"Authorization": f"Bearer {api_key}"}
+        catalog_base_url = base_url if provider == "freellmapi" else spec.base_url
+        if not catalog_base_url:
+            raise ProviderHTTPError(provider, 404)
+        url, headers = (
+            f"{catalog_base_url.rstrip('/')}/models",
+            {"Authorization": f"Bearer {api_key}"},
+        )
 
     try:
         async with httpx.AsyncClient(
@@ -657,7 +700,9 @@ async def fetch_model_catalog(
         model_id = str(item["id"])
         if provider == "gemini":
             model_id = model_id.removeprefix("models/")
-        free = None
+        free = item.get("free") if isinstance(item.get("free"), bool) else None
+        if free is None and isinstance(item.get("is_free"), bool):
+            free = item["is_free"]
         pricing = item.get("pricing")
         if isinstance(pricing, dict) and "prompt" in pricing and "completion" in pricing:
             free = _safe_float(pricing["prompt"]) == 0 and _safe_float(pricing["completion"]) == 0

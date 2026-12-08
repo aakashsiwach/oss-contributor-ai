@@ -1,8 +1,8 @@
 """Authenticated per-user AI provider connection management.
 
 Supported providers come from ``app.provider_adapters.PROVIDERS``. Hosted providers use
-fixed HTTPS endpoints and need only an API key; Ollama takes a user URL that must pass
-the public-HTTPS egress check. Keys are encrypted at rest and never returned.
+fixed HTTPS endpoints; Ollama and FreeLLMAPI accept user-owned HTTPS endpoints that must
+pass public-address validation. Keys are encrypted at rest and never returned.
 """
 
 from datetime import UTC, datetime
@@ -30,7 +30,11 @@ from app.provider_adapters import (
     get_spec,
     public_registry,
 )
-from app.provider_security import UnsafeProviderEndpoint, validate_ollama_base_url
+from app.provider_security import (
+    UnsafeProviderEndpoint,
+    validate_ollama_base_url,
+    validate_public_https_base_url,
+)
 
 router = APIRouter(prefix="/api/v1/ai/providers", tags=["ai-providers"])
 DbSession = Annotated[Session, Depends(get_db_session)]
@@ -127,18 +131,25 @@ def _require_approved(user: User) -> None:
 
 
 def _validate_base_url(provider: str, raw: str | None) -> str | None:
-    if get_spec(provider).kind != "ollama":
-        if raw:
-            raise HTTPException(
-                422,
-                f"{get_spec(provider).label} uses its fixed API endpoint; "
-                "base_url is not configurable.",
+    if provider == "freellmapi":
+        try:
+            return validate_public_https_base_url(
+                raw, provider_label="FreeLLMAPI", required_path_suffix="/v1"
             )
-        return None
-    try:
-        return validate_ollama_base_url(raw)
-    except UnsafeProviderEndpoint as exc:
-        raise HTTPException(422, str(exc)) from exc
+        except UnsafeProviderEndpoint as exc:
+            raise HTTPException(422, str(exc)) from exc
+    if get_spec(provider).kind == "ollama":
+        try:
+            return validate_ollama_base_url(raw)
+        except UnsafeProviderEndpoint as exc:
+            raise HTTPException(422, str(exc)) from exc
+    if raw:
+        raise HTTPException(
+            422,
+            f"{get_spec(provider).label} uses its fixed API endpoint; "
+            "base_url is not configurable.",
+        )
+    return None
 
 
 def _safe_status(row: UserAIProvider) -> ProviderStatus:
@@ -146,7 +157,13 @@ def _safe_status(row: UserAIProvider) -> ProviderStatus:
     return ProviderStatus(
         provider=row.provider,
         label=spec.label,
-        configured=bool(row.encrypted_api_key) if spec.requires_api_key else bool(row.base_url),
+        configured=(
+            bool(row.encrypted_api_key and row.base_url)
+            if row.provider == "freellmapi"
+            else bool(row.encrypted_api_key)
+            if spec.requires_api_key
+            else bool(row.base_url)
+        ),
         enabled=row.enabled,
         selected_model=row.selected_model,
         priority=row.priority,
@@ -277,7 +294,9 @@ async def validate_provider(
     api_key = _stored_api_key(request, row, spec)
     # Re-resolve immediately before use. This catches DNS changes since save;
     # production egress firewalling is still required to close DNS TOCTOU.
-    base_url = _validate_base_url(provider, row.base_url) if spec.kind == "ollama" else None
+    base_url = (
+        _validate_base_url(provider, row.base_url) if provider in {"ollama", "freellmapi"} else None
+    )
     try:
         catalog = await fetch_model_catalog(
             provider,
@@ -378,7 +397,9 @@ async def list_provider_models(
     if row is None:
         raise HTTPException(404, "Enabled provider configuration was not found.")
     api_key = _stored_api_key(request, row, spec)
-    base_url = _validate_base_url(provider, row.base_url) if spec.kind == "ollama" else None
+    base_url = (
+        _validate_base_url(provider, row.base_url) if provider in {"ollama", "freellmapi"} else None
+    )
     items = await _catalog(
         spec,
         api_key=api_key,

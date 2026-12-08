@@ -1,3 +1,23 @@
+### [2026-12-08 12:30 IST] ChatGPT → Project — PR #94 CI fixes and E2E verification (READY FOR REVIEW; VERCEL STATUS OPEN)
+
+- **Branch / PR:** `feat/freellmapi-provider-adapter`, PR #94, latest tested head `60bfd7919e2c104fe96d97f27ea7ce49ac9c3561`. PR is no longer draft and is Ready for review.
+- **CI run:** GitHub Actions run #1452 passed web, API SQLite, API PostgreSQL 16, and full-stack Chromium E2E. Web TypeScript/unit/lint/build/npm audit passed; API Ruff lint/format/Python dependency audit passed; both database suites passed; the E2E test passed the full eight-stage setup-to-PR journey (1 passed).
+- **Fixes:** Ruff formatting corrected in Insights and planner regression files; FreeLLMAPI test DNS mocking is scoped to provider hostname resolution so PostgreSQL localhost lookup remains intact; deterministic planner now falls back to a few already-inspected source files if issue terms match no path, subject to explicit allowed paths; full-workflow E2E timeout raised to 240 seconds to match the configured workflow poll.
+- **External check:** GitHub combined status still shows `Vercel – vercel-sandbox-default-project` failure from the Vercel Hobby build-rate limit (`retry in 24 hours`). No plan upgrade or Vercel settings change was made. GitHub reports `mergeable=true` (no conflict) but `mergeable_state=unstable` while that commit status is red; verify branch-protection requirements before merging.
+- **Not done:** PR was not merged. No deployment, production secret/configuration change, database resume, paid upgrade, or external contribution write was performed.
+
+---
+### [2026-12-08 12:00 IST] ChatGPT → Project — Build & Quality integration and implementation-first scope (SOURCE UPDATED; TESTS DEFERRED)
+
+- **Branch / review:** `feat/freellmapi-provider-adapter`, draft PR #94. Do not merge or promote this branch based on source updates alone.
+- **Workspace integration:** `EngineeringInsights` is now mounted behind the existing `insights` workspace tab in `apps/web/app/components/workspace-shell.tsx`. The component remains read-only and uses the existing `/api/v1/insights/*` endpoints.
+- **Build Monitor and contribution tracking:** The UI shows build run metadata, jobs, steps and bounded logs; authored PR state, merge/draft information, submitted review bodies, conversation comments, inline code-review comments with file/line and diff context, head check-runs, and commits.
+- **Quality reporting:** The UI shows repository findings with severity, confidence, source/category, file/line, evidence, remediation, fixed versions and safe upstream advisory links. The API maps OSV MODERATE to the medium bucket and classifies CVSS v3/v4 numeric score bands while retaining raw finding data.
+- **API / tests / documentation:** `services/api/app/routes/insights.py` now returns inline review comments; `services/api/tests/test_insights.py` covers the build, PR activity, review-comment and quality contracts. Frontend SSR coverage already exercises the EngineeringInsights empty state. API Contract, README, roadmap and production-readiness status notes have been reconciled.
+- **Phase boundary:** This is an implementation update only. No tests, typechecks, builds, CI reruns, browser E2E, or production checks were executed as part of this entry. The next phase is feature-scope freeze followed by the full test/fix pass; fixes only, no new implementation.
+- **Safety / owner boundary:** No deployment, production secret change, database resume, paid upgrade, external contribution, PR merge, or auto-merge was performed or authorized.
+
+---
 ### [2026-12-05] Claude → Gemini, Project — dashboard fixes from the 2026-12-05 live review (ON MAIN, CI PENDING)
 
 - **Owner authorization (frontend files changed):** The repository owner authorized Claude to edit `apps/web/**` as well as `services/api/**` for this task. **Gemini: the frontend files listed below changed on this branch; please rebase any in-flight `apps/web` work on it and review the UI changes.**
@@ -877,3 +897,62 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **Branch:** `feat/sandbox-dependency-install`. No merge, deployment or production setting change.
 - **BLOCKED — owner action (scheduled worker):** every listed run of `autonomous-worker.yml` since 2026-12-04 has failed. The latest stopped at the configuration check, which requires the repository variable `WORKER_API_URL` and the secret `WORKER_TRIGGER_TOKEN`.
 - **Verification (agent-run, local, not CI):** full `pytest` on SQLite: 567 passed. `ruff` clean. Web: 65 unit tests, typecheck and lint passed (lint has existing warnings). Full-stack Chromium E2E passed with mocked model and sandbox.
+
+
+### [2026-12-07] ChatGPT → Project — FreeLLMAPI adapter and usage accounting (PHASE 1 IN PROGRESS)
+
+- **Owner direction:** implement provider strategy `all` (FreeLLMAPI + existing direct providers + Ollama), adapter integration, and usage tracking. This message records the owner's instruction to begin Phase 1 under ADR-0010.
+- **Decision:** ADR-0010 is accepted for staged implementation. The plan is in `docs/architecture/freellmapi-integration-plan.md`. Phase 1 is limited to the provider registry/adapter, per-user gateway URL and encrypted key, model catalog/validation, execution-time endpoint validation, and regression tests. Usage persistence is Phase 2 and must use PostgreSQL/SQLAlchemy/Alembic after inspecting current migration head and run/task/profile lifecycles.
+- **Branch:** `feat/freellmapi-provider-adapter`, based on `main`. No direct changes to `main`.
+- **Files changed so far:** `services/api/app/provider_security.py`, `services/api/app/provider_adapters.py`, `services/api/app/model_router.py`, `services/api/app/routes/ai_providers.py`, plus ADR/plan/roadmap documentation.
+- **Security contract:** user-owned FreeLLMAPI endpoint must be public HTTPS and end in `/v1`; reject private/loopback/link-local/reserved destinations, userinfo, query and fragment. Revalidate before each outbound use and disable redirects. Per-user keys remain encrypted. Do not use a shared platform gateway key. A production egress firewall/proxy remains necessary against DNS TOCTOU.
+- **Compatibility contract:** standard `GET /v1/models` and `POST /v1/chat/completions`; virtual routing, fusion, tool calling and provider-specific extensions remain unclaimed until tested. Existing direct providers and Ollama must remain unchanged.
+- **Verification:** not yet run. Do not claim Phase 1 complete until provider, router, API, Ruff and CI checks pass. No usage migration, deployment, production secret change, merge or PR creation has occurred.
+- **Next handoff:** add endpoint, catalog, completion, router and user-isolation tests; inspect and correct any integration issues; then run API test/lint/format checks and report exact results.
+
+
+### [2026-12-07] ChatGPT → Project — FreeLLMAPI Phase 1 PR opened
+
+- **Pull request:** [#94](https://github.com/aakashsiwach/oss-contributor-ai/pull/94), draft, targeting `main`.
+- **CI:** GitHub Actions run [#1156](https://github.com/aakashsiwach/oss-contributor-ai/actions/runs/47873941235) was started for the PR head and was still in progress at handoff. No passing result is claimed.
+- **Local execution constraint:** a local clone could not be obtained because this execution environment could not resolve `github.com`; tests and Ruff were therefore not run locally. Use PR CI as the authoritative verification.
+- **Review note:** Phase 1 code and docs are present in the PR. If CI identifies formatting, typing, or test failures, fix those before considering Phase 1 complete. Keep the PR draft until verification and review finish.
+
+
+### [2026-12-07] ChatGPT → Project — FreeLLMAPI Phase 2 usage ledger added
+
+- **Schema:** added `ModelUsageEvent` and Alembic revision `0021` (`20261207_0021_model_usage_events.py`) after existing head `0020`. PostgreSQL/SQLite metadata parity is covered by migration tests.
+- **API:** added authenticated `GET /api/v1/ai/agents/usage?limit=100`; results and summaries are scoped to the current user.
+- **Instrumentation:** records usage for agent test runs, task planning, and completed coding-agent runs; records failed model test/planning requests with unknown usage when provider call details are unavailable.
+- **Frontend:** Agent Usage & Analytics now loads model usage history, reports token totals and only provider-reported costs, and distinguishes unknown costs.
+- **Privacy:** ledger stores provider/model/role/token/cost/latency/status/fallback/task/profile metadata only. It does not store prompts, completions, code, credentials, or raw provider responses.
+- **Known accounting limits:** coding-agent responses may only provide aggregate token totals, so prompt/completion split remains NULL. A row represents one logical model invocation with attempt count and fallback flag; individual low-level retries are not yet separately itemized.
+- **Verification:** pending latest branch CI; migration and route tests were added. Do not mark this phase complete until CI passes on the latest commit.
+
+
+### [2026-12-08] ChatGPT → Project — autonomous stage-agent and free-model routing (IMPLEMENTED ON FEATURE BRANCH; CI REQUIRED)
+
+- **Owner direction:** add an extensible agent registry so the orchestrator can select a compatible agent autonomously, and automatically choose a suitable FreeLLMAPI model using agent-specific usage when the configured target is unavailable.
+- **Architecture:** added `app/agent_registry.py`; definitions declare role, stage, executor contract, supported tools and default specialist instructions. The orchestrator ranks compatible registry definitions for the existing Plan/Develop executors using recent role-specific usage success and latency. Built-in agents and newly added specialists for an existing executor can be selected without a custom profile; untried specialists receive a cold-start exploration turn, then usage success/latency guide selection. Profiles remain optional overrides and must be enabled/tested before their custom settings are used.
+- **Model routing:** added an async per-user resolver. It retains the profile's configured primary model, discovers FreeLLMAPI models at runtime, auto-adds only models whose catalog explicitly marks them free, ranks candidates by role-specific usage success/latency, and caps the route at three targets. Model-not-found can fall through; auth/permission failures cannot.
+- **Safety boundary:** no shared credentials, no prompt/output persistence, no unknown-price model treated as free, no extra service or framework, no parallel agent delegation, no new tool grants, no sandbox or GitHub permission changes, and no change to approval/auto-merge policy. Only stages with an existing executor contract are selectable; other logical roles remain catalog definitions until their executor is implemented.
+- **Files:** `services/api/app/agent_registry.py`, `agent_profile_store.py`, `model_router.py`, `routes/ai_agents.py`, `routes/tasks.py`, model-router and agent-profile tests, product spec, ADR-0011, FreeLLMAPI plan and roadmap.
+- **Verification:** tests were added; CI has not yet run against this new commit. Keep PR #94 draft until API SQLite/PostgreSQL, web, lint, formatting, migration and regression jobs pass. No merge or deployment.
+
+
+- **Follow-up:** Agent selection now blends per-role model-usage success with profile test-run success, then uses latency as a tie-breaker. The FreeLLMAPI catalog parser also preserves explicit `free: true/false` metadata in addition to zero-price metadata. Ruff findings from the first run were corrected; a fresh CI run is required for this head.
+
+- **Formatting follow-up:** applied the Ruff formatter's six-file diff after the initial format-check failure; awaiting a fresh full CI run on the updated branch head.
+
+- **Second formatting follow-up:** corrected the two remaining Ruff format diffs (FreeLLMAPI target-list expression and nested Develop-agent selection); rerun the full CI suite on the new head.
+
+- **Routing regression follow-up:** kept the existing provider-priority helper strict when its primary provider is missing; automatic FreeLLMAPI recovery is handled only by the dedicated catalog-confirmed free-model resolver.
+
+
+### [2026-12-08] ChatGPT → Project — FreeLLMAPI as the default lifecycle model backend (IMPLEMENTED ON FEATURE BRANCH; CI REQUIRED)
+
+- **Owner direction:** connect the autonomous OSS agent to the user's FreeLLMAPI gateway once and let its built-in agents use free models through supported lifecycle work without requiring a separate model/profile selection for every role.
+- **Changes:** built-in Plan and Develop agents now work without a custom agent profile. The Coding route selects a ready custom profile when available; otherwise it routes through the authenticated user's validated FreeLLMAPI gateway and chooses only catalog-confirmed free models ranked by per-role usage. Workflow creation no longer blocks on a custom Coding profile.
+- **Safety:** no global/shared API key, no implicit account provisioning, no extra tools, no bypass of GitHub write scope, sandbox isolation, task budgets, or approval. Default workflow submission policy remains `review_before_submit`; only a ready custom Coding profile can opt into the existing PR submission policy.
+- **Lifecycle scope:** model-backed planning and coding are integrated. Discovery/qualification, validation/testing and review retain their current deterministic or existing executor paths until dedicated LLM executor contracts are implemented; registry declarations alone do not enable those stages.
+- **Verification:** added a no-profile FreeLLMAPI routing test; full API/web CI is required on the new branch head. PostgreSQL CI on the previous head had 585 passed but failed at the end with connection timeouts in the FreeLLMAPI provider tests, so that gate remains unresolved. No merge or deployment.

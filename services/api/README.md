@@ -1,6 +1,6 @@
 # OSS Contributor AI — API service
 
-FastAPI service for GitHub discovery and saved contribution opportunities. Endpoint details are in [`API_CONTRACT.md`](API_CONTRACT.md). The authentication plan is in [`docs/AUTH_ASSESSMENT.md`](docs/AUTH_ASSESSMENT.md).
+FastAPI service for the free-first OSS contribution workspace: GitHub discovery and authorization, commit-pinned repository inspection, qualification, task planning, workflow orchestration, sandbox control, validation, policy-controlled PR submission, contribution/build tracking, quality evidence, and per-user AI provider/model routing. Endpoint details are in [`API_CONTRACT.md`](API_CONTRACT.md). The canonical lifecycle and security requirements are in [`../../docs/product-spec.md`](../../docs/product-spec.md); source/verification status is in [`../../docs/roadmap.md`](../../docs/roadmap.md).
 
 ## Local development
 
@@ -31,6 +31,8 @@ uvicorn app.main:app --reload
 | `SESSION_COOKIE_SAMESITE` | No (default `none`, or `lax` when `SESSION_COOKIE_SECURE=false`) | `lax`, `strict` or `none` (`none` requires `Secure`) |
 | `GITHUB_API_URL`, `GITHUB_TIMEOUT_SECONDS` | No | Upstream GitHub REST overrides |
 | `OPENROUTER_API_KEY`, `OLLAMA_BASE_URL`, `LLM_MODEL` | No | Stage 4 structured planner provider config (defaults to `deterministic-evidence`) |
+| `EXECUTION_MODE` | No (default `FREE_MODE`) | `FREE_MODE` keeps the core workflows deterministic and provider-optional; `AI_MODE` enables optional user-configured model-backed planning/coding. |
+| Per-user FreeLLMAPI connection | No | Configure from the authenticated workspace's Provider Settings; the gateway URL and key are stored on that user's provider record, the key is encrypted, and no shared FreeLLMAPI server key is supported. Use a public HTTPS `/v1` endpoint. |
 | `SANDBOX_RUNNER_URL`, `SANDBOX_RUNNER_TOKEN`, `CODING_AGENT_DEFAULT`, `OPENHANDS_RUNTIME_URL` | For execution/validation | Isolated Stage 5 sandbox runner endpoint (`503` fail-closed when unset) |
 
 An invalid `DATABASE_URL` scheme stops startup with an error that does not echo the URL.
@@ -39,7 +41,7 @@ Connection handling: the pool runs pre-ping health checks, recycles connections 
 
 ## Database migrations
 
-The schema is managed only by Alembic; the app never creates tables itself.
+The current Alembic history includes revisions through `0021` (content-free per-user model usage events). The schema is managed only by Alembic; the app never creates tables itself. Apply migrations to the target database before starting the application or worker.
 
 ```bash
 export DATABASE_URL=postgresql://...      # PowerShell: $env:DATABASE_URL = "..."

@@ -461,6 +461,18 @@ export default function WorkspaceShell() {
               {activeTab === "usage" ? <AgentUsagePanel apiBaseUrl={apiClient.baseUrl} /> : null}
             </div>
           ) : null}
+          {setupComplete ? (
+            <div
+              role="tabpanel"
+              id={panelId("insights")}
+              aria-labelledby={tabId("insights")}
+              hidden={activeTab !== "insights"}
+            >
+              {activeTab === "insights" ? (
+                <EngineeringInsights apiBaseUrl={apiClient.baseUrl} />
+              ) : null}
+            </div>
+          ) : null}
           <footer className="workspace-credit">
             <span>© {new Date().getFullYear()} Aakash Siwach. MIT License.</span>
             <span>Developed by <a href={AUTHOR_GITHUB_URL} target="_blank" rel="noreferrer">Aakash Siwach</a></span>

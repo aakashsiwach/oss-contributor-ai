@@ -1,10 +1,10 @@
-# OSS Contributor AI — Implementation Roadmap & Delivery Tracker
+# Historical OSS Contributor AI — M0–M1 Implementation Planning Snapshot
 
-> Living project checklist. Update the status, evidence, and date in this document whenever work is started, completed, deferred, or blocked. A feature is **Implemented** only when code, tests, and documentation are present. A merged PR alone is not proof that a production integration is configured or working.
+> **Archive notice (8 December 2026):** This checklist preserves the original M0–M5 implementation plan and its historical task status. Its unchecked boxes and older architecture descriptions are not the current project status. Use [`docs/roadmap.md`](roadmap.md) as the canonical delivery/verification tracker, [`docs/product-spec.md`](product-spec.md) for current requirements, and [`docs/production-readiness.md`](production-readiness.md) for owner/live operational gates. Do not restart work or add replacement features solely because a historical checkbox below is unchecked.
 
-**Last reviewed:** 2026-12-02  
-**Current milestone:** M1 — Per-user AI Provider Management & Model Router foundation (in progress)  
-**Production deployment:** Deferred until deployment quota is available; do not use deployment as a prerequisite for branch/PR implementation and local/CI validation.
+**Last reviewed:** 2026-12-08  
+**Current implementation:** The free-first GitHub workspace, eight-stage workflow, Build Monitor/contribution tracking/quality evidence, per-user provider infrastructure, FreeLLMAPI adapter and usage ledger, and registry-driven Plan/Develop selection are implemented in source. The FreeLLMAPI work is on draft PR #94 and remains subject to the final CI/test/fix phase. 
+**Production deployment:** Separate owner/live verification gate; source implementation does not imply deployment readiness.
 
 ## Status legend
 

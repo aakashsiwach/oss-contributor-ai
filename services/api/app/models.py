@@ -7,6 +7,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -725,3 +726,55 @@ class GitHubBuildRun(Base):
     snapshot: Mapped[dict] = mapped_column(JSON(), default=dict, server_default=text("'{}'"))
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = _updated_at()
+
+
+class ModelUsageEvent(Base):
+    """Content-free, per-user accounting record for one model invocation."""
+
+    __tablename__ = "model_usage_events"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('completed', 'failed', 'cancelled')",
+            name="model_usage_status",
+        ),
+        CheckConstraint(
+            "cost_source IN ('provider_reported', 'estimated', 'unknown')",
+            name="model_usage_cost_source",
+        ),
+        Index(None, "user_id", "created_at"),
+        Index(None, "provider", "created_at"),
+        Index(None, "task_id", "created_at"),
+        Index(None, "workflow_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    workflow_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("contribution_workflows.id", ondelete="SET NULL"), nullable=True
+    )
+    task_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("contribution_tasks.id", ondelete="SET NULL"), nullable=True
+    )
+    profile_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("user_agent_profiles.id", ondelete="SET NULL"), nullable=True
+    )
+    agent_role: Mapped[str] = mapped_column(String(40), nullable=False)
+    provider: Mapped[str] = mapped_column(String(64), nullable=False)
+    served_provider: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    requested_model: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    served_model: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    prompt_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    completion_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    total_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
+    cost_source: Mapped[str] = mapped_column(
+        String(24), default="unknown", server_default="unknown"
+    )
+    latency_ms: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    fallback_used: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    attempt_count: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = _created_at()
