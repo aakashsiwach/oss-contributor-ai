@@ -17,11 +17,26 @@ type ProviderStatus = {
   last_validated_at?: string | null;
   base_url?: string | null;
 };
+type ProviderDiagnosticItem = {
+  provider: Provider;
+  label: string;
+  model: string;
+  status: string;
+  code: string;
+  detail: string;
+};
+type ProviderDiagnostics = {
+  status: string;
+  code: string;
+  detail: string;
+  items: ProviderDiagnosticItem[];
+};
 
 const csrf = { "X-Requested-With": "oss-contributor-ai" };
 
 export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: { apiBaseUrl?: string }) {
   const [items, setItems] = useState<ProviderStatus[]>([]);
+  const [diagnostics, setDiagnostics] = useState<ProviderDiagnostics | null>(null);
   const [registry, setRegistry] = useState<ProviderDefinition[]>([]);
   const [provider, setProvider] = useState<Provider>("openrouter");
   const [apiKey, setApiKey] = useState("");
@@ -48,14 +63,24 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
   }, []);
 
   const load = useCallback(async () => {
-    const [response, registryResponse] = await Promise.all([
+    const [response, registryResponse, diagnosticsResponse] = await Promise.all([
       fetch(apiBaseUrl + "/api/v1/ai/providers", { credentials: "include" }),
       fetch(apiBaseUrl + "/api/v1/ai/providers/registry", { credentials: "include" }),
+      fetch(apiBaseUrl + "/api/v1/ai/providers/diagnostics", { credentials: "include" }),
     ]);
     if (!response.ok || !registryResponse.ok) throw new Error("Could not load provider registry and connections.");
     const data = await response.json() as { items: ProviderStatus[] };
     const registryData = await registryResponse.json() as { items: ProviderDefinition[] };
+    const diagnosticsData = diagnosticsResponse.ok
+      ? await diagnosticsResponse.json() as ProviderDiagnostics
+      : {
+          status: "error",
+          code: "AI_DIAGNOSTICS_UNAVAILABLE",
+          detail: "Live provider diagnostics endpoint is unavailable in this API deployment.",
+          items: [],
+        };
     setItems(data.items);
+    setDiagnostics(diagnosticsData);
     setRegistry(registryData.items);
     if (!registryData.items.some(item => item.id === provider) && registryData.items[0]) setProvider(registryData.items[0].id);
   }, [apiBaseUrl]);
@@ -229,6 +254,28 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
         {catalogLoading ? <p role="status" className="hint">Loading available models…</p> : null}
         <p className="hint">Provider options and model catalogs are loaded from the server registry. Free/paid labels appear only when the provider supplies pricing metadata. Enabled providers are used in the server fallback order.</p>
         {message ? <p role="status" className="hint">{message}</p> : null}
+      </div>
+      <div className="search-panel" aria-label="Live AI provider diagnostics">
+        <div className="section-heading">
+          <div>
+            <p className="eyebrow">CONNECTION DIAGNOSTICS</p>
+            <h3>Live provider health · {diagnostics?.status ?? "checking"}</h3>
+            <p className="hint">{diagnostics?.detail ?? "Checking enabled provider credentials, endpoint connectivity and selected model availability…"}</p>
+            {diagnostics?.code ? <code>{diagnostics.code}</code> : null}
+          </div>
+          <button className="auth-button" type="button" disabled={busy} onClick={() => void load()}>
+            Refresh diagnostics
+          </button>
+        </div>
+        {diagnostics?.items.map(item => (
+          <div className="result-title" key={item.provider} style={{ marginTop: "0.65rem" }}>
+            <div>
+              <strong>{item.label} · {item.status}</strong>
+              <p><code>{item.code}</code> · {item.model}</p>
+              <p className="hint">{item.detail}</p>
+            </div>
+          </div>
+        ))}
       </div>
       <div className="results-list">
         {items.map(item => <article className="result-card" key={item.provider}>
