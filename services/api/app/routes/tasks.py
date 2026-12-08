@@ -338,13 +338,19 @@ async def plan_task(
         # existing workspaces by falling back to the validated Coding profile
         # until the user configures a dedicated Planning profile.
         agent_profile = get_ready_agent_profile_for_stage(
-            session, user_id=owner.user_id, stage="Plan",
-            executor="structured_planner", required_tools={"repository.read"},
+            session,
+            user_id=owner.user_id,
+            stage="Plan",
+            executor="structured_planner",
+            required_tools={"repository.read"},
         )
         if agent_profile is None:
             agent_profile = get_ready_agent_profile_for_stage(
-            session, user_id=owner.user_id, stage="Develop",
-            executor="coding_patch", required_tools={"sandbox.write"},
+            session,
+            user_id=owner.user_id,
+            stage="Develop",
+            executor="coding_patch",
+            required_tools={"sandbox.write"},
         )
         # AI profiles are optional. Without a ready profile, planning uses the
         # deterministic evidence planner and does not require provider credentials.

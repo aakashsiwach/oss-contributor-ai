@@ -113,8 +113,10 @@ def is_retryable_provider_error(error: BaseException) -> bool:
         # A 404 from a validated provider endpoint usually means the selected model
         # is no longer available. Try the next bounded candidate; auth/permission
         # failures remain non-retryable.
-        return error.retryable or error.status_code == 404 or (
-            error.provider == "openrouter" and error.status_code == 402
+        return (
+            error.retryable
+            or error.status_code == 404
+            or (error.provider == "openrouter" and error.status_code == 402)
         )
     if isinstance(error, (httpx.TimeoutException, httpx.ConnectError, httpx.NetworkError)):
         return True
@@ -464,7 +466,6 @@ def prioritize_agent_model_targets(
     return [primary, *(target for target in targets if target is not primary)]
 
 
-
 def rank_free_model_catalog(
     catalog: list[dict[str, Any]],
     usage_events: list[ModelUsageEvent],
@@ -479,10 +480,7 @@ def rank_free_model_catalog(
             event
             for event in usage_events
             if event.provider.startswith("freellmapi")
-            and (
-                event.requested_model == model_id
-                or event.served_model == model_id
-            )
+            and (event.requested_model == model_id or event.served_model == model_id)
         ]
         if events:
             completed = sum(event.status == "completed" for event in events)
@@ -510,11 +508,7 @@ async def load_agent_model_targets(
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> list[ModelTarget]:
     """Resolve the configured primary plus usage-ranked, catalog-confirmed free fallbacks."""
-    overrides = (
-        {primary_provider: primary_model}
-        if primary_provider and primary_model
-        else None
-    )
+    overrides = {primary_provider: primary_model} if primary_provider and primary_model else None
     configured = load_user_model_targets(
         session,
         user_id=user_id,
@@ -543,11 +537,7 @@ async def load_agent_model_targets(
         ),
         None,
     )
-    other_targets = (
-        [target for target in ordered if target is not primary]
-        if fallback_enabled
-        else []
-    )
+    other_targets = [target for target in ordered if target is not primary] if fallback_enabled else []
 
     free_targets: list[ModelTarget] = []
     catalog: list[dict[str, Any]] = []

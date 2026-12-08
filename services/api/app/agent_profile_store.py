@@ -207,9 +207,7 @@ def get_ready_agent_profile_for_stage(
             )
         else:
             success_rate = run_success_rate
-            average_latency = sum(max(0, run.latency_ms) for run in recent_runs) / len(
-                recent_runs
-            )
+            average_latency = sum(max(0, run.latency_ms) for run in recent_runs) / len(recent_runs)
         score = success_rate * 100 - min(average_latency / 1000, 120) * 0.05
         ranked.append((score, -index, profile))
     return max(ranked, key=lambda item: (item[0], item[1]))[2] if ranked else None

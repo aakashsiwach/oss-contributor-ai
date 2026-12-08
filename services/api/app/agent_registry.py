@@ -69,9 +69,7 @@ AGENT_REGISTRY: tuple[dict[str, object], ...] = (
 def agent_definitions_for_stage(stage: str, executor: str) -> list[dict[str, object]]:
     """Return registry entries compatible with one existing stage executor."""
     return [
-        item
-        for item in AGENT_REGISTRY
-        if item["stage"] == stage and item["executor"] == executor
+        item for item in AGENT_REGISTRY if item["stage"] == stage and item["executor"] == executor
     ]
 
 

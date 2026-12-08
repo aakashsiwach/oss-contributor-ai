@@ -280,7 +280,10 @@ def save_agent_profile(
     enforce_csrf(request, get_settings(request))
     _approved(user)
     definition = _definition(role)
-    if definition["executor"] != "coding_patch" and payload.autonomy_policy != "review_before_submit":
+    if (
+        definition["executor"] != "coding_patch"
+        and payload.autonomy_policy != "review_before_submit"
+    ):
         raise HTTPException(
             422, "Submission autonomy can only be configured on the Coding profile."
         )

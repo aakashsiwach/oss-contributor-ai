@@ -223,9 +223,12 @@ def test_missing_primary_uses_configured_provider_fallback_when_enabled():
     assert prioritize_agent_model_targets(
         [backup], primary_provider="freellmapi", fallback_enabled=True
     ) == [backup]
-    assert prioritize_agent_model_targets(
-        [backup], primary_provider="freellmapi", fallback_enabled=False
-    ) == []
+    assert (
+        prioritize_agent_model_targets(
+            [backup], primary_provider="freellmapi", fallback_enabled=False
+        )
+        == []
+    )
 
 
 def test_free_model_catalog_is_ranked_by_agent_success_then_latency():
