@@ -175,7 +175,7 @@ async def test_mcp_replan_task_persists_explicit_scope_and_returns_plan(
     async def fake_plan(task_id, session, owner, client, request, payload):
         assert client is fake_github
         assert payload.allowed_paths == ["src/parser.py", "tests/test_parser.py"]
-        stored = session.get(ContributionTask, uuid.UUID(task_id))
+        stored = session.get(ContributionTask, task_id)
         stored.scope_controls = {
             **stored.scope_controls,
             "allowed_paths": payload.allowed_paths,
