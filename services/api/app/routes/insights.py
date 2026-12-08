@@ -273,6 +273,9 @@ async def pull_request_activity(
     comments = await _github(
         client, f"/repos/{name}/issues/{number}/comments", params={"per_page": 100}
     )
+    review_comments = await _github(
+        client, f"/repos/{name}/pulls/{number}/comments", params={"per_page": 100}
+    )
     commits = await _github(
         client, f"/repos/{name}/pulls/{number}/commits", params={"per_page": 100}
     )
@@ -303,6 +306,11 @@ async def pull_request_activity(
         },
         "reviews": reviews if isinstance(reviews, list) else reviews.get("items", []),
         "comments": comments if isinstance(comments, list) else comments.get("items", []),
+        "review_comments": (
+            review_comments
+            if isinstance(review_comments, list)
+            else review_comments.get("items", [])
+        ),
         "commits": [
             {
                 "sha": item.get("sha"),
@@ -341,8 +349,29 @@ def quality_overview(session: DbSession, owner: Owner) -> dict[str, Any]:
         dependency_count += len(record.dependencies or [])
     severity = {"critical": 0, "high": 0, "medium": 0, "low": 0, "unknown": 0}
     for finding in findings:
-        level = str(finding.get("severity") or finding.get("level") or "unknown").lower()
-        severity[level if level in severity else "unknown"] += 1
+        raw_level = str(finding.get("severity") or finding.get("level") or "unknown").strip().lower()
+        if raw_level in {"critical", "high", "low"}:
+            bucket = raw_level
+        elif raw_level in {"medium", "moderate", "moderately"}:
+            bucket = "medium"
+        elif raw_level.startswith(("cvss_v3:", "cvss_v4:")):
+            try:
+                score = float(raw_level.split(":", 1)[1].strip())
+            except ValueError:
+                bucket = "unknown"
+            else:
+                bucket = (
+                    "critical" if score >= 9.0
+                    else "high" if score >= 7.0
+                    else "medium" if score >= 4.0
+                    else "low" if score > 0
+                    else "unknown"
+                )
+        elif raw_level in {"informational", "info"}:
+            bucket = "low"
+        else:
+            bucket = "unknown"
+        severity[bucket] += 1
     return {
         "repositories_scanned": len({record.repository_full_name for record in records}),
         "scan_records": len(records),
