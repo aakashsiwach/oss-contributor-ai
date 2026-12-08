@@ -177,9 +177,7 @@ class MCPAuthorizationCode(Base):
     client_id: Mapped[str] = mapped_column(
         String(128), ForeignKey("mcp_oauth_clients.client_id", ondelete="CASCADE")
     )
-    user_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("users.id", ondelete="CASCADE")
-    )
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"))
     redirect_uri: Mapped[str] = mapped_column(String(2048))
     code_challenge: Mapped[str] = mapped_column(String(128))
     scopes: Mapped[list[str]] = mapped_column(
