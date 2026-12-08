@@ -337,8 +337,21 @@ def create_app() -> FastAPI:
                     sandbox_cfg,
                     http_client=getattr(request.app.state, "http_client", None),
                 )
-                await sandbox_adapter.check_health()
-                sandbox_check = ReadinessCheck(status="ok", code="SANDBOX_HEALTHY")
+                runner_health = await sandbox_adapter.check_health()
+                if (
+                    runner_health.get("status") in {"degraded", "error"}
+                    or runner_health.get("credentials_configured") is False
+                ):
+                    sandbox_check = ReadinessCheck(
+                        status="error",
+                        code="SANDBOX_PROVIDER_CREDENTIALS_MISSING",
+                        detail=(
+                            "Runner is reachable and authenticated, but its Vercel Sandbox credentials are incomplete. "
+                            "Configure VERCEL_OIDC_TOKEN or VERCEL_TOKEN, VERCEL_PROJECT_ID and VERCEL_TEAM_ID on the runner service."
+                        ),
+                    )
+                else:
+                    sandbox_check = ReadinessCheck(status="ok", code="SANDBOX_HEALTHY")
             except Exception as exc:  # noqa: BLE001
                 runner_code = getattr(exc, "code", None)
                 if runner_code == "SANDBOX_AUTH_REJECTED":
