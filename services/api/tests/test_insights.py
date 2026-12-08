@@ -152,9 +152,7 @@ class InsightsGitHubStub:
             }
         raise AssertionError(f"Unexpected GitHub API request: {method} {path}")
 
-    async def download_job_logs(
-        self, owner: str, repository: str, job_id: int
-    ) -> str:
+    async def download_job_logs(self, owner: str, repository: str, job_id: int) -> str:
         assert (owner, repository, job_id) == ("octocat", "demo", 721)
         return "API test run output"
 
@@ -235,9 +233,7 @@ def test_engineering_insights_endpoints_return_builds_pr_activity_and_quality(
 
     github = InsightsGitHubStub()
     overrides = api_client.app.dependency_overrides.copy()
-    api_client.app.dependency_overrides[insights.require_user] = (
-        lambda: user
-    )
+    api_client.app.dependency_overrides[insights.require_user] = lambda: user
     api_client.app.dependency_overrides[insights.get_github_client] = lambda: github
 
     try:
