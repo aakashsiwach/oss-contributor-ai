@@ -212,6 +212,7 @@ async def test_mcp_replan_task_persists_explicit_scope_and_returns_plan(
     )
 
     assert result["state"] == "awaiting_execution"
+    assert result["next_action"] == "start_pipeline"
     assert result["allowed_paths"] == ["src/parser.py", "tests/test_parser.py"]
     assert result["files_likely_to_change"] == ["src/parser.py"]
     with session_factory() as session:
