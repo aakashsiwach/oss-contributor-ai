@@ -68,7 +68,7 @@ Schema fields include UUID, user/workflow/task/profile identifiers, agent role, 
 ## Phase 3 — agent routing and budgets
 
 **Autonomous selection slice (implemented on this branch):**
-- Agent definitions are centralized in `app/agent_registry.py` and declare lifecycle stage plus an existing executor contract. Stage selection considers all compatible registry definitions for integrated Plan/Develop executors, including built-in agents without profiles, and ranks them using recent role-specific usage outcomes and latency.
+- Agent definitions are centralized in `app/agent_registry.py` and declare lifecycle stage plus an existing executor contract. Stage selection considers all compatible registry definitions for integrated Plan/Develop executors, including built-in agents without profiles. Untried agents receive a cold-start exploration turn; subsequent choices use recent role-specific usage outcomes and latency.
 - Adding another agent for an already-integrated executor is a registry entry; it becomes eligible for automatic selection without a per-agent profile or task-route change. A custom profile is optional.
 - Model routing uses the configured profile target first, then discovers FreeLLMAPI catalog models explicitly marked free. Free candidates are ranked by user- and role-scoped usage success/latency and capped by the existing three-target routing limit.
 - A missing primary provider can fall back to a ready free FreeLLMAPI candidate. Unknown-price and paid catalog entries are never auto-selected as free fallbacks.

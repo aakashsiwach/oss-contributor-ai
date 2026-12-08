@@ -14,7 +14,7 @@ The product specification requires provider-neutral agents, stable stage contrac
 ## Decision
 
 1. Centralize agent definitions in a declarative registry. Each definition includes a stable role, lifecycle stage, existing executor contract, description, and supported tools. A ready custom profile overrides the built-in default; for Plan and Develop, a connected FreeLLMAPI gateway is sufficient to run the built-in agent without configuring/testing a separate profile. New specialists for an existing executor can be added through the registry and optionally customized with a profile.
-2. Select one compatible registry agent per integrated stage. Built-in definitions are eligible without a profile; if a custom profile row exists, it must be enabled, tested and tool-compatible. Rank agents using recent per-role model-usage success, blend in profile test-run success when available, and use latency as a tie-breaker. Preserve registry tool contracts and existing GitHub scope/readiness gates.
+2. Select one compatible registry agent per integrated stage. Built-in definitions are eligible without a profile; if a custom profile row exists, it must be enabled, tested and tool-compatible. Give compatible agents with no prior run/usage history a bounded cold-start exploration turn; after that, rank agents using recent per-role model-usage success, blend in profile test-run success when available, and use latency as a tie-breaker. Preserve registry tool contracts and existing GitHub scope/readiness gates.
 3. Connect FreeLLMAPI once per user in Provider Settings. Resolve credentials only from the authenticated user's provider rows. Use a ready custom profile's provider/model as primary when present; otherwise the built-in Plan/Develop agent uses the connected FreeLLMAPI catalog directly.
 4. When FreeLLMAPI is configured, discover its current model catalog during routing. Only catalog items with an explicit `free: true` value may be added as automatic free fallbacks. Missing pricing metadata is not evidence of zero cost.
 5. Rank free candidates using recent `ModelUsageEvent` outcomes for the same user and agent role: smoothed success rate first, then lower latency, then stable catalog order. Keep one primary and at most two fallbacks under the existing time/token/cost budgets.
@@ -38,7 +38,7 @@ The product specification requires provider-neutral agents, stable stage contrac
 - A validated user-owned FreeLLMAPI connection enables the built-in Plan and Develop agents without custom profile creation/testing.
 - Stage selection considers only enabled, tested profiles whose configured tool allowlist satisfies executor requirements.
 - FreeLLMAPI fallback candidates come only from the current authenticated user's validated gateway and catalog entries explicitly marked free.
-- Agent and model ranking are scoped to user and role and use persisted success/latency data.
+- Agent and model ranking are scoped to user and role and use persisted success/latency data; untried registry agents receive a cold-start exploration turn.
 - Routing is capped at three targets; auth/permission/refusal failures do not fall through.
 - Existing deterministic mode, FREE_MODE, single-agent execution, approval gates, and no-auto-merge policy remain unchanged.
 - API tests, SQLite/PostgreSQL migrations, web checks, lint, format, and relevant regression suites pass before PR review.
