@@ -803,9 +803,7 @@ async def debug_chat(
                     else None
                 ),
                 cost_usd=(
-                    float(usage.get("cost_usd") or 0.0)
-                    if usage.get("cost_reported")
-                    else None
+                    float(usage.get("cost_usd") or 0.0) if usage.get("cost_reported") else None
                 ),
                 latency_ms=router_model.total_latency_ms,
             ),
