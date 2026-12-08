@@ -182,7 +182,8 @@ class DebugChatMessage(BaseModel):
     @field_validator("content")
     @classmethod
     def validate_chat_content(cls, value: str) -> str:
-        if any(ord(char) < 32 and char not in "\\n\\r\\t" for char in value):
+        allowed_whitespace = (chr(10), chr(13), chr(9))
+        if any(ord(char) < 32 and char not in allowed_whitespace for char in value):
             raise ValueError("Chat message contains unsupported control characters.")
         return value
 
