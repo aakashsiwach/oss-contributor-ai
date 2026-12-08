@@ -123,8 +123,13 @@ async def _replan_owned_task(
     from app.schemas import TaskPlanRequest
     from app.task_planner import sanitize_repo_paths
 
-    if not isinstance(allowed_paths, list) or not allowed_paths or len(allowed_paths) > 25:
-        raise ValueError("Provide between one and 25 allowed repository paths.")
+    if (
+        not isinstance(allowed_paths, list)
+        or not allowed_paths
+        or len(allowed_paths) > 25
+        or not all(isinstance(path, str) for path in allowed_paths)
+    ):
+        raise ValueError("Provide between one and 25 string repository paths.")
     normalized_paths = sanitize_repo_paths(allowed_paths)
     if len(normalized_paths) != len(allowed_paths):
         raise ValueError("Allowed paths must be unique, safe repository-relative paths.")
@@ -145,7 +150,7 @@ async def _replan_owned_task(
         if task.state not in {"created", "failed", "awaiting_execution", "revision_requested"}:
             raise ValueError(
                 f"Task cannot be re-planned from state '{task.state}'. "
-                "Only created, failed, awaiting_execution, or revision_requested tasks are supported."
+                "Supported states: created, failed, awaiting_execution, revision_requested."
             )
         if task.context_id is None:
             raise ValueError("This task has no pinned repository context to plan against.")
@@ -153,7 +158,9 @@ async def _replan_owned_task(
             session, task.context_id, owner_id=identity.user_id
         )
         if context is None or context.commit_sha != task.pinned_commit_sha:
-            raise ValueError("The task's repository context is missing or does not match its pinned commit.")
+            raise ValueError(
+                "The task's repository context is missing or does not match its pinned commit."
+            )
 
         request = _internal_request(parent_app)
         client = get_user_github_client(request, session, identity.user_id)
