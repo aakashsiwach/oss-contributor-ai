@@ -20,6 +20,28 @@ function formatJobTime(value: string | null | undefined): string | null {
   return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date);
 }
 
+type RuntimeReadinessCheck = ReadinessSummary["database"];
+
+function ReadinessDetailRow({
+  label,
+  check,
+}: {
+  label: string;
+  check: RuntimeReadinessCheck | null | undefined;
+}) {
+  if (!check) return null;
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(9rem, 0.8fr) 1fr", gap: "0.7rem" }}>
+      <strong>{label}</strong>
+      <span>
+        <strong>{check.status}</strong>
+        {check.code ? <code style={{ marginLeft: "0.45rem" }}>{check.code}</code> : null}
+        {check.detail ? <span className="field-hint" style={{ display: "block" }}>{check.detail}</span> : null}
+      </span>
+    </div>
+  );
+}
+
 export type OperationsPanelProps = {
   metrics: MetricsSummary | null;
   sandboxQuota?: SandboxQuotaSummary | null;
@@ -209,27 +231,20 @@ export default function OperationsPanel({
               {readiness.free_tier_mode ? "Free-tier limits apply" : "Custom limits"}
             </span>
           </div>
-          <p className="detail-meta">
-            Database: <strong>{readiness.database.status}</strong> · Auth:{" "}
-            <strong>{readiness.auth.status}</strong> · Sandbox ({readiness.sandbox_provider}):{" "}
-            <strong>{readiness.sandbox.status}</strong>
-            {readiness.redis && (
-              <>
-                {" "}
-                · Rate limiting (Redis): <strong>{readiness.redis.status}</strong>
-              </>
-            )}
-          </p>
-          {readiness.redis?.status === "error" && readiness.redis.detail && (
-            <p className="warning-text" role="status">
-              {readiness.redis.detail}
-            </p>
-          )}
+          <div className="detail-meta" style={{ display: "grid", gap: "0.5rem" }}>
+            <ReadinessDetailRow label="Database" check={readiness.database} />
+            <ReadinessDetailRow label="GitHub OAuth" check={readiness.auth} />
+            <ReadinessDetailRow label={`Sandbox (${readiness.sandbox_provider})`} check={readiness.sandbox} />
+            <ReadinessDetailRow label="Redis / rate limits" check={readiness.redis} />
+            <ReadinessDetailRow label="AI provider capability" check={readiness.ai_provider} />
+            <ReadinessDetailRow label="Worker hooks" check={readiness.webhooks} />
+          </div>
           <details className="advanced-details">
-            <summary>Advanced</summary>
+            <summary>Diagnostic details</summary>
             <p className="field-hint">
-              Service {readiness.service} · sandbox provider {readiness.sandbox_provider} ·{" "}
-              {readiness.free_tier_mode ? "FREE_TIER_MODE active" : "FREE_TIER_MODE off"}
+              Stable issue codes identify the component and the next remediation step. Credentials,
+              gateway URLs and provider response bodies are never shown here.
+              Service {readiness.service} · {readiness.free_tier_mode ? "FREE_TIER_MODE active" : "FREE_TIER_MODE off"}
             </p>
           </details>
         </div>
