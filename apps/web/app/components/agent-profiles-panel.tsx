@@ -14,6 +14,8 @@ type AgentProfile = {
   role: string;
   name: string;
   description: string;
+  stage: string;
+  executor: string;
   supported_tools: string[];
   configured: boolean;
   enabled: boolean;
@@ -220,7 +222,7 @@ export default function AgentProfilesPanel({
         <div>
           <p className="eyebrow">AGENT CONFIGURATION</p>
           <h2 id="agent-profiles-title">Agent Profiles</h2>
-          <p>Assign a user-owned model, bounded instructions and a role-specific tool allowlist to each agent.</p>
+          <p>The orchestrator selects a ready agent for each supported stage using usage history. If its primary model is unavailable, it can fall back to a FreeLLMAPI model explicitly marked free.</p>
         </div>
       </div>
       <div className="search-panel">
@@ -229,7 +231,7 @@ export default function AgentProfilesPanel({
             Agent role
             <select value={role} onChange={event => selectRole(event.target.value)}>
               {profiles.map(profile => (
-                <option key={profile.role} value={profile.role}>{profile.name}</option>
+                <option key={profile.role} value={profile.role}>{profile.name} · {profile.stage}</option>
               ))}
             </select>
           </label>
@@ -262,7 +264,7 @@ export default function AgentProfilesPanel({
             />
           </label>
           <label className="control-group">
-            <span>Allow fallback provider</span>
+            <span>Allow other connected providers as fallback</span>
             <input
               type="checkbox"
               checked={form.fallback_enabled}
@@ -270,7 +272,7 @@ export default function AgentProfilesPanel({
             />
           </label>
         </div>
-        {role === "coding" && (
+        {current?.executor === "coding_patch" && (
           <label className="control-group">
             Contribution submission policy
             <select
