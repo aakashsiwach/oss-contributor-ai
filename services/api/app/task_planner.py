@@ -695,6 +695,20 @@ async def generate_bounded_task_plan(
         raw_plan["files_likely_to_change"],
         allowed_paths=allowed_paths or None,
     )
+    # Valid structured output may still omit all implementation paths. Recover from
+    # inspected repository evidence only; never broaden an explicit user scope.
+    if not raw_plan["files_likely_to_change"]:
+        raw_plan["files_likely_to_change"] = list(baseline.files_likely_to_change)
+        if raw_plan["files_likely_to_change"]:
+            raw_plan["assumptions"] = [
+                *raw_plan.get("assumptions", []),
+                "The model selected no implementation files; bounded repository-evidence paths were substituted.",
+            ]
+            raw_plan["risks"] = [
+                *raw_plan.get("risks", []),
+                "The model file selection was empty; verify fallback files against the issue before editing.",
+            ]
+            raw_plan["planner_provider"] = "deterministic-evidence-path-fallback"
     raw_plan["validation_commands"] = filter_safe_commands(raw_plan["validation_commands"])
     raw_plan.update(server_owned_fields)
     raw_plan["planner_provider"] = provider.name
