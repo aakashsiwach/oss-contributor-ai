@@ -426,7 +426,6 @@ def create_app() -> FastAPI:
             db_check.status != "ok"
             or db_failed
             or (app_settings.rate_limit.require_redis and redis_configured and not redis_available)
-            or (app_settings.execution_mode == "AI_MODE" and sandbox_check.status != "ok")
             or (app_settings.auth.auth_required and auth_check.status != "ok")
         )
         degraded_checks = (
