@@ -444,11 +444,13 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                 executor="coding_patch",
                 required_tools={"sandbox.write"},
             )
-            if selection is not None:
+            if selection is not None and selection[1] is not None:
                 policy = selection[1].autonomy_policy
             workflow, created = workflow_orchestrator.start_workflow(
                 session, task=task, owner_id=identity.user_id, autonomy_policy=policy
             )
+            session.commit()
+            session.refresh(workflow)
             return {
                 "task_id": str(task.id),
                 "workflow_id": str(workflow.id),
