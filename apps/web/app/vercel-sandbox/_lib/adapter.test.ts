@@ -18,6 +18,7 @@ import {
   handleRunCommand,
   handleStopSandbox,
   parseAndValidateCommand,
+  readAdapterEnv,
   sanitizeSandboxPath,
   validateSandboxImage,
   validateSourceRepo,
@@ -31,10 +32,13 @@ const AUTH_ENV: AdapterEnv = {
   sandboxImage: DEFAULT_VERCEL_SANDBOX_IMAGE,
 };
 
-function makeRequest(url: string, options?: { method?: string; token?: string; body?: unknown }) {
+function makeRequest(url: string, options?: { method?: string; token?: string; body?: unknown; vercelOidcToken?: string }) {
   const headers: Record<string, string> = {};
   if (options?.token) {
     headers.authorization = `Bearer ${options.token}`;
+  }
+  if (options?.vercelOidcToken) {
+    headers["x-vercel-oidc-token"] = options.vercelOidcToken;
   }
   if (options?.body !== undefined) {
     headers["content-type"] = "application/json";
@@ -159,6 +163,25 @@ test("adapter rejects invalid or missing Bearer token with 401", async () => {
   assert.equal(resOk.status, 200);
   assert.equal(resOk.body.credentials_configured, true);
   assert.equal(resOk.body.default_image, DEFAULT_VERCEL_SANDBOX_IMAGE);
+});
+
+test("adapter recognizes Vercel's per-request OIDC header when no static token is configured", async () => {
+  const request = makeRequest("http://localhost/vercel-sandbox/health", {
+    token: AUTH_ENV.runnerToken,
+    vercelOidcToken: "test-oidc-jwt",
+  });
+  const env = readAdapterEnv(
+    {
+      SANDBOX_RUNNER_TOKEN: AUTH_ENV.runnerToken,
+      VERCEL_SANDBOX_IMAGE: DEFAULT_VERCEL_SANDBOX_IMAGE,
+    },
+    request,
+  );
+
+  const res = await handleHealth(request, env);
+  assert.equal(res.status, 200);
+  assert.equal(res.body.credentials_configured, true);
+  assert.equal(res.body.credential_mode, "oidc");
 });
 
 test("policy helpers reject path traversal, unsafe images, forbidden cmds, and unsafe network modes", () => {
