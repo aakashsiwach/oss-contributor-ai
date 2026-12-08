@@ -133,13 +133,13 @@ export interface AdapterEnv {
   sandboxImage?: string;
 }
 
-export function readAdapterEnv(env: NodeJS.ProcessEnv = process.env): AdapterEnv {
+export function readAdapterEnv(env: NodeJS.ProcessEnv = process.env, request?: Request): AdapterEnv {
   return {
     runnerToken: env.SANDBOX_RUNNER_TOKEN?.trim() || undefined,
     vercelToken: env.VERCEL_TOKEN?.trim() || undefined,
     vercelProjectId: env.VERCEL_PROJECT_ID?.trim() || undefined,
     vercelTeamId: env.VERCEL_TEAM_ID?.trim() || undefined,
-    vercelOidcToken: env.VERCEL_OIDC_TOKEN?.trim() || undefined,
+    vercelOidcToken: request?.headers.get("x-vercel-oidc-token")?.trim() || env.VERCEL_OIDC_TOKEN?.trim() || undefined,
     sandboxImage: env.VERCEL_SANDBOX_IMAGE?.trim() || DEFAULT_VERCEL_SANDBOX_IMAGE,
   };
 }
@@ -426,7 +426,7 @@ function errorResult(detail: string, status: number): AdapterJsonResult {
 
 export function authorizeRequest(
   request: Request,
-  env: AdapterEnv = readAdapterEnv(),
+  env: AdapterEnv = readAdapterEnv(process.env, request),
 ): { ok: true; env: AdapterEnv } | { ok: false; result: AdapterJsonResult } {
   const auth = verifyBearerToken(request.headers.get("authorization"), env);
   if (!auth.ok) {
@@ -437,7 +437,7 @@ export function authorizeRequest(
 
 export async function handleHealth(
   request: Request,
-  env: AdapterEnv = readAdapterEnv(),
+  env: AdapterEnv = readAdapterEnv(process.env, request),
 ): Promise<AdapterJsonResult> {
   const auth = authorizeRequest(request, env);
   if (!auth.ok) {
@@ -472,7 +472,7 @@ export async function handleHealth(
 export async function handleCreateSandbox(
   request: Request,
   sdk: SandboxSdkClient = defaultSdkClient(),
-  env: AdapterEnv = readAdapterEnv(),
+  env: AdapterEnv = readAdapterEnv(process.env, request),
 ): Promise<AdapterJsonResult> {
   const auth = authorizeRequest(request, env);
   if (!auth.ok) {
@@ -610,7 +610,7 @@ export async function handleGetSandbox(
   request: Request,
   name: string,
   sdk: SandboxSdkClient = defaultSdkClient(),
-  env: AdapterEnv = readAdapterEnv(),
+  env: AdapterEnv = readAdapterEnv(process.env, request),
 ): Promise<AdapterJsonResult> {
   const auth = authorizeRequest(request, env);
   if (!auth.ok) {
@@ -641,7 +641,7 @@ export async function handleRunCommand(
   request: Request,
   name: string,
   sdk: SandboxSdkClient = defaultSdkClient(),
-  env: AdapterEnv = readAdapterEnv(),
+  env: AdapterEnv = readAdapterEnv(process.env, request),
 ): Promise<AdapterJsonResult> {
   const auth = authorizeRequest(request, env);
   if (!auth.ok) {
@@ -709,7 +709,7 @@ export async function handleGetCommandStatus(
   name: string,
   cmdId: string,
   sdk: SandboxSdkClient = defaultSdkClient(),
-  env: AdapterEnv = readAdapterEnv(),
+  env: AdapterEnv = readAdapterEnv(process.env, request),
 ): Promise<AdapterJsonResult> {
   const auth = authorizeRequest(request, env);
   if (!auth.ok) {
@@ -760,7 +760,7 @@ export async function handleCancelCommand(
   name: string,
   cmdId: string,
   sdk: SandboxSdkClient = defaultSdkClient(),
-  env: AdapterEnv = readAdapterEnv(),
+  env: AdapterEnv = readAdapterEnv(process.env, request),
 ): Promise<AdapterJsonResult> {
   const auth = authorizeRequest(request, env);
   if (!auth.ok) {
@@ -803,7 +803,7 @@ export async function handleFiles(
   request: Request,
   name: string,
   sdk: SandboxSdkClient = defaultSdkClient(),
-  env: AdapterEnv = readAdapterEnv(),
+  env: AdapterEnv = readAdapterEnv(process.env, request),
 ): Promise<AdapterJsonResult> {
   const auth = authorizeRequest(request, env);
   if (!auth.ok) {
@@ -875,7 +875,7 @@ export async function handleStopSandbox(
   request: Request,
   name: string,
   sdk: SandboxSdkClient = defaultSdkClient(),
-  env: AdapterEnv = readAdapterEnv(),
+  env: AdapterEnv = readAdapterEnv(process.env, request),
 ): Promise<AdapterJsonResult> {
   const auth = authorizeRequest(request, env);
   if (!auth.ok) {
