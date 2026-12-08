@@ -19,7 +19,7 @@ from typing import Annotated, Any
 from urllib.parse import parse_qs, parse_qsl, urlencode, urlsplit, urlunsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
@@ -279,7 +279,7 @@ async def register_oauth_client(request: Request, session: DbSession) -> JSONRes
 def authorize(
     request: Request,
     session: DbSession,
-) -> HTMLResponse | RedirectResponse:
+) -> Response:
     """Validate the authorization request and ask the signed-in user for consent."""
     settings = auth_core.get_settings(request)
     if not settings.auth.configured or not settings.auth.frontend_url:
@@ -339,7 +339,7 @@ small{{color:#58657a}}
 async def complete_authorization(
     request: Request,
     session: DbSession,
-) -> RedirectResponse | JSONResponse:
+) -> Response:
     """Consume the signed consent form and issue a short-lived, single-use code."""
     settings = auth_core.get_settings(request)
     if not settings.auth.configured:
