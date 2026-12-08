@@ -56,6 +56,7 @@ def test_ready_classifies_sandbox_authentication_failure(api_client: TestClient,
         redis_url=None,
         execution_mode="FREE_MODE",
         sandbox=SandboxSettings(
+            provider="vercel",
             runner_url="https://sandbox.example.com",
             runner_token="test-only-token",
         ),
@@ -74,7 +75,9 @@ def test_ready_classifies_sandbox_authentication_failure(api_client: TestClient,
     assert payload["sandbox"]["code"] == "SANDBOX_AUTH_REJECTED"
 
 
-def test_ready_distinguishes_runner_from_missing_vercel_credentials(api_client: TestClient, monkeypatch):
+def test_ready_distinguishes_runner_from_missing_vercel_credentials(
+    api_client: TestClient, monkeypatch
+):
     class RunnerWithoutVercelCredentials:
         async def check_health(self):
             return {
