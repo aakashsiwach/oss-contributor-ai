@@ -349,7 +349,9 @@ def quality_overview(session: DbSession, owner: Owner) -> dict[str, Any]:
         dependency_count += len(record.dependencies or [])
     severity = {"critical": 0, "high": 0, "medium": 0, "low": 0, "unknown": 0}
     for finding in findings:
-        raw_level = str(finding.get("severity") or finding.get("level") or "unknown").strip().lower()
+        raw_level = (
+            str(finding.get("severity") or finding.get("level") or "unknown").strip().lower()
+        )
         if raw_level in {"critical", "high", "low"}:
             bucket = raw_level
         elif raw_level in {"medium", "moderate", "moderately"}:
@@ -361,10 +363,14 @@ def quality_overview(session: DbSession, owner: Owner) -> dict[str, Any]:
                 bucket = "unknown"
             else:
                 bucket = (
-                    "critical" if score >= 9.0
-                    else "high" if score >= 7.0
-                    else "medium" if score >= 4.0
-                    else "low" if score > 0
+                    "critical"
+                    if score >= 9.0
+                    else "high"
+                    if score >= 7.0
+                    else "medium"
+                    if score >= 4.0
+                    else "low"
+                    if score > 0
                     else "unknown"
                 )
         elif raw_level in {"informational", "info"}:
