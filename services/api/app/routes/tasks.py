@@ -706,18 +706,17 @@ async def execute_task(
 
     agent_profile: UserAgentProfile | None = None
     if owner.user_id is not None:
-        agent_profile = get_ready_agent_profile(session, user_id=owner.user_id, role="coding")
-        if agent_profile is None:
-            raise HTTPException(
-                status_code=409,
-                detail="Configure and successfully test an enabled Develop-stage agent before execution.",
-            )
-        if "sandbox.write" not in agent_profile.allowed_tools:
-            raise HTTPException(
-                status_code=403,
-                detail="The Coding agent profile does not allow sandbox.write.",
-            )
-
+        agent_profile = get_ready_agent_profile_for_stage(
+            session,
+            user_id=owner.user_id,
+            stage="Develop",
+            executor="coding_patch",
+            required_tools={"sandbox.write"},
+        )
+        # A ready profile customizes the agent. Without one, the built-in Coding
+        # agent can still run through the user's validated FreeLLMAPI gateway.
+        # The task's existing scope, sandbox, budget and approval controls remain
+        # authoritative; no additional tools are granted by this default.
     try:
         enforce_sandbox_quota(session, owner_id=owner.user_id, settings=settings.sandbox)
     except SandboxQuotaExceededError as exc:
@@ -752,15 +751,15 @@ async def execute_task(
                     if isinstance(getattr(request.app.state, "token_cipher", None), TokenCipher)
                     else None
                 ),
-                agent_role=agent_profile.role,
-                primary_provider=agent_profile.provider,
-                primary_model=agent_profile.model,
-                fallback_enabled=agent_profile.fallback_enabled,
+                agent_role=agent_profile.role if agent_profile else "coding",
+                primary_provider=agent_profile.provider if agent_profile else None,
+                primary_model=agent_profile.model if agent_profile else None,
+                fallback_enabled=agent_profile.fallback_enabled if agent_profile else False,
                 timeout_seconds=call_seconds,
                 max_output_tokens=min(
                     8192,
                     max(1, remaining_tokens // 2),
-                    agent_profile.max_output_tokens,
+                    agent_profile.max_output_tokens if agent_profile else 8192,
                 ),
                 transport=getattr(request.app.state, "model_http_transport", None),
             )
@@ -768,8 +767,8 @@ async def execute_task(
                 raise HTTPException(
                     409,
                     (
-                        "The configured Coding agent provider is unavailable. "
-                        "Revalidate its provider and model before starting a coding run."
+                        "No usable model is available for coding. Connect and validate "
+                        "FreeLLMAPI, or configure and test a Coding agent profile."
                     ),
                 )
             if settings.sandbox.effective_provider != "vercel":

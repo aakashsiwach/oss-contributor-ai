@@ -1,3 +1,4 @@
+import asyncio
 import json
 from dataclasses import replace
 
@@ -485,3 +486,71 @@ def test_freellmapi_model_preview_uses_user_gateway_endpoint(
     assert [item["id"] for item in response.json()["items"]] == ["auto", "provider/model"]
     assert str(seen[0].url) == "https://gateway.example.com/v1/models"
     assert seen[0].headers["Authorization"] == "Bearer gateway-preview-key"
+
+
+def test_free_gateway_is_automatically_selected_without_agent_profile(
+    session_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import socket
+
+    import httpx
+
+    from app.model_router import load_agent_model_targets
+
+    public = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443))]
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: public)
+    cipher = TokenCipher((Fernet.generate_key().decode(),))
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "data": [
+                    {"id": "free/fast", "free": True},
+                    {"id": "paid/premium", "free": False},
+                    {"id": "unknown/price"},
+                ]
+            },
+        )
+
+    with session_factory() as session:
+        user = User(
+            github_user_id=91994,
+            github_login="free-first-agent",
+            access_status="approved",
+        )
+        session.add(user)
+        session.flush()
+        session.add(
+            UserAIProvider(
+                user_id=user.id,
+                provider="freellmapi",
+                encrypted_api_key=cipher.encrypt("user-owned-gateway-key"),
+                base_url="https://gateway.example.com/v1",
+                selected_model="free/fast",
+                enabled=True,
+                priority=10,
+                last_validation_status="valid",
+            )
+        )
+        session.commit()
+        targets = asyncio.run(
+            load_agent_model_targets(
+                session,
+                user_id=user.id,
+                cipher=cipher,
+                agent_role="coding",
+                primary_provider=None,
+                primary_model=None,
+                fallback_enabled=False,
+                transport=httpx.MockTransport(handler),
+            )
+        )
+
+    assert [(target.provider, target.model) for target in targets] == [
+        ("freellmapi", "free/fast")
+    ]
+    assert str(seen[0].url) == "https://gateway.example.com/v1/models"
+    assert seen[0].headers["Authorization"] == "Bearer user-owned-gateway-key"

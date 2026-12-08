@@ -222,7 +222,7 @@ export default function AgentProfilesPanel({
         <div>
           <p className="eyebrow">AGENT CONFIGURATION</p>
           <h2 id="agent-profiles-title">Agent Profiles</h2>
-          <p>The orchestrator selects a ready agent for each supported stage using usage history. If its primary model is unavailable, it can fall back to a FreeLLMAPI model explicitly marked free.</p>
+          <p>Connect FreeLLMAPI once in Provider Settings. The built-in Planning and Coding agents can then select free models automatically using usage history; custom agent profiles are optional. If you configure a primary model, FreeLLMAPI remains the automatic free-model fallback.</p>
         </div>
       </div>
       <div className="search-panel">
