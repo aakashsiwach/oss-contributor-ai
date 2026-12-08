@@ -471,7 +471,12 @@ def rank_free_model_catalog(catalog: list[dict[str, Any]], usage_events: list[Mo
         model_id = str(item.get("id") or "")
         if not model_id or item.get("free") is not True:
             continue
-        events = [event for event in usage_events if event.requested_model == model_id or event.served_model == model_id]
+        events = [
+            event
+            for event in usage_events
+            if event.provider.startswith("freellmapi")
+            and (event.requested_model == model_id or event.served_model == model_id)
+        ]
         if events:
             completed = sum(event.status == "completed" for event in events)
             success_rate = (completed + 1) / (len(events) + 2)

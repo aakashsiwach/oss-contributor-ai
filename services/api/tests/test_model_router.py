@@ -238,10 +238,10 @@ def test_free_model_catalog_is_ranked_by_agent_success_then_latency():
         {"id": "unknown-price", "free": None},
     ]
     events = [
-        SimpleNamespace(requested_model="slow", served_model="slow", status="completed", latency_ms=9000),
-        SimpleNamespace(requested_model="slow", served_model="slow", status="failed", latency_ms=11000),
-        SimpleNamespace(requested_model="reliable", served_model="reliable", status="completed", latency_ms=700),
-        SimpleNamespace(requested_model="reliable", served_model="reliable", status="completed", latency_ms=800),
+        SimpleNamespace(provider="freellmapi:slow", requested_model="slow", served_model="slow", status="completed", latency_ms=9000),
+        SimpleNamespace(provider="freellmapi:slow", requested_model="slow", served_model="slow", status="failed", latency_ms=11000),
+        SimpleNamespace(provider="freellmapi:reliable", requested_model="reliable", served_model="reliable", status="completed", latency_ms=700),
+        SimpleNamespace(provider="freellmapi:reliable", requested_model="reliable", served_model="reliable", status="completed", latency_ms=800),
     ]
     ranked = rank_free_model_catalog(catalog, events)
     assert [item["id"] for item in ranked] == ["reliable", "unknown", "slow"]

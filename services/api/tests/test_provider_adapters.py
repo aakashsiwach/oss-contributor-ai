@@ -584,3 +584,27 @@ def test_provider_adapters_module_has_no_user_url_for_hosted_kinds() -> None:
         spec.base_url is None or spec.base_url.startswith("https://")
         for spec in provider_adapters.PROVIDERS.values()
     )
+
+
+def test_freellmapi_catalog_preserves_explicit_free_metadata():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "data": [
+                    {"id": "model/free", "free": True},
+                    {"id": "model/paid", "free": False},
+                    {"id": "model/unknown"},
+                ]
+            },
+        )
+
+    items = _run(
+        fetch_model_catalog(
+            "freellmapi",
+            api_key="gateway-key",
+            base_url="https://gateway.example.com/v1",
+            transport=httpx.MockTransport(handler),
+        )
+    )
+    assert [item["free"] for item in items] == [True, False, None]

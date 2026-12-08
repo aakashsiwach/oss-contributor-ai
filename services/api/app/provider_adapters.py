@@ -700,7 +700,9 @@ async def fetch_model_catalog(
         model_id = str(item["id"])
         if provider == "gemini":
             model_id = model_id.removeprefix("models/")
-        free = None
+        free = item.get("free") if isinstance(item.get("free"), bool) else None
+        if free is None and isinstance(item.get("is_free"), bool):
+            free = item["is_free"]
         pricing = item.get("pricing")
         if isinstance(pricing, dict) and "prompt" in pricing and "completion" in pricing:
             free = _safe_float(pricing["prompt"]) == 0 and _safe_float(pricing["completion"]) == 0
