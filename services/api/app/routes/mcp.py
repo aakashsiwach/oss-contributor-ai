@@ -30,7 +30,9 @@ MCP_SCOPE_VALUES = {
 
 class MCPTokenCreate(BaseModel):
     name: str = Field(min_length=1, max_length=80)
-    scopes: list[Literal["tasks:read", "repository:read", "ci:read", "workflow:run", "workflow:control"]] = Field(
+    scopes: list[
+        Literal["tasks:read", "repository:read", "ci:read", "workflow:run", "workflow:control"]
+    ] = Field(
         default_factory=lambda: ["tasks:read", "repository:read", "ci:read"],
         max_length=5,
     )
@@ -80,14 +82,18 @@ def create_mcp_token(
     if owner.access_status != "approved":
         raise HTTPException(status_code=403, detail="Portal access is not approved.")
     active_count = session.scalar(
-        select(func.count()).select_from(MCPAccessToken).where(
+        select(func.count())
+        .select_from(MCPAccessToken)
+        .where(
             MCPAccessToken.user_id == owner.id,
             MCPAccessToken.revoked_at.is_(None),
             MCPAccessToken.expires_at > datetime.now(UTC),
         )
     )
     if int(active_count or 0) >= 5:
-        raise HTTPException(status_code=409, detail="Revoke an existing MCP token before creating another.")
+        raise HTTPException(
+            status_code=409, detail="Revoke an existing MCP token before creating another."
+        )
 
     raw_token = "ossmcp_" + secrets.token_urlsafe(32)
     now = datetime.now(UTC)
@@ -107,7 +113,11 @@ def create_mcp_token(
             action="mcp_token_created",
             outcome="succeeded",
             target=name,
-            details={"token_id": str(row.id), "scopes": scopes, "expires_at": row.expires_at.isoformat()},
+            details={
+                "token_id": str(row.id),
+                "scopes": scopes,
+                "expires_at": row.expires_at.isoformat(),
+            },
         )
     )
     session.commit()
