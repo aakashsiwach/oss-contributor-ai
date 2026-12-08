@@ -18,6 +18,7 @@ depends_on: str | Sequence[str] | None = None
 
 def upgrade() -> None:
     op.add_column("mcp_access_tokens", sa.Column("oauth_client_id", sa.String(length=128), nullable=True))
+    op.add_column("mcp_access_tokens", sa.Column("resource", sa.String(length=512), nullable=True))
     op.add_column("mcp_access_tokens", sa.Column("refresh_token_hash", sa.String(length=64), nullable=True))
     op.add_column("mcp_access_tokens", sa.Column("refresh_expires_at", sa.DateTime(timezone=True), nullable=True))
     op.create_index(
@@ -67,4 +68,5 @@ def downgrade() -> None:
     op.drop_index("ix_mcp_access_tokens_refresh_token_hash", table_name="mcp_access_tokens")
     op.drop_column("mcp_access_tokens", "refresh_expires_at")
     op.drop_column("mcp_access_tokens", "refresh_token_hash")
+    op.drop_column("mcp_access_tokens", "resource")
     op.drop_column("mcp_access_tokens", "oauth_client_id")
