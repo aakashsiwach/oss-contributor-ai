@@ -34,8 +34,8 @@ from app.routes.contributions import router as contributions_router
 from app.routes.github import router as github_router
 from app.routes.insights import router as insights_router
 from app.routes.jobs import router as jobs_router
-from app.routes.metrics import router as metrics_router
 from app.routes.mcp import router as mcp_router
+from app.routes.metrics import router as metrics_router
 from app.routes.opportunities import router as opportunities_router
 from app.routes.preferences import router as preferences_router
 from app.routes.reviews import router as reviews_router
