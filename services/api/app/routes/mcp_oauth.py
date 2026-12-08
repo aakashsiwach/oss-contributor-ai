@@ -153,7 +153,7 @@ def _validate_authorization_request(
         "state": state,
         "code_challenge": challenge,
         "scopes": scopes,
-        "resource": _resource_url(request),
+        "resource": requested_resource,
     }
 
 
@@ -422,6 +422,8 @@ async def exchange_authorization_code(
         client = session.get(MCPOAuthClient, client_id)
         if client is None:
             return _oauth_error("invalid_client", "The OAuth client is not registered.")
+        if "refresh_token" not in (client.grant_types or []):
+            return _oauth_error("unauthorized_client", "This OAuth client is not authorized for refresh_token.")
         refresh_hash = hashlib.sha256(refresh_value.encode("utf-8")).hexdigest()
         existing = session.scalars(
             select(MCPAccessToken).where(
@@ -488,7 +490,7 @@ async def exchange_authorization_code(
         return _oauth_error("invalid_grant", "The authorization code is invalid, expired or already used.")
 
     resource = _first(form, "resource", authorization.resource)
-    if resource not in {authorization.resource, authorization.resource.rstrip("/")}:
+    if resource != authorization.resource:
         return _oauth_error("invalid_target", "The authorization code was issued for a different resource.")
     if not secrets.compare_digest(_pkce_challenge(verifier), authorization.code_challenge):
         return _oauth_error("invalid_grant", "PKCE verification failed.")
@@ -519,6 +521,8 @@ async def exchange_authorization_code(
         session.rollback()
         return _oauth_error("invalid_grant", "The authorization code was already used.")
 
+    if "authorization_code" not in (client.grant_types or []):
+        return _oauth_error("unauthorized_client", "This OAuth client is not authorized for authorization_code.")
     active_count = session.scalar(
         select(func.count())
         .select_from(MCPAccessToken)
@@ -533,7 +537,8 @@ async def exchange_authorization_code(
         return _oauth_error("access_denied", "Revoke an existing MCP token before connecting another client.", status_code=403)
 
     access_token = "ossmcp_" + secrets.token_urlsafe(32)
-    refresh_token = "ossmcp_rt_" + secrets.token_urlsafe(40)
+    refresh_allowed = "refresh_token" in (client.grant_types or [])
+    refresh_token = "ossmcp_rt_" + secrets.token_urlsafe(40) if refresh_allowed else None
     session.add(
         MCPAccessToken(
             user_id=user.id,
@@ -542,8 +547,10 @@ async def exchange_authorization_code(
             scopes=scopes,
             oauth_client_id=client.client_id,
             resource=authorization.resource,
-            refresh_token_hash=auth_core.hash_token(refresh_token),
-            refresh_expires_at=now + timedelta(seconds=REFRESH_TOKEN_TTL_SECONDS),
+            refresh_token_hash=auth_core.hash_token(refresh_token) if refresh_token else None,
+            refresh_expires_at=(
+                now + timedelta(seconds=REFRESH_TOKEN_TTL_SECONDS) if refresh_token else None
+            ),
             created_at=now,
             expires_at=now + timedelta(seconds=ACCESS_TOKEN_TTL_SECONDS),
             last_used_at=None,
@@ -556,7 +563,7 @@ async def exchange_authorization_code(
             "access_token": access_token,
             "token_type": "Bearer",
             "expires_in": ACCESS_TOKEN_TTL_SECONDS,
-            "refresh_token": refresh_token,
+            **({"refresh_token": refresh_token} if refresh_token else {}),
             "scope": " ".join(scopes),
         },
         headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
