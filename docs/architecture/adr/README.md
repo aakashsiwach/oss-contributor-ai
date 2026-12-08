@@ -14,3 +14,5 @@ Short records of significant decisions: context, decision, consequences. Status 
 | [0008](0008-vercel-sandbox-control-plane.md) | Vercel Sandbox control-plane adapter & free-tier isolation boundary | Proposed |
 | [0009](0009-setup-time-autonomy-policy.md) | Setup-time autonomy policy for contribution submission | Proposed |
 | [0010](0010-freellmapi-gateway-and-usage-accounting.md) | FreeLLMAPI gateway adapter and model usage accounting | Accepted for staged implementation |
+
+- [ADR-0012: Authenticated MCP debugging and workflow control](0012-authenticated-mcp-debugging.md) — add scoped MCP access to existing workspace and workflow services.

@@ -14,6 +14,12 @@
 - **Not production verified:** live Vercel microVM create/execute/poll/cleanup, deployed worker crash/recovery against the live database, production OAuth/provider/runner credential wiring, database backup/restore drill, release/rollback drill, final threat-model/egress sign-off, and the 5–10 genuine upstream PR acceptance exercise. Do not infer these from source code or mocked tests.
 - **Owner boundary:** no production secrets/configuration, database resume, paid upgrade, deployment, external contribution, or PR merge is authorized by this status update. See [production readiness](production-readiness.md).
 
+### Optional MCP debugging and workflow controls — 8 December 2026
+
+The focused branch `feature/mcp-debugging-tool-layer` adds an authenticated Streamable HTTP MCP adapter at `/mcp/` on the existing FastAPI service. Users can issue a short-lived, scoped personal token from AI Agents & Models and connect an MCP host to read owner-scoped task status, pinned repository context/source files, and tracked CI logs. Optional workflow scopes permit start/retry/pause/resume through the existing contribution orchestrator. The adapter does not add a separate runtime or bypass the existing sandbox, validation, GitHub write, approval, or no-auto-merge boundaries.
+
+**Status:** implementation and regression tests are on a review branch. CI and the remote MCP client smoke test are pending. Production deployment additionally requires owner-configured `MCP_ALLOWED_HOSTS` and `MCP_ALLOWED_ORIGINS`. This is an optional integration, not a required setup step or proof of production readiness. See [ADR-0012](architecture/adr/0012-authenticated-mcp-debugging.md).
+
 ### Evidence-based stage status (supersedes the older unchecked milestone boxes below)
 
 | Delivery area | Implementation / CI evidence | Remaining exit evidence |

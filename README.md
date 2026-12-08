@@ -261,3 +261,14 @@ This project is intended to be released under the MIT License. See [LICENSE](LIC
 ---
 
 **Status:** Active development — see [docs/roadmap.md](docs/roadmap.md) and pull requests for verified stage progress and infrastructure prerequisites.
+
+
+## MCP workspace integration
+
+OSS Contributor AI exposes an authenticated Model Context Protocol endpoint at `/mcp/` for MCP-compatible desktop and IDE clients. Sign in to the workspace, open **AI Agents & Models → Connect an MCP client**, create a token with only the permissions you need, and copy the one-time client configuration.
+
+The MCP server exposes owner-scoped task/pipeline status, pinned repository context and source files, and tracked CI run/job logs. Optional workflow scopes let the client start a task pipeline or retry, pause, and resume a workflow through the existing orchestrator. MCP tokens are revocable, expire within 90 days, and are stored only as hashes. Do not paste MCP tokens into the debug chat or commit them to a repository.
+
+For a public deployment, configure `MCP_ALLOWED_HOSTS` and `MCP_ALLOWED_ORIGINS` on the API service for the host/origins used by the MCP endpoint. See [ADR-0012](docs/architecture/adr/0012-authenticated-mcp-debugging.md) for the scope and security model.
+
+MCP does not provide arbitrary shell access or a direct file-edit endpoint. Repository changes still use the existing pinned-context, sandbox, validation, approval, GitHub-permission, and submission policy. Pull requests are never auto-merged.
