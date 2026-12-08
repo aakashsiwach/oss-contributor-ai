@@ -355,7 +355,9 @@ test("setup-to-PR journey executes all eight durable contribution stages", async
   const settingsTab = page.getByRole("tab", { name: "Settings", exact: true });
   await settingsTab.click();
   await expect(settingsTab).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByLabel("Deployment readiness status")).toContainText(/Rate limiting \(Redis\): error/);
+  const readinessPanel = page.getByLabel("Deployment readiness status");
+  await expect(readinessPanel).toContainText(/Redis \/ rate limits/);
+  await expect(readinessPanel).toContainText(/REDIS_UNREACHABLE/);
   await page.getByRole("button", { name: "Refresh metrics & jobs" }).click();
   await expect(page.locator(".backend-sync-indicator")).toContainText("Backend synced");
   await expect(page.getByLabel("Sandbox provider and free-tier quota")).toBeVisible();
