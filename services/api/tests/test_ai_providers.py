@@ -322,9 +322,7 @@ def test_freellmapi_registry_and_public_v1_endpoint(monkeypatch: pytest.MonkeyPa
             ("8.8.8.8", 443),
         )
     ]
-    monkeypatch.setattr(
-        provider_security, "_resolve_hostname", lambda *args, **kwargs: public
-    )
+    monkeypatch.setattr(provider_security, "_resolve_hostname", lambda *args, **kwargs: public)
 
     assert get_spec("freellmapi").kind == "openai_compatible"
     assert any(item["id"] == "freellmapi" for item in public_registry())
@@ -359,9 +357,7 @@ def test_freellmapi_rejects_unsafe_or_invalid_gateway_urls(
             ("8.8.8.8", 443),
         )
     ]
-    monkeypatch.setattr(
-        provider_security, "_resolve_hostname", lambda *args, **kwargs: public
-    )
+    monkeypatch.setattr(provider_security, "_resolve_hostname", lambda *args, **kwargs: public)
     with pytest.raises(HTTPException) as exc:
         _validate_base_url("freellmapi", url)
     assert exc.value.status_code == 422
@@ -458,9 +454,7 @@ def test_freellmapi_router_loads_the_users_validated_gateway_only(
             ("8.8.8.8", 443),
         )
     ]
-    monkeypatch.setattr(
-        provider_security, "_resolve_hostname", lambda *args, **kwargs: public
-    )
+    monkeypatch.setattr(provider_security, "_resolve_hostname", lambda *args, **kwargs: public)
     cipher = TokenCipher((Fernet.generate_key().decode(),))
 
     with session_factory() as session:
@@ -514,9 +508,7 @@ def test_freellmapi_model_preview_uses_user_gateway_endpoint(
             ("8.8.8.8", 443),
         )
     ]
-    monkeypatch.setattr(
-        provider_security, "_resolve_hostname", lambda *args, **kwargs: public
-    )
+    monkeypatch.setattr(provider_security, "_resolve_hostname", lambda *args, **kwargs: public)
     seen: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -559,9 +551,7 @@ def test_free_gateway_is_automatically_selected_without_agent_profile(
             ("8.8.8.8", 443),
         )
     ]
-    monkeypatch.setattr(
-        provider_security, "_resolve_hostname", lambda *args, **kwargs: public
-    )
+    monkeypatch.setattr(provider_security, "_resolve_hostname", lambda *args, **kwargs: public)
     cipher = TokenCipher((Fernet.generate_key().decode(),))
     seen: list[httpx.Request] = []
 
