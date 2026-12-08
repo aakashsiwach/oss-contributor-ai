@@ -91,8 +91,6 @@ def test_repository_file_ranking_uses_issue_terms_and_respects_allowed_paths() -
         == []
     )
 
-
-
 def test_deterministic_file_fallback_uses_only_inspected_source_files() -> None:
     inspected_paths = [
         "README.md",
