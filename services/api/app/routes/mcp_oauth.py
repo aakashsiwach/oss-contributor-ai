@@ -11,6 +11,7 @@ import base64
 import hashlib
 import html
 import json
+import os
 import re
 import secrets
 import time
@@ -48,9 +49,10 @@ CODE_VERIFIER_RE = re.compile(r"^[A-Za-z0-9._~-]{43,128}$")
 
 def _issuer(request: Request) -> str:
     settings = auth_core.get_settings(request)
-    # FRONTEND_URL is already the trusted canonical public origin used by GitHub OAuth.
-    if settings.auth.frontend_url:
-        return settings.auth.frontend_url.rstrip("/")
+    # Both MCP discovery and the OAuth challenge must advertise the same trusted public origin.
+    public_url = os.getenv("MCP_PUBLIC_URL") or settings.auth.frontend_url
+    if public_url:
+        return public_url.rstrip("/")
     return str(request.base_url).rstrip("/")
 
 
