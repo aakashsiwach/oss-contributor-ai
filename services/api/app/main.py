@@ -373,7 +373,9 @@ def create_app() -> FastAPI:
                     detail = "Sandbox URL responded, but the expected health endpoint was not found. Check SANDBOX_PROVIDER and SANDBOX_RUNNER_URL."
                 elif runner_code == "SANDBOX_UPSTREAM_ERROR":
                     code = runner_code
-                    detail = "Sandbox runner returned a server error. Check the runner deployment logs."
+                    detail = (
+                        "Sandbox runner returned a server error. Check the runner deployment logs."
+                    )
                 else:
                     code = "SANDBOX_HEALTHCHECK_FAILED"
                     detail = f"Sandbox runner health check failed ({type(exc).__name__})."

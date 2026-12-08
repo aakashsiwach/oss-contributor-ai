@@ -147,10 +147,22 @@ async def provider_diagnostics(
             except ProviderHTTPError as exc:
                 code, detail = {
                     401: ("AI_PROVIDER_AUTH_REJECTED", "Provider rejected the saved API key."),
-                    402: ("AI_PROVIDER_BILLING_BLOCKED", "Provider reports a billing or credit problem."),
-                    403: ("AI_PROVIDER_ACCESS_DENIED", "Provider denied access for this credential."),
-                    404: ("AI_PROVIDER_ENDPOINT_OR_MODEL_NOT_FOUND", "Provider endpoint or model catalog route was not found."),
-                    429: ("AI_PROVIDER_RATE_LIMITED", "Provider rate limit or account quota was reached."),
+                    402: (
+                        "AI_PROVIDER_BILLING_BLOCKED",
+                        "Provider reports a billing or credit problem.",
+                    ),
+                    403: (
+                        "AI_PROVIDER_ACCESS_DENIED",
+                        "Provider denied access for this credential.",
+                    ),
+                    404: (
+                        "AI_PROVIDER_ENDPOINT_OR_MODEL_NOT_FOUND",
+                        "Provider endpoint or model catalog route was not found.",
+                    ),
+                    429: (
+                        "AI_PROVIDER_RATE_LIMITED",
+                        "Provider rate limit or account quota was reached.",
+                    ),
                 }.get(
                     exc.status_code,
                     ("AI_PROVIDER_UPSTREAM_ERROR", f"Provider returned HTTP {exc.status_code}."),

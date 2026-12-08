@@ -508,7 +508,6 @@ def test_vercel_sandbox_coding_agent_executes_with_configured_llm_provider(
         api_client.app.state.sandbox_http_client = prev_client  # type: ignore[attr-defined]
 
 
-
 def test_sandbox_http_classifies_runner_missing_its_control_plane_token() -> None:
     import asyncio
 

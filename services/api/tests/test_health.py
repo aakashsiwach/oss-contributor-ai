@@ -16,7 +16,6 @@ def test_health_returns_ok() -> None:
     assert response.json() == {"status": "ok", "service": "oss-contributor-api"}
 
 
-
 def test_ready_reports_missing_sandbox_and_worker_hook_configuration(monkeypatch):
     settings = replace(
         app.state.settings,
@@ -72,7 +71,6 @@ def test_ready_classifies_sandbox_authentication_failure(monkeypatch):
 
     assert payload["sandbox"]["status"] == "error"
     assert payload["sandbox"]["code"] == "SANDBOX_AUTH_REJECTED"
-
 
 
 def test_ready_distinguishes_runner_from_missing_vercel_credentials(monkeypatch):

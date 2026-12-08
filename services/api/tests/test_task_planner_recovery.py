@@ -138,7 +138,6 @@ def test_planner_accepts_valid_plan_without_server_owned_fields(monkeypatch):
     assert plan.files_must_not_change
 
 
-
 def test_planner_recovers_from_valid_but_empty_model_file_selection(monkeypatch):
     import asyncio
 

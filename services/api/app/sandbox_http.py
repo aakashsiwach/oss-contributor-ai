@@ -50,9 +50,13 @@ class SandboxHttpClient:
                 async with httpx.AsyncClient(timeout=self._timeout) as client:
                     response = await client.request(method, url, headers=self._headers(), **kwargs)
         except httpx.TimeoutException as exc:
-            raise SandboxUnavailableError("Isolated sandbox runner request timed out.", code="SANDBOX_TIMEOUT") from exc
+            raise SandboxUnavailableError(
+                "Isolated sandbox runner request timed out.", code="SANDBOX_TIMEOUT"
+            ) from exc
         except httpx.RequestError as exc:
-            raise SandboxUnavailableError("Unable to reach the isolated sandbox runner.", code="SANDBOX_UNREACHABLE") from exc
+            raise SandboxUnavailableError(
+                "Unable to reach the isolated sandbox runner.", code="SANDBOX_UNREACHABLE"
+            ) from exc
 
         if response.status_code in {401, 403}:
             raise SandboxUnavailableError(
