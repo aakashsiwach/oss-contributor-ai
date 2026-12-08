@@ -340,13 +340,23 @@ def create_app() -> FastAPI:
                 await sandbox_adapter.check_health()
                 sandbox_check = ReadinessCheck(status="ok", code="SANDBOX_HEALTHY")
             except Exception as exc:  # noqa: BLE001
-                status_code = getattr(getattr(exc, "response", None), "status_code", None)
-                if status_code in {401, 403}:
+                runner_code = getattr(exc, "code", None)
+                if runner_code == "SANDBOX_AUTH_REJECTED":
                     code = "SANDBOX_AUTH_REJECTED"
-                    detail = "Sandbox runner rejected SANDBOX_RUNNER_TOKEN (HTTP authentication failure)."
-                elif isinstance(exc, (httpx.TimeoutException, httpx.RequestError, ConnectionError)):
-                    code = "SANDBOX_UNREACHABLE"
-                    detail = "Sandbox runner health endpoint could not be reached; check URL, DNS, TLS and service availability."
+                    detail = "Sandbox runner rejected SANDBOX_RUNNER_TOKEN."
+                elif runner_code in {"SANDBOX_TIMEOUT", "SANDBOX_UNREACHABLE"}:
+                    code = runner_code
+                    detail = (
+                        "Sandbox runner timed out during its health check."
+                        if runner_code == "SANDBOX_TIMEOUT"
+                        else "Sandbox runner health endpoint could not be reached; check URL, DNS, TLS and service availability."
+                    )
+                elif runner_code == "SANDBOX_ENDPOINT_NOT_FOUND":
+                    code = runner_code
+                    detail = "Sandbox URL responded, but the expected health endpoint was not found. Check SANDBOX_PROVIDER and SANDBOX_RUNNER_URL."
+                elif runner_code == "SANDBOX_UPSTREAM_ERROR":
+                    code = runner_code
+                    detail = "Sandbox runner returned a server error. Check the runner deployment logs."
                 else:
                     code = "SANDBOX_HEALTHCHECK_FAILED"
                     detail = f"Sandbox runner health check failed ({type(exc).__name__})."
