@@ -233,6 +233,7 @@ def test_missing_primary_stays_empty_for_configured_provider_policy():
         == []
     )
 
+
 def test_free_model_catalog_is_ranked_by_agent_success_then_latency():
     from types import SimpleNamespace
 
