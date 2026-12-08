@@ -40,6 +40,7 @@ from app.routes.reviews import router as reviews_router
 from app.routes.sandbox import router as sandbox_router
 from app.routes.tasks import router as tasks_router
 from app.schemas import HealthResponse, ReadinessCheck, ReadinessResponse
+from app.sandbox_provider import select_sandbox_provider
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +69,18 @@ def build_token_cipher(settings: Settings) -> TokenCipher | None:
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings: Settings = getattr(app.state, "settings", None) or load_settings()
     app.state.token_cipher = build_token_cipher(settings)
+    # Emit configuration presence only; never log credential values.
+    logger.info(
+        "Startup configuration checks: database=%s sandbox_url=%s sandbox_token=%s "
+        "github_oauth=%s worker_hook_token=%s redis=%s execution_mode=%s",
+        "configured" if settings.database_url else "missing",
+        "configured" if settings.sandbox.runner_url else "missing",
+        "configured" if settings.sandbox.runner_token else "missing",
+        "configured" if settings.auth.configured else "incomplete",
+        "configured" if settings.worker_trigger_token else "missing",
+        "configured" if settings.redis_url else "not_configured",
+        settings.execution_mode,
+    )
     engine = create_db_engine(settings.database_url) if settings.database_url else None
     if engine is None:
         logger.warning("DATABASE_URL is not set; saved-opportunity endpoints will return 503.")
@@ -257,15 +270,23 @@ def create_app() -> FastAPI:
     async def ready(request: Request) -> JSONResponse:
         app_settings: Settings = request.app.state.settings
         session_factory = getattr(request.app.state, "session_factory", None)
-        db_check = ReadinessCheck(status="unconfigured", detail="DATABASE_URL is not set.")
+        db_check = ReadinessCheck(
+            status="unconfigured",
+            code="DATABASE_URL_MISSING",
+            detail="DATABASE_URL is not configured; persistent workspace features are unavailable.",
+        )
         db_failed = False
         if session_factory is not None:
             try:
                 with session_factory() as db_session:
                     db_session.execute(text("SELECT 1"))
-                db_check = ReadinessCheck(status="ok")
+                db_check = ReadinessCheck(status="ok", code="DATABASE_HEALTHY")
             except SQLAlchemyError as exc:
-                db_check = ReadinessCheck(status="error", detail=type(exc).__name__)
+                db_check = ReadinessCheck(
+                    status="error",
+                    code="DATABASE_UNREACHABLE",
+                    detail=f"Database health check failed ({type(exc).__name__}).",
+                )
                 db_failed = True
 
         redis_client = getattr(request.app.state, "redis_client", None)
@@ -273,7 +294,8 @@ def create_app() -> FastAPI:
         redis_available = False
         redis_check = ReadinessCheck(
             status="unconfigured",
-            detail="REDIS_URL is not configured; rate limits are process-local.",
+            code="REDIS_URL_MISSING",
+            detail="REDIS_URL is not configured; rate limiting uses process-local storage.",
         )
         if redis_configured:
             try:
@@ -282,26 +304,54 @@ def create_app() -> FastAPI:
                 await redis_client.ping()
                 redis_available = True
                 request.app.state.redis_available = True
-                redis_check = ReadinessCheck(status="ok")
+                redis_check = ReadinessCheck(status="ok", code="REDIS_HEALTHY")
             except Exception as exc:  # noqa: BLE001
                 mark_redis_unavailable(request.app.state, app_settings.rate_limit, exc)
                 fallback = (
-                    "non-exempt requests are rejected (RATE_LIMIT_REQUIRE_REDIS=true)"
+                    "Requests requiring distributed rate limiting will fail closed."
                     if app_settings.rate_limit.require_redis
-                    else "using process-local rate limits until it reconnects"
+                    else "The API is falling back to process-local rate limits."
                 )
                 redis_check = ReadinessCheck(
                     status="error",
-                    detail=f"Redis unreachable ({type(exc).__name__}); {fallback}.",
+                    code="REDIS_UNREACHABLE",
+                    detail=f"Redis health check failed ({type(exc).__name__}). {fallback}",
                 )
 
         sandbox_cfg = app_settings.sandbox
-        sandbox_check = ReadinessCheck(
-            status="ok" if sandbox_cfg.configured else "unconfigured",
-            detail=None
-            if sandbox_cfg.configured
-            else "SANDBOX_RUNNER_URL is not configured; execution/validation fail closed.",
-        )
+        if not sandbox_cfg.runner_url:
+            sandbox_check = ReadinessCheck(
+                status="unconfigured",
+                code="SANDBOX_URL_MISSING",
+                detail="SANDBOX_RUNNER_URL is missing; isolated execution is unavailable.",
+            )
+        elif not sandbox_cfg.runner_token:
+            sandbox_check = ReadinessCheck(
+                status="error",
+                code="SANDBOX_TOKEN_MISSING",
+                detail="SANDBOX_RUNNER_TOKEN is missing; the runner cannot be authenticated.",
+            )
+        else:
+            try:
+                sandbox_adapter = select_sandbox_provider(
+                    sandbox_cfg,
+                    http_client=getattr(request.app.state, "http_client", None),
+                )
+                await sandbox_adapter.check_health()
+                sandbox_check = ReadinessCheck(status="ok", code="SANDBOX_HEALTHY")
+            except Exception as exc:  # noqa: BLE001
+                status_code = getattr(getattr(exc, "response", None), "status_code", None)
+                if status_code in {401, 403}:
+                    code = "SANDBOX_AUTH_REJECTED"
+                    detail = "Sandbox runner rejected SANDBOX_RUNNER_TOKEN (HTTP authentication failure)."
+                elif isinstance(exc, (httpx.TimeoutException, httpx.RequestError, ConnectionError)):
+                    code = "SANDBOX_UNREACHABLE"
+                    detail = "Sandbox runner health endpoint could not be reached; check URL, DNS, TLS and service availability."
+                else:
+                    code = "SANDBOX_HEALTHCHECK_FAILED"
+                    detail = f"Sandbox runner health check failed ({type(exc).__name__})."
+                sandbox_check = ReadinessCheck(status="error", code=code, detail=detail)
+
         auth_cfg = app_settings.auth
         missing_auth_settings = [
             name
@@ -316,22 +366,49 @@ def create_app() -> FastAPI:
         ]
         auth_check = ReadinessCheck(
             status="ok" if not missing_auth_settings else "unconfigured",
+            code=None if not missing_auth_settings else "GITHUB_OAUTH_CONFIG_INCOMPLETE",
             detail=None
             if not missing_auth_settings
-            else "GitHub OAuth sign-in is disabled. Configure: "
-            + ", ".join(missing_auth_settings)
-            + ".",
+            else "GitHub OAuth is incomplete. Configure: " + ", ".join(missing_auth_settings) + ".",
+        )
+
+        # FreeLLMAPI credentials are stored per user, never as a shared process secret.
+        # The signed-in user's live provider diagnostics are exposed by the AI provider API.
+        ai_check = (
+            ReadinessCheck(
+                status="disabled",
+                code="AI_MODE_DISABLED",
+                detail="AI_MODE is disabled; deterministic workspace features remain available.",
+            )
+            if app_settings.execution_mode != "AI_MODE"
+            else ReadinessCheck(
+                status="ok",
+                code="AI_PROVIDER_USER_SCOPED",
+                detail="AI_MODE is enabled. Each user's provider URL, key and model are validated in AI Agents & Models.",
+            )
+        )
+        webhook_check = ReadinessCheck(
+            status="ok" if app_settings.worker_trigger_token else "unconfigured",
+            code=None if app_settings.worker_trigger_token else "WORKER_HOOK_TOKEN_MISSING",
+            detail=None
+            if app_settings.worker_trigger_token
+            else "WORKER_TRIGGER_TOKEN is missing; authenticated scheduled-worker hooks are unavailable.",
+        )
+
+        critical_checks = (
+            db_failed
+            or (app_settings.rate_limit.require_redis and redis_configured and not redis_available)
+            or (app_settings.execution_mode == "AI_MODE" and sandbox_check.status != "ok")
+            or (app_settings.auth.auth_required and auth_check.status != "ok")
+        )
+        degraded_checks = (
+            sandbox_check.status != "ok"
+            or (redis_configured and not redis_available)
+            or auth_check.status != "ok"
+            or webhook_check.status != "ok"
         )
         overall_status = (
-            "not_ready"
-            if db_failed
-            else (
-                "ready"
-                if sandbox_cfg.configured
-                and db_check.status == "ok"
-                and (not redis_configured or redis_available)
-                else "degraded"
-            )
+            "not_ready" if critical_checks else "degraded" if degraded_checks else "ready"
         )
         payload = ReadinessResponse(
             status=overall_status,
@@ -340,8 +417,10 @@ def create_app() -> FastAPI:
             sandbox=sandbox_check,
             auth=auth_check,
             redis=redis_check,
+            ai_provider=ai_check,
+            webhooks=webhook_check,
             sandbox_provider=sandbox_cfg.effective_provider,
-            sandbox_configured=sandbox_cfg.configured,
+            sandbox_configured=bool(sandbox_cfg.runner_url and sandbox_cfg.runner_token),
             free_tier_mode=app_settings.free_tier_mode,
         )
         return JSONResponse(
