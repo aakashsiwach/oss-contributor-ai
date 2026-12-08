@@ -605,3 +605,87 @@ def test_free_gateway_is_automatically_selected_without_agent_profile(
     assert [(target.provider, target.model) for target in targets] == [("freellmapi", "free/fast")]
     assert str(seen[0].url) == "https://gateway.example.com/v1/models"
     assert seen[0].headers["Authorization"] == "Bearer user-owned-gateway-key"
+
+
+def test_provider_diagnostics_live_checks_only_the_signed_in_users_gateway(
+    api_client,
+    session_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app import provider_adapters
+    from app.provider_adapters import ProviderHTTPError
+
+    with session_factory() as session:
+        user = User(
+            github_user_id=91992,
+            github_login="diagnostic-user",
+            access_status="approved",
+        )
+        session.add(user)
+        session.commit()
+        session.refresh(user)
+
+    cipher = TokenCipher((Fernet.generate_key().decode(),))
+    monkeypatch.setattr(app.state, "token_cipher", cipher, raising=False)
+    monkeypatch.setitem(app.dependency_overrides, require_user, lambda: user)
+    current_settings = app.state.settings
+    app.state.settings = replace(current_settings, execution_mode="AI_MODE")
+    monkeypatch.setattr(
+        provider_security,
+        "_resolve_hostname",
+        lambda *args, **kwargs: [
+            (
+                provider_security.socket.AF_INET,
+                provider_security.socket.SOCK_STREAM,
+                6,
+                "",
+                ("8.8.8.8", 443),
+            )
+        ],
+    )
+    failure = {"enabled": False}
+
+    async def fake_catalog(provider, *, api_key, base_url, transport=None):
+        assert provider == "freellmapi"
+        assert api_key == "user-only-gateway-secret"
+        assert base_url == "https://gateway.example.com/v1"
+        if failure["enabled"]:
+            raise ProviderHTTPError("freellmapi", 401)
+        return [{"id": "free/model-1", "name": "Free Model", "free": True}]
+
+    monkeypatch.setattr(provider_adapters, "fetch_model_catalog", fake_catalog)
+    # ai_providers imports the adapter function directly.
+    monkeypatch.setattr("app.routes.ai_providers.fetch_model_catalog", fake_catalog)
+
+    try:
+        with session_factory() as session:
+            session.add(
+                UserAIProvider(
+                    user_id=user.id,
+                    provider="freellmapi",
+                    encrypted_api_key=cipher.encrypt("user-only-gateway-secret"),
+                    base_url="https://gateway.example.com/v1",
+                    selected_model="free/model-1",
+                    priority=0,
+                    enabled=True,
+                    last_validation_status="not_tested",
+                )
+            )
+            session.commit()
+
+        healthy = api_client.get("/api/v1/ai/providers/diagnostics")
+        assert healthy.status_code == 200
+        healthy_payload = healthy.json()
+        assert healthy_payload["status"] == "ok"
+        assert healthy_payload["items"][0]["code"] == "AI_PROVIDER_HEALTHY"
+        assert "user-only-gateway-secret" not in healthy.text
+        assert "https://gateway.example.com/v1" not in healthy.text
+
+        failure["enabled"] = True
+        rejected = api_client.get("/api/v1/ai/providers/diagnostics")
+        assert rejected.status_code == 200
+        assert rejected.json()["items"][0]["code"] == "AI_PROVIDER_AUTH_REJECTED"
+        assert "user-only-gateway-secret" not in rejected.text
+    finally:
+        app.state.settings = current_settings
+        app.dependency_overrides.pop(require_user, None)

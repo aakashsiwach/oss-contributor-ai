@@ -645,7 +645,18 @@ async def plan_task(
         },
     )
 
-    target_state = "rejected" if plan.recommended_action == "reject" else "awaiting_execution"
+    if plan.recommended_action == "reject":
+        target_state = "rejected"
+        plan_error_detail = "Issue disqualified by readiness/scope checks."
+    elif plan.recommended_action == "request_more_context":
+        target_state = "failed"
+        plan_error_detail = (
+            "The planner could not identify a safe implementation file from the inspected "
+            "repository map. Add allowed paths or refresh repository context, then plan again."
+        )
+    else:
+        target_state = "awaiting_execution"
+        plan_error_detail = None
     transition_task_state(
         session,
         task,
@@ -653,9 +664,7 @@ async def plan_task(
         event_type="plan_finalized",
         actor=actor,
         user_id=owner.user_id,
-        error_detail="Issue disqualified by readiness/scope checks."
-        if target_state == "rejected"
-        else None,
+        error_detail=plan_error_detail,
     )
     session.commit()
     session.refresh(task)

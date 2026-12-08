@@ -5,10 +5,12 @@ from dataclasses import replace
 
 import httpx
 import pytest
+from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 
+from app import main as app_main
 from app.config import RateLimitSettings, SandboxSettings
 from app.main import create_app
 from app.models import SandboxUsageLedger
@@ -31,9 +33,32 @@ def test_ready_endpoint_and_rate_limiting(
     # Simulate configured Vercel sandbox -> ready
     current = api_client.app.state.settings  # type: ignore[attr-defined]
     prev_sf = api_client.app.state.session_factory  # type: ignore[attr-defined]
+
+    class HealthySandbox:
+        async def check_health(self):
+            return {
+                "status": "ok",
+                "provider": "vercel-sandbox",
+                "credentials_configured": True,
+            }
+
+    monkeypatch.setattr(
+        app_main,
+        "select_sandbox_provider",
+        lambda *args, **kwargs: HealthySandbox(),
+    )
     try:
         api_client.app.state.settings = replace(  # type: ignore[attr-defined]
             current,
+            auth=replace(
+                current.auth,
+                client_id="test-client",
+                client_secret="test-secret",
+                redirect_uri="https://example.test/callback",
+                frontend_url="https://example.test",
+                token_encryption_keys=(Fernet.generate_key().decode(),),
+            ),
+            worker_trigger_token="test-worker-hook-token",
             sandbox=SandboxSettings(
                 runner_url="https://oss-contributor-ai.vercel.app/vercel-sandbox",
                 runner_token="runner-secret",
@@ -506,3 +531,31 @@ def test_vercel_sandbox_coding_agent_executes_with_configured_llm_provider(
     finally:
         api_client.app.state.settings = current  # type: ignore[attr-defined]
         api_client.app.state.sandbox_http_client = prev_client  # type: ignore[attr-defined]
+
+
+def test_sandbox_http_classifies_runner_missing_its_control_plane_token() -> None:
+    import asyncio
+
+    from app.sandbox_http import SandboxHttpClient, SandboxUnavailableError
+
+    async def run() -> None:
+        def dispatch(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                503,
+                json={
+                    "detail": "Sandbox control-plane token (SANDBOX_RUNNER_TOKEN) is not configured."
+                },
+            )
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(dispatch)) as transport:
+            runner = SandboxHttpClient(
+                runner_url="https://sandbox.example.com",
+                runner_token="api-side-token",
+                timeout_seconds=2,
+                http_client=transport,
+            )
+            with pytest.raises(SandboxUnavailableError) as exc:
+                await runner.request("GET", "/health")
+            assert exc.value.code == "SANDBOX_RUNNER_TOKEN_MISSING"
+
+    asyncio.run(run())

@@ -136,3 +136,44 @@ def test_planner_accepts_valid_plan_without_server_owned_fields(monkeypatch):
     assert plan.budget == ExecutionBudget()
     assert plan.required_permissions == ["sandbox:read_write_workspace", "github:none"]
     assert plan.files_must_not_change
+
+
+def test_planner_recovers_from_valid_but_empty_model_file_selection(monkeypatch):
+    import asyncio
+
+    baseline = _baseline()
+    monkeypatch.setattr("app.task_planner._build_deterministic_plan", lambda **_: baseline)
+    response = baseline.model_dump(mode="python")
+    response["files_likely_to_change"] = []
+    provider = StubPlanner([response])
+
+    plan = asyncio.run(generate_bounded_task_plan(**_inputs(provider)))
+
+    assert len(provider.payloads) == 1
+    assert plan.files_likely_to_change == ["src/parser.py"]
+    assert plan.planner_provider == "deterministic-evidence-path-fallback"
+    assert any("selected no implementation files" in item for item in plan.assumptions)
+
+
+def test_planner_requests_more_context_when_no_safe_file_can_be_selected(monkeypatch):
+    import asyncio
+
+    baseline = _baseline().model_copy(
+        update={
+            "files_likely_to_change": [],
+            "insufficient_context": True,
+            "recommended_action": "request_more_context",
+        }
+    )
+    monkeypatch.setattr("app.task_planner._build_deterministic_plan", lambda **_: baseline)
+    response = _baseline().model_dump(mode="python")
+    response["files_likely_to_change"] = []
+    response["recommended_action"] = "proceed"
+    provider = StubPlanner([response])
+
+    plan = asyncio.run(generate_bounded_task_plan(**_inputs(provider)))
+
+    assert plan.files_likely_to_change == []
+    assert plan.recommended_action == "request_more_context"
+    assert plan.insufficient_context is True
+    assert plan.planner_provider == "test-provider"

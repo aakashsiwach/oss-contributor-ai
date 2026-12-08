@@ -868,9 +868,9 @@ test("TaskWorkspace renders Stage 4 bounded plan, scope controls, and audit trai
   assert.match(opsHtml, /12 s \/ 4 h/);
   assert.match(opsHtml, /Daily at 09:00 UTC/);
   assert.match(opsHtml, /not whether the contribution\s+succeeded/);
-  assert.match(opsHtml, /<summary>Advanced<\/summary>/);
+  assert.match(opsHtml, /<summary>Diagnostic details<\/summary>/);
   assert.match(opsHtml, /FREE_TIER_MODE active/);
-  assert.match(opsHtml, /Rate limiting \(Redis\): <strong>error<\/strong>/);
+  assert.match(opsHtml, /<strong>Redis \/ rate limits<\/strong><span><strong>error<\/strong>/);
   assert.match(opsHtml, /using process-local rate limits until it reconnects/);
   assert.match(opsHtml, /scheduled discovery/);
   assert.match(opsHtml, /Save preferences/);

@@ -350,6 +350,7 @@ async function requestJson(
   url: string,
   init: RequestInit,
   fallbackContext: string,
+  acceptedErrorStatuses: number[] = [],
 ): Promise<unknown> {
   let response: Response;
   try {
@@ -363,7 +364,7 @@ async function requestJson(
     });
   }
 
-  if (!response.ok) {
+  if (!response.ok && !acceptedErrorStatuses.includes(response.status)) {
     throw await parseErrorResponse(response, fallbackContext);
   }
 
@@ -1043,6 +1044,7 @@ export function createApiClient(options?: ApiClientOptions): ApiClient {
         `${baseUrl}/ready`,
         { method: "GET", signal },
         "Service readiness",
+        [503],
       );
       return data as ReadinessSummary;
     },

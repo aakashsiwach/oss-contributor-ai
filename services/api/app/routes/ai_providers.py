@@ -5,6 +5,7 @@ fixed HTTPS endpoints; Ollama and FreeLLMAPI accept user-owned HTTPS endpoints t
 pass public-address validation. Keys are encrypted at rest and never returned.
 """
 
+import logging
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
@@ -36,6 +37,8 @@ from app.provider_security import (
     validate_public_https_base_url,
 )
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/api/v1/ai/providers", tags=["ai-providers"])
 DbSession = Annotated[Session, Depends(get_db_session)]
 CurrentUser = Annotated[User, Depends(require_user)]
@@ -52,6 +55,169 @@ def ai_execution_status(
     return {
         "execution_mode": settings.execution_mode,
         "enabled": settings.execution_mode == "AI_MODE",
+    }
+
+
+@router.get("/diagnostics")
+async def provider_diagnostics(
+    request: Request,
+    session: DbSession,
+    user: CurrentUser,
+) -> dict[str, Any]:
+    """Probe the signed-in user's enabled providers without exposing credentials or URLs."""
+    _require_approved(user)
+    settings = get_settings(request)
+    if settings.execution_mode != "AI_MODE":
+        return {
+            "status": "disabled",
+            "code": "AI_MODE_DISABLED",
+            "detail": "AI_MODE is disabled; deterministic workspace features remain available.",
+            "items": [],
+        }
+
+    rows = session.scalars(
+        select(UserAIProvider)
+        .where(UserAIProvider.user_id == user.id, UserAIProvider.enabled.is_(True))
+        .order_by(UserAIProvider.priority, UserAIProvider.provider)
+        .limit(3)
+    ).all()
+    if not rows:
+        return {
+            "status": "unconfigured",
+            "code": "AI_PROVIDER_NOT_CONFIGURED",
+            "detail": "No enabled AI provider is configured for this account.",
+            "items": [],
+        }
+
+    items: list[dict[str, str]] = []
+    for row in rows:
+        spec = get_spec(row.provider)
+        item: dict[str, str] = {
+            "provider": row.provider,
+            "label": spec.label,
+            "model": row.selected_model,
+            "status": "error",
+            "code": "AI_PROVIDER_CHECK_FAILED",
+            "detail": "Provider diagnostic did not complete.",
+        }
+
+        try:
+            try:
+                api_key = _stored_api_key(request, row, spec)
+            except HTTPException:
+                item.update(
+                    code="AI_PROVIDER_SECRET_UNAVAILABLE",
+                    detail="The saved provider credential is missing or cannot be decrypted. Check server encryption configuration and reconnect the provider.",
+                )
+                items.append(item)
+                continue
+
+            try:
+                base_url = (
+                    _validate_base_url(row.provider, row.base_url)
+                    if row.provider in {"freellmapi", "ollama"}
+                    else None
+                )
+            except HTTPException:
+                item.update(
+                    code="AI_PROVIDER_URL_REJECTED",
+                    detail="The configured provider URL is invalid or fails the public HTTPS/SSRF policy. Review the endpoint in AI Agents & Models.",
+                )
+                items.append(item)
+                continue
+
+            try:
+                catalog = await fetch_model_catalog(
+                    row.provider,
+                    api_key=api_key,
+                    base_url=base_url,
+                    transport=getattr(request.app.state, "model_http_transport", None),
+                )
+            except ProviderConnectionError as exc:
+                item.update(
+                    code="AI_PROVIDER_TIMEOUT" if exc.timed_out else "AI_PROVIDER_UNREACHABLE",
+                    detail=(
+                        "Provider catalog request timed out."
+                        if exc.timed_out
+                        else "Provider endpoint could not be reached. Check endpoint availability, DNS and TLS."
+                    ),
+                )
+                items.append(item)
+                continue
+            except ProviderHTTPError as exc:
+                code, detail = {
+                    401: ("AI_PROVIDER_AUTH_REJECTED", "Provider rejected the saved API key."),
+                    402: (
+                        "AI_PROVIDER_BILLING_BLOCKED",
+                        "Provider reports a billing or credit problem.",
+                    ),
+                    403: (
+                        "AI_PROVIDER_ACCESS_DENIED",
+                        "Provider denied access for this credential.",
+                    ),
+                    404: (
+                        "AI_PROVIDER_ENDPOINT_OR_MODEL_NOT_FOUND",
+                        "Provider endpoint or model catalog route was not found.",
+                    ),
+                    429: (
+                        "AI_PROVIDER_RATE_LIMITED",
+                        "Provider rate limit or account quota was reached.",
+                    ),
+                }.get(
+                    exc.status_code,
+                    ("AI_PROVIDER_UPSTREAM_ERROR", f"Provider returned HTTP {exc.status_code}."),
+                )
+                item.update(code=code, detail=detail)
+                items.append(item)
+                continue
+            except (ValueError, TypeError, KeyError):
+                item.update(
+                    code="AI_PROVIDER_INVALID_CATALOG",
+                    detail="Provider returned an invalid model catalog.",
+                )
+                items.append(item)
+                continue
+
+            if not any(model.get("id") == row.selected_model for model in catalog):
+                item.update(
+                    code="AI_PROVIDER_MODEL_NOT_FOUND",
+                    detail="The endpoint and credential responded, but the selected model is not present in the live catalog. Select a current model and save again.",
+                )
+                items.append(item)
+                continue
+
+            item.update(
+                status="ok",
+                code="AI_PROVIDER_HEALTHY",
+                detail="Provider endpoint accepted the saved credential and returned the selected model.",
+            )
+        except Exception as exc:  # noqa: BLE001
+            # Diagnostics must never serialize provider SDK exceptions, response bodies,
+            # endpoint URLs or credentials into the dashboard.
+            logger.warning(
+                "AI provider diagnostics failed provider=%s exception=%s",
+                row.provider,
+                type(exc).__name__,
+            )
+            item.update(
+                code="AI_PROVIDER_CHECK_FAILED",
+                detail="Unexpected provider diagnostic failure. Check sanitized API logs.",
+            )
+        items.append(item)
+
+    healthy = sum(item["status"] == "ok" for item in items)
+    status = "ok" if healthy == len(items) else "degraded" if healthy else "error"
+    return {
+        "status": status,
+        "code": (
+            "AI_PROVIDERS_HEALTHY"
+            if status == "ok"
+            else "AI_PROVIDERS_PARTIALLY_AVAILABLE"
+            if status == "degraded"
+            else "AI_PROVIDERS_UNAVAILABLE"
+        ),
+        "detail": f"{healthy} of {len(items)} configured provider(s) passed live connectivity and model checks.",
+        "items": items,
     }
 
 

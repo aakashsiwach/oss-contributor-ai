@@ -447,7 +447,7 @@ def _build_deterministic_plan(
         )
 
     hard_fails = [sig for sig in qualification.signals if sig.status == "fail"]
-    insufficient = not candidate_files and not context.repo_map.total_files
+    insufficient = not candidate_files
     if hard_fails or qualification.readiness_tier == "avoid":
         recommended = "reject"
     elif insufficient or (not safe_commands and qualification.competing_prs):
@@ -695,9 +695,39 @@ async def generate_bounded_task_plan(
         raw_plan["files_likely_to_change"],
         allowed_paths=allowed_paths or None,
     )
+    path_fallback_used = False
+    # Valid structured output may still omit all implementation paths. Recover from
+    # inspected repository evidence only; never broaden an explicit user scope.
+    if not raw_plan["files_likely_to_change"]:
+        raw_plan["files_likely_to_change"] = list(baseline.files_likely_to_change)
+        path_fallback_used = bool(raw_plan["files_likely_to_change"])
+        raw_plan["assumptions"] = [
+            *raw_plan.get("assumptions", []),
+            (
+                "The model selected no implementation files; bounded repository-evidence paths were substituted."
+                if path_fallback_used
+                else "Neither the model nor the inspected repository map identified an in-scope implementation file."
+            ),
+        ]
+        raw_plan["risks"] = [
+            *raw_plan.get("risks", []),
+            (
+                "The model file selection was empty; verify fallback files against the issue before editing."
+                if path_fallback_used
+                else "No safe implementation file is available; add explicit allowed paths or refresh repository context before developing."
+            ),
+        ]
+        if not path_fallback_used:
+            raw_plan["insufficient_context"] = True
+            raw_plan["recommended_action"] = "request_more_context"
     raw_plan["validation_commands"] = filter_safe_commands(raw_plan["validation_commands"])
     raw_plan.update(server_owned_fields)
-    raw_plan["planner_provider"] = provider.name
-    if baseline.recommended_action == "reject":
-        raw_plan["recommended_action"] = "reject"
+    raw_plan["planner_provider"] = (
+        "deterministic-evidence-path-fallback" if path_fallback_used else provider.name
+    )
+    if baseline.recommended_action != "proceed":
+        # The model may refine the explanation, but cannot override a deterministic
+        # qualification or context veto established from server-owned evidence.
+        raw_plan["recommended_action"] = baseline.recommended_action
+        raw_plan["insufficient_context"] = baseline.insufficient_context
     return StructuredTaskPlan.model_validate(raw_plan)
