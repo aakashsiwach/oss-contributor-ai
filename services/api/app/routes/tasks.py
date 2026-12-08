@@ -468,8 +468,8 @@ async def plan_task(
                     float(agent_profile.max_wall_seconds if agent_profile else 90),
                 ),
             )
-        # No personal provider is a supported free-first state. Leave user_router
-        # unset so generate_bounded_task_plan selects deterministic evidence mode.
+        # No validated user-owned gateway is a supported deterministic state. Leave
+        # user_router unset so the planner uses deterministic evidence mode.
     usage_recorded = False
     try:
         plan = await generate_bounded_task_plan(
@@ -1252,14 +1252,12 @@ def start_contribution_workflow(
             status_code=401,
             detail="Sign in with GitHub before starting a contribution workflow.",
         )
+    # Custom profiles may opt into autonomous PR submission. The built-in
+    # FreeLLMAPI-backed agent defaults to review-before-submit when no ready
+    # Coding profile exists; model connectivity never grants submission autonomy.
     autonomy_policy = "review_before_submit"
-    if owner.user_id is not None:
-        profile = get_ready_agent_profile(session, user_id=owner.user_id, role="coding")
-        if profile is None:
-            raise HTTPException(
-                status_code=409,
-                detail="Complete GitHub and Coding agent setup before starting a contribution workflow.",
-            )
+    profile = get_ready_agent_profile(session, user_id=owner.user_id, role="coding")
+    if profile is not None:
         autonomy_policy = profile.autonomy_policy
     try:
         workflow, created = workflow_orchestrator.start_workflow(

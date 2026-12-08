@@ -927,3 +927,12 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **Second formatting follow-up:** corrected the two remaining Ruff format diffs (FreeLLMAPI target-list expression and nested Develop-agent selection); rerun the full CI suite on the new head.
 
 - **Routing regression follow-up:** kept the existing provider-priority helper strict when its primary provider is missing; automatic FreeLLMAPI recovery is handled only by the dedicated catalog-confirmed free-model resolver.
+
+
+### [2026-12-08] ChatGPT → Project — FreeLLMAPI as the default lifecycle model backend (IMPLEMENTED ON FEATURE BRANCH; CI REQUIRED)
+
+- **Owner direction:** connect the autonomous OSS agent to the user's FreeLLMAPI gateway once and let its built-in agents use free models through supported lifecycle work without requiring a separate model/profile selection for every role.
+- **Changes:** built-in Plan and Develop agents now work without a custom agent profile. The Coding route selects a ready custom profile when available; otherwise it routes through the authenticated user's validated FreeLLMAPI gateway and chooses only catalog-confirmed free models ranked by per-role usage. Workflow creation no longer blocks on a custom Coding profile.
+- **Safety:** no global/shared API key, no implicit account provisioning, no extra tools, no bypass of GitHub write scope, sandbox isolation, task budgets, or approval. Default workflow submission policy remains `review_before_submit`; only a ready custom Coding profile can opt into the existing PR submission policy.
+- **Lifecycle scope:** model-backed planning and coding are integrated. Discovery/qualification, validation/testing and review retain their current deterministic or existing executor paths until dedicated LLM executor contracts are implemented; registry declarations alone do not enable those stages.
+- **Verification:** added a no-profile FreeLLMAPI routing test; full API/web CI is required on the new branch head. PostgreSQL CI on the previous head had 585 passed but failed at the end with connection timeouts in the FreeLLMAPI provider tests, so that gate remains unresolved. No merge or deployment.
