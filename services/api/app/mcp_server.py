@@ -24,13 +24,10 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from app import context_store, task_store, workflow_orchestrator
 from app.agent_profile_store import select_agent_for_stage
 from app.auth import hash_token
-from app.github_client import GitHubAPIError
 from app.models import (
     ContributionTask,
-    ContributionWorkflow,
     GitHubBuildRun,
     MCPAccessToken,
-    RepoContext,
     User,
 )
 from app.source_context import collect_source_context
@@ -212,28 +209,23 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
             if state:
                 query = query.where(ContributionTask.state == state)
             tasks = list(session.scalars(query.order_by(ContributionTask.updated_at.desc()).limit(limit)))
-            return {
-                "items": [
+            items = []
+            for task in tasks:
+                workflow = workflow_orchestrator.get_workflow(
+                    session, task_id=task.id, owner_id=identity.user_id
+                )
+                items.append(
                     {
                         "task_id": str(task.id),
                         "title": task.title,
                         "repository": task.repository_full_name,
                         "state": task.state,
-                        "workflow_stage": (
-                            workflow_orchestrator.get_workflow(
-                                session, task_id=task.id, owner_id=identity.user_id
-                            ).current_stage
-                            if workflow_orchestrator.get_workflow(
-                                session, task_id=task.id, owner_id=identity.user_id
-                            )
-                            else None
-                        ),
+                        "workflow_stage": workflow.current_stage if workflow else None,
                         "error": _safe_text(task.error_detail),
                         "updated_at": task.updated_at.isoformat(),
                     }
-                    for task in tasks
-                ]
-            }
+                )
+            return {"items": items}
 
     @server.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
     async def get_pipeline_status(task_id: str) -> dict[str, Any]:
@@ -465,6 +457,8 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
     async def retry_failed_pipeline(task_id: str) -> dict[str, Any]:
         """Retry the failed stage of an owned pipeline using the existing bounded retry and idempotency rules."""
         identity = _identity("workflow:control")
+        if parent_app.state.settings.execution_mode != "AI_MODE":
+            raise ValueError("Agent pipelines are disabled in FREE_MODE.")
         with _session(parent_app) as session:
             task = _owned_task(session, identity, task_id)
             workflow = workflow_orchestrator.get_workflow(
