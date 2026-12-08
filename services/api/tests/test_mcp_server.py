@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import hashlib
 import uuid
+from types import SimpleNamespace
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from types import SimpleNamespace
 from starlette.responses import JSONResponse
 
 from app.auth import SESSION_COOKIE, create_session
