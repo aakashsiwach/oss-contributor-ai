@@ -921,3 +921,5 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 
 
 - **Follow-up:** Agent selection now blends per-role model-usage success with profile test-run success, then uses latency as a tie-breaker. The FreeLLMAPI catalog parser also preserves explicit `free: true/false` metadata in addition to zero-price metadata. Ruff findings from the first run were corrected; a fresh CI run is required for this head.
+
+- **Formatting follow-up:** applied the Ruff formatter's six-file diff after the initial format-check failure; awaiting a fresh full CI run on the updated branch head.
