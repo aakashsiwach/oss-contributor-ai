@@ -9,6 +9,11 @@ import socket
 from urllib.parse import urlparse
 
 
+def _resolve_hostname(host: str, port: int) -> list[tuple]:
+    """Resolve a provider hostname without exposing global DNS mocking to callers."""
+    return socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+
+
 class UnsafeProviderEndpoint(ValueError):
     """Raised when a user-supplied inference endpoint is not safe to contact."""
 
@@ -47,7 +52,7 @@ def validate_public_https_base_url(
             )
     else:
         try:
-            resolved = socket.getaddrinfo(parsed.hostname, port, type=socket.SOCK_STREAM)
+            resolved = _resolve_hostname(parsed.hostname, port)
         except OSError as exc:
             raise UnsafeProviderEndpoint(
                 f"{provider_label} hostname could not be safely resolved."
