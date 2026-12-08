@@ -16,7 +16,9 @@ def test_health_returns_ok() -> None:
     assert response.json() == {"status": "ok", "service": "oss-contributor-api"}
 
 
-def test_ready_reports_missing_sandbox_and_worker_hook_configuration(api_client: TestClient, monkeypatch):
+def test_ready_reports_missing_sandbox_and_worker_hook_configuration(
+    api_client: TestClient, monkeypatch
+):
     settings = replace(
         api_client.app.state.settings,
         database_url=None,
