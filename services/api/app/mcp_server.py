@@ -111,6 +111,13 @@ def _internal_request(app: FastAPI) -> Request:
     return Request(scope)
 
 
+def _www_authenticate_header() -> str:
+    """Point MCP clients at RFC 9728 metadata on the stable public Vercel origin."""
+    public_url = (os.getenv("MCP_PUBLIC_URL") or os.getenv("FRONTEND_URL") or "https://localhost").strip().rstrip("/")
+    metadata_url = f"{public_url}/.well-known/oauth-protected-resource/mcp"
+    return f'Bearer resource_metadata="{metadata_url}"'
+
+
 class MCPBearerAuthMiddleware:
     """Validate per-user MCP access tokens before the protocol handler sees a request."""
 
@@ -133,7 +140,7 @@ class MCPBearerAuthMiddleware:
             response = JSONResponse(
                 {"detail": "A valid OSSAI MCP bearer token is required."},
                 status_code=401,
-                headers={"WWW-Authenticate": "Bearer"},
+                headers={"WWW-Authenticate": _www_authenticate_header()},
             )
             await response(scope, receive, send)
             return
@@ -193,7 +200,7 @@ class MCPBearerAuthMiddleware:
                     "detail": "MCP token is expired, revoked, or not authorized for workspace access."
                 },
                 status_code=401,
-                headers={"WWW-Authenticate": "Bearer"},
+                headers={"WWW-Authenticate": _www_authenticate_header()},
             )
             await response(scope, receive, send)
             return
