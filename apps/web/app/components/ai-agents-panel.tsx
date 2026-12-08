@@ -233,7 +233,8 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
     const content = chatInput.trim();
     if (!content || chatBusy) return;
 
-    const conversation: ChatMessage[] = [...chatMessages, { role: "user", content }].slice(-12);
+    const userMessage: ChatMessage = { role: "user", content };
+    const conversation: ChatMessage[] = [...chatMessages, userMessage].slice(-12);
     setChatMessages(conversation);
     setChatInput("");
     setChatBusy(true);
@@ -260,7 +261,9 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
       if (!payload.reply || !payload.provider || !payload.model || !payload.usage) {
         throw new Error("The connected provider returned an incomplete chat response.");
       }
-      setChatMessages([...conversation, { role: "assistant", content: payload.reply }].slice(-12));
+      const assistantMessage: ChatMessage = { role: "assistant", content: payload.reply };
+      const updatedConversation: ChatMessage[] = [...conversation, assistantMessage].slice(-12);
+      setChatMessages(updatedConversation);
       setChatResult({
         provider: payload.provider,
         model: payload.model,
