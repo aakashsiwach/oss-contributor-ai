@@ -27,6 +27,7 @@ from app.agent_registry import agent_definitions_for_stage
 from app.ai_provider_store import UserAIProvider
 from app.db import Base
 from app.github_permissions import has_public_repository_write_scope
+from app.models import ModelUsageEvent
 
 
 class UserAgentProfile(Base):
@@ -186,9 +187,29 @@ def get_ready_agent_profile_for_stage(
         ).all()
         if not recent_runs:
             continue
-        completed = sum(run.status == "completed" for run in recent_runs)
-        success_rate = (completed + 1) / (len(recent_runs) + 2)
-        average_latency = sum(max(0, run.latency_ms) for run in recent_runs) / len(recent_runs)
+        completed_runs = sum(run.status == "completed" for run in recent_runs)
+        run_success_rate = (completed_runs + 1) / (len(recent_runs) + 2)
+        usage_events = session.scalars(
+            select(ModelUsageEvent)
+            .where(
+                ModelUsageEvent.user_id == user_id,
+                ModelUsageEvent.agent_role == role,
+            )
+            .order_by(ModelUsageEvent.created_at.desc())
+            .limit(100)
+        ).all()
+        if usage_events:
+            completed_usage = sum(event.status == "completed" for event in usage_events)
+            usage_success_rate = (completed_usage + 1) / (len(usage_events) + 2)
+            success_rate = 0.7 * usage_success_rate + 0.3 * run_success_rate
+            average_latency = sum(max(0, event.latency_ms) for event in usage_events) / len(
+                usage_events
+            )
+        else:
+            success_rate = run_success_rate
+            average_latency = sum(max(0, run.latency_ms) for run in recent_runs) / len(
+                recent_runs
+            )
         score = success_rate * 100 - min(average_latency / 1000, 120) * 0.05
         ranked.append((score, -index, profile))
     return max(ranked, key=lambda item: (item[0], item[1]))[2] if ranked else None

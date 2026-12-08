@@ -14,7 +14,7 @@ The product specification requires provider-neutral agents, stable stage contrac
 ## Decision
 
 1. Centralize agent definitions in a declarative registry. Each definition includes a stable role, lifecycle stage, existing executor contract, description, and supported tools. Adding an agent for an already-integrated executor requires a registry entry and a configured/tested user profile; task routes select by stage/executor rather than hard-coded role names.
-2. Select one compatible, enabled, tested profile per integrated stage. Use recent per-profile run success as the dominant signal and latency as a tie-breaker. Preserve tool allowlists and existing GitHub scope/readiness gates.
+2. Select one compatible, enabled, tested profile per integrated stage. Use recent per-role model-usage success as the dominant signal, blend in agent-profile test-run success, and use latency as a tie-breaker. Preserve tool allowlists and existing GitHub scope/readiness gates.
 3. Keep the configured profile provider/model as primary when available. Resolve credentials only from the authenticated user's provider rows.
 4. When FreeLLMAPI is configured, discover its current model catalog during routing. Only catalog items with an explicit `free: true` value may be added as automatic free fallbacks. Missing pricing metadata is not evidence of zero cost.
 5. Rank free candidates using recent `ModelUsageEvent` outcomes for the same user and agent role: smoothed success rate first, then lower latency, then stable catalog order. Keep one primary and at most two fallbacks under the existing time/token/cost budgets.
@@ -36,7 +36,7 @@ The product specification requires provider-neutral agents, stable stage contrac
 - Adding a compatible profile role to the registry makes it eligible for stage selection without editing task-route role branches.
 - Stage selection considers only enabled, tested profiles whose configured tool allowlist satisfies executor requirements.
 - FreeLLMAPI fallback candidates come only from the current authenticated user's validated gateway and catalog entries explicitly marked free.
-- Model ranking is scoped to user and agent role and uses persisted success/latency data.
+- Agent and model ranking are scoped to user and role and use persisted success/latency data.
 - Routing is capped at three targets; auth/permission/refusal failures do not fall through.
 - Existing deterministic mode, FREE_MODE, single-agent execution, approval gates, and no-auto-merge policy remain unchanged.
 - API tests, SQLite/PostgreSQL migrations, web checks, lint, format, and relevant regression suites pass before PR review.

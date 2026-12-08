@@ -115,7 +115,7 @@ Single-agent mode must support the same lifecycle contracts. The orchestrator ca
 
 ### Stage-based autonomous agent and model selection
 
-- The orchestrator selects one compatible, enabled agent profile for an integrated stage. Selection is registry-driven and considers recent successful agent-run history and latency; it does not launch parallel agents or allow an agent to change stage state.
+- The orchestrator selects one compatible, enabled agent profile for an integrated stage. Selection is registry-driven and considers recent role-scoped model usage, successful agent-run history and latency; it does not launch parallel agents or allow an agent to change stage state.
 - Each agent definition declares a stable role, lifecycle stage, existing executor contract, description, and bounded tool allowlist. To add a specialist for an already-integrated executor, add a registry definition and configure/test its profile; the stage router can select it without adding role-specific branching to task routes.
 - Model routing starts with the selected profile's configured provider/model. If that target is missing or the selected model is no longer in the provider catalog, the router may use the user's connected FreeLLMAPI gateway as a fallback. It discovers only catalog entries explicitly marked free; missing pricing metadata is not treated as free.
 - FreeLLMAPI free-model candidates are ranked per user and agent role using recent recorded success rate and latency. The router is bounded to one primary plus at most two fallbacks and uses the existing time/token/cost budgets.
