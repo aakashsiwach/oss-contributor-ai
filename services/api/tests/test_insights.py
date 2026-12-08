@@ -318,3 +318,12 @@ def test_engineering_insights_endpoints_return_builds_pr_activity_and_quality(
     finally:
         api_client.app.dependency_overrides.clear()
         api_client.app.dependency_overrides.update(overrides)
+
+
+def test_engineering_insights_require_sign_in_even_when_legacy_routes_are_public(
+    api_client: TestClient,
+) -> None:
+    response = api_client.get("/api/v1/insights/quality")
+
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Authentication required."
