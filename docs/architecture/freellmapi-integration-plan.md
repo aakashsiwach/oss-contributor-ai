@@ -3,7 +3,7 @@
 **Decision:** ADR-0010 (Accepted for staged implementation)  
 **Selected configuration:** provider strategy `all`; adapter integration; usage tracking enabled  
 **Current branch:** `feat/freellmapi-provider-adapter`  
-**Current implementation status:** Phase 1 provider adapter and settings UI, Phase 2 usage ledger/API/dashboard, and the first stage-based agent/model selection slice are implemented on the feature branch. CI verification is required before review.
+**Current implementation status (8 December 2026):** Phases 1–4 are implemented in source on `feat/freellmapi-provider-adapter`: per-user gateway adapter and settings, content-free usage ledger/API/dashboard, registry-driven Plan/Develop agent selection and usage-ranked free fallback, and integrated provider/usage UI. The implementation also has a supporting dashboard slice for Build Monitor, authored-PR feedback, and detailed quality evidence. Phase 5 verification remains open; PR #94 is draft and must not be merged until the final test/fix pass closes CI failures.
 
 ## Goals
 
@@ -47,7 +47,7 @@
 6. Tests cover registry, configuration, endpoint validation, model catalog, completion request, response parsing, token usage extraction, redirect handling and user isolation.
 7. No new runtime dependency, service, migration, global credential or change to deterministic workflows.
 
-**Phase 1 verification:** Ruff lint and format pass on the current head. The API SQLite suite previously reported 581 passed and one failure in an existing fixed-host provider assertion; that assertion has been updated to explicitly exclude the user-configured FreeLLMAPI gateway. The current head must pass the full SQLite and PostgreSQL suites before the PR is marked ready.
+**Phase 1 verification status:** Implementation and regression coverage are present. The latest observed PR #94 CI run (`47987794806`) had a passing web job and passing API lint, format, dependency audit, and SQLite suite, but the API PostgreSQL test job failed and the dependent E2E job was skipped. This is not a green CI result. Keep the failure in the final verification/fix phase; do not mark the integration verified until the full current head passes.
 
 ## Phase 2 — durable usage tracking
 
@@ -122,7 +122,7 @@ Existing bounded fallback and task/profile token, wall-time and cost checks are 
 3. Enable AI mode using the existing deployment configuration.
 4. Ensure the FreeLLMAPI gateway is reachable from the API service over public HTTPS. The URL must end in `/v1`; do not enter a browser-local `localhost` URL or private-network address.
 5. Open the dashboard's AI Agents / Models provider settings, choose **FreeLLMAPI**, enter the gateway URL and that user's gateway API key, click **Load available models**, choose a model, then **Save & test**.
-6. Configure or select an agent profile that uses the FreeLLMAPI provider and selected model. Run its test workflow.
+6. With a validated per-user FreeLLMAPI gateway and AI_MODE enabled, the built-in Plan/Develop agents can be selected without creating a profile. A ready custom profile is optional and overrides the built-in selection; it must satisfy the existing provider, tool, budget, and test-readiness requirements.
 7. Run an AI-assisted task planning/coding workflow and inspect Agent Usage for provider, served model, routed provider (when returned), tokens, latency, fallback status, and reported cost.
 
 Use a test gateway and a low-cost model first. The PR does not provision a gateway, create provider credentials, deploy to production, or migrate production data.
