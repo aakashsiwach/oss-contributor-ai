@@ -39,7 +39,8 @@ MCP_SCOPES = (
 )
 DEFAULT_SCOPES = ("tasks:read", "repository:read", "ci:read")
 AUTHORIZATION_CODE_TTL_SECONDS = 300
-ACCESS_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60
+ACCESS_TOKEN_TTL_SECONDS = 60 * 60
+REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60
 CONSENT_TTL_SECONDS = 600
 CODE_VERIFIER_RE = re.compile(r"^[A-Za-z0-9._~-]{43,128}$")
 
@@ -406,9 +407,53 @@ async def exchange_authorization_code(
     except HTTPException as exc:
         return _oauth_error("invalid_request", str(exc.detail), status_code=exc.status_code)
 
-    if _first(form, "grant_type") != "authorization_code":
-        return _oauth_error("unsupported_grant_type", "Only authorization_code is supported.")
+    grant_type = _first(form, "grant_type")
     client_id = _first(form, "client_id")
+    if grant_type == "refresh_token":
+        refresh_value = _first(form, "refresh_token")
+        if not client_id or not refresh_value:
+            return _oauth_error("invalid_request", "client_id and refresh_token are required.")
+        client = session.get(MCPOAuthClient, client_id)
+        if client is None:
+            return _oauth_error("invalid_client", "The OAuth client is not registered.")
+        refresh_hash = hashlib.sha256(refresh_value.encode("utf-8")).hexdigest()
+        existing = session.scalars(
+            select(MCPAccessToken).where(
+                MCPAccessToken.oauth_client_id == client_id,
+                MCPAccessToken.refresh_token_hash == refresh_hash,
+                MCPAccessToken.revoked_at.is_(None),
+            )
+        ).one_or_none()
+        now = datetime.now(UTC)
+        if (
+            existing is None
+            or existing.refresh_expires_at is None
+            or (existing.refresh_expires_at.replace(tzinfo=UTC) if existing.refresh_expires_at.tzinfo is None else existing.refresh_expires_at) <= now
+        ):
+            return _oauth_error("invalid_grant", "The refresh token is invalid, expired or revoked.")
+        user = session.get(User, existing.user_id)
+        if user is None or user.access_status != "approved":
+            return _oauth_error("access_denied", "Workspace access is no longer approved.")
+        access_token = "ossmcp_" + secrets.token_urlsafe(32)
+        next_refresh = "ossmcp_rt_" + secrets.token_urlsafe(40)
+        existing.token_hash = auth_core.hash_token(access_token)
+        existing.refresh_token_hash = auth_core.hash_token(next_refresh)
+        existing.expires_at = now + timedelta(seconds=ACCESS_TOKEN_TTL_SECONDS)
+        existing.refresh_expires_at = now + timedelta(seconds=REFRESH_TOKEN_TTL_SECONDS)
+        existing.last_used_at = None
+        session.commit()
+        return JSONResponse(
+            {
+                "access_token": access_token,
+                "token_type": "Bearer",
+                "expires_in": ACCESS_TOKEN_TTL_SECONDS,
+                "refresh_token": next_refresh,
+                "scope": " ".join(existing.scopes or []),
+            },
+            headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
+        )
+    if grant_type != "authorization_code":
+        return _oauth_error("unsupported_grant_type", "Only authorization_code and refresh_token are supported.")
     code_value = _first(form, "code")
     redirect_uri = _first(form, "redirect_uri")
     verifier = _first(form, "code_verifier")
@@ -481,12 +526,16 @@ async def exchange_authorization_code(
         return _oauth_error("access_denied", "Revoke an existing MCP token before connecting another client.", status_code=403)
 
     access_token = "ossmcp_" + secrets.token_urlsafe(32)
+    refresh_token = "ossmcp_rt_" + secrets.token_urlsafe(40)
     session.add(
         MCPAccessToken(
             user_id=user.id,
             token_hash=auth_core.hash_token(access_token),
             name=f"{client.client_name[:65]} (OAuth)",
             scopes=scopes,
+            oauth_client_id=client.client_id,
+            refresh_token_hash=auth_core.hash_token(refresh_token),
+            refresh_expires_at=now + timedelta(seconds=REFRESH_TOKEN_TTL_SECONDS),
             created_at=now,
             expires_at=now + timedelta(seconds=ACCESS_TOKEN_TTL_SECONDS),
             last_used_at=None,
@@ -499,6 +548,7 @@ async def exchange_authorization_code(
             "access_token": access_token,
             "token_type": "Bearer",
             "expires_in": ACCESS_TOKEN_TTL_SECONDS,
+            "refresh_token": refresh_token,
             "scope": " ".join(scopes),
         },
         headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
