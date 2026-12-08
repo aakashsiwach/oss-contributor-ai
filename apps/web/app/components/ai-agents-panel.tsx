@@ -233,7 +233,7 @@ export default function AIAgentsPanel({ apiBaseUrl = "http://localhost:8000" }: 
     const content = chatInput.trim();
     if (!content || chatBusy) return;
 
-    const conversation = [...chatMessages, { role: "user" as const, content }].slice(-12);
+    const conversation: ChatMessage[] = [...chatMessages, { role: "user", content }].slice(-12);
     setChatMessages(conversation);
     setChatInput("");
     setChatBusy(true);
