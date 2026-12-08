@@ -537,7 +537,9 @@ async def load_agent_model_targets(
         ),
         None,
     )
-    other_targets = [target for target in ordered if target is not primary] if fallback_enabled else []
+    other_targets = (
+        [target for target in ordered if target is not primary] if fallback_enabled else []
+    )
 
     free_targets: list[ModelTarget] = []
     catalog: list[dict[str, Any]] = []

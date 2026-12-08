@@ -346,12 +346,12 @@ async def plan_task(
         )
         if agent_profile is None:
             agent_profile = get_ready_agent_profile_for_stage(
-            session,
-            user_id=owner.user_id,
-            stage="Develop",
-            executor="coding_patch",
-            required_tools={"sandbox.write"},
-        )
+                session,
+                user_id=owner.user_id,
+                stage="Develop",
+                executor="coding_patch",
+                required_tools={"sandbox.write"},
+            )
         # AI profiles are optional. Without a ready profile, planning uses the
         # deterministic evidence planner and does not require provider credentials.
         if agent_profile is not None and "repository.read" not in agent_profile.allowed_tools:
