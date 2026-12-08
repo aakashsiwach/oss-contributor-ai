@@ -184,7 +184,7 @@ def authorization_server_metadata(request: Request) -> JSONResponse:
             "registration_endpoint": f"{issuer}/oauth/register",
             "response_types_supported": ["code"],
             "response_modes_supported": ["query"],
-            "grant_types_supported": ["authorization_code"],
+            "grant_types_supported": ["authorization_code", "refresh_token"],
             "token_endpoint_auth_methods_supported": ["none"],
             "code_challenge_methods_supported": ["S256"],
             "scopes_supported": list(MCP_SCOPES),
@@ -220,10 +220,16 @@ async def register_oauth_client(request: Request, session: DbSession) -> JSONRes
     grant_types = payload.get("grant_types", ["authorization_code"])
     response_types = payload.get("response_types", ["code"])
     auth_method = payload.get("token_endpoint_auth_method", "none")
-    if grant_types != ["authorization_code"] or response_types != ["code"] or auth_method != "none":
+    if (
+        not isinstance(grant_types, list)
+        or "authorization_code" not in grant_types
+        or any(item not in {"authorization_code", "refresh_token"} for item in grant_types)
+        or response_types != ["code"]
+        or auth_method != "none"
+    ):
         return _oauth_error(
             "invalid_client_metadata",
-            "Only public authorization-code clients with token_endpoint_auth_method=none are supported.",
+            "Only public authorization-code clients (with optional refresh tokens) and token_endpoint_auth_method=none are supported.",
         )
 
     client_name = payload.get("client_name") or "MCP client"
