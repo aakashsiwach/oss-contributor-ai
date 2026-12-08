@@ -373,12 +373,12 @@ Persisted disposable sandbox workspace tracking (`sandbox_workspaces`, migration
 
 ## 13. Per-user AI Provider Connections (`/api/v1/ai/providers`)
 
-All provider routes require an authenticated, approved user. Reads and writes are scoped to the current user ID. Writes require the same CSRF header as other cookie-authenticated mutations: `X-Requested-With: oss-contributor-ai`.
+All provider routes require an authenticated, approved user. Reads and writes are scoped to the current user ID. Writes require the same CSRF header as other cookie-authenticated mutations: `X-Requested-With: oss-contributor-ai`. `GET /api/v1/ai/providers/status` reports the configured server execution mode as `{ "execution_mode": "FREE_MODE" | "AI_MODE", "enabled": boolean }` without exposing secrets.
 
 Supported providers (`ProviderName`): `openrouter`, `anthropic`, `openai`, `gemini`, `groq`, `mistral`, `deepseek`, `xai`, `together`, `ollama`, and `freellmapi`. Any other path value returns `422`. Provider credentials are encrypted with the application's `TOKEN_ENCRYPTION_KEY` key ring. Raw API keys and ciphertext are never returned by these routes.
 
 - `GET /api/v1/ai/providers/registry` (**new, additive**): lists the supported providers so the UI can render them. Item: `{ "id", "label", "kind": "openai_compatible" | "anthropic" | "ollama", "requires_api_key", "key_placeholder", "key_url", "default_model", "description" }`. `default_model` may be `""`, in which case the user should pick from the catalog.
-- `GET /api/v1/ai/providers`: lists only the current user's connections. Each item includes `provider`, `label` (**new, additive**), `configured`, `enabled`, `selected_model`, `priority`, `key_hint`, `last_validation_status`, `last_validated_at`, and (for Ollama) `base_url`.
+- `GET /api/v1/ai/providers`: lists only the current user's connections. Each item includes `provider`, `label` (**new, additive**), `configured`, `enabled`, `selected_model`, `priority`, `key_hint`, `last_validation_status`, `last_validated_at`, and (for Ollama/FreeLLMAPI) the configured `base_url`.
 - `PUT /api/v1/ai/providers/{provider}`: creates or replaces the current user's provider configuration. Body: `{ "provider": ProviderName, "api_key"?: string, "base_url"?: string, "selected_model": string, "priority"?: integer, "enabled"?: boolean }`.
   - `api_key` is required on the first save for every provider except Ollama. It may be omitted on later updates to keep the stored key.
   - `base_url` is accepted only for Ollama and FreeLLMAPI; fixed-host providers return `422` if one is sent. FreeLLMAPI requires a user-owned public HTTPS endpoint ending in `/v1`.
@@ -445,7 +445,7 @@ Profile instructions are treated as untrusted configuration and cannot override 
 
 ## 15. Per-user model usage ledger
 
-- `GET /api/v1/ai/agents/usage?limit=100` — Returns the authenticated user's content-free model usage history and aggregate totals. The limit is bounded by the route schema. Each event may include workflow/task/profile identifiers, role, configured and served provider, requested and served model, nullable prompt/completion/total token counts, nullable reported cost and its source, latency, status, fallback flag, attempt count, normalized error code, and timestamp.
+- `GET /api/v1/ai/agents/usage?limit=100` — Returns the authenticated user's content-free model usage history and aggregate totals. `limit` is bounded to `1..200` (default `100`). Each event may include workflow/task/profile identifiers, role, configured and served provider, requested and served model, nullable prompt/completion/total token counts, nullable reported cost and its source, latency, status, fallback flag, attempt count, normalized error code, and timestamp.
 - Events are recorded for agent profile test-runs, task planning, and completed coding-agent invocations. Failed calls are recorded only when the invocation boundary was reached; unavailable upstream usage values remain `null` rather than being estimated or fabricated.
 - The ledger never persists prompts, completions, source code, API keys, authorization headers, or raw provider payloads. Rows are scoped to the current user and stored in `model_usage_events` (migration `0021`).
 
@@ -457,10 +457,10 @@ These endpoints require the same authenticated owner context as other user-scope
 - `GET /api/v1/insights/builds/{run_id}/jobs?repository=owner/repository` — Returns workflow jobs and individual step status. The repository is validated and GitHub authorizes the read.
 - `GET /api/v1/insights/builds/{run_id}/jobs/{job_id}/logs?repository=owner/repository` — Verifies the job belongs to the requested run before retrieving logs. The short-lived signed GitHub redirect URL is not exposed to the browser; log content is bounded/truncated by the API.
 - `GET /api/v1/insights/pull-requests?state=open|closed|all&per_page=30` — Lists pull requests authored by the connected GitHub identity, including contributions opened outside this application.
-- `GET /api/v1/insights/pull-requests/{repository_owner}/{repository_name}/{number}` — Returns PR state (including draft/merged metadata), reviews, issue discussion comments, commits, and head commit check-runs for the selected PR.
+- `GET /api/v1/insights/pull-requests/{repository_owner}/{repository_name}/{number}` — Returns PR state (including draft/merged metadata), submitted reviews, issue discussion comments, inline code-review comments (including file path, line and diff context), commits, and head commit check-runs for the selected PR.
 - `GET /api/v1/insights/quality` — Aggregates the current user's persisted repository-context evidence: repositories/scan records, observed dependencies, severity counts, and up to 200 dependency-advisory/static-analysis findings. Finding records may include package/version, advisory URL/fixed versions, scanner rule/category, confidence, file/line, evidence, remediation, and caveats. Scanner outputs remain unconfirmed investigation signals unless independently reproduced.
 
-The dashboard renders these read-only views in the **Builds & Quality** workspace tab. GitHub Actions build and pull-request activity are upstream snapshots; repository quality is based on saved inspection evidence and does not run arbitrary repository code during dashboard rendering.
+The dashboard renders these read-only views in the mounted **Builds & Quality** workspace tab. GitHub Actions build and pull-request activity are upstream snapshots; repository quality is based on saved inspection evidence and does not run arbitrary repository code during dashboard rendering. Severity rollups normalize OSV `MODERATE` to `medium` and map CVSS v3/v4 numeric scores to the corresponding severity bucket; the original raw finding severity remains in each finding record.
 
 ---
 
