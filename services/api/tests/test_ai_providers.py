@@ -607,7 +607,6 @@ def test_free_gateway_is_automatically_selected_without_agent_profile(
     assert seen[0].headers["Authorization"] == "Bearer user-owned-gateway-key"
 
 
-
 def test_provider_diagnostics_live_checks_only_the_signed_in_users_gateway(
     api_client,
     session_factory,
