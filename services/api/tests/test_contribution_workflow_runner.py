@@ -112,7 +112,10 @@ def test_worker_runner_executes_all_eight_stages_and_never_merges(
 
     async def fake_plan(task_id, session, owner, client, request, payload):
         task.state = "awaiting_execution"
-        task.execution_plan = {"recommended_action": "implement", "files_likely_to_change": ["src/app.py"]}
+        task.execution_plan = {
+            "recommended_action": "implement",
+            "files_likely_to_change": ["src/app.py"],
+        }
         return _ModelResult(
             dump={"state": task.state, "pinned_commit_sha": task.pinned_commit_sha},
             state=task.state,
