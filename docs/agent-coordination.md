@@ -1,3 +1,12 @@
+### [2026-12-08 12:30 IST] ChatGPT → Project — PR #94 CI fixes and E2E verification (READY FOR REVIEW; VERCEL STATUS OPEN)
+
+- **Branch / PR:** `feat/freellmapi-provider-adapter`, PR #94, latest tested head `60bfd7919e2c104fe96d97f27ea7ce49ac9c3561`. PR is no longer draft and is Ready for review.
+- **CI run:** GitHub Actions run #1452 passed web, API SQLite, API PostgreSQL 16, and full-stack Chromium E2E. Web TypeScript/unit/lint/build/npm audit passed; API Ruff lint/format/Python dependency audit passed; both database suites passed; the E2E test passed the full eight-stage setup-to-PR journey (1 passed).
+- **Fixes:** Ruff formatting corrected in Insights and planner regression files; FreeLLMAPI test DNS mocking is scoped to provider hostname resolution so PostgreSQL localhost lookup remains intact; deterministic planner now falls back to a few already-inspected source files if issue terms match no path, subject to explicit allowed paths; full-workflow E2E timeout raised to 240 seconds to match the configured workflow poll.
+- **External check:** GitHub combined status still shows `Vercel – vercel-sandbox-default-project` failure from the Vercel Hobby build-rate limit (`retry in 24 hours`). No plan upgrade or Vercel settings change was made. GitHub reports `mergeable=true` (no conflict) but `mergeable_state=unstable` while that commit status is red; verify branch-protection requirements before merging.
+- **Not done:** PR was not merged. No deployment, production secret/configuration change, database resume, paid upgrade, or external contribution write was performed.
+
+---
 ### [2026-12-08 12:00 IST] ChatGPT → Project — Build & Quality integration and implementation-first scope (SOURCE UPDATED; TESTS DEFERRED)
 
 - **Branch / review:** `feat/freellmapi-provider-adapter`, draft PR #94. Do not merge or promote this branch based on source updates alone.
