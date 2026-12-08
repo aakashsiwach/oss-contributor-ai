@@ -71,9 +71,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.token_cipher = build_token_cipher(settings)
     # Emit configuration presence only; never log credential values.
     logger.info(
-        "Startup configuration checks: database=%s sandbox_url=%s sandbox_token=%s "
+        "Startup configuration checks: database=%s sandbox_provider=%s sandbox_url=%s sandbox_token=%s "
         "github_oauth=%s worker_hook_token=%s redis=%s execution_mode=%s",
         "configured" if settings.database_url else "missing",
+        settings.sandbox.effective_provider,
         "configured" if settings.sandbox.runner_url else "missing",
         "configured" if settings.sandbox.runner_token else "missing",
         "configured" if settings.auth.configured else "incomplete",
@@ -364,6 +365,9 @@ def create_app() -> FastAPI:
                         if runner_code == "SANDBOX_TIMEOUT"
                         else "Sandbox runner health endpoint could not be reached; check URL, DNS, TLS and service availability."
                     )
+                elif runner_code == "SANDBOX_RUNNER_TOKEN_MISSING":
+                    code = runner_code
+                    detail = "Sandbox runner is missing SANDBOX_RUNNER_TOKEN. Set the same token on the API and runner services."
                 elif runner_code == "SANDBOX_ENDPOINT_NOT_FOUND":
                     code = runner_code
                     detail = "Sandbox URL responded, but the expected health endpoint was not found. Check SANDBOX_PROVIDER and SANDBOX_RUNNER_URL."
