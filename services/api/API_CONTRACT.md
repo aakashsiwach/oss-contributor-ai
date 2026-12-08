@@ -514,3 +514,8 @@ Workflow control tools:
 - `retry_failed_pipeline`, `pause_pipeline`, `resume_pipeline` (`workflow:control`)
 
 The workflow tools call the existing contribution orchestrator. They do not bypass AI_MODE, task ownership, retry budgets, sandbox isolation, validation, patch approvals, GitHub write authorization, or the configured submission policy. No direct file-write, arbitrary-command, or auto-merge tool is exposed.
+
+
+### MCP task plan recovery
+
+The `replan_task` tool requires `workflow:run`, validates one to 25 unique repository-relative paths against the task's pinned repository context, and regenerates the plan without starting a sandbox or writing source files. It refuses to mutate a task while a workflow stage is running.
