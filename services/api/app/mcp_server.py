@@ -111,6 +111,87 @@ def _internal_request(app: FastAPI) -> Request:
     return Request(scope)
 
 
+async def _replan_owned_task(
+    parent_app: FastAPI,
+    identity: MCPIdentity,
+    task_id: str,
+    allowed_paths: list[str],
+) -> dict[str, Any]:
+    """Regenerate one owned task plan from explicit, validated repository-relative paths."""
+    from app.auth import OpportunityOwner
+    from app.routes.tasks import plan_task
+    from app.schemas import TaskPlanRequest
+    from app.task_planner import sanitize_repo_paths
+
+    if not isinstance(allowed_paths, list) or not allowed_paths or len(allowed_paths) > 25:
+        raise ValueError("Provide between one and 25 allowed repository paths.")
+    normalized_paths = sanitize_repo_paths(allowed_paths)
+    if len(normalized_paths) != len(allowed_paths):
+        raise ValueError("Allowed paths must be unique, safe repository-relative paths.")
+
+    with _session(parent_app) as session:
+        task = _owned_task(session, identity, task_id)
+        workflow = workflow_orchestrator.get_workflow(
+            session, task_id=task.id, owner_id=identity.user_id
+        )
+        if workflow is not None:
+            active_runs = [
+                run
+                for run in workflow_orchestrator.list_stage_runs(session, workflow.id)
+                if run.status == "running"
+            ]
+            if workflow.status in {"queued", "running"} or active_runs:
+                raise ValueError("Pause the active workflow before re-planning its task.")
+        if task.state not in {"created", "failed", "awaiting_execution", "revision_requested"}:
+            raise ValueError(
+                f"Task cannot be re-planned from state '{task.state}'. "
+                "Only created, failed, awaiting_execution, or revision_requested tasks are supported."
+            )
+        if task.context_id is None:
+            raise ValueError("This task has no pinned repository context to plan against.")
+        context = context_store.get_repo_context(
+            session, task.context_id, owner_id=identity.user_id
+        )
+        if context is None or context.commit_sha != task.pinned_commit_sha:
+            raise ValueError("The task's repository context is missing or does not match its pinned commit.")
+
+        request = _internal_request(parent_app)
+        client = get_user_github_client(request, session, identity.user_id)
+        task.patch_metadata = None
+        task.validation_results = None
+        task.run_id = None
+        task.error_detail = None
+        session.flush()
+
+        result = await plan_task(
+            task.id,
+            session,
+            OpportunityOwner(user_id=identity.user_id),
+            client,
+            request,
+            TaskPlanRequest(allowed_paths=normalized_paths),
+        )
+        if result.state != "awaiting_execution":
+            detail = result.error_detail or "The planner did not produce an executable plan."
+            raise ValueError(
+                f"Task re-planning did not produce an executable plan "
+                f"(task state: '{result.state}'): {detail}"
+            )
+
+        plan = result.execution_plan
+        return {
+            "task_id": str(task.id),
+            "repository": task.repository_full_name,
+            "pinned_commit_sha": task.pinned_commit_sha,
+            "state": result.state,
+            "allowed_paths": list(result.scope_controls.allowed_paths),
+            "files_likely_to_change": list(plan.files_likely_to_change) if plan else [],
+            "recommended_action": plan.recommended_action if plan else None,
+            "planner_provider": plan.planner_provider if plan else None,
+            "message": "The task plan was regenerated. Start or retry the pipeline to run Develop.",
+        }
+
+
 def _www_authenticate_header() -> str:
     """Point MCP clients at RFC 9728 metadata on the stable public Vercel origin."""
     public_url = (
@@ -478,6 +559,14 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                 "truncated": len(content) > 180_000,
                 "redaction_applied": True,
             }
+
+    @server.tool(
+        annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False)
+    )
+    async def replan_task(task_id: str, allowed_paths: list[str]) -> dict[str, Any]:
+        """Regenerate an owned task plan with explicit approved paths; requires workflow:run."""
+        identity = _identity("workflow:run")
+        return await _replan_owned_task(parent_app, identity, task_id, allowed_paths)
 
     @server.tool(
         annotations=ToolAnnotations(
