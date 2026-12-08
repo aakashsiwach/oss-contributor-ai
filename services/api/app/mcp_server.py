@@ -147,6 +147,11 @@ async def _replan_owned_task(
             ]
             if workflow.status in {"queued", "running"} or active_runs:
                 raise ValueError("Pause the active workflow before re-planning its task.")
+            if workflow.status not in {"failed", "paused"}:
+                raise ValueError(
+                    f"Cannot re-plan a task whose workflow is '{workflow.status}'. "
+                    "Only failed or paused workflows can be repaired."
+                )
         if task.state not in {"created", "failed", "awaiting_execution", "revision_requested"}:
             raise ValueError(
                 f"Task cannot be re-planned from state '{task.state}'. "
@@ -186,6 +191,13 @@ async def _replan_owned_task(
             )
 
         plan = result.execution_plan
+        next_action = (
+            "start_pipeline"
+            if workflow is None
+            else "retry_failed_pipeline"
+            if workflow.status == "failed"
+            else "resume_pipeline"
+        )
         return {
             "task_id": str(task.id),
             "repository": task.repository_full_name,
@@ -195,7 +207,8 @@ async def _replan_owned_task(
             "files_likely_to_change": list(plan.files_likely_to_change) if plan else [],
             "recommended_action": plan.recommended_action if plan else None,
             "planner_provider": plan.planner_provider if plan else None,
-            "message": "The task plan was regenerated. Start or retry the pipeline to run Develop.",
+            "next_action": next_action,
+            "message": f"The task plan was regenerated. Call {next_action} to continue.",
         }
 
 
