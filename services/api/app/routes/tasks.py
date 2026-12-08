@@ -339,14 +339,6 @@ async def plan_task(
             executor="structured_planner",
             required_tools={"repository.read"},
         )
-        if selection is None:
-            selection = select_agent_for_stage(
-                session,
-                user_id=owner.user_id,
-                stage="Develop",
-                executor="coding_patch",
-                required_tools={"sandbox.write"},
-            )
         if selection is not None:
             agent_definition, agent_profile = selection
             agent_role = str(agent_definition["role"])
@@ -427,7 +419,11 @@ async def plan_task(
             model_name="deterministic-evidence",
             llm_timeout_seconds=settings.model.llm_timeout_seconds,
         )
-    if owner.user_id is not None and settings.execution_mode == "AI_MODE":
+    if (
+        owner.user_id is not None
+        and settings.execution_mode == "AI_MODE"
+        and agent_definition is not None
+    ):
         # Only a provider explicitly configured by this user may replace the
         # deterministic planner for an authenticated contribution task.
         cipher = getattr(request.app.state, "token_cipher", None)
