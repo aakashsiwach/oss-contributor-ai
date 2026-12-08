@@ -72,6 +72,7 @@ Schema fields include UUID, user/workflow/task/profile identifiers, agent role, 
 - Adding another agent for an integrated executor is a registry entry plus a configured/tested user profile; task routes do not need a new role-specific branch.
 - Model routing uses the configured profile target first, then discovers FreeLLMAPI catalog models explicitly marked free. Free candidates are ranked by user- and role-scoped usage success/latency and capped by the existing three-target routing limit.
 - A missing primary provider can fall back to a ready free FreeLLMAPI candidate. Unknown-price and paid catalog entries are never auto-selected as free fallbacks.
+- Users connect FreeLLMAPI once in Provider Settings. After that, the built-in Plan and Develop agents run without custom profile setup; a ready custom profile is optional and overrides the defaults. Coding workflows default to review-before-submit when no ready custom Coding profile exists. No platform-wide key is shared.
 - This does not activate other registered logical roles as executors, add parallel multi-agent delegation, or bypass the task scope, sandbox isolation, budgets, GitHub authorization, or human approval policy. Testing and code review still use their existing deterministic/validation paths until dedicated LLM executors are implemented.
 
 
