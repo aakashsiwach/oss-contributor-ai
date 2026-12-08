@@ -20,10 +20,11 @@ def upgrade() -> None:
     op.add_column("mcp_access_tokens", sa.Column("oauth_client_id", sa.String(length=128), nullable=True))
     op.add_column("mcp_access_tokens", sa.Column("refresh_token_hash", sa.String(length=64), nullable=True))
     op.add_column("mcp_access_tokens", sa.Column("refresh_expires_at", sa.DateTime(timezone=True), nullable=True))
-    op.create_unique_constraint(
-        "uq_mcp_access_tokens_refresh_token_hash",
+    op.create_index(
+        "ix_mcp_access_tokens_refresh_token_hash",
         "mcp_access_tokens",
         ["refresh_token_hash"],
+        unique=True,
     )
 
     op.create_table(
@@ -63,7 +64,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.drop_table("mcp_authorization_codes")
     op.drop_table("mcp_oauth_clients")
-    op.drop_constraint("uq_mcp_access_tokens_refresh_token_hash", "mcp_access_tokens", type_="unique")
+    op.drop_index("ix_mcp_access_tokens_refresh_token_hash", table_name="mcp_access_tokens")
     op.drop_column("mcp_access_tokens", "refresh_expires_at")
     op.drop_column("mcp_access_tokens", "refresh_token_hash")
     op.drop_column("mcp_access_tokens", "oauth_client_id")
