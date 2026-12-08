@@ -5,6 +5,7 @@ fixed HTTPS endpoints; Ollama and FreeLLMAPI accept user-owned HTTPS endpoints t
 pass public-address validation. Keys are encrypted at rest and never returned.
 """
 
+import logging
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
@@ -35,6 +36,8 @@ from app.provider_security import (
     validate_ollama_base_url,
     validate_public_https_base_url,
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/ai/providers", tags=["ai-providers"])
 DbSession = Annotated[Session, Depends(get_db_session)]
@@ -176,9 +179,14 @@ async def provider_diagnostics(
                 code="AI_PROVIDER_HEALTHY",
                 detail="Provider endpoint accepted the saved credential and returned the selected model.",
             )
-        except Exception:
+        except Exception as exc:  # noqa: BLE001
             # Diagnostics must never serialize provider SDK exceptions, response bodies,
             # endpoint URLs or credentials into the dashboard.
+            logger.warning(
+                "AI provider diagnostics failed provider=%s exception=%s",
+                row.provider,
+                type(exc).__name__,
+            )
             item.update(
                 code="AI_PROVIDER_CHECK_FAILED",
                 detail="Unexpected provider diagnostic failure. Check sanitized API logs.",
