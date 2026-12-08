@@ -133,7 +133,7 @@ export interface AdapterEnv {
   sandboxImage?: string;
 }
 
-export function readAdapterEnv(env: NodeJS.ProcessEnv = process.env, request?: Request): AdapterEnv {
+export function readAdapterEnv(env: Partial<NodeJS.ProcessEnv> = process.env, request?: Request): AdapterEnv {
   return {
     runnerToken: env.SANDBOX_RUNNER_TOKEN?.trim() || undefined,
     vercelToken: env.VERCEL_TOKEN?.trim() || undefined,
