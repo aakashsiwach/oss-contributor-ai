@@ -464,7 +464,11 @@ def prioritize_agent_model_targets(
     return [primary, *(target for target in targets if target is not primary)]
 
 
-def rank_free_model_catalog(catalog: list[dict[str, Any]], usage_events: list[ModelUsageEvent]) -> list[dict[str, Any]]:
+
+def rank_free_model_catalog(
+    catalog: list[dict[str, Any]],
+    usage_events: list[ModelUsageEvent],
+) -> list[dict[str, Any]]:
     """Rank catalog-confirmed free models using this user's role-specific outcomes."""
     ranked: list[tuple[float, float, int, dict[str, Any]]] = []
     for index, item in enumerate(catalog):
@@ -475,7 +479,10 @@ def rank_free_model_catalog(catalog: list[dict[str, Any]], usage_events: list[Mo
             event
             for event in usage_events
             if event.provider.startswith("freellmapi")
-            and (event.requested_model == model_id or event.served_model == model_id)
+            and (
+                event.requested_model == model_id
+                or event.served_model == model_id
+            )
         ]
         if events:
             completed = sum(event.status == "completed" for event in events)
@@ -484,6 +491,7 @@ def rank_free_model_catalog(catalog: list[dict[str, Any]], usage_events: list[Mo
         else:
             success_rate, average_latency = 0.5, 0.0
         ranked.append((success_rate, -average_latency, -index, item))
+
     ranked.sort(key=lambda entry: (entry[0], entry[1], entry[2]), reverse=True)
     return [entry[3] for entry in ranked]
 
@@ -502,43 +510,82 @@ async def load_agent_model_targets(
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> list[ModelTarget]:
     """Resolve the configured primary plus usage-ranked, catalog-confirmed free fallbacks."""
-    overrides = {primary_provider: primary_model} if primary_provider and primary_model else None
-    configured = load_user_model_targets(
-        session, user_id=user_id, cipher=cipher, timeout_seconds=timeout_seconds,
-        max_output_tokens=max_output_tokens, model_overrides=overrides, transport=transport,
+    overrides = (
+        {primary_provider: primary_model}
+        if primary_provider and primary_model
+        else None
     )
-    ordered = prioritize_agent_model_targets(
-        configured, primary_provider=primary_provider or "", fallback_enabled=fallback_enabled
-    ) if primary_provider else []
+    configured = load_user_model_targets(
+        session,
+        user_id=user_id,
+        cipher=cipher,
+        timeout_seconds=timeout_seconds,
+        max_output_tokens=max_output_tokens,
+        model_overrides=overrides,
+        transport=transport,
+    )
+    ordered = (
+        prioritize_agent_model_targets(
+            configured,
+            primary_provider=primary_provider,
+            fallback_enabled=fallback_enabled,
+        )
+        if primary_provider
+        else []
+    )
     primary = next(
-        (target for target in configured if primary_provider and target.provider == primary_provider
-         and (primary_model is None or target.model == primary_model)),
+        (
+            target
+            for target in configured
+            if primary_provider
+            and target.provider == primary_provider
+            and (primary_model is None or target.model == primary_model)
+        ),
         None,
     )
-    other_targets = [target for target in ordered if target is not primary] if fallback_enabled else []
+    other_targets = (
+        [target for target in ordered if target is not primary]
+        if fallback_enabled
+        else []
+    )
 
     free_targets: list[ModelTarget] = []
     catalog: list[dict[str, Any]] = []
     catalog_loaded = False
-    gateway = session.scalar(select(UserAIProvider).where(
-        UserAIProvider.user_id == user_id,
-        UserAIProvider.provider == "freellmapi",
-        UserAIProvider.enabled.is_(True),
-        UserAIProvider.last_validation_status == "valid",
-    ))
-    if gateway is not None and cipher is not None and gateway.encrypted_api_key and gateway.base_url:
+    gateway = session.scalar(
+        select(UserAIProvider).where(
+            UserAIProvider.user_id == user_id,
+            UserAIProvider.provider == "freellmapi",
+            UserAIProvider.enabled.is_(True),
+            UserAIProvider.last_validation_status == "valid",
+        )
+    )
+    if (
+        gateway is not None
+        and cipher is not None
+        and gateway.encrypted_api_key
+        and gateway.base_url
+    ):
         try:
             key = cipher.decrypt(gateway.encrypted_api_key)
             safe_base_url = validate_public_https_base_url(
-                gateway.base_url, provider_label="FreeLLMAPI", required_path_suffix="/v1"
+                gateway.base_url,
+                provider_label="FreeLLMAPI",
+                required_path_suffix="/v1",
             )
             catalog = await fetch_model_catalog(
-                "freellmapi", api_key=key, base_url=safe_base_url, transport=transport
+                "freellmapi",
+                api_key=key,
+                base_url=safe_base_url,
+                transport=transport,
             )
             catalog_loaded = True
             usage_events = session.scalars(
                 select(ModelUsageEvent)
-                .where(ModelUsageEvent.user_id == user_id, ModelUsageEvent.agent_role == agent_role)
+                .where(
+                    ModelUsageEvent.user_id == user_id,
+                    ModelUsageEvent.agent_role == agent_role,
+                )
                 .order_by(ModelUsageEvent.created_at.desc())
                 .limit(200)
             ).all()
@@ -547,12 +594,24 @@ async def load_agent_model_targets(
                 if primary_provider == "freellmapi" and model_id == primary_model:
                     continue
                 adapter = OpenAICompatibleModelProvider(
-                    provider="freellmapi", api_key=key, model_name=model_id,
-                    timeout_seconds=timeout_seconds, max_output_tokens=max_output_tokens,
-                    transport=transport, base_url_override=safe_base_url,
+                    provider="freellmapi",
+                    api_key=key,
+                    model_name=model_id,
+                    timeout_seconds=timeout_seconds,
+                    max_output_tokens=max_output_tokens,
+                    transport=transport,
+                    base_url_override=safe_base_url,
                 )
                 free_targets.append(ModelTarget("freellmapi", model_id, adapter))
-        except (DecryptionError, UnsafeProviderEndpoint, ProviderConnectionError, ProviderHTTPError, ValueError, TypeError):
+        except (
+            DecryptionError,
+            UnsafeProviderEndpoint,
+            ProviderConnectionError,
+            ProviderHTTPError,
+            ValueError,
+            TypeError,
+        ):
+            # A stale gateway must not break an otherwise valid primary route.
             free_targets = []
             catalog_loaded = False
 

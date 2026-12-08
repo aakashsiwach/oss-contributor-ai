@@ -23,10 +23,10 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
+from app.agent_registry import agent_definitions_for_stage
 from app.ai_provider_store import UserAIProvider
 from app.db import Base
 from app.github_permissions import has_public_repository_write_scope
-from app.agent_registry import agent_definitions_for_stage
 
 
 class UserAgentProfile(Base):

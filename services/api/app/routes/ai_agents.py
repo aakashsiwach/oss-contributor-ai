@@ -37,6 +37,8 @@ from app.provider_adapters import (
 router = APIRouter(prefix="/api/v1/ai/agents", tags=["ai-agents"])
 DbSession = Annotated[Session, Depends(get_db_session)]
 CurrentUser = Annotated[User, Depends(require_user)]
+
+
 class AgentProfileUpsert(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     enabled: bool = False

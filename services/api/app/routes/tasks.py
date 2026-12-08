@@ -751,7 +751,11 @@ async def execute_task(
                 primary_model=agent_profile.model,
                 fallback_enabled=agent_profile.fallback_enabled,
                 timeout_seconds=call_seconds,
-                max_output_tokens=min(8192, max(1, remaining_tokens // 2), agent_profile.max_output_tokens),
+                max_output_tokens=min(
+                    8192,
+                    max(1, remaining_tokens // 2),
+                    agent_profile.max_output_tokens,
+                ),
                 transport=getattr(request.app.state, "model_http_transport", None),
             )
             if not targets:
