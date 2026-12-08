@@ -8,6 +8,10 @@ import httpx
 class SandboxUnavailableError(Exception):
     """Fail closed when no isolated sandbox runner is configured or reachable."""
 
+    def __init__(self, message: str, *, code: str = "SANDBOX_UNAVAILABLE") -> None:
+        super().__init__(message)
+        self.code = code
+
 
 class SandboxHttpClient:
     """Thin authenticated JSON client targeting ``SANDBOX_RUNNER_URL``."""
@@ -46,15 +50,30 @@ class SandboxHttpClient:
                 async with httpx.AsyncClient(timeout=self._timeout) as client:
                     response = await client.request(method, url, headers=self._headers(), **kwargs)
         except httpx.TimeoutException as exc:
-            raise SandboxUnavailableError("Isolated sandbox runner request timed out.") from exc
+            raise SandboxUnavailableError("Isolated sandbox runner request timed out.", code="SANDBOX_TIMEOUT") from exc
         except httpx.RequestError as exc:
-            raise SandboxUnavailableError("Unable to reach the isolated sandbox runner.") from exc
+            raise SandboxUnavailableError("Unable to reach the isolated sandbox runner.", code="SANDBOX_UNREACHABLE") from exc
 
+        if response.status_code in {401, 403}:
+            raise SandboxUnavailableError(
+                "Isolated sandbox runner rejected its configured token.",
+                code="SANDBOX_AUTH_REJECTED",
+            )
+        if response.status_code == 404:
+            raise SandboxUnavailableError(
+                "Isolated sandbox runner health or API route was not found.",
+                code="SANDBOX_ENDPOINT_NOT_FOUND",
+            )
         if response.status_code >= 500:
             raise SandboxUnavailableError(
-                f"Isolated sandbox runner error ({response.status_code})."
+                f"Isolated sandbox runner error ({response.status_code}).",
+                code="SANDBOX_UPSTREAM_ERROR",
             )
-        response.raise_for_status()
+        if response.status_code >= 400:
+            raise SandboxUnavailableError(
+                f"Isolated sandbox runner rejected the request ({response.status_code}).",
+                code="SANDBOX_REQUEST_REJECTED",
+            )
         try:
             payload = response.json()
         except ValueError as exc:
