@@ -5,7 +5,6 @@ from typing import Any
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from app.auth import OpportunityOwner
 from app.models import GitHubBuildRun, RepoContext, User
 from app.routes import insights
 
@@ -236,8 +235,8 @@ def test_engineering_insights_endpoints_return_builds_pr_activity_and_quality(
 
     github = InsightsGitHubStub()
     overrides = api_client.app.dependency_overrides.copy()
-    api_client.app.dependency_overrides[insights.get_opportunity_owner] = (
-        lambda: OpportunityOwner(user_id=user.id)
+    api_client.app.dependency_overrides[insights.require_user] = (
+        lambda: user
     )
     api_client.app.dependency_overrides[insights.get_github_client] = lambda: github
 
