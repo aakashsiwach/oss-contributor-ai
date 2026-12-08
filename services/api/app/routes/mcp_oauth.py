@@ -4,6 +4,7 @@ The authorization server issues the same opaque, hashed MCP access tokens used b
 Cursor/Claude. The MCP resource server remains owner-scoped and validates every
 request through MCPBearerAuthMiddleware.
 """
+
 from __future__ import annotations
 
 import base64
