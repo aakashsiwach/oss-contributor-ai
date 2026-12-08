@@ -263,6 +263,119 @@ def test_worker_runner_executes_all_eight_stages_and_never_merges(
     assert submit_evidence["policy"] == "autonomous_pr_submission"
 
 
+
+def test_develop_retry_replans_empty_stored_plan_without_consuming_coding_retry(
+    db_session,
+    monkeypatch,
+) -> None:  # type: ignore[no-untyped-def]
+    import asyncio
+
+    from app import contribution_workflow_runner as runner
+
+    user = User(github_user_id=991178, github_login="stale-plan-contributor")
+    db_session.add(user)
+    db_session.flush()
+
+    task = ContributionTask(
+        user_id=user.id,
+        repository_full_name="example/project",
+        issue_number=18,
+        github_url="https://github.com/example/project/issues/18",
+        pinned_commit_sha="f" * 40,
+        title="Recover a stale empty plan",
+        task_description="Regenerate the plan before starting another coding attempt.",
+        scope_controls={"allowed_paths": []},
+        execution_plan={"files_likely_to_change": []},
+        state="created",
+    )
+    db_session.add(task)
+    db_session.commit()
+    db_session.refresh(task)
+
+    workflow, created = start_workflow(
+        db_session,
+        task=task,
+        owner_id=user.id,
+        autonomy_policy="review_before_submit",
+    )
+    assert created is True
+    task.state = "failed"
+    workflow.current_stage = "Develop"
+    db_session.commit()
+
+    run = begin_stage(
+        db_session,
+        workflow=workflow,
+        stage="Develop",
+        attempt=1,
+        input_data={"stage": "Develop"},
+    )
+    fake_github = _FakeGitHub()
+    settings = SimpleNamespace(
+        auth=SimpleNamespace(token_encryption_keys=("test-key",)),
+        execution_mode="AI_MODE",
+    )
+    monkeypatch.setattr(runner, "TokenCipher", lambda keys: object())
+    monkeypatch.setattr(
+        "app.user_github_client.get_user_github_client",
+        lambda request, session, user_id: fake_github,
+    )
+    monkeypatch.setattr(task_store, "get_task", lambda session, task_id, owner_id: task)
+
+    plan_calls: list[str] = []
+    execute_calls: list[str] = []
+
+    async def fake_plan(task_id, session, owner, client, request, payload):
+        plan_calls.append(str(task_id))
+        task.state = "awaiting_execution"
+        task.execution_plan = {
+            "recommended_action": "proceed",
+            "files_likely_to_change": ["src/app.py"],
+            "files_must_not_change": [],
+        }
+        return SimpleNamespace(state=task.state, error_detail=None)
+
+    async def fake_execute(task_id, session, owner, request, payload):
+        execute_calls.append(str(task_id))
+        assert task.retry_count == 0
+        assert task.execution_plan["files_likely_to_change"] == ["src/app.py"]
+        task.state = "validating"
+        task.patch_metadata = {
+            "patch_sha256": "a" * 64,
+            "changed_files": ["src/app.py"],
+            "added_lines": 1,
+            "deleted_lines": 0,
+        }
+        return SimpleNamespace(
+            state=task.state,
+            run_id="sandbox-run-recovered",
+            patch_metadata=SimpleNamespace(
+                patch_sha256="a" * 64,
+                changed_files=["src/app.py"],
+                added_lines=1,
+                deleted_lines=0,
+            ),
+        )
+
+    monkeypatch.setattr(runner, "plan_task", fake_plan)
+    monkeypatch.setattr(runner, "execute_task", fake_execute)
+
+    result = asyncio.run(
+        runner.execute_workflow_stage(
+            db_session,
+            workflow=workflow,
+            run=run,
+            settings=settings,
+            http_client=object(),
+        )
+    )
+
+    assert result["status"] == "succeeded"
+    assert len(plan_calls) == 1
+    assert len(execute_calls) == 1
+    assert task.retry_count == 0
+    assert task.execution_plan["files_likely_to_change"] == ["src/app.py"]
+
 def _qualification() -> QualificationResponse:
     return QualificationResponse(
         github_url="https://github.com/example/project/issues/17",
