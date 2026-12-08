@@ -162,8 +162,25 @@ class MCPBearerAuthMiddleware:
                     )
                 ).one_or_none()
                 now = datetime.now(UTC)
+                public_url = (
+                    os.getenv("MCP_PUBLIC_URL")
+                    or getattr(getattr(self.parent_app.state, "settings", None), "auth", None).frontend_url
+                    if getattr(getattr(self.parent_app.state, "settings", None), "auth", None) is not None
+                    else os.getenv("MCP_PUBLIC_URL") or os.getenv("FRONTEND_URL")
+                )
+                expected_resource = (
+                    f"{public_url.rstrip('/')}/mcp/" if public_url else None
+                )
+                audience_valid = (
+                    row is not None
+                    and (
+                        row.oauth_client_id is None
+                        or (expected_resource is not None and row.resource == expected_resource)
+                    )
+                )
                 if (
-                    row is None
+                    not audience_valid
+                    or row is None
                     or row.revoked_at is not None
                     or (
                         row.expires_at.replace(tzinfo=UTC)
