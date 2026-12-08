@@ -220,8 +220,7 @@ def select_agent_for_stage(
             else 0.5
         )
         run_success_rate = (
-            (sum(run.status == "completed" for run in recent_runs) + 1)
-            / (len(recent_runs) + 2)
+            (sum(run.status == "completed" for run in recent_runs) + 1) / (len(recent_runs) + 2)
             if recent_runs
             else 0.5
         )
