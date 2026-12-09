@@ -134,6 +134,4 @@ async def test_rejects_malformed_token_without_fetching_keys() -> None:
             raise AssertionError("Malformed JWT must be rejected before key lookup.")
 
     with pytest.raises(GitHubActionsOIDCError):
-        await verify_github_actions_oidc_token(
-            "not-a-jwt", http_client=NoNetworkClient()
-        )  # type: ignore[arg-type]
+        await verify_github_actions_oidc_token("not-a-jwt", http_client=NoNetworkClient())  # type: ignore[arg-type]
