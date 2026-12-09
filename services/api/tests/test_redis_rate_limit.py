@@ -251,6 +251,48 @@ def test_github_rate_limit_publishes_and_honors_shared_cooldown():
     assert calls == 1
 
 
+def test_github_rate_limit_falls_back_when_redis_get_times_out(caplog):
+    import httpx
+    import pytest
+
+    from app.github_client import GitHubClient, GitHubRateLimitError
+
+    class TimeoutRedis:
+        async def get(self, key):
+            raise TimeoutError("Redis read timed out")
+
+        async def set(self, key, value, ex):
+            raise TimeoutError("Redis write timed out")
+
+    calls = 0
+
+    def rate_limited(request):
+        nonlocal calls
+        calls += 1
+        return httpx.Response(
+            403,
+            json={"message": "API rate limit exceeded"},
+            headers={"X-RateLimit-Remaining": "0", "Retry-After": "45"},
+        )
+
+    async def scenario():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(rate_limited)) as http:
+            client = GitHubClient(http_client=http, token="redis-timeout-token", redis_client=TimeoutRedis())
+            with pytest.raises(GitHubRateLimitError) as first:
+                await client.get_repository("example", "repo")
+            assert first.value.retry_after == 45
+            assert client._redis_client is None
+
+            with pytest.raises(GitHubRateLimitError, match="process-local rate-limit cooldown"):
+                await client.get_repository("example", "repo")
+
+    with caplog.at_level("WARNING", logger="app.github_client"):
+        asyncio.run(scenario())
+
+    assert calls == 1
+    assert "falling back to process-local cooldowns" in caplog.text
+
+
 def test_user_github_client_skips_redis_while_unavailable(monkeypatch):
     from types import SimpleNamespace
 
