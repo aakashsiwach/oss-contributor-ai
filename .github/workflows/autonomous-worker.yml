@@ -1,37 +1,70 @@
 name: Autonomous contribution worker
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/autonomous-worker.yml"
+      - "services/api/app/github_actions_oidc.py"
+      - "services/api/app/routes/jobs.py"
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
+  id-token: write
+
+# A second scheduled tick waits for the first rather than racing the same queue.
+concurrency:
+  group: autonomous-contribution-worker
+  cancel-in-progress: false
 
 jobs:
   drain-queue-batch:
     runs-on: ubuntu-latest
-    environment: WORKER_TRIGGER_TOKEN
     timeout-minutes: 35
     steps:
-      - name: Validate scheduler configuration
+      - name: Wait for the deployed API to become ready
         env:
-          WORKER_API_URL: ${{ vars.WORKER_API_URL }}
-          WORKER_TRIGGER_TOKEN: ${{ secrets.WORKER_TRIGGER_TOKEN }}
-        run: |
-          test -n "$WORKER_API_URL" || { echo "Repository variable WORKER_API_URL is required"; exit 1; }
-          test -n "$WORKER_TRIGGER_TOKEN" || { echo "Repository secret WORKER_TRIGGER_TOKEN is required"; exit 1; }
-      - name: Drain a bounded batch of durable queue jobs
-        env:
-          WORKER_API_URL: ${{ vars.WORKER_API_URL }}
-          WORKER_TRIGGER_TOKEN: ${{ secrets.WORKER_TRIGGER_TOKEN }}
+          WORKER_API_URL: https://oss-contributor-ai-api-docker.onrender.com
         run: |
           set -euo pipefail
+          base="${WORKER_API_URL%/}"
+          for attempt in $(seq 1 30); do
+            response="$(curl --silent --show-error --max-time 20 "${base}/ready" || true)"
+            if jq -e '.webhooks.detail | strings | contains("repository-bound GitHub Actions OIDC")' \
+              <<< "${response}" >/dev/null 2>&1; then
+              echo "API is ready with repository-bound worker OIDC support."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "API did not become ready with worker OIDC support." >&2
+          exit 1
+
+      - name: Drain a bounded batch of durable queue jobs
+        env:
+          WORKER_API_URL: https://oss-contributor-ai-api-docker.onrender.com
+        run: |
+          set -euo pipefail
+
+          oidc_url="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=oss-contributor-ai-worker"
+          oidc_response="$(curl --fail --silent --show-error \
+            --header "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${oidc_url}")"
+          worker_oidc_token="$(jq -r '.value // empty' <<< "${oidc_response}")"
+          test -n "${worker_oidc_token}" || {
+            echo "GitHub Actions did not issue a worker OIDC token"
+            exit 1
+          }
+          echo "::add-mask::${worker_oidc_token}"
+
           base="${WORKER_API_URL%/}"
           curl --fail-with-body --silent --show-error \
             --retry 2 --retry-all-errors --retry-delay 5 \
             --max-time 2000 \
             --request POST \
-            --header "Authorization: Bearer ${WORKER_TRIGGER_TOKEN}" \
+            --header "Authorization: Bearer ${worker_oidc_token}" \
             --header "Accept: application/json" \
             "${base}/api/v1/jobs/worker-tick"

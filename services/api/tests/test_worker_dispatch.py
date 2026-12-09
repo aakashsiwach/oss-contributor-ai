@@ -6,7 +6,7 @@ import pytest
 from app.routes import jobs as jobs_routes
 
 
-def test_worker_tick_requires_configured_bearer_secret(api_client):
+def test_worker_tick_requires_authenticated_scheduler_identity(api_client):
     current = api_client.app.state.settings
     api_client.app.state.settings = replace(
         current,
@@ -16,8 +16,63 @@ def test_worker_tick_requires_configured_bearer_secret(api_client):
 
     response = api_client.post("/api/v1/jobs/worker-tick")
 
-    assert response.status_code == 503
-    assert response.json()["detail"] == "Worker scheduler trigger is not configured."
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Invalid worker scheduler credentials."
+
+
+def test_worker_tick_accepts_repository_bound_github_actions_oidc_without_static_secret(
+    api_client, monkeypatch
+):
+    current = api_client.app.state.settings
+    api_client.app.state.settings = replace(current, worker_trigger_token=None)
+    api_client.app.state.http_client = object()
+    verified: list[str] = []
+
+    async def verify(token, *, http_client):  # type: ignore[no-untyped-def]
+        assert http_client is api_client.app.state.http_client
+        verified.append(token)
+
+    monkeypatch.setattr(jobs_routes, "verify_github_actions_oidc_token", verify)
+    monkeypatch.setattr(jobs_routes, "enqueue_due_discovery_jobs", lambda session: [])
+    monkeypatch.setattr(jobs_routes, "enqueue_due_pr_status_sync_jobs", lambda session: [])
+    monkeypatch.setattr(
+        jobs_routes.workflow_orchestrator,
+        "recover_stalled_workflows",
+        lambda session: [],
+    )
+
+    async def run_once(**kwargs):  # type: ignore[no-untyped-def]
+        return None
+
+    monkeypatch.setattr(jobs_routes.worker, "run_worker_once", run_once)
+    response = api_client.post(
+        "/api/v1/jobs/worker-tick",
+        headers={"Authorization": "Bearer header.payload.signature"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "idle"
+    assert verified == ["header.payload.signature"]
+
+
+def test_worker_tick_rejects_untrusted_github_actions_oidc(api_client, monkeypatch):
+    from app.github_actions_oidc import GitHubActionsOIDCError
+
+    current = api_client.app.state.settings
+    api_client.app.state.settings = replace(current, worker_trigger_token=None)
+    api_client.app.state.http_client = object()
+
+    async def reject(_token, *, http_client):  # type: ignore[no-untyped-def]
+        raise GitHubActionsOIDCError("untrusted")
+
+    monkeypatch.setattr(jobs_routes, "verify_github_actions_oidc_token", reject)
+    response = api_client.post(
+        "/api/v1/jobs/worker-tick",
+        headers={"Authorization": "Bearer header.payload.signature"},
+    )
+
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Invalid worker scheduler credentials."
 
 
 @pytest.mark.parametrize(

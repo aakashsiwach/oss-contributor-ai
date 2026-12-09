@@ -156,51 +156,61 @@ OAuth client and retry/backoff behavior.
 
 ## Scheduled worker dispatch
 
-The PostgreSQL queue needs a process to claim jobs. For deployments that do not
-have an always-on worker service, the repository includes a GitHub Actions
-scheduler at `.github/workflows/autonomous-worker.yml`. It runs every five
-minutes (and can be started manually) and asks the API to process at most one
-queued job per invocation. The database queue remains the source of truth; this
-scheduler does not create a second queue or change the eight-stage workflow.
+The PostgreSQL queue needs a process to claim jobs. For deployments without an
+always-on worker service, the repository includes a GitHub Actions scheduler at
+`.github/workflows/autonomous-worker.yml`. It runs every five minutes, can be
+started manually, and runs after trusted worker/API changes are merged to
+`main`. The database queue remains the source of truth; the scheduler does not
+create a second queue or change the eight-stage workflow.
 
-### One-time configuration
+### Authentication and configuration
 
-1. Generate a high-entropy random bearer secret (at least 32 random bytes).
-2. Set it as the API environment variable `WORKER_TRIGGER_TOKEN`.
-3. In the GitHub repository, add an Actions **variable** named
-   `WORKER_API_URL` containing the API origin, for example
-   `https://your-api-host.example` (no trailing slash is required).
-4. Add an Actions **secret** named `WORKER_TRIGGER_TOKEN` with the exact same
-   value as the API environment variable.
-5. Run **Actions → Autonomous contribution worker → Run workflow** once and
-   inspect the job response and API job history.
+The scheduler uses GitHub Actions OpenID Connect (OIDC), not a copied,
+long-lived repository secret:
 
-The token is compared in constant time and is never returned by the endpoint.
-The worker route is exempted only from browser-session middleware; it remains
-protected by the dedicated bearer secret. If the token is not configured, the
-route fails closed with HTTP 503. Invalid credentials receive HTTP 401.
+1. The workflow requests a short-lived OIDC token with audience
+   `oss-contributor-ai-worker`.
+2. The API downloads GitHub's signing keys from the fixed
+   `token.actions.githubusercontent.com` JWKS endpoint and verifies the RS256
+   signature and token lifetime.
+3. The API accepts only the immutable subject
+   `repo:aakashsiwach@55450641/oss-contributor-ai@1479424293:ref:refs/heads/main`,
+   the repository name and ID, the `main` ref, and the exact
+   `.github/workflows/autonomous-worker.yml` workflow. Pull-request, fork,
+   other-branch, and other-workflow tokens are rejected. This matches the
+   immutable subject format used by this repository, created on 1 December 2026.
+4. The workflow calls the current Docker API origin:
+   `https://oss-contributor-ai-api-docker.onrender.com`.
 
-Each tick first enqueues due user discovery schedules and then processes one
-eligible queue item. Repeated ticks advance the durable workflow one job at a
-time. Existing per-user GitHub credentials, Coding-agent profile, separate
-workflow-handoff opt-in, quotas, sandbox policy, and setup-time PR submission
-policy remain authoritative. No PR is merged automatically.
+The workflow has only `contents: read` and `id-token: write` permissions.
+It serializes runs so scheduled ticks cannot overlap and cancel each other's
+queue work. No GitHub Actions secret or repository variable is needed for the
+worker trigger. If the Render API hostname changes, update the fixed origin in
+the workflow file and keep it aligned with the API service.
 
-### Operational limits
+The API still accepts `WORKER_TRIGGER_TOKEN` as an optional legacy bearer
+fallback for trusted non-GitHub callers. It is no longer required by the
+scheduled workflow, and the OIDC path does not depend on that environment
+variable being copied into GitHub settings.
+
+### Queue behavior and operational limits
+
+Each tick runs stalled-workflow supervision, enqueues due discovery and PR
+tracking work, then drains a bounded queue batch (five jobs by default; the
+server clamps the configured batch size to 1–20). Repeated ticks advance the
+durable workflow one job at a time. Existing per-user GitHub credentials,
+Coding-agent profile, separate workflow-handoff opt-in, quotas, sandbox policy,
+and setup-time PR submission policy remain authoritative. No PR is merged
+automatically.
 
 GitHub Actions scheduled workflows are best-effort and may start later than
-their requested cron time. The API host must be reachable, and the configured
-database, provider, GitHub authorization, and sandbox must be healthy. A tick
-processes only one queue item; it is not an always-on worker and does not make
-Render Free a guaranteed background-compute platform. A job that exceeds the
-hosting provider's request lifetime can be reclaimed by the existing queue
-lease/retry mechanism; production verification must explicitly exercise this
-case. For sustained or latency-sensitive workloads, use a dedicated worker host
-after the owner approves its cost.
-
-Do not put the token in a workflow file, repository variable, URL, command-line
-argument, or log. Store it only as an API environment secret and GitHub Actions
-secret. Rotate both copies together if it is exposed.
+their requested cron time. The API host and configured database, GitHub
+authorization, model provider, and sandbox must be healthy. A tick is not an
+always-on worker and does not turn Render Free into guaranteed background
+compute. Long requests are bounded by the Actions job timeout; queue leases
+and supervisor recovery remain responsible for interrupted work. Sustained or
+latency-sensitive workloads need a dedicated worker host after the owner
+approves its cost.
 
 ## Automatic contribution tracking
 

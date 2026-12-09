@@ -16,6 +16,10 @@ from app.agent_profile_store import get_ready_agent_profile
 from app.auth import OpportunityOwner, auth_common_responses, get_opportunity_owner, get_settings
 from app.db import get_db_session
 from app.discovery_scheduler import enqueue_due_discovery_jobs
+from app.github_actions_oidc import (
+    GitHubActionsOIDCError,
+    verify_github_actions_oidc_token,
+)
 from app.github_client import GitHubClient
 from app.models import BackgroundJob
 from app.pr_tracking_scheduler import enqueue_due_pr_status_sync_jobs
@@ -135,15 +139,30 @@ async def run_worker_tick(
     expected = settings.worker_trigger_token
     supplied = request.headers.get("authorization", "")
     prefix = "Bearer "
-    if not expected:
-        raise HTTPException(
-            status_code=503,
-            detail="Worker scheduler trigger is not configured.",
-        )
-    if not supplied.startswith(prefix) or not hmac.compare_digest(
-        supplied[len(prefix) :], expected
-    ):
+    if not supplied.startswith(prefix):
         raise HTTPException(status_code=401, detail="Invalid worker scheduler credentials.")
+
+    bearer_token = supplied[len(prefix) :]
+    authorized = bool(expected) and hmac.compare_digest(bearer_token, expected)
+    if not authorized:
+        # Avoid a network lookup for plainly malformed/ordinary passwords. Only a JWT
+        # may be presented as the short-lived GitHub Actions OIDC identity.
+        if bearer_token.count(".") != 2:
+            raise HTTPException(status_code=401, detail="Invalid worker scheduler credentials.")
+        http_client = getattr(request.app.state, "http_client", None)
+        if http_client is None:
+            raise HTTPException(status_code=401, detail="Invalid worker scheduler credentials.")
+        try:
+            await verify_github_actions_oidc_token(
+                bearer_token,
+                http_client=http_client,
+            )
+        except GitHubActionsOIDCError:
+            logger.warning("Worker tick rejected an untrusted GitHub Actions identity.")
+            raise HTTPException(
+                status_code=401,
+                detail="Invalid worker scheduler credentials.",
+            ) from None
 
     try:
         # The scheduler tick is the production worker, so it also runs the supervisor
