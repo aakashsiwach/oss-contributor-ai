@@ -1,6 +1,7 @@
 """Tests for Stage 4 task lifecycle state machine, planner, scope controls, and audit log."""
 
 import json
+import uuid
 from dataclasses import replace
 
 import httpx
@@ -246,7 +247,7 @@ def test_replanning_legacy_context_refreshes_recursive_path_index_at_pinned_sha(
     assert created.status_code == 201
     task_id = created.json()["id"]
 
-    context = db_session.get(RepoContext, context_id)
+    context = db_session.get(RepoContext, uuid.UUID(context_id))
     assert context is not None
     context.repo_map = {
         "default_branch": "main",
