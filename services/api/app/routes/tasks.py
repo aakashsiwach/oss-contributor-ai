@@ -48,6 +48,7 @@ from app.provider_adapters import (
     ProviderRefusalError,
 )
 from app.qualifier import qualify_github_target
+from app.repo_inspector import inspect_repository
 from app.routes.github import get_github_client
 from app.sandbox_install import DependencyInstallError
 from app.sandbox_quota import SandboxQuotaExceededError, enforce_sandbox_quota
@@ -383,6 +384,43 @@ async def plan_task(
         raise HTTPException(status_code=404, detail="Inspected repository context was not found.")
 
     context_data = RepoContextResponse.model_validate(context_row)
+    if context_data.repo_map.path_index_version < 1:
+        # Old saved contexts contain only sampled top-level paths. Rebuild the path
+        # inventory at the task's immutable pinned SHA so a retry benefits from the
+        # recursive source/test/asset index without silently moving the task to HEAD.
+        owner_name, repo_name = task.repository_full_name.split("/", 1)
+        try:
+            refreshed = await inspect_repository(
+                owner_name,
+                repo_name,
+                client,
+                ref=task.pinned_commit_sha,
+                osv_http_client=getattr(request.app.state, "http_client", None),
+            )
+        except GitHubNotFoundError as exc:
+            raise HTTPException(
+                409, "The repository or its pinned commit is no longer available on GitHub."
+            ) from exc
+        except GitHubAPIError as exc:
+            raise HTTPException(502, f"Could not refresh pinned repository context: {exc}") from exc
+        if refreshed.get("commit_sha") != task.pinned_commit_sha:
+            raise HTTPException(
+                409, "Repository context refresh did not resolve to the task's pinned commit."
+            )
+        context_row.detected_stack = refreshed["detected_stack"].model_dump(mode="json")
+        context_row.repo_map = refreshed["repo_map"].model_dump(mode="json")
+        context_row.project_docs = [doc.model_dump(mode="json") for doc in refreshed["project_docs"]]
+        context_row.dependencies = [dep.model_dump(mode="json") for dep in refreshed["dependencies"]]
+        context_row.vulnerabilities = [vuln.model_dump(mode="json") for vuln in refreshed["vulnerabilities"]]
+        context_row.analysis_findings = [
+            finding.model_dump(mode="json") for finding in refreshed.get("analysis_findings", [])
+        ]
+        context_row.status = refreshed["status"]
+        context_row.osv_status = refreshed["osv_status"]
+        session.commit()
+        session.refresh(context_row)
+        context_data = RepoContextResponse.model_validate(context_row)
+
     try:
         qualification = await qualify_github_target(task.github_url, client)
     except GitHubAPIError as exc:
