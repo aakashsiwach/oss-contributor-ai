@@ -140,6 +140,7 @@ def test_execute_with_mocked_sandbox_runner_and_retry_limits(
         assert body["agent_provider"] == "mini-swe-agent"
         assert body["run_id"] == "run-abc"
         assert body["budget"]["used_tokens"] == 1200
+        assert body["retry_count"] == 1
         assert body["patch_metadata"]["changed_files"] == ["src/index.ts"]
         assert verify_patch_digest(VALID_DIFF, body["patch_metadata"]["patch_sha256"])
 
@@ -186,6 +187,7 @@ def test_execute_rejects_out_of_scope_diff_and_respects_retry_cap(
 
         retried = api_client.post(f"/api/v1/tasks/{task_id}/retry")
         assert retried.status_code == 200
+        # The explicit state transition is not itself a model execution.
         assert retried.json()["retry_count"] == 1
         assert retried.json()["state"] == "awaiting_execution"
 
@@ -255,7 +257,8 @@ def test_retry_from_failed_planning_returns_to_created_and_allows_replan(
     retried = api_client.post(f"/api/v1/tasks/{task_id}/retry")
     assert retried.status_code == 200
     assert retried.json()["state"] == "created"
-    assert retried.json()["retry_count"] == 1
+    # Failed planning never entered the coding agent.
+    assert retried.json()["retry_count"] == 0
 
     replanned = api_client.post(f"/api/v1/tasks/{task_id}/plan", json={})
     assert replanned.status_code == 200
