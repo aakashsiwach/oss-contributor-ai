@@ -503,3 +503,57 @@ def test_github_outage_during_a_repair_rewinds_to_develop(db_session) -> None:  
 
     assert workflow.status == "queued"
     assert workflow.current_stage == "Develop"
+
+
+
+def test_develop_model_timeout_uses_coding_budget_not_workflow_retry_budget(db_session) -> None:  # type: ignore[no-untyped-def]
+    task, workflow = _started(db_session)
+    _settle_first_job(db_session)
+    workflow.current_stage = "Develop"
+    workflow.retry_count = 1
+    task.state = "failed"
+    task.execution_plan = {"recommended_action": "proceed"}
+    task.retry_count = 1
+    db_session.commit()
+    run = begin_stage(db_session, workflow=workflow, stage="Develop", attempt=14)
+
+    record_workflow_stage_failure(
+        db_session,
+        workflow=workflow,
+        run=run,
+        error=HTTPException(
+            status_code=502,
+            detail="Coding agent run failed: openrouter (model-free): did not finish within the time limit.",
+        ),
+    )
+
+    assert workflow.status == "queued"
+    assert workflow.retry_count == 1
+    assert run.status == "failed"
+    assert run.error_detail is not None and "Coding agent run failed" in run.error_detail
+    queued = [job for job in _jobs(db_session) if job.status == "queued"]
+    assert [job.payload["stage"] for job in queued] == ["Develop"]
+    assert task.retry_count == 1
+
+
+def test_develop_source_read_failure_uses_workflow_retry_not_coding_budget(db_session) -> None:  # type: ignore[no-untyped-def]
+    task, workflow = _started(db_session)
+    _settle_first_job(db_session)
+    workflow.current_stage = "Develop"
+    workflow.retry_count = 0
+    task.state = "failed"
+    task.execution_plan = {"recommended_action": "proceed"}
+    task.retry_count = 0
+    db_session.commit()
+    run = begin_stage(db_session, workflow=workflow, stage="Develop", attempt=15)
+
+    record_workflow_stage_failure(
+        db_session,
+        workflow=workflow,
+        run=run,
+        error=HTTPException(status_code=502, detail="Could not read the source files: GitHub unavailable."),
+    )
+
+    assert workflow.status == "queued"
+    assert workflow.retry_count == 1
+    assert task.retry_count == 0
