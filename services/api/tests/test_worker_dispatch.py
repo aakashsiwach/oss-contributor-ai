@@ -35,7 +35,11 @@ def test_worker_tick_accepts_repository_bound_github_actions_oidc_without_static
     monkeypatch.setattr(jobs_routes, "verify_github_actions_oidc_token", verify)
     monkeypatch.setattr(jobs_routes, "enqueue_due_discovery_jobs", lambda session: [])
     monkeypatch.setattr(jobs_routes, "enqueue_due_pr_status_sync_jobs", lambda session: [])
-    monkeypatch.setattr(jobs_routes.workflow_orchestrator, "recover_stalled_workflows", lambda session: [])
+    monkeypatch.setattr(
+        jobs_routes.workflow_orchestrator,
+        "recover_stalled_workflows",
+        lambda session: [],
+    )
 
     async def run_once(**kwargs):  # type: ignore[no-untyped-def]
         return None
