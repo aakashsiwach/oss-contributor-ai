@@ -391,7 +391,9 @@ class VercelSandboxCodingAgent:
             check_out = await self._provider.execute_validation(
                 workspace_id=ws_id,
                 sandbox_ref=created.sandbox_ref,
-                commands=[f"git apply --check {PATCH_FILENAME}"] if diff_text.strip() else ["git status --short"],
+                commands=[f"git apply --check {PATCH_FILENAME}"]
+                if diff_text.strip()
+                else ["git status --short"],
             )
         except BaseException as exc:
             execution_error = exc
@@ -420,7 +422,8 @@ class VercelSandboxCodingAgent:
         route_details = {
             "provider": route.provider if route else str(usage.get("provider") or self.name),
             "model": route.model if route else usage.get("model"),
-            "served_model": usage.get("served_model") or (route.model if route else usage.get("model")),
+            "served_model": usage.get("served_model")
+            or (route.model if route else usage.get("model")),
             "served_provider": usage.get("routed_via"),
             "cost_reported": usage.get("cost_reported"),
             "latency_ms": route.latency_ms if route else usage.get("latency_ms"),
@@ -579,8 +582,7 @@ _ARTIFACT_TYPES: dict[str, tuple[str, tuple[bytes, ...]]] = {
 
 def _artifact_in_allowed_scope(path: str, allowed_paths: list[str]) -> bool:
     return bool(allowed_paths) and any(
-        path == allowed or path.startswith(f"{allowed.rstrip('/')}/")
-        for allowed in allowed_paths
+        path == allowed or path.startswith(f"{allowed.rstrip('/')}/") for allowed in allowed_paths
     )
 
 
@@ -594,7 +596,9 @@ def validate_patch_artifacts(
     if artifacts is None:
         return []
     if not isinstance(artifacts, list) or len(artifacts) > _MAX_PATCH_ARTIFACTS:
-        raise ScopeViolationError(f"Patch may contain at most {_MAX_PATCH_ARTIFACTS} image artifacts.")
+        raise ScopeViolationError(
+            f"Patch may contain at most {_MAX_PATCH_ARTIFACTS} image artifacts."
+        )
     protected = protected_paths or list(DEFAULT_PROTECTED_PATHS)
     normalized: list[dict[str, Any]] = []
     seen: set[str] = set()
@@ -628,7 +632,9 @@ def validate_patch_artifacts(
             raise ScopeViolationError(f"Binary artifact '{path}' has a mismatched media type.")
         raw_base64 = item.get("content_base64")
         if not isinstance(raw_base64, str) or not raw_base64 or len(raw_base64) > 1_400_000:
-            raise ScopeViolationError(f"Binary artifact '{path}' has invalid or oversized base64 content.")
+            raise ScopeViolationError(
+                f"Binary artifact '{path}' has invalid or oversized base64 content."
+            )
         try:
             content = base64.b64decode(raw_base64, validate=True)
         except (ValueError, binascii.Error) as exc:
@@ -645,7 +651,9 @@ def validate_patch_artifacts(
                 f"Patch image artifacts exceed the {_MAX_PATCH_ARTIFACT_TOTAL_BYTES}-byte aggregate limit."
             )
         if not any(content.startswith(signature) for signature in signatures):
-            raise ScopeViolationError(f"Binary artifact '{path}' does not match its declared file type.")
+            raise ScopeViolationError(
+                f"Binary artifact '{path}' does not match its declared file type."
+            )
         if extension == ".webp" and (len(content) < 12 or content[8:12] != b"WEBP"):
             raise ScopeViolationError(f"Binary artifact '{path}' has an invalid WebP signature.")
         digest = hashlib.sha256(content).hexdigest()
@@ -745,7 +753,9 @@ def parse_and_validate_patch(
 
     artifact_paths = {str(item["path"]) for item in artifact_items}
     if artifact_paths.intersection(changed_files):
-        raise ScopeViolationError("A path cannot be changed by both a text diff and a binary artifact.")
+        raise ScopeViolationError(
+            "A path cannot be changed by both a text diff and a binary artifact."
+        )
     changed_files.extend(sorted(artifact_paths))
     if not changed_files:
         raise ScopeViolationError("Patch did not modify any valid repository file.")
@@ -760,9 +770,13 @@ def parse_and_validate_patch(
     for path in changed_files:
         for pattern in protected:
             if _matches_protected_pattern(path, pattern):
-                raise ScopeViolationError(f"Patch modified protected path '{path}' (matched '{pattern}').")
+                raise ScopeViolationError(
+                    f"Patch modified protected path '{path}' (matched '{pattern}')."
+                )
         if allowed_paths and not _artifact_in_allowed_scope(path, allowed_paths):
-            raise ScopeViolationError(f"Patch modified out-of-scope file '{path}'. Request a plan revision first.")
+            raise ScopeViolationError(
+                f"Patch modified out-of-scope file '{path}'. Request a plan revision first."
+            )
 
     metadata = [
         {key: artifact[key] for key in ("path", "sha256", "media_type", "size_bytes")}
