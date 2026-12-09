@@ -508,7 +508,7 @@ async def create_draft_pull_request(
             # Binary artifacts are committed from the exact base64 bytes that were
             # verified, included in the approval digest, and stored with this task.
             for artifact in verified_artifacts:
-                existing_blob = await client.get_file_blob(
+                existing_blob_sha = await client.get_file_sha(
                     fork_owner, fork_repo, artifact["path"], ref=branch_name
                 )
                 await client.put_file_contents_base64(
@@ -518,7 +518,7 @@ async def create_draft_pull_request(
                     branch=branch_name,
                     message=f"fix: {payload.title[:72]}",
                     content_base64=artifact["content_base64"],
-                    sha=existing_blob[1] if existing_blob is not None else None,
+                    sha=existing_blob_sha,
                 )
 
             issue_ref = (
