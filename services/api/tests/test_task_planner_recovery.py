@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 from app.config import ModelSettings
 from app.schemas import ExecutionBudget, StructuredTaskPlan
-from app.task_planner import generate_bounded_task_plan
+from app.task_planner import _build_deterministic_plan, generate_bounded_task_plan
 
 
 def _baseline() -> StructuredTaskPlan:
@@ -177,3 +177,53 @@ def test_planner_requests_more_context_when_no_safe_file_can_be_selected(monkeyp
     assert plan.recommended_action == "request_more_context"
     assert plan.insufficient_context is True
     assert plan.planner_provider == "test-provider"
+
+
+def test_planner_uses_recursive_source_test_and_asset_indexes() -> None:
+    context = SimpleNamespace(
+        repository_full_name="example/diypets",
+        commit_sha="b" * 40,
+        detected_stack=SimpleNamespace(
+            test_commands=["cargo test --all-targets"],
+            lint_commands=["cargo clippy --all-targets -- -D warnings"],
+            languages=["Rust"],
+        ),
+        repo_map=SimpleNamespace(
+            entrypoints=["src/main.rs"],
+            manifests=["Cargo.toml"],
+            source_files=[
+                "src/pack.rs",
+                "src/mascot/bird.rs",
+                "src/animation.rs",
+            ],
+            test_files=["tests/bird_pack.rs", "tests/approved_roster.rs"],
+            asset_files=["assets/bird/strip.png", "catalog_icons/bird.png"],
+            docs_paths=["AGENT_PET_GUIDE.md", "animal_prompts_guide.md"],
+            directories=[
+                SimpleNamespace(path=".", file_count=20, sample_files=["README.md", "Cargo.toml"])
+            ],
+            total_files=431,
+        ),
+        vulnerabilities=[],
+    )
+    qualification = SimpleNamespace(
+        readiness_tier="ready",
+        score=92,
+        competing_prs=[],
+        signals=[],
+        warnings=[],
+    )
+
+    plan = _build_deterministic_plan(
+        title="Add a bird mascot sprite pack",
+        description="Add duck and goose mascot sprites and a pack loader regression test.",
+        context=context,
+        qualification=qualification,
+        allowed_paths=[],
+        budget=ExecutionBudget(),
+    )
+
+    assert "assets/bird/strip.png" in plan.files_likely_to_change
+    assert "src/mascot/bird.rs" in plan.files_likely_to_change
+    assert plan.tests_to_add_or_modify == ["tests/bird_pack.rs", "tests/approved_roster.rs"]
+    assert "cargo test --all-targets" in plan.validation_commands
