@@ -1458,6 +1458,15 @@ def retry_task(task_id: uuid.UUID, session: DbSession, owner: Owner) -> TaskDeta
     except InvalidStateTransitionError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
+    # A manual retry explicitly discards the failed patch/checkpoint. Automatic
+    # worker recovery uses the persisted checkpoint instead; these paths must not mix.
+    task.patch_metadata = None
+    task.validation_results = None
+    task.run_id = None
+    task.coding_checkpoint = None
+    session.execute(
+        delete(ContributionPatchArtifact).where(ContributionPatchArtifact.task_id == task.id)
+    )
     # A manual state transition does not itself execute a model. Keep the coding
     # attempt count unchanged; execute_task charges it after source retrieval succeeds.
     task.error_detail = None
