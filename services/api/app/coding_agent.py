@@ -7,8 +7,11 @@ Per ADR-0006 and ADR-0007:
 - Patches touching out-of-scope or protected files are rejected before storage/review.
 """
 
+import base64
+import binascii
 import hashlib
 import hmac
+import json
 import logging
 import uuid
 from collections.abc import AsyncIterator, Callable
@@ -55,6 +58,7 @@ class CodingAgentTaskInput:
     sandbox_ref: str | None = None
     resume_diff_text: str | None = None
     resume_usage: dict[str, Any] | None = None
+    resume_artifacts: list[dict[str, Any]] = field(default_factory=list)
     checkpoint: Callable[[str, dict[str, Any]], None] | None = field(
         default=None, repr=False, compare=False
     )
@@ -88,6 +92,7 @@ class AgentPatchResult:
     used_tokens: int
     used_seconds: int
     used_cost_usd: float
+    artifacts: list[dict[str, Any]] = field(default_factory=list)
 
 
 class CodingAgent(Protocol):
@@ -541,6 +546,126 @@ def matches_protected_path(path: str, protected_paths: list[str] | None) -> bool
 
 _MAX_PATCH_BYTES = 262_144
 _MAX_PATCH_FILES = 25
+_MAX_PATCH_ARTIFACTS = 12
+_MAX_PATCH_ARTIFACT_BYTES = 1_048_576
+_MAX_PATCH_ARTIFACT_TOTAL_BYTES = 5 * 1024 * 1024
+_ARTIFACT_TYPES: dict[str, tuple[str, tuple[bytes, ...]]] = {
+    ".png": ("image/png", (b"\\x89PNG\\r\\n\\x1a\\n",)),
+    ".gif": ("image/gif", (b"GIF87a", b"GIF89a")),
+    ".jpg": ("image/jpeg", (b"\\xff\\xd8\\xff",)),
+    ".jpeg": ("image/jpeg", (b"\\xff\\xd8\\xff",)),
+    ".webp": ("image/webp", (b"RIFF",)),
+    ".bmp": ("image/bmp", (b"BM",)),
+    ".ico": ("image/x-icon", (b"\\x00\\x00\\x01\\x00",)),
+}
+
+
+def _artifact_in_allowed_scope(path: str, allowed_paths: list[str]) -> bool:
+    return bool(allowed_paths) and any(
+        path == allowed or path.startswith(f"{allowed.rstrip('/')}/")
+        for allowed in allowed_paths
+    )
+
+
+def validate_patch_artifacts(
+    artifacts: Any,
+    *,
+    allowed_paths: list[str],
+    protected_paths: list[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Validate image-only binary outputs before persistence or sandbox upload."""
+    if artifacts is None:
+        return []
+    if not isinstance(artifacts, list) or len(artifacts) > _MAX_PATCH_ARTIFACTS:
+        raise ScopeViolationError(f"Patch may contain at most {_MAX_PATCH_ARTIFACTS} image artifacts.")
+    protected = protected_paths or list(DEFAULT_PROTECTED_PATHS)
+    normalized: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    total_bytes = 0
+    for item in artifacts:
+        if not isinstance(item, dict):
+            raise ScopeViolationError("Patch artifact entries must be JSON objects.")
+        raw_path = item.get("path")
+        if not isinstance(raw_path, str) or not is_safe_repo_path(raw_path):
+            raise ScopeViolationError("Patch artifact contains an unsafe repository path.")
+        path = raw_path
+        if path in seen:
+            raise ScopeViolationError(f"Patch artifact path '{path}' is duplicated.")
+        seen.add(path)
+        if not _artifact_in_allowed_scope(path, allowed_paths):
+            raise ScopeViolationError(f"Patch artifact modified out-of-scope file '{path}'.")
+        for pattern in protected:
+            if _matches_protected_pattern(path, pattern):
+                raise ScopeViolationError(f"Patch artifact modified protected path '{path}'.")
+        filename = path.rsplit("/", 1)[-1]
+        extension = "." + filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+        media_info = _ARTIFACT_TYPES.get(extension)
+        if media_info is None:
+            raise ScopeViolationError(
+                f"Binary artifact '{path}' has an unsupported type. "
+                "Only PNG, GIF, JPEG, WebP, BMP and ICO are allowed."
+            )
+        expected_media_type, signatures = media_info
+        supplied_media_type = str(item.get("media_type") or expected_media_type)
+        if supplied_media_type != expected_media_type:
+            raise ScopeViolationError(f"Binary artifact '{path}' has a mismatched media type.")
+        raw_base64 = item.get("content_base64")
+        if not isinstance(raw_base64, str) or not raw_base64 or len(raw_base64) > 1_400_000:
+            raise ScopeViolationError(f"Binary artifact '{path}' has invalid or oversized base64 content.")
+        try:
+            content = base64.b64decode(raw_base64, validate=True)
+        except (ValueError, binascii.Error) as exc:
+            raise ScopeViolationError(f"Binary artifact '{path}' is not valid base64.") from exc
+        if base64.b64encode(content).decode("ascii") != raw_base64:
+            raise ScopeViolationError(f"Binary artifact '{path}' is not canonical base64.")
+        if not content or len(content) > _MAX_PATCH_ARTIFACT_BYTES:
+            raise ScopeViolationError(
+                f"Binary artifact '{path}' must be between 1 and {_MAX_PATCH_ARTIFACT_BYTES} bytes."
+            )
+        total_bytes += len(content)
+        if total_bytes > _MAX_PATCH_ARTIFACT_TOTAL_BYTES:
+            raise ScopeViolationError(
+                f"Patch image artifacts exceed the {_MAX_PATCH_ARTIFACT_TOTAL_BYTES}-byte aggregate limit."
+            )
+        if not any(content.startswith(signature) for signature in signatures):
+            raise ScopeViolationError(f"Binary artifact '{path}' does not match its declared file type.")
+        if extension == ".webp" and (len(content) < 12 or content[8:12] != b"WEBP"):
+            raise ScopeViolationError(f"Binary artifact '{path}' has an invalid WebP signature.")
+        digest = hashlib.sha256(content).hexdigest()
+        supplied_digest = str(item.get("sha256") or "").lower()
+        if not hmac.compare_digest(digest, supplied_digest):
+            raise ScopeViolationError(f"Binary artifact '{path}' failed SHA-256 verification.")
+        normalized.append(
+            {
+                "path": path,
+                "content_base64": raw_base64,
+                "sha256": digest,
+                "media_type": expected_media_type,
+                "size_bytes": len(content),
+            }
+        )
+    return sorted(normalized, key=lambda artifact: artifact["path"])
+
+
+def _patch_digest(diff_text: str, artifacts: list[dict[str, Any]] | None = None) -> str:
+    cleaned = diff_text.strip("\\r\\n")
+    if not artifacts:
+        return hashlib.sha256(cleaned.encode("utf-8")).hexdigest()
+    manifest = [
+        {
+            "path": str(item["path"]),
+            "sha256": str(item["sha256"]),
+            "media_type": str(item["media_type"]),
+            "size_bytes": int(item["size_bytes"]),
+        }
+        for item in artifacts
+    ]
+    canonical = json.dumps(
+        sorted(manifest, key=lambda item: item["path"]),
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(cleaned.encode("utf-8") + b"\\x00" + canonical.encode("utf-8")).hexdigest()
 
 
 def parse_and_validate_patch(
@@ -548,16 +673,18 @@ def parse_and_validate_patch(
     *,
     allowed_paths: list[str],
     protected_paths: list[str] | None = None,
+    artifacts: list[dict[str, Any]] | None = None,
 ) -> PatchMetadata:
-    """Parse a unified diff, compute its SHA-256 digest, and enforce scope/protected paths."""
-    cleaned = diff_text.strip("\r\n")
-    if not cleaned:
-        raise ScopeViolationError("Agent produced an empty patch.")
+    """Validate scoped text edits and separately verified binary image artifacts."""
+    cleaned = diff_text.strip("\\r\\n")
+    artifact_items = artifacts or []
+    if not cleaned and not artifact_items:
+        raise ScopeViolationError("Agent produced neither a text patch nor binary artifacts.")
     if len(cleaned.encode("utf-8")) > _MAX_PATCH_BYTES:
         raise ScopeViolationError("Patch exceeds maximum permitted size (256 KiB).")
     if "GIT binary patch" in cleaned or "Binary files " in cleaned:
-        raise ScopeViolationError("Binary file modifications in patches are prohibited.")
-    if "file mode 120000" in cleaned or "\nindex " in cleaned and " 120000\n" in cleaned:
+        raise ScopeViolationError("Binary changes must use the verified image artifact channel.")
+    if "file mode 120000" in cleaned or ("\\nindex " in cleaned and " 120000\\n" in cleaned):
         raise ScopeViolationError("Symbolic link modifications in patches are prohibited.")
     if "new file mode 100755" in cleaned or "new mode 100755" in cleaned:
         raise ScopeViolationError("Executable file permission changes (100755) are prohibited.")
@@ -599,40 +726,44 @@ def parse_and_validate_patch(
             deleted_lines += 1
         idx += 1
 
+    artifact_paths = {str(item["path"]) for item in artifact_items}
+    if artifact_paths.intersection(changed_files):
+        raise ScopeViolationError("A path cannot be changed by both a text diff and a binary artifact.")
+    changed_files.extend(sorted(artifact_paths))
     if not changed_files:
-        raise ScopeViolationError("Diff did not modify any valid repository file.")
+        raise ScopeViolationError("Patch did not modify any valid repository file.")
     if len(changed_files) > _MAX_PATCH_FILES:
         raise ScopeViolationError(
             f"Patch modifies too many files ({len(changed_files)} > {_MAX_PATCH_FILES})."
         )
-    if added_lines == 0 and deleted_lines == 0:
+    if cleaned and added_lines == 0 and deleted_lines == 0:
         raise ScopeViolationError("Corrupted or metadata-only diff contains no content edits.")
 
     protected = protected_paths or list(DEFAULT_PROTECTED_PATHS)
     for path in changed_files:
         for pattern in protected:
             if _matches_protected_pattern(path, pattern):
-                raise ScopeViolationError(
-                    f"Patch modified protected path '{path}' (matched '{pattern}')."
-                )
-        if allowed_paths and not any(
-            path == allowed or path.startswith(f"{allowed.rstrip('/')}/")
-            for allowed in allowed_paths
-        ):
-            raise ScopeViolationError(
-                f"Patch modified out-of-scope file '{path}'. Request a plan revision first."
-            )
+                raise ScopeViolationError(f"Patch modified protected path '{path}' (matched '{pattern}').")
+        if allowed_paths and not _artifact_in_allowed_scope(path, allowed_paths):
+            raise ScopeViolationError(f"Patch modified out-of-scope file '{path}'. Request a plan revision first.")
 
-    digest = hashlib.sha256(cleaned.encode("utf-8")).hexdigest()
+    metadata = [
+        {key: artifact[key] for key in ("path", "sha256", "media_type", "size_bytes")}
+        for artifact in artifact_items
+    ]
     return PatchMetadata(
         diff_text=cleaned,
-        patch_sha256=digest,
+        patch_sha256=_patch_digest(cleaned, metadata),
         changed_files=changed_files,
         added_lines=added_lines,
         deleted_lines=deleted_lines,
+        artifacts=metadata,
     )
 
 
-def verify_patch_digest(diff_text: str, expected_sha256: str) -> bool:
-    computed = hashlib.sha256(diff_text.strip("\r\n").encode("utf-8")).hexdigest()
-    return hmac.compare_digest(computed, expected_sha256)
+def verify_patch_digest(
+    diff_text: str,
+    expected_sha256: str,
+    artifacts: list[dict[str, Any]] | None = None,
+) -> bool:
+    return hmac.compare_digest(_patch_digest(diff_text, artifacts), expected_sha256)
