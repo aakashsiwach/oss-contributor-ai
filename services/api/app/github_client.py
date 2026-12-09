@@ -2,6 +2,7 @@ import base64
 import hashlib
 import logging
 import re
+import threading
 import time
 from typing import Any
 from urllib.parse import quote
@@ -25,6 +26,34 @@ GITHUB_API = DEFAULT_GITHUB_API_URL
 USER_AGENT = "oss-contributor-ai-api/0.1.0"
 GITHUB_API_VERSION = "2022-11-28"
 MAX_UPSTREAM_MESSAGE_LEN = 200
+
+# Redis is the cross-process cooldown coordinator. During a Redis outage, keep a
+# short-lived process-local fallback so a real GitHub 403/429 still cools down
+# subsequent jobs handled by this process instead of repeatedly hitting GitHub.
+_LOCAL_RATE_LIMIT_LOCK = threading.Lock()
+_LOCAL_RATE_LIMIT_UNTIL: dict[str, float] = {}
+
+
+def _local_rate_limit_remaining(key: str) -> int:
+    now = time.monotonic()
+    with _LOCAL_RATE_LIMIT_LOCK:
+        expired = [name for name, deadline in _LOCAL_RATE_LIMIT_UNTIL.items() if deadline <= now]
+        for name in expired:
+            _LOCAL_RATE_LIMIT_UNTIL.pop(name, None)
+        deadline = _LOCAL_RATE_LIMIT_UNTIL.get(key)
+    return max(0, int(deadline - now + 0.999)) if deadline is not None else 0
+
+
+def _remember_local_rate_limit(key: str, retry_after: int | None) -> None:
+    now = time.monotonic()
+    deadline = now + max(1, int(retry_after or 60))
+    with _LOCAL_RATE_LIMIT_LOCK:
+        # Prune expired entries on writes as well as reads to keep this cache bounded
+        # by currently rate-limited tokens rather than historical users.
+        expired = [name for name, value in _LOCAL_RATE_LIMIT_UNTIL.items() if value <= now]
+        for name in expired:
+            _LOCAL_RATE_LIMIT_UNTIL.pop(name, None)
+        _LOCAL_RATE_LIMIT_UNTIL[key] = max(_LOCAL_RATE_LIMIT_UNTIL.get(key, 0.0), deadline)
 
 
 class GitHubAPIError(Exception):
@@ -252,6 +281,13 @@ class GitHubClient:
         url = f"{self._api_url}{path}"
         headers = self._build_headers()
 
+        local_retry_after = _local_rate_limit_remaining(self._rate_limit_key)
+        if local_retry_after:
+            raise GitHubRateLimitError(
+                "GitHub API requests are paused by a process-local rate-limit cooldown.",
+                retry_after=local_retry_after,
+            )
+
         if self._redis_client is not None:
             try:
                 cooldown = await self._redis_client.get(self._rate_limit_key)
@@ -264,13 +300,15 @@ class GitHubClient:
             except GitHubRateLimitError:
                 raise
             except Exception as exc:
-                logger.error(
-                    "Shared GitHub rate-limit coordination unavailable (%s).",
+                # A transient Redis read timeout must not turn every GitHub operation
+                # into a failed contribution stage. The client falls back to a local
+                # cooldown when GitHub itself reports 403/429 below.
+                logger.warning(
+                    "Shared GitHub rate-limit coordination unavailable (%s); "
+                    "falling back to process-local cooldowns.",
                     type(exc).__name__,
                 )
-                raise GitHubUpstreamError(
-                    "Shared GitHub rate-limit coordination is unavailable."
-                ) from exc
+                self._redis_client = None
 
         try:
             if self._http_client is not None:
@@ -309,10 +347,15 @@ class GitHubClient:
                             self._rate_limit_key, "1", ex=max(1, int(exc.retry_after or 60))
                         )
                     except Exception as redis_exc:  # noqa: BLE001
-                        logger.error(
-                            "Failed to publish GitHub cooldown to Redis (%s).",
+                        logger.warning(
+                            "Failed to publish GitHub cooldown to Redis (%s); "
+                            "using a process-local cooldown.",
                             type(redis_exc).__name__,
                         )
+                        self._redis_client = None
+                        _remember_local_rate_limit(self._rate_limit_key, exc.retry_after)
+                else:
+                    _remember_local_rate_limit(self._rate_limit_key, exc.retry_after)
                 raise
         if response.status_code == 204 or not response.content:
             return {}
