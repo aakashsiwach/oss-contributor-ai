@@ -900,7 +900,13 @@ async def execute_task(
 
     run_id = str(resume_checkpoint.get("run_id")) if resume_checkpoint else f"vercel-{uuid.uuid4().hex[:16]}"
     workspace_id = str(resume_checkpoint.get("workspace_id") or "") if resume_checkpoint else str(uuid.uuid4())
-    sandbox_ref = str(resume_checkpoint.get("sandbox_ref") or "") if resume_checkpoint else f"oss-{uuid.uuid4().hex[:20]}"
+    # The Vercel adapter derives its sandbox name from the workspace UUID. Keep the
+    # persisted identity exactly aligned with that deterministic naming rule.
+    sandbox_ref = (
+        str(resume_checkpoint.get("sandbox_ref") or "")
+        if resume_checkpoint
+        else f"oss-{workspace_id.replace('-', '')[:20]}"
+    )
 
     def persist_coding_checkpoint(stage_status: str, details: dict) -> None:
         current = dict(task.coding_checkpoint or {})
@@ -909,8 +915,8 @@ async def execute_task(
             "version": 1,
             "status": stage_status,
             "run_id": run_id,
-            "workspace_id": workspace_id,
-            "sandbox_ref": sandbox_ref,
+            "workspace_id": str(details.get("workspace_id") or workspace_id),
+            "sandbox_ref": str(details.get("sandbox_ref") or sandbox_ref),
             "pinned_commit_sha": task.pinned_commit_sha,
             "allowed_paths": list(allowed_paths),
             "updated_at": datetime.now(UTC).isoformat(),
