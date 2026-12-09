@@ -1300,10 +1300,10 @@ def retry_task(task_id: uuid.UUID, session: DbSession, owner: Owner) -> TaskDeta
         raise HTTPException(status_code=404, detail=NOT_FOUND_DETAIL)
 
     budget = ExecutionBudget.model_validate(task.budget)
-    if task.retry_count >= budget.max_retries:
+    if task.execution_plan is not None and task.retry_count >= budget.max_retries:
         raise HTTPException(
             status_code=409,
-            detail=f"Task has reached maximum allowed retries ({budget.max_retries}).",
+            detail=f"Task has reached maximum coding attempts ({budget.max_retries}). Review the failure or revise the task before retrying.",
         )
 
     actor = actor_label(owner.user_id)
@@ -1316,12 +1316,16 @@ def retry_task(task_id: uuid.UUID, session: DbSession, owner: Owner) -> TaskDeta
             event_type="task_retried",
             actor=actor,
             user_id=owner.user_id,
-            details={"retry_count": task.retry_count + 1},
+            details={
+                "coding_attempts_used": task.retry_count,
+                "next_coding_attempt_is_charged_only_when_execution_starts": True,
+            },
         )
     except InvalidStateTransitionError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
-    task.retry_count += 1
+    # A manual state transition does not itself execute a model. Keep the coding
+    # attempt count unchanged; execute_task charges it after source retrieval succeeds.
     task.error_detail = None
     session.commit()
     session.refresh(task)
