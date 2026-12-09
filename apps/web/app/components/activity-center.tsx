@@ -51,8 +51,14 @@ type TraceEvent = { id: string; kind: string; title: string; detail: string; err
 
 type Incident = { id: string; source: string; category: string; title: string; detail: string; timestamp: string | null; severity: "critical" | "warning" };
 
+function isRedisCoordinationFailure(message: string) {
+  const value = message.toLowerCase();
+  return /redis|shared github rate.?limit coordination/.test(value);
+}
+
 function classifyFailure(message: string) {
   const value = message.toLowerCase();
+  if (isRedisCoordinationFailure(value)) return "Redis / shared coordination";
   if (/rate.?limit|too many requests|429/.test(value)) return "GitHub/API rate limit";
   if (/permission|forbidden|unauthorized|401|403|access denied/.test(value)) return "Authentication / permissions";
   if (/timeout|timed out|deadline/.test(value)) return "Timeout";
@@ -190,7 +196,7 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow: work
     for (const run of workflow?.stage_runs ?? []) {
       if (run.status === "failed" || run.error_detail) {
         const detail = run.error_detail ?? ("Stage " + run.stage_name + " reported status " + run.status);
-        const rateLimited = /rate.?limit|too many requests|429/i.test(detail);
+        const rateLimited = !isRedisCoordinationFailure(detail) && /rate.?limit|too many requests|429/i.test(detail);
         items.push({ id: "stage-" + run.id, source: "Stage · " + run.stage_name, category: classifyFailure(detail), title: rateLimited ? run.stage_name + " deferred by GitHub rate limit" : run.stage_name + " failed", detail, timestamp: run.ended_at ?? run.updated_at, severity: rateLimited ? "warning" : "critical" });
       }
     }
