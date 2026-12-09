@@ -353,6 +353,12 @@ class RepoMap(BaseModel):
     directories: list[RepoMapDirectory] = Field(default_factory=list)
     entrypoints: list[str] = Field(default_factory=list)
     manifests: list[str] = Field(default_factory=list)
+    # Bounded recursive indexes from the pinned Git tree. These are paths only;
+    # source contents are fetched separately after the execution scope is approved.
+    source_files: list[str] = Field(default_factory=list, max_length=600)
+    test_files: list[str] = Field(default_factory=list, max_length=300)
+    asset_files: list[str] = Field(default_factory=list, max_length=300)
+    docs_paths: list[str] = Field(default_factory=list, max_length=200)
 
 
 class UntrustedDocument(BaseModel):
