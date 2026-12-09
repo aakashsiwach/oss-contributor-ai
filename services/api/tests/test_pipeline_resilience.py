@@ -238,6 +238,35 @@ def test_failed_validation_rewinds_to_develop_for_a_new_patch(db_session) -> Non
     assert [job.payload["stage"] for job in queued] == ["Develop"]
 
 
+def test_transient_model_timeout_uses_workflow_budget_not_coding_budget(db_session) -> None:  # type: ignore[no-untyped-def]
+    task, workflow = _started(db_session)
+    task.retry_count = 1
+    workflow.current_stage = "Develop"
+    db_session.commit()
+    _settle_first_job(db_session)
+    run = begin_stage(db_session, workflow=workflow, stage="Develop", attempt=1)
+
+    record_workflow_stage_failure(
+        db_session,
+        workflow=workflow,
+        run=run,
+        error=HTTPException(
+            status_code=502,
+            detail=(
+                "Coding agent run failed: openrouter (model): "
+                "did not finish within the time limit."
+            ),
+        ),
+    )
+
+    db_session.refresh(task)
+    db_session.refresh(workflow)
+    assert task.retry_count == 1
+    assert workflow.retry_count == 1
+    assert workflow.status == "queued"
+    assert workflow.current_stage == "Develop"
+
+
 def test_develop_retry_recovers_failed_task_within_task_budget(db_session) -> None:  # type: ignore[no-untyped-def]
     task, workflow = _started(db_session)
     task.state = "failed"
