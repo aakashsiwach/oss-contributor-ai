@@ -94,7 +94,7 @@ def _safe_diagnostic_value(value: Any, *, depth: int = 0) -> Any:
         result: dict[str, Any] = {}
         for key, item in list(value.items())[:40]:
             normalized = str(key).lower()
-            if any(private in normalized for private in _DIAGNOSTIC_PRIVATE_KEYS):
+            if normalized in _DIAGNOSTIC_PRIVATE_KEYS:
                 continue
             result[str(key)[:100]] = _safe_diagnostic_value(item, depth=depth + 1)
         return result
