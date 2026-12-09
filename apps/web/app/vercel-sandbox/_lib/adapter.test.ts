@@ -7,6 +7,8 @@ import {
   type CommandLike,
   DEFAULT_VERCEL_SANDBOX_IMAGE,
   HOBBY_MAX_TIMEOUT_MS,
+  MAX_ARTIFACT_FILES,
+  MAX_FILE_BYTES,
   MAX_OUTPUT_CHARS,
   type SandboxInstanceLike,
   type SandboxSdkClient,
