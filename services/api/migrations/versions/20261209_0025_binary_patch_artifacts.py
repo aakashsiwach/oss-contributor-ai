@@ -48,6 +48,10 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_index("ix_contribution_patch_artifacts_user_id", table_name="contribution_patch_artifacts")
-    op.drop_index("ix_contribution_patch_artifacts_task_id", table_name="contribution_patch_artifacts")
+    op.drop_index(
+        "ix_contribution_patch_artifacts_user_id", table_name="contribution_patch_artifacts"
+    )
+    op.drop_index(
+        "ix_contribution_patch_artifacts_task_id", table_name="contribution_patch_artifacts"
+    )
     op.drop_table("contribution_patch_artifacts")
