@@ -24,7 +24,6 @@ from app.routes.contributions import create_task_pull_request
 from app.routes.tasks import execute_task, plan_task, validate_task
 from app.schemas import (
     CreatePullRequestRequest,
-    ExecutionBudget,
     TaskApprovalRequest,
     TaskExecuteRequest,
     TaskPlanRequest,
