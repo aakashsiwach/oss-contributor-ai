@@ -191,7 +191,8 @@ def test_execute_with_mocked_sandbox_runner_and_retry_limits(
         assert body["agent_provider"] == "mini-swe-agent"
         assert body["run_id"] == "run-abc"
         assert body["budget"]["used_tokens"] == 1200
-        assert body["retry_count"] == 1
+        # retry_count tracks retries after the initial run; attempts_started is internal.
+        assert body["retry_count"] == 0
         assert body["patch_metadata"]["changed_files"] == ["src/index.ts"]
         assert verify_patch_digest(VALID_DIFF, body["patch_metadata"]["patch_sha256"])
 
@@ -238,8 +239,8 @@ def test_execute_rejects_out_of_scope_diff_and_respects_retry_cap(
 
         retried = api_client.post(f"/api/v1/tasks/{task_id}/retry")
         assert retried.status_code == 200
-        # The explicit state transition is not itself a model execution.
-        assert retried.json()["retry_count"] == 1
+        # The explicit state transition is not itself a coding retry or execution.
+        assert retried.json()["retry_count"] == 0
         assert retried.json()["state"] == "awaiting_execution"
 
         # Retried task can both regenerate a plan and re-execute (failing again moves it back to failed).
