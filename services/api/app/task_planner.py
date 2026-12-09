@@ -369,14 +369,22 @@ def _build_deterministic_plan(
     safe_commands = filter_safe_commands(
         [*context.detected_stack.test_commands, *context.detected_stack.lint_commands]
     )
-    inspected_paths = list(dict.fromkeys([
-        *context.repo_map.entrypoints,
-        *context.repo_map.manifests,
-        *getattr(context.repo_map, "source_files", []),
-        *getattr(context.repo_map, "test_files", []),
-        *getattr(context.repo_map, "asset_files", []),
-        *(path for directory in context.repo_map.directories for path in directory.sample_files),
-    ]))
+    inspected_paths = list(
+        dict.fromkeys(
+            [
+                *context.repo_map.entrypoints,
+                *context.repo_map.manifests,
+                *getattr(context.repo_map, "source_files", []),
+                *getattr(context.repo_map, "test_files", []),
+                *getattr(context.repo_map, "asset_files", []),
+                *(
+                    path
+                    for directory in context.repo_map.directories
+                    for path in directory.sample_files
+                ),
+            ]
+        )
+    )
     candidate_files = rank_repository_files(
         inspected_paths,
         issue_text=f"{title}\n{description}",
