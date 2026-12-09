@@ -180,8 +180,12 @@ async def validate_task_patch(
         {key: artifact[key] for key in ("path", "sha256", "media_type", "size_bytes")}
         for artifact in verified_artifacts
     ]
-    if manifest != sorted(patch.get("artifacts") or [], key=lambda item: str(item.get("path") or "")):
-        raise ScopeViolationError("Stored image artifacts do not match the approved patch manifest.")
+    if manifest != sorted(
+        patch.get("artifacts") or [], key=lambda item: str(item.get("path") or "")
+    ):
+        raise ScopeViolationError(
+            "Stored image artifacts do not match the approved patch manifest."
+        )
 
     secret_findings = scan_diff_for_secrets(diff_text)
     scope_findings, quality_warnings, sha256 = evaluate_patch_quality(
