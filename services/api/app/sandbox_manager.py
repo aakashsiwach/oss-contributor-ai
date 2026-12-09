@@ -55,6 +55,7 @@ class SandboxRunnerClient:
         repository_full_name: str,
         pinned_commit_sha: str,
         diff_text: str,
+        artifacts: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         res = await self._provider.create_sandbox(
             workspace_id=workspace_id,
@@ -62,6 +63,7 @@ class SandboxRunnerClient:
             repository_full_name=repository_full_name,
             pinned_commit_sha=pinned_commit_sha,
             diff_text=diff_text,
+            artifacts=artifacts,
         )
         return {
             "provider": res.provider,
@@ -76,6 +78,7 @@ class SandboxRunnerClient:
         *,
         commands: list[str],
         sandbox_ref: str | None = None,
+        apply_patch: bool = True,
     ) -> dict[str, Any]:
         ref = sandbox_ref or str(workspace_id)
         if isinstance(self._provider, VercelSandboxProvider):
@@ -84,16 +87,17 @@ class SandboxRunnerClient:
             await self._provider.install_dependencies(ref, commands)
             # The sandbox starts from a clean clone with the patch only uploaded beside it.
             # Apply it first, or the checks would pass or fail on the unpatched code.
-            applied = await self._provider.execute_validation(
-                workspace_id=workspace_id,
-                sandbox_ref=ref,
-                commands=[f"git apply {PATCH_FILENAME}"],
-            )
-            checks = applied.get("checks") or []
-            if not checks:
-                raise SandboxUnavailableError("The patch could not be applied in the sandbox.")
-            if checks[0].get("exit_code") != 0:
-                return applied
+            if apply_patch:
+                applied = await self._provider.execute_validation(
+                    workspace_id=workspace_id,
+                    sandbox_ref=ref,
+                    commands=[f"git apply {PATCH_FILENAME}"],
+                )
+                checks = applied.get("checks") or []
+                if not checks:
+                    raise SandboxUnavailableError("The patch could not be applied in the sandbox.")
+                if checks[0].get("exit_code") != 0:
+                    return applied
         return await self._provider.execute_validation(
             workspace_id=workspace_id,
             sandbox_ref=ref,
