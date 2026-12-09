@@ -2,6 +2,7 @@
 
 import logging
 import uuid
+from datetime import UTC, datetime
 from typing import Annotated
 
 import httpx
@@ -800,7 +801,9 @@ async def execute_task(
                 )
             coding_provider = FallbackModelProvider(
                 targets,
-                max_attempts=1,
+                # A transient timeout on the first model must not burn the complete
+                # coding attempt while an already-validated fallback is available.
+                max_attempts=2,
                 max_total_seconds=model_seconds,
             )
         agent = select_coding_agent(
@@ -843,7 +846,12 @@ async def execute_task(
             f"\n\n{guidance_label}\n" + agent_guidance[: min(4000, agent_context_chars // 4)]
         )
 
-    allowed_paths = scope.allowed_paths or plan.files_likely_to_change
+    allowed_paths = sanitize_repo_paths(scope.allowed_paths or plan.files_likely_to_change)
+    if not allowed_paths:
+        raise HTTPException(
+            422,
+            "The validated execution plan must name at least one safe file or directory before Develop can start.",
+        )
     remaining_budget_tokens = max(0, budget.max_tokens - budget.used_tokens)
     source_context = None
     if isinstance(agent, VercelSandboxCodingAgent):
@@ -866,6 +874,51 @@ async def execute_task(
             ),
         )
 
+    # A durable checkpoint may resume only a persisted diff for this exact pinned
+    # repository revision and approved path set. A model call without a completed diff
+    # is not resumable; it consumes a new bounded coding attempt on the next run.
+    supplied_checkpoint = payload._resume_checkpoint if payload is not None else None
+    resume_checkpoint = dict(supplied_checkpoint) if isinstance(supplied_checkpoint, dict) else None
+    checkpoint_diff = str(resume_checkpoint.get("diff_text") or "") if resume_checkpoint else ""
+    resume_valid = bool(
+        resume_checkpoint
+        and checkpoint_diff
+        and resume_checkpoint.get("pinned_commit_sha") == task.pinned_commit_sha
+        and resume_checkpoint.get("allowed_paths") == allowed_paths
+        and resume_checkpoint.get("status") in {
+            "model_completed", "sandbox_provisioning", "sandbox_created",
+            "sandbox_verifying", "sandbox_failed", "patch_verified"
+        }
+    )
+    if not resume_valid:
+        resume_checkpoint = None
+    if resume_checkpoint is None and task.retry_count >= budget.max_retries:
+        raise HTTPException(
+            409,
+            f"The task has reached its coding-attempt limit ({budget.max_retries}). Review the failure or revise the task before starting another coding attempt.",
+        )
+
+    run_id = str(resume_checkpoint.get("run_id")) if resume_checkpoint else f"vercel-{uuid.uuid4().hex[:16]}"
+    workspace_id = str(resume_checkpoint.get("workspace_id") or "") if resume_checkpoint else str(uuid.uuid4())
+    sandbox_ref = str(resume_checkpoint.get("sandbox_ref") or "") if resume_checkpoint else f"oss-{uuid.uuid4().hex[:20]}"
+
+    def persist_coding_checkpoint(stage_status: str, details: dict) -> None:
+        current = dict(task.coding_checkpoint or {})
+        current.update(details)
+        current.update({
+            "version": 1,
+            "status": stage_status,
+            "run_id": run_id,
+            "workspace_id": workspace_id,
+            "sandbox_ref": sandbox_ref,
+            "pinned_commit_sha": task.pinned_commit_sha,
+            "allowed_paths": list(allowed_paths),
+            "updated_at": datetime.now(UTC).isoformat(),
+        })
+        task.coding_checkpoint = current
+        task.run_id = run_id
+        session.commit()
+
     agent_input = CodingAgentTaskInput(
         task_id=str(task.id),
         repository_full_name=task.repository_full_name,
@@ -884,6 +937,12 @@ async def execute_task(
         acceptance_criteria=plan.acceptance_criteria,
         proposed_approach=plan.proposed_approach,
         source_context=source_context,
+        run_id=run_id,
+        workspace_id=workspace_id,
+        sandbox_ref=sandbox_ref,
+        resume_diff_text=checkpoint_diff if resume_checkpoint is not None else None,
+        resume_usage=(resume_checkpoint.get("usage") or {}) if resume_checkpoint else None,
+        checkpoint=persist_coding_checkpoint if isinstance(agent, VercelSandboxCodingAgent) else None,
     )
 
     actor = actor_label(owner.user_id)
@@ -900,6 +959,26 @@ async def execute_task(
     except InvalidStateTransitionError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     task.agent_provider = agent.name
+    # Charge the coding budget exactly once, after source retrieval/scope checks and
+    # immediately before a real model/agent execution. Recovery of a persisted diff
+    # reuses the existing attempt and never increments the coding counter.
+    if resume_checkpoint is None:
+        task.retry_count += 1
+        initial_checkpoint = {
+            "version": 1,
+            "status": "model_generating",
+            "run_id": run_id,
+            "workspace_id": workspace_id,
+            "sandbox_ref": sandbox_ref,
+            "pinned_commit_sha": task.pinned_commit_sha,
+            "allowed_paths": list(allowed_paths),
+            "coding_attempt": task.retry_count,
+            "updated_at": datetime.now(UTC).isoformat(),
+        }
+        task.coding_checkpoint = initial_checkpoint
+    else:
+        task.coding_checkpoint = dict(resume_checkpoint)
+    task.run_id = run_id
     session.commit()
 
     try:
@@ -993,7 +1072,28 @@ async def execute_task(
             allowed_paths=agent_input.allowed_paths,
             protected_paths=agent_input.protected_paths,
         )
+        if isinstance(agent, VercelSandboxCodingAgent):
+            persist_coding_checkpoint(
+                "patch_verified",
+                {
+                    "diff_text": result.diff_text,
+                    "patch_sha256": patch.patch_sha256,
+                    "changed_files": patch.changed_files,
+                    "added_lines": patch.added_lines,
+                    "deleted_lines": patch.deleted_lines,
+                    "usage": {
+                        "total_tokens": result.used_tokens,
+                        "cost_usd": result.used_cost_usd,
+                        "used_seconds": result.used_seconds,
+                        "route": route_details,
+                    },
+                },
+            )
     except SandboxUnavailableError as exc:
+        if isinstance(agent, VercelSandboxCodingAgent):
+            current_checkpoint = dict(task.coding_checkpoint or {})
+            next_status = "sandbox_failed" if current_checkpoint.get("diff_text") else "coding_failed"
+            persist_coding_checkpoint(next_status, {"last_error": str(exc)[:1000]})
         transition_task_state(
             session,
             task,
@@ -1006,6 +1106,8 @@ async def execute_task(
         session.commit()
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ScopeViolationError as exc:
+        if isinstance(agent, VercelSandboxCodingAgent):
+            persist_coding_checkpoint("scope_rejected", {"last_error": str(exc)[:1000]})
         transition_task_state(
             session,
             task,
@@ -1030,6 +1132,12 @@ async def execute_task(
     ) as exc:
         failure = f"Coding agent run failed: {describe_model_failure(exc)}."
         logger.warning("Task %s: %s", task.id, failure)
+        if isinstance(agent, VercelSandboxCodingAgent):
+            current_checkpoint = dict(task.coding_checkpoint or {})
+            # Preserve a completed diff so a timeout during sandbox provisioning/checks
+            # recovers from the patch rather than paying for another model generation.
+            next_status = "sandbox_failed" if current_checkpoint.get("diff_text") else "coding_failed"
+            persist_coding_checkpoint(next_status, {"last_error": failure[:1000]})
         transition_task_state(
             session,
             task,
@@ -1053,6 +1161,18 @@ async def execute_task(
 
     task.budget = budget.model_dump(mode="json")
     task.patch_metadata = patch.model_dump(mode="json")
+    task.run_id = result.run_id
+    if isinstance(agent, VercelSandboxCodingAgent):
+        persist_coding_checkpoint(
+            "completed",
+            {
+                "diff_text": result.diff_text,
+                "patch_sha256": patch.patch_sha256,
+                "changed_files": patch.changed_files,
+                "added_lines": patch.added_lines,
+                "deleted_lines": patch.deleted_lines,
+            },
+        )
     for ev in result.events[:20]:
         record_audit_event(
             session,
