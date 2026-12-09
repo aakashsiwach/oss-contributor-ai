@@ -346,7 +346,7 @@ class VercelSandboxCodingAgent:
             if callable(stop):
                 try:
                     await stop(sandbox_ref)
-                except Exception:
+                except (SandboxUnavailableError, httpx.HTTPError, ValueError):
                     logger.warning(
                         "Could not stop prior sandbox %s during coding recovery; "
                         "the deterministic replacement will be attempted.",
