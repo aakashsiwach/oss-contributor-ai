@@ -61,6 +61,7 @@ class SandboxProvider(Protocol):
         repository_full_name: str,
         pinned_commit_sha: str,
         diff_text: str,
+        artifacts: list[dict[str, Any]] | None = None,
     ) -> SandboxCreateResult: ...
 
     async def execute_validation(
@@ -162,12 +163,21 @@ class VercelSandboxProvider:
         repository_full_name: str,
         pinned_commit_sha: str,
         diff_text: str,
+        artifacts: list[dict[str, Any]] | None = None,
     ) -> SandboxCreateResult:
         files = []
         if diff_text.strip():
             # Stored patches are stripped, and git rejects one without a final newline.
             content = diff_text if diff_text.endswith("\n") else f"{diff_text}\n"
             files.append({"path": PATCH_FILENAME, "content": content})
+        for artifact in artifacts or []:
+            files.append(
+                {
+                    "path": str(artifact["path"]),
+                    "contentBase64": str(artifact["content_base64"]),
+                    "sha256": str(artifact["sha256"]),
+                }
+            )
         sandbox_ref = f"oss-{workspace_id.hex[:20]}"
         try:
             out = await self._client.request(
@@ -444,7 +454,12 @@ class LegacySandboxProvider:
         repository_full_name: str,
         pinned_commit_sha: str,
         diff_text: str,
+        artifacts: list[dict[str, Any]] | None = None,
     ) -> SandboxCreateResult:
+        if artifacts:
+            raise SandboxUnavailableError(
+                "The legacy sandbox does not support verified binary patch artifacts; configure the Vercel Sandbox provider."
+            )
         out = await self._client.request(
             "POST",
             "/api/v1/sandbox/workspaces",
