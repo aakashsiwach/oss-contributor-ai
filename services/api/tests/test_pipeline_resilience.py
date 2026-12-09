@@ -132,6 +132,51 @@ def test_supervisor_redispatches_workflow_whose_job_dead_lettered(db_session) ->
     assert queued[0].payload["attempt"] == 2
 
 
+@pytest.mark.parametrize("lease_state", ["missing", "expired"])
+def test_supervisor_recovers_running_dispatch_without_a_live_lease(db_session, lease_state) -> None:  # type: ignore[no-untyped-def]
+    _task_row, workflow = _started(db_session)
+    job = db_session.query(BackgroundJob).one()
+    job.status = "running"
+    job.worker_id = "worker-that-disappeared"
+    job.leased_until = (
+        None
+        if lease_state == "missing"
+        else datetime.now(UTC) - timedelta(seconds=1)
+    )
+    db_session.commit()
+
+    recovered = recover_stalled_workflows(db_session, stale_after_seconds=0)
+
+    assert recovered == [
+        {"workflow_id": str(workflow.id), "stage": "Discover", "action": "redispatched"}
+    ]
+    db_session.refresh(job)
+    assert job.status == "dead_letter"
+    assert job.worker_id is None
+    assert job.leased_until is None
+    queued = [item for item in _jobs(db_session) if item.status == "queued"]
+    assert len(queued) == 1
+    assert queued[0].payload["attempt"] == 2
+
+
+def test_supervisor_keeps_running_dispatch_with_a_valid_lease(db_session) -> None:  # type: ignore[no-untyped-def]
+    _task_row, workflow = _started(db_session)
+    job = db_session.query(BackgroundJob).one()
+    job.status = "running"
+    job.worker_id = "healthy-worker"
+    job.leased_until = datetime.now(UTC) + timedelta(minutes=5)
+    db_session.commit()
+
+    recovered = recover_stalled_workflows(db_session, stale_after_seconds=0)
+
+    assert recovered == []
+    db_session.refresh(workflow)
+    db_session.refresh(job)
+    assert workflow.status == "queued"
+    assert job.status == "running"
+    assert job.worker_id == "healthy-worker"
+
+
 def test_supervisor_retries_orphaned_stage_within_budget_then_fails(db_session) -> None:  # type: ignore[no-untyped-def]
     _task_row, workflow = _started(db_session)
     workflow.max_retries = 1
