@@ -29,7 +29,6 @@ from app.models import (
     ContributionPullRequest,
     ContributionSubmissionAttempt,
     ContributionTask,
-    ContributionWorkflow,
     GitHubBuildRun,
     MCPAccessToken,
     ModelUsageEvent,
