@@ -278,8 +278,6 @@ async def test_mcp_bearer_middleware_scopes_identity_and_rejects_bad_tokens(
     assert observed[0].user_id == user_id
     assert _MCP_IDENTITY.get() is None
 
-
-
 def test_mcp_diagnostic_sanitizer_keeps_metadata_and_drops_sensitive_payloads():
     value = _safe_diagnostic_value(
         {
