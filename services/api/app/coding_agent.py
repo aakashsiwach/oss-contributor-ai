@@ -283,7 +283,20 @@ class VercelSandboxCodingAgent:
 
         route = getattr(self._model_provider, "last_route", None) if self._model_provider else None
         model_latency_seconds = ((route.latency_ms + 999) // 1000) if route else 0
-        used_seconds = int(usage.get("wall_seconds") or 0) + model_latency_seconds
+        used_seconds = int(usage.get("used_seconds") or 0) or (
+            int(usage.get("wall_seconds") or 0) + model_latency_seconds
+        )
+        persisted_usage = {
+            **usage,
+            "total_tokens": used_tokens,
+            "cost_usd": used_cost,
+            "used_seconds": used_seconds,
+            "provider": route.provider if route else str(usage.get("provider") or self.name),
+            "model": route.model if route else usage.get("model"),
+            "attempts": route.attempts if route else int(usage.get("attempts") or 1),
+            "fallback_used": route.fallback_used if route else bool(usage.get("fallback_used")),
+            "latency_ms": route.latency_ms if route else int(usage.get("latency_ms") or 0),
+        }
         if not resumed and task.checkpoint:
             task.checkpoint(
                 "model_completed",
@@ -297,10 +310,11 @@ class VercelSandboxCodingAgent:
                     "used_tokens": used_tokens,
                     "used_cost_usd": used_cost,
                     "used_seconds": used_seconds,
-                    "provider": route.provider if route else self.name,
-                    "model": route.model if route else None,
-                    "attempts": route.attempts if route else 1,
-                    "fallback_used": route.fallback_used if route else False,
+                    "usage": persisted_usage,
+                    "provider": persisted_usage["provider"],
+                    "model": persisted_usage["model"],
+                    "attempts": persisted_usage["attempts"],
+                    "fallback_used": persisted_usage["fallback_used"],
                 },
             )
 
@@ -384,14 +398,14 @@ class VercelSandboxCodingAgent:
         sandbox_usage = dict(check_out.get("resource_usage") or {})
         used_seconds += int(sandbox_usage.get("wall_seconds") or 0)
         route_details = {
-            "provider": route.provider if route else self.name,
-            "model": route.model if route else None,
-            "served_model": usage.get("served_model") or (route.model if route else None),
+            "provider": route.provider if route else str(usage.get("provider") or self.name),
+            "model": route.model if route else usage.get("model"),
+            "served_model": usage.get("served_model") or (route.model if route else usage.get("model")),
             "served_provider": usage.get("routed_via"),
             "cost_reported": usage.get("cost_reported"),
-            "latency_ms": route.latency_ms if route else None,
-            "attempts": route.attempts if route else 1,
-            "fallback_used": route.fallback_used if route else False,
+            "latency_ms": route.latency_ms if route else usage.get("latency_ms"),
+            "attempts": route.attempts if route else int(usage.get("attempts") or 1),
+            "fallback_used": route.fallback_used if route else bool(usage.get("fallback_used")),
             "prompt_tokens": usage.get("prompt_tokens"),
             "completion_tokens": usage.get("completion_tokens"),
             "prompt_tokens_reported": usage.get("prompt_tokens_reported"),
