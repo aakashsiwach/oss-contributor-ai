@@ -400,7 +400,9 @@ def test_develop_recovers_task_left_executing_by_a_dead_worker(db_session) -> No
     assert task.retry_count == 0
     assert task.coding_checkpoint["run_id"] == "run-17"
     events = db_session.query(TaskAuditEvent).filter_by(task_id=task.id).all()
-    assert {"execution_interrupted", "coding_execution_recovered"} <= {event.event_type for event in events}
+    assert {"execution_interrupted", "coding_execution_recovered"} <= {
+        event.event_type for event in events
+    }
 
     task.state = "executing"
     db_session.commit()
