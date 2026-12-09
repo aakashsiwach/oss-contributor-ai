@@ -97,14 +97,19 @@ def _recover_failed_task_for_coding(
         return
     checkpoint = task.coding_checkpoint if isinstance(task.coding_checkpoint, dict) else {}
     has_resumable_patch = bool(checkpoint.get("diff_text") or checkpoint.get("artifacts"))
-    if not has_resumable_patch:
+    checkpoint_patch_sha = str(checkpoint.get("patch_sha256") or "")
+    stored_patch_sha = str((task.patch_metadata or {}).get("patch_sha256") or "")
+    patch_matches_checkpoint = bool(
+        has_resumable_patch and checkpoint_patch_sha and stored_patch_sha == checkpoint_patch_sha
+    )
+    if not patch_matches_checkpoint:
         # Legacy/incomplete patch metadata is not a durable result. Never let a stale
         # hash or validation report masquerade as a recovered patch.
         task.patch_metadata = None
         task.validation_results = None
     if (
         task.state == "executing"
-        and task.patch_metadata is not None
+        and patch_matches_checkpoint
         and checkpoint.get("status") == "completed"
     ):
         transition_task_state(
