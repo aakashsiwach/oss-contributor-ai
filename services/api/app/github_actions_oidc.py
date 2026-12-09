@@ -50,7 +50,7 @@ def _decode_segment(value: str) -> bytes:
 def _json_segment(value: str) -> dict[str, Any]:
     decoded = json.loads(_decode_segment(value))
     if not isinstance(decoded, dict):
-        raise ValueError("JWT segment must contain a JSON object.")
+        raise TypeError("JWT segment must contain a JSON object.")
     return decoded
 
 
@@ -92,9 +92,9 @@ def _validate_claims(claims: Mapping[str, Any], *, now: float) -> None:
     expires_at = claims.get("exp")
     not_before = claims.get("nbf", issued_at)
     if not isinstance(issued_at, (int, float)) or not isinstance(expires_at, (int, float)):
-        raise ValueError("Missing OIDC token lifetime.")
+        raise TypeError("Missing OIDC token lifetime.")
     if not isinstance(not_before, (int, float)):
-        raise ValueError("Invalid OIDC activation time.")
+        raise TypeError("Invalid OIDC activation time.")
     if expires_at <= now or issued_at > now + 60 or issued_at < now - 600:
         raise ValueError("OIDC token is expired or outside its validity window.")
     if not_before > now + 60 or expires_at <= issued_at or expires_at - issued_at > 600:
@@ -123,7 +123,7 @@ async def verify_github_actions_oidc_token(
         jwks_document = response.json()
         keys = jwks_document.get("keys") if isinstance(jwks_document, dict) else None
         if not isinstance(keys, list):
-            raise ValueError("Invalid GitHub signing-key response.")
+            raise TypeError("Invalid GitHub signing-key response.")
         signing_key = next(
             (
                 key
