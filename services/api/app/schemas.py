@@ -566,12 +566,22 @@ class TaskExecuteRequest(BaseModel):
     _resume_checkpoint: dict[str, Any] | None = PrivateAttr(default=None)
 
 
+class PatchArtifactMetadata(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    path: str = Field(min_length=1, max_length=300)
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    media_type: Literal["image/png", "image/gif", "image/jpeg", "image/webp", "image/bmp", "image/x-icon"]
+    size_bytes: int = Field(ge=1, le=1_048_576)
+
+
 class PatchMetadata(BaseModel):
-    diff_text: str
+    diff_text: str = ""
     patch_sha256: str
     changed_files: list[str] = Field(default_factory=list)
     added_lines: int = Field(default=0, ge=0)
     deleted_lines: int = Field(default=0, ge=0)
+    artifacts: list[PatchArtifactMetadata] = Field(default_factory=list, max_length=12)
 
 
 class ValidationCheckResult(BaseModel):
