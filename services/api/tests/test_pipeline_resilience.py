@@ -162,6 +162,7 @@ def test_supervisor_recovers_running_dispatch_without_a_live_lease(db_session, l
 def test_supervisor_keeps_running_dispatch_with_a_valid_lease(db_session) -> None:  # type: ignore[no-untyped-def]
     _task_row, workflow = _started(db_session)
     job = db_session.query(BackgroundJob).one()
+    workflow.status = "running"
     job.status = "running"
     job.worker_id = "healthy-worker"
     job.leased_until = datetime.now(UTC) + timedelta(minutes=5)
@@ -172,7 +173,7 @@ def test_supervisor_keeps_running_dispatch_with_a_valid_lease(db_session) -> Non
     assert recovered == []
     db_session.refresh(workflow)
     db_session.refresh(job)
-    assert workflow.status == "queued"
+    assert workflow.status == "running"
     assert job.status == "running"
     assert job.worker_id == "healthy-worker"
 
