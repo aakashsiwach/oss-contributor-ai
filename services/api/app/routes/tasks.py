@@ -395,7 +395,7 @@ async def plan_task(
                 repo_name,
                 client,
                 ref=task.pinned_commit_sha,
-                osv_http_client=getattr(request.app.state, "http_client", None),
+                osv_http_client=getattr(request.app.state, "osv_http_client", None),
             )
         except GitHubNotFoundError as exc:
             raise HTTPException(
