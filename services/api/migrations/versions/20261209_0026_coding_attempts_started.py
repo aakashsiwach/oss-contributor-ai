@@ -21,16 +21,23 @@ def upgrade() -> None:
             server_default="0",
         ),
     )
-    # Before this migration retry_count was incremented during workflow recovery.
-    # A task with a plan and N recorded retries has had at least N + 1 coding starts;
-    # tasks without a plan have not entered the coding stage.
+    # The old retry counter was incremented during workflow recovery, including
+    # infrastructure failures. Rebuild both counters from the audit event emitted
+    # immediately before each actual Coding-agent start.
     op.execute(
         """
-        UPDATE contribution_tasks
-        SET coding_attempts_started = CASE
-            WHEN execution_plan IS NOT NULL THEN retry_count + 1
-            ELSE 0
-        END
+        WITH coding_starts AS (
+            SELECT task_id, COUNT(*)::integer AS attempts
+            FROM task_audit_events
+            WHERE event_type = 'execution_started'
+            GROUP BY task_id
+        )
+        UPDATE contribution_tasks AS task
+        SET coding_attempts_started = COALESCE(coding_starts.attempts, 0),
+            retry_count = GREATEST(COALESCE(coding_starts.attempts, 0) - 1, 0)
+        FROM (SELECT id, coding_attempts_started FROM contribution_tasks) AS unused
+        LEFT JOIN coding_starts ON coding_starts.task_id = unused.id
+        WHERE task.id = unused.id
         """
     )
 
