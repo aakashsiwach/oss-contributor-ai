@@ -287,7 +287,7 @@ class VercelSandboxCodingAgent:
             protected_paths=task.protected_paths,
             artifacts=binary_artifacts,
         )
-        if source is not None and not resumed:
+        if source is not None and not resumed and diff_text.strip():
             try:
                 diff_text = rebase_patch(diff_text, source)
             except PatchMismatchError as exc:
