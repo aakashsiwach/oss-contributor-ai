@@ -348,6 +348,8 @@ class RepoMapDirectory(BaseModel):
 
 class RepoMap(BaseModel):
     default_branch: str
+    # 0 means a legacy/sampled context; 1 is the bounded recursive path inventory.
+    path_index_version: int = Field(default=0, ge=0)
     total_files: int = Field(ge=0)
     truncated: bool = False
     directories: list[RepoMapDirectory] = Field(default_factory=list)
