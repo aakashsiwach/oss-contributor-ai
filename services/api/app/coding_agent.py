@@ -243,6 +243,7 @@ class VercelSandboxCodingAgent:
         if resumed:
             llm_out = {
                 "diff_text": task.resume_diff_text,
+                "artifacts": task.resume_artifacts,
                 "summary": "Resuming the persisted patch without repeating model generation.",
             }
             usage = dict(task.resume_usage or {})
@@ -266,6 +267,11 @@ class VercelSandboxCodingAgent:
             )
             usage = dict(getattr(self._model_provider, "last_usage", {}) or {})
         diff_text = str(llm_out.get("diff_text") or "")
+        binary_artifacts = validate_patch_artifacts(
+            llm_out.get("artifacts"),
+            allowed_paths=task.allowed_paths,
+            protected_paths=task.protected_paths,
+        )
         used_tokens = int(usage.get("total_tokens") or 0)
         used_cost = float(usage.get("cost_usd") or 0.0)
         if used_tokens > task.max_tokens:
@@ -274,6 +280,7 @@ class VercelSandboxCodingAgent:
             diff_text,
             allowed_paths=task.allowed_paths,
             protected_paths=task.protected_paths,
+            artifacts=binary_artifacts,
         )
         if source is not None and not resumed:
             try:
@@ -284,6 +291,7 @@ class VercelSandboxCodingAgent:
                 diff_text,
                 allowed_paths=task.allowed_paths,
                 protected_paths=task.protected_paths,
+                artifacts=binary_artifacts,
             )
 
         route = getattr(self._model_provider, "last_route", None) if self._model_provider else None
@@ -308,6 +316,7 @@ class VercelSandboxCodingAgent:
                 {
                     "run_id": run_id,
                     "diff_text": diff_text,
+                    "artifacts": binary_artifacts,
                     "patch_sha256": patch.patch_sha256,
                     "changed_files": patch.changed_files,
                     "added_lines": patch.added_lines,
@@ -360,6 +369,7 @@ class VercelSandboxCodingAgent:
             repository_full_name=task.repository_full_name,
             pinned_commit_sha=task.pinned_commit_sha,
             diff_text=diff_text,
+            artifacts=binary_artifacts,
         )
         if task.checkpoint:
             task.checkpoint(
@@ -427,6 +437,7 @@ class VercelSandboxCodingAgent:
                     "workspace_id": str(ws_id),
                     "sandbox_ref": created.sandbox_ref,
                     "diff_text": diff_text,
+                    "artifacts": binary_artifacts,
                     "patch_sha256": patch.patch_sha256,
                     "changed_files": patch.changed_files,
                     "added_lines": patch.added_lines,
@@ -453,6 +464,7 @@ class VercelSandboxCodingAgent:
             used_tokens=used_tokens,
             used_seconds=used_seconds,
             used_cost_usd=used_cost,
+            artifacts=binary_artifacts,
         )
         return AgentRunStatus(
             run_id=run_id,
