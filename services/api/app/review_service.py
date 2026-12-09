@@ -89,7 +89,9 @@ def approve_task_patch(
             artifacts=artifacts,
         )
     except Exception as exc:
-        raise ApprovalConflictError("Stored patch artifacts failed scope or integrity verification.") from exc
+        raise ApprovalConflictError(
+            "Stored patch artifacts failed scope or integrity verification."
+        ) from exc
     if not verify_patch_digest(diff_text, payload.patch_sha256, artifacts) or (
         payload.patch_sha256 != expected_sha
     ):
