@@ -173,10 +173,12 @@ long-lived repository secret:
 2. The API downloads GitHub's signing keys from the fixed
    `token.actions.githubusercontent.com` JWKS endpoint and verifies the RS256
    signature and token lifetime.
-3. The API accepts only the immutable repository ID for
-   `aakashsiwach/oss-contributor-ai`, the `main` ref, and the exact
+3. The API accepts only the immutable subject
+   `repo:aakashsiwach@55450641/oss-contributor-ai@1479424293:ref:refs/heads/main`,
+   the repository name and ID, the `main` ref, and the exact
    `.github/workflows/autonomous-worker.yml` workflow. Pull-request, fork,
-   other-branch, and other-workflow tokens are rejected.
+   other-branch, and other-workflow tokens are rejected. This matches the
+   immutable subject format used by this repository, created on 1 December 2026.
 4. The workflow calls the current Docker API origin:
    `https://oss-contributor-ai-api-docker.onrender.com`.
 
