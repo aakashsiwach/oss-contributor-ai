@@ -10,7 +10,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -639,12 +639,22 @@ def recover_stalled_workflows(
         session.commit()
         return []
 
+    # A running row is live only while its worker lease is still valid. Treating
+    # every status="running" row as active strands workflows forever when a worker
+    # disappears before its heartbeat (or before it ever records a lease).
     live_ids = {
         str(payload.get("workflow_id"))
         for payload in session.scalars(
             select(BackgroundJob.payload).where(
                 BackgroundJob.job_type == "contribution_workflow",
-                BackgroundJob.status.in_(ACTIVE_JOB_STATUSES),
+                or_(
+                    BackgroundJob.status == "queued",
+                    and_(
+                        BackgroundJob.status == "running",
+                        BackgroundJob.leased_until.is_not(None),
+                        BackgroundJob.leased_until > datetime.now(UTC),
+                    ),
+                ),
             )
         )
         if isinstance(payload, dict)
@@ -660,6 +670,34 @@ def recover_stalled_workflows(
             if workflow.status not in ACTIVE_WORKFLOW_STATUSES:
                 session.commit()
                 continue
+            # Retire expired or lease-less dispatch rows before creating a
+            # replacement. Otherwise claim_next_job could later reclaim the old
+            # idempotency key as well and run the checkpoint twice.
+            recovery_time = datetime.now(UTC)
+            expired_dispatches = list(
+                session.scalars(
+                    select(BackgroundJob)
+                    .where(
+                        BackgroundJob.job_type == "contribution_workflow",
+                        BackgroundJob.status == "running",
+                        BackgroundJob.payload["workflow_id"].as_string() == str(workflow.id),
+                        or_(
+                            BackgroundJob.leased_until.is_(None),
+                            BackgroundJob.leased_until <= recovery_time,
+                        ),
+                    )
+                    .with_for_update(skip_locked=True)
+                )
+            )
+            for dispatch in expired_dispatches:
+                dispatch.status = "cancelled" if dispatch.cancel_requested else "dead_letter"
+                dispatch.worker_id = None
+                dispatch.leased_until = None
+                dispatch.completed_at = recovery_time
+                dispatch.error_detail = (
+                    "Worker lease expired or was missing before the workflow reached a checkpoint."
+                )
+
             orphan = _active_run(session, workflow.id)
             if orphan is not None:
                 fail_stage(
