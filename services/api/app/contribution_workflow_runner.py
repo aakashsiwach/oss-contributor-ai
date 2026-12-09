@@ -824,12 +824,9 @@ def record_workflow_stage_failure(
         retry_delay_seconds=(
             (rate_limit.retry_after or DEFAULT_RATE_LIMIT_DELAY_SECONDS) if rate_limit else None
         ),
-        # Model/coding failures are charged to contribution_tasks.retry_count at the
-        # moment a real coding execution starts. Queue/infrastructure backoff uses the
-        # separate workflow.retry_count. Never charge both for the same model timeout.
-        consume_retry=rate_limit is None
-        and not (
-            run.stage_name == "Develop" and "Coding agent run failed:" in _error_message(error)
-        ),
+        # The task coding budget is charged when a real model execution starts.
+        # This separate workflow budget must still advance for every retryable stage
+        # failure, including a model timeout, so repeated provider outages are bounded.
+        consume_retry=True,
         retry_stage=retry_stage,
     )
