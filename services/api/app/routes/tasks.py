@@ -852,7 +852,7 @@ async def execute_task(
     if not allowed_paths:
         raise HTTPException(
             422,
-            "The validated execution plan must name at least one safe file or directory before Develop can start.",
+            "The validated execution plan must name at least one safe file or directory in allowed paths before Develop can start.",
         )
     remaining_budget_tokens = max(0, budget.max_tokens - budget.used_tokens)
 
