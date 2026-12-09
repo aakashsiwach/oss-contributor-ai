@@ -31,9 +31,17 @@ jobs:
         run: |
           set -euo pipefail
           base="${WORKER_API_URL%/}"
-          curl --fail --silent --show-error \
-            --retry 20 --retry-all-errors --retry-delay 10 \
-            --max-time 300 "${base}/ready"
+          for attempt in $(seq 1 30); do
+            response="$(curl --silent --show-error --max-time 20 "${base}/ready" || true)"
+            if jq -e '.webhooks.detail | strings | contains("repository-bound GitHub Actions OIDC")' \
+              <<< "${response}" >/dev/null 2>&1; then
+              echo "API is ready with repository-bound worker OIDC support."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "API did not become ready with worker OIDC support." >&2
+          exit 1
 
       - name: Drain a bounded batch of durable queue jobs
         env:
