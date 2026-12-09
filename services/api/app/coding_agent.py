@@ -652,7 +652,7 @@ def validate_patch_artifacts(
             )
         if not any(content.startswith(signature) for signature in signatures):
             raise ScopeViolationError(
-                f"Binary artifact '{path}' does not match its declared file type."
+                f"Binary artifact '{path}' does not match its declared file type signature."
             )
         if extension == ".webp" and (len(content) < 12 or content[8:12] != b"WEBP"):
             raise ScopeViolationError(f"Binary artifact '{path}' has an invalid WebP signature.")
