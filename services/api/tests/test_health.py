@@ -16,7 +16,7 @@ def test_health_returns_ok() -> None:
     assert response.json() == {"status": "ok", "service": "oss-contributor-api"}
 
 
-def test_ready_reports_missing_sandbox_and_worker_hook_configuration(
+def test_ready_reports_missing_sandbox_but_supports_oidc_worker_scheduler(
     api_client: TestClient, monkeypatch
 ):
     settings = replace(
@@ -38,7 +38,9 @@ def test_ready_reports_missing_sandbox_and_worker_hook_configuration(
     assert payload["database"]["code"] == "DATABASE_URL_MISSING"
     assert payload["sandbox"]["code"] == "SANDBOX_URL_MISSING"
     assert payload["ai_provider"]["code"] == "AI_MODE_DISABLED"
-    assert payload["webhooks"]["code"] == "WORKER_HOOK_TOKEN_MISSING"
+    assert payload["webhooks"]["status"] == "ok"
+    assert payload["webhooks"]["code"] is None
+    assert "GitHub Actions OIDC" in payload["webhooks"]["detail"]
 
 
 def test_ready_classifies_sandbox_authentication_failure(api_client: TestClient, monkeypatch):
