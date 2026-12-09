@@ -734,21 +734,54 @@ _TRANSIENT_ERRORS: tuple[type[BaseException], ...] = (
 )
 
 
+_TRANSIENT_MODEL_FAILURE_MARKERS = (
+    "did not finish within the time limit",
+    "timed out",
+    "timeout",
+    "temporarily unavailable",
+    "could not be reached",
+    "connection reset",
+    "connection refused",
+    "upstream error",
+    "http 429",
+    "http 500",
+    "http 502",
+    "http 503",
+    "http 504",
+)
+
+
 def is_retryable_stage_error(error: BaseException) -> bool:
-    """Classify a stage failure: transient infrastructure faults retry, policy faults stop."""
+    """Classify transient model/runner/DB faults separately from coding/policy failures.
+
+    Model timeouts are infrastructure failures: the workflow retry budget pays for
+    bounded re-dispatch, while the coding-attempt budget is charged only when a real
+    model execution starts. Scope violations, invalid output and exhausted cost/token
+    budgets remain terminal until a human changes the inputs or budget.
+    """
     if isinstance(error, _TRANSIENT_ERRORS):
         return True
     if isinstance(error, DBAPIError) and error.connection_invalidated:
         return True
+
+    # Model adapters can be wrapped in HTTPException/ValueError by the task route.
+    # Inspect only the bounded public error detail, never response bodies or prompts.
+    detail = str(getattr(error, "detail", "") or error).lower()[:2000]
+    error_type = type(error).__name__
+    if error_type in {"ModelRouteExhausted", "ProviderConnectionError"}:
+        return True
+    if "coding agent run failed:" in detail and any(
+        marker in detail for marker in _TRANSIENT_MODEL_FAILURE_MARKERS
+    ):
+        return True
+
     status_code = getattr(error, "status_code", None)
     if not isinstance(status_code, int):
         return False
     if status_code == 429:
-        # Exhausted model/cost budgets are a policy stop, not rate limiting; retrying
-        # would only spend more of the user's money.
-        detail = str(getattr(error, "detail", "") or error).lower()
-        return "budget" not in detail
-    return status_code >= 500
+        # Exhausted model/cost budgets are a policy stop, not rate limiting.
+        return "budget" not in detail and "quota exhausted" not in detail
+    return status_code in {408, 425} or status_code >= 500
 
 
 def _github_rate_limit(error: BaseException) -> GitHubRateLimitError | None:
