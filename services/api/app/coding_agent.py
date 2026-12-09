@@ -220,7 +220,7 @@ class VercelSandboxCodingAgent:
         self._results: dict[str, AgentPatchResult] = {}
 
     async def start_task(self, task: CodingAgentTaskInput) -> AgentRunStatus:
-        if self._model_provider is None and not task.resume_diff_text:
+        if self._model_provider is None and not (task.resume_diff_text or task.resume_artifacts):
             raise SandboxUnavailableError(
                 "No external coding-agent runner (/api/v1/sandbox/agent-runs) or LLM provider "
                 "(OPENROUTER_API_KEY / OLLAMA_BASE_URL) is configured for Vercel Sandbox execution."
@@ -236,10 +236,14 @@ class VercelSandboxCodingAgent:
             "Never edit an existing file that is missing from source_files; unavailable_files "
             "lists some of them. Paths in new_files do not exist yet: create them with /dev/null "
             "as the old path. "
-            'Return JSON {"diff_text": "<unified diff>", "summary": "<short explanation>"} .'
+            "When an in-scope image asset must be created or changed, return it separately in `artifacts` as "
+            "objects with path, media_type, content_base64 (canonical base64), and sha256 (lowercase SHA-256). "
+            "Only PNG, GIF, JPEG, WebP, BMP and ICO image assets are supported; do not embed binary patches "
+            "inside diff_text. Every artifact path must be within allowed_paths. "
+            'Return JSON {"diff_text": "<unified diff or empty>", "artifacts": [], "summary": "<short explanation>"}.'
         )
         source = task.source_context
-        resumed = bool(task.resume_diff_text)
+        resumed = bool(task.resume_diff_text or task.resume_artifacts)
         if resumed:
             llm_out = {
                 "diff_text": task.resume_diff_text,
