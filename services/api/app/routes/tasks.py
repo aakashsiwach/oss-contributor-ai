@@ -1138,6 +1138,58 @@ async def execute_task(
     ) as exc:
         failure = f"Coding agent run failed: {describe_model_failure(exc)}."
         logger.warning("Task %s: %s", task.id, failure)
+        if owner.user_id is not None:
+            provider_failures = list(getattr(exc, "failures", []) or [])
+            if not provider_failures:
+                provider_failures = [(
+                    agent_profile.provider if agent_profile else "configured-provider",
+                    agent_profile.model if agent_profile else None,
+                    exc,
+                )]
+            total_latency_ms = max(
+                0,
+                int(getattr(exc, "latency_ms", 0) or getattr(coding_provider, "total_latency_ms", 0) or 0),
+            )
+            for failure_index, (failed_provider, failed_model, provider_error) in enumerate(provider_failures):
+                is_timeout = (
+                    isinstance(provider_error, (TimeoutError, httpx.TimeoutException))
+                    or (isinstance(provider_error, ProviderConnectionError) and provider_error.timed_out)
+                )
+                error_code = (
+                    "provider_timeout"
+                    if is_timeout
+                    else "provider_http_error"
+                    if isinstance(provider_error, ProviderHTTPError)
+                    else "provider_invalid_response"
+                    if isinstance(provider_error, ProviderInvalidResponseError)
+                    else "provider_unavailable"
+                )
+                record_model_usage(
+                    session,
+                    user_id=owner.user_id,
+                    agent_role=agent_profile.role if agent_profile else "coding",
+                    provider=str(failed_provider or "configured-provider"),
+                    requested_model=agent_profile.model if agent_profile else None,
+                    served_model=str(failed_model) if failed_model else None,
+                    prompt_tokens=None,
+                    completion_tokens=None,
+                    total_tokens=None,
+                    cost_usd=None,
+                    cost_reported=False,
+                    latency_ms=total_latency_ms if failure_index == len(provider_failures) - 1 else 0,
+                    status="failed",
+                    fallback_used=failure_index > 0,
+                    attempt_count=1,
+                    error_code=error_code,
+                    task_id=task.id,
+                    profile_id=agent_profile.id if agent_profile else None,
+                )
+            if total_latency_ms:
+                budget.used_seconds = min(
+                    budget.max_wall_seconds,
+                    budget.used_seconds + (total_latency_ms + 999) // 1000,
+                )
+                task.budget = budget.model_dump(mode="json")
         if isinstance(agent, VercelSandboxCodingAgent):
             current_checkpoint = dict(task.coding_checkpoint or {})
             # Preserve a completed diff so a timeout during sandbox provisioning/checks
