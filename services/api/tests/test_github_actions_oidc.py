@@ -82,6 +82,12 @@ def signing_key():  # type: ignore[no-untyped-def]
     return rsa.generate_private_key(public_exponent=65537, key_size=2048)
 
 
+def test_trusted_subject_binds_immutable_owner_and_repository_ids() -> None:
+    assert TRUSTED_SUBJECT == (
+        "repo:aakashsiwach@55450641/oss-contributor-ai@1479424293:ref:refs/heads/main"
+    )
+
+
 @pytest.mark.asyncio
 async def test_accepts_oidc_token_from_trusted_main_worker(
     signing_key,
