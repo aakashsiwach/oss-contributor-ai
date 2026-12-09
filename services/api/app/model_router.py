@@ -439,7 +439,7 @@ class FallbackModelProvider:
             self.total_attempts += exc.attempts
             raise
         self.last_failures = []
-        self.total_attempts += result.attempts
+        self.total_attempts += int(getattr(result, "attempts", 1) or 1)
         self.name = f"{result.provider}:{result.model}"
         target = next(
             (
