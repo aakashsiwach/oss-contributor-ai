@@ -19,6 +19,16 @@ from app.main import app
 API_ROOT = Path(__file__).resolve().parents[1]
 
 
+@pytest.fixture(autouse=True)
+def clear_github_local_rate_limit_cooldowns() -> Iterator[None]:
+    """Keep module-level GitHub cooldown state isolated between tests."""
+    with github_client._LOCAL_RATE_LIMIT_LOCK:
+        github_client._LOCAL_RATE_LIMIT_UNTIL.clear()
+    yield
+    with github_client._LOCAL_RATE_LIMIT_LOCK:
+        github_client._LOCAL_RATE_LIMIT_UNTIL.clear()
+
+
 class FakeGitHub:
     """Stands in for api.github.com. Tests set ``handler`` to control responses."""
 
