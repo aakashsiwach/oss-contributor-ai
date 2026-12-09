@@ -405,7 +405,10 @@ async def execute_workflow_stage(
             _recover_failed_task_for_coding(session, task=task, workflow=workflow)
             task = _task(session, workflow)
             if task.patch_metadata is not None and task.state in {
-                "validating", "awaiting_review", "approved", "completed"
+                "validating",
+                "awaiting_review",
+                "approved",
+                "completed",
             }:
                 patch = task.patch_metadata
                 output = {
@@ -419,10 +422,11 @@ async def execute_workflow_stage(
                 evidence = {"sandbox_execution": True, "reconciled": True}
             else:
                 execute_payload = TaskExecuteRequest()
-                checkpoint = task.coding_checkpoint if isinstance(task.coding_checkpoint, dict) else None
+                checkpoint = (
+                    task.coding_checkpoint if isinstance(task.coding_checkpoint, dict) else None
+                )
                 checkpoint_has_patch = bool(
-                    checkpoint
-                    and (checkpoint.get("diff_text") or checkpoint.get("artifacts"))
+                    checkpoint and (checkpoint.get("diff_text") or checkpoint.get("artifacts"))
                 )
                 if (
                     checkpoint_has_patch
@@ -432,9 +436,7 @@ async def execute_workflow_stage(
                     # PrivateAttr is internal-only: callers cannot submit a forged diff,
                     # run id, workspace name or sandbox identity as a request field.
                     execute_payload._resume_checkpoint = dict(checkpoint)
-                result = await execute_task(
-                    task.id, session, owner, request, execute_payload
-                )
+                result = await execute_task(task.id, session, owner, request, execute_payload)
                 if result.state != "validating":
                     raise ValueError(
                         f"Coding stage did not produce a patch for validation (task state: '{result.state}')."
@@ -447,7 +449,9 @@ async def execute_workflow_stage(
                     "changed_files": result.patch_metadata.changed_files
                     if result.patch_metadata
                     else [],
-                    "added_lines": result.patch_metadata.added_lines if result.patch_metadata else 0,
+                    "added_lines": result.patch_metadata.added_lines
+                    if result.patch_metadata
+                    else 0,
                     "deleted_lines": result.patch_metadata.deleted_lines
                     if result.patch_metadata
                     else 0,
