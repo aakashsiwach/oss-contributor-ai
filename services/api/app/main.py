@@ -75,7 +75,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Emit configuration presence only; never log credential values.
     logger.info(
         "Startup configuration checks: database=%s sandbox_provider=%s sandbox_url=%s sandbox_token=%s "
-        "github_oauth=%s worker_hook_token=%s redis=%s execution_mode=%s",
+        "github_oauth=%s legacy_worker_bearer=%s redis=%s execution_mode=%s",
         "configured" if settings.database_url else "missing",
         settings.sandbox.effective_provider,
         "configured" if settings.sandbox.runner_url else "missing",
@@ -431,11 +431,12 @@ def create_app() -> FastAPI:
             )
         )
         webhook_check = ReadinessCheck(
-            status="ok" if app_settings.worker_trigger_token else "unconfigured",
-            code=None if app_settings.worker_trigger_token else "WORKER_HOOK_TOKEN_MISSING",
-            detail=None
-            if app_settings.worker_trigger_token
-            else "WORKER_TRIGGER_TOKEN is missing; authenticated scheduled-worker hooks are unavailable.",
+            status="ok",
+            code=None,
+            detail=(
+                "The scheduled worker accepts a repository-bound GitHub Actions OIDC identity; "
+                "WORKER_TRIGGER_TOKEN is optional for legacy bearer clients."
+            ),
         )
 
         critical_checks = (
