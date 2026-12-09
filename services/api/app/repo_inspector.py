@@ -43,14 +43,9 @@ MAX_DEPENDENCIES_EXTRACTED = 120
 _DOC_CANDIDATES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("README", ("readme.md", "readme.rst", "readme.txt", "readme")),
     ("CONTRIBUTING", ("contributing.md", ".github/contributing.md", "docs/contributing.md")),
-    (
-        "AGENT_INSTRUCTIONS",
-        (
-            "agents.md", "claude.md", ".github/copilot-instructions.md",
-            "agent_pet_guide.md", "docs/agent_pet_guide.md",
-            "animal_prompts_guide.md", "docs/animal_prompts_guide.md",
-        ),
-    ),
+    ("AGENT_INSTRUCTIONS", ("agents.md", "claude.md", ".github/copilot-instructions.md")),
+    ("DOMAIN_GUIDE", ("agent_pet_guide.md", "docs/agent_pet_guide.md")),
+    ("ASSET_AUTHORING_GUIDE", ("animal_prompts_guide.md", "docs/animal_prompts_guide.md")),
     ("LICENSE", ("license", "license.md", "license.txt", "copying")),
 )
 
@@ -504,7 +499,7 @@ async def inspect_repository(
             text, size_bytes = file_result
             project_docs.append(_build_untrusted_doc(doc_label, matched_path, text, size_bytes))
 
-    for manifest_path in manifests[:6]:
+    for manifest_path in manifests[:12]:
         if fetched_count >= MAX_FILES_TO_FETCH:
             break
         file_result = await client.get_file_content(owner, repo, manifest_path, ref=commit_sha)
