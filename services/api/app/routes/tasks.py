@@ -855,33 +855,17 @@ async def execute_task(
             "The validated execution plan must name at least one safe file or directory before Develop can start.",
         )
     remaining_budget_tokens = max(0, budget.max_tokens - budget.used_tokens)
-    source_context = None
-    if isinstance(agent, VercelSandboxCodingAgent):
-        # Read before the task starts executing, so a GitHub outage costs no coding retry.
-        source_context = await _load_source_context(
-            request,
-            session,
-            owner,
-            task,
-            allowed_paths=allowed_paths,
-            protected_paths=plan.files_must_not_change,
-            paths_chosen_by_user=bool(scope.allowed_paths),
-            max_chars=max(
-                0,
-                min(
-                    agent_context_chars - len(problem_statement),
-                    # Half the remaining tokens, at a conservative three characters each.
-                    remaining_budget_tokens // 2 * 3,
-                ),
-            ),
-        )
 
-    # A durable checkpoint may resume only a persisted diff for this exact pinned
-    # repository revision and approved path set. A model call without a completed diff
-    # is not resumable; it consumes a new bounded coding attempt on the next run.
+    # A durable checkpoint can resume without contacting GitHub again. Validate it
+    # against the pinned commit and approved scope before deciding whether new source
+    # contents are required.
     supplied_checkpoint = payload._resume_checkpoint if payload is not None else None
-    resume_checkpoint = dict(supplied_checkpoint) if isinstance(supplied_checkpoint, dict) else None
-    checkpoint_diff = str(resume_checkpoint.get("diff_text") or "") if resume_checkpoint else ""
+    resume_checkpoint = (
+        dict(supplied_checkpoint) if isinstance(supplied_checkpoint, dict) else None
+    )
+    checkpoint_diff = (
+        str(resume_checkpoint.get("diff_text") or "") if resume_checkpoint else ""
+    )
     checkpoint_artifacts = (
         list(resume_checkpoint.get("artifacts") or []) if resume_checkpoint else []
     )
@@ -906,6 +890,28 @@ async def execute_task(
         raise HTTPException(
             409,
             f"The task has reached its coding-attempt limit ({budget.max_retries}). Review the failure or revise the task before starting another coding attempt.",
+        )
+
+    source_context = None
+    if isinstance(agent, VercelSandboxCodingAgent) and resume_checkpoint is None:
+        # Fetch before entering executing and charging a coding attempt, so a GitHub
+        # outage stays an infrastructure retry rather than a failed coding attempt.
+        source_context = await _load_source_context(
+            request,
+            session,
+            owner,
+            task,
+            allowed_paths=allowed_paths,
+            protected_paths=plan.files_must_not_change,
+            paths_chosen_by_user=bool(scope.allowed_paths),
+            max_chars=max(
+                0,
+                min(
+                    agent_context_chars - len(problem_statement),
+                    # Half the remaining tokens, at a conservative three characters each.
+                    remaining_budget_tokens // 2 * 3,
+                ),
+            ),
         )
 
     run_id = (
@@ -1119,7 +1125,19 @@ async def execute_task(
                         "total_tokens": result.used_tokens,
                         "cost_usd": result.used_cost_usd,
                         "used_seconds": result.used_seconds,
-                        "route": route_details,
+                        "provider": route_details.get("provider"),
+                        "model": route_details.get("model"),
+                        "served_model": route_details.get("served_model"),
+                        "routed_via": route_details.get("served_provider"),
+                        "cost_reported": route_details.get("cost_reported"),
+                        "latency_ms": route_details.get("latency_ms"),
+                        "attempts": route_details.get("attempts"),
+                        "fallback_used": route_details.get("fallback_used"),
+                        "prompt_tokens": route_details.get("prompt_tokens"),
+                        "completion_tokens": route_details.get("completion_tokens"),
+                        "prompt_tokens_reported": route_details.get("prompt_tokens_reported"),
+                        "completion_tokens_reported": route_details.get("completion_tokens_reported"),
+                        "total_tokens_reported": route_details.get("total_tokens_reported"),
                     },
                 },
             )
