@@ -18,7 +18,7 @@ import DiscoveryDashboard from "../discovery-dashboard";
 import { formatAuthError } from "../lib/auth";
 import type { RepoContextBundle } from "../lib/intelligence";
 import type { SavedOpportunity } from "../lib/opportunities";
-import type { TaskDetail } from "../lib/tasks";
+import type { TaskDetail, WorkflowDetail } from "../lib/tasks";
 
 const SAMPLE_SAVED_ITEMS: SavedOpportunity[] = [
   {
@@ -610,6 +610,60 @@ test("TaskWorkspace renders Stage 4 bounded plan, scope controls, and audit trai
   assert.match(activityHtml, /class="run-count">1 of 1 run</);
   assert.match(activityHtml, /placeholder="Search runs…"/);
   assert.match(activityHtml, /<strong title="deterministic-evidence · a-very-long-model-name-that-would-overflow">/);
+
+  // Redis cooldown coordination timeouts are infrastructure failures, not GitHub quota events.
+  const redisDetail = "Shared GitHub rate-limit coordination is unavailable.";
+  const redisTask: TaskDetail = {
+    ...sampleTask,
+    state: "failed",
+    error_detail: redisDetail,
+    updated_at: "2026-12-09T02:34:27Z",
+  };
+  const redisWorkflow: WorkflowDetail = {
+    id: "workflow-redis",
+    task_id: redisTask.id,
+    status: "failed",
+    current_stage: "Develop",
+    autonomy_policy: "review_before_submit",
+    policy_version: 1,
+    correlation_id: "workflow-redis-correlation",
+    retry_count: 0,
+    max_retries: 3,
+    last_error: redisDetail,
+    started_at: "2026-12-09T02:34:19Z",
+    ended_at: "2026-12-09T02:34:27Z",
+    created_at: "2026-12-09T02:34:19Z",
+    updated_at: "2026-12-09T02:34:27Z",
+    stage_runs: [{
+      id: "stage-redis",
+      workflow_id: "workflow-redis",
+      stage_name: "Develop",
+      stage_version: 1,
+      attempt: 13,
+      status: "failed",
+      input_data: {},
+      output_data: null,
+      evidence: {},
+      error_detail: redisDetail,
+      started_at: "2026-12-09T02:34:19Z",
+      ended_at: "2026-12-09T02:34:27Z",
+      created_at: "2026-12-09T02:34:19Z",
+      updated_at: "2026-12-09T02:34:27Z",
+    }],
+  };
+  const redisIncidentHtml = renderToStaticMarkup(
+    React.createElement(ActivityCenter, {
+      tasks: [redisTask],
+      jobs: [],
+      activeTask: redisTask,
+      workflow: redisWorkflow,
+      onSelectTask: () => {},
+      onRefresh: () => {},
+    }),
+  );
+  assert.match(redisIncidentHtml, /Redis \/ shared coordination/);
+  assert.doesNotMatch(redisIncidentHtml, /Develop deferred by GitHub rate limit/);
+  assert.match(redisIncidentHtml, /Develop failed/);
 
   assert.match(html, /TASKS &amp; PRS · TASK PLANNING/);
   // Item 11: refresh button sits in the heading row; limits are in a disclosure;
