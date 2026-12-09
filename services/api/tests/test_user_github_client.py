@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import uuid
 from types import SimpleNamespace
 
@@ -56,6 +57,24 @@ def test_github_client_uses_each_callers_own_oauth_token(monkeypatch: pytest.Mon
     assert alice_client._token == "alice-oauth-token"
     assert admin_client._token == "admin-oauth-token"
     assert alice_client._token != admin_client._token
+
+
+def test_get_file_sha_does_not_decode_existing_binary_content(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = GitHubClient()
+
+    async def fake_get_json(path: str, params: dict[str, str]) -> dict[str, str]:
+        assert path.endswith("/contents/assets/bird/duck.png")
+        assert params == {"ref": "feature"}
+        # GitHub may omit content for binary/large files; metadata SHA is sufficient.
+        return {"type": "file", "sha": "blob-sha", "encoding": "none"}
+
+    monkeypatch.setattr(client, "_get_json", fake_get_json)
+    assert (
+        asyncio.run(
+            client.get_file_sha("owner", "repo", "assets/bird/duck.png", ref="feature")
+        )
+        == "blob-sha"
+    )
 
 
 def test_missing_user_never_falls_back_to_a_server_token() -> None:
