@@ -96,6 +96,28 @@ def _recover_failed_task_for_coding(
     """
     if task.state not in {"failed", "executing"} or task.execution_plan is None:
         return
+    checkpoint = task.coding_checkpoint if isinstance(task.coding_checkpoint, dict) else {}
+    if (
+        task.state == "executing"
+        and task.patch_metadata is not None
+        and checkpoint.get("status") == "completed"
+    ):
+        transition_task_state(
+            session,
+            task,
+            "validating",
+            event_type="patch_recovered_after_worker_restart",
+            actor="contribution-orchestrator",
+            user_id=workflow.user_id,
+            details={
+                "workflow_id": str(workflow.id),
+                "correlation_id": workflow.correlation_id,
+                "run_id": task.run_id,
+                "patch_sha256": task.patch_metadata.get("patch_sha256"),
+            },
+        )
+        session.commit()
+        return
     if task.state == "executing":
         transition_task_state(
             session,
@@ -383,40 +405,54 @@ async def execute_workflow_stage(
 
             _recover_failed_task_for_coding(session, task=task, workflow=workflow)
             task = _task(session, workflow)
-            execute_payload = TaskExecuteRequest()
-            checkpoint = task.coding_checkpoint if isinstance(task.coding_checkpoint, dict) else None
-            if (
-                checkpoint
-                and checkpoint.get("diff_text")
-                and checkpoint.get("pinned_commit_sha") == task.pinned_commit_sha
-            ):
-                # PrivateAttr is internal-only: MCP/API callers cannot submit a forged
-                # diff, run id, workspace name or sandbox identity as a request field.
-                execute_payload._resume_checkpoint = dict(checkpoint)
-            result = await execute_task(
-                task.id, session, owner, request, execute_payload
-            )
-            if result.state != "validating":
-                raise ValueError(
-                    f"Coding stage did not produce a patch for validation (task state: '{result.state}')."
+            if task.patch_metadata is not None and task.state in {
+                "validating", "awaiting_review", "approved", "completed"
+            }:
+                patch = task.patch_metadata
+                output = {
+                    "run_id": task.run_id,
+                    "patch_sha256": patch.get("patch_sha256"),
+                    "changed_files": patch.get("changed_files", []),
+                    "added_lines": patch.get("added_lines", 0),
+                    "deleted_lines": patch.get("deleted_lines", 0),
+                    "recovered": True,
+                }
+                evidence = {"sandbox_execution": True, "reconciled": True}
+            else:
+                execute_payload = TaskExecuteRequest()
+                checkpoint = task.coding_checkpoint if isinstance(task.coding_checkpoint, dict) else None
+                if (
+                    checkpoint
+                    and checkpoint.get("diff_text")
+                    and checkpoint.get("pinned_commit_sha") == task.pinned_commit_sha
+                ):
+                    # PrivateAttr is internal-only: callers cannot submit a forged diff,
+                    # run id, workspace name or sandbox identity as a request field.
+                    execute_payload._resume_checkpoint = dict(checkpoint)
+                result = await execute_task(
+                    task.id, session, owner, request, execute_payload
                 )
-            output = {
-                "run_id": result.run_id,
-                "patch_sha256": result.patch_metadata.patch_sha256
-                if result.patch_metadata
-                else None,
-                "changed_files": result.patch_metadata.changed_files
-                if result.patch_metadata
-                else [],
-                "added_lines": result.patch_metadata.added_lines if result.patch_metadata else 0,
-                "deleted_lines": result.patch_metadata.deleted_lines
-                if result.patch_metadata
-                else 0,
-            }
-            evidence = {
-                "sandbox_execution": True,
-                "patch_digest_present": bool(output["patch_sha256"]),
-            }
+                if result.state != "validating":
+                    raise ValueError(
+                        f"Coding stage did not produce a patch for validation (task state: '{result.state}')."
+                    )
+                output = {
+                    "run_id": result.run_id,
+                    "patch_sha256": result.patch_metadata.patch_sha256
+                    if result.patch_metadata
+                    else None,
+                    "changed_files": result.patch_metadata.changed_files
+                    if result.patch_metadata
+                    else [],
+                    "added_lines": result.patch_metadata.added_lines if result.patch_metadata else 0,
+                    "deleted_lines": result.patch_metadata.deleted_lines
+                    if result.patch_metadata
+                    else 0,
+                }
+                evidence = {
+                    "sandbox_execution": True,
+                    "patch_digest_present": bool(output["patch_sha256"]),
+                }
 
     elif stage == "Test":
         if task.validation_results is not None and task.state in {
