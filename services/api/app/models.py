@@ -377,6 +377,31 @@ class ContributionTask(Base):
     updated_at: Mapped[datetime] = _updated_at()
 
 
+class ContributionPatchArtifact(Base):
+    """Verified binary image artifact bound to one contribution patch and approval digest."""
+
+    __tablename__ = "contribution_patch_artifacts"
+    __table_args__ = (
+        UniqueConstraint("task_id", "path", name="uq_contribution_patch_artifact_path"),
+        Index(None, "task_id"),
+        Index(None, "user_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    task_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("contribution_tasks.id", ondelete="CASCADE")
+    )
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=True
+    )
+    path: Mapped[str] = mapped_column(String(300))
+    media_type: Mapped[str] = mapped_column(String(40))
+    content_base64: Mapped[str] = mapped_column(Text)
+    sha256: Mapped[str] = mapped_column(String(64))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = _created_at()
+
+
 class TaskAuditEvent(Base):
     """Append-only audit trail for task planning, execution, validation, and approval."""
 
