@@ -11,7 +11,13 @@ from starlette.responses import JSONResponse
 
 from app.auth import SESSION_COOKIE, create_session
 from app.main import app
-from app.mcp_server import _MCP_IDENTITY, MCPBearerAuthMiddleware, MCPIdentity, _replan_owned_task
+from app.mcp_server import (
+    _MCP_IDENTITY,
+    MCPBearerAuthMiddleware,
+    MCPIdentity,
+    _replan_owned_task,
+    _safe_diagnostic_value,
+)
 from app.models import ContributionTask, MCPAccessToken, RepoContext, User
 
 
@@ -271,3 +277,27 @@ async def test_mcp_bearer_middleware_scopes_identity_and_rejects_bad_tokens(
     assert observed == [observed[0]]
     assert observed[0].user_id == user_id
     assert _MCP_IDENTITY.get() is None
+
+
+def test_mcp_diagnostic_sanitizer_keeps_metadata_and_drops_sensitive_payloads():
+    value = _safe_diagnostic_value(
+        {
+            "status": "failed",
+            "attempt": 2,
+            "patch_sha256": "a" * 64,
+            "diff_text": "secret patch body",
+            "prompt": "private model prompt",
+            "authorization": "Bearer very-secret",
+            "nested": {
+                "provider": "openrouter",
+                "content_base64": "binary bytes",
+                "latency_ms": 1200,
+            },
+        }
+    )
+    assert value == {
+        "status": "failed",
+        "attempt": 2,
+        "patch_sha256": "a" * 64,
+        "nested": {"provider": "openrouter", "latency_ms": 1200},
+    }
