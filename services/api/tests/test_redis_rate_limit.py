@@ -277,7 +277,11 @@ def test_github_rate_limit_falls_back_when_redis_get_times_out(caplog):
 
     async def scenario():
         async with httpx.AsyncClient(transport=httpx.MockTransport(rate_limited)) as http:
-            client = GitHubClient(http_client=http, token="redis-timeout-token", redis_client=TimeoutRedis())
+            client = GitHubClient(
+                http_client=http,
+                token="redis-timeout-token",
+                redis_client=TimeoutRedis(),
+            )
             with pytest.raises(GitHubRateLimitError) as first:
                 await client.get_repository("example", "repo")
             assert first.value.retry_after == 45
