@@ -8,6 +8,7 @@ from typing import Annotated
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import JSONResponse
+from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from app import context_store, github_pr_service, review_service, task_store, workflow_orchestrator
@@ -25,6 +26,7 @@ from app.coding_agent import (
     VercelSandboxCodingAgent,
     parse_and_validate_patch,
     select_coding_agent,
+    validate_patch_artifacts,
 )
 from app.config import ModelSettings
 from app.crypto import TokenCipher
@@ -37,7 +39,7 @@ from app.model_router import (
     load_agent_model_targets,
 )
 from app.model_usage_store import record_model_usage
-from app.models import ContributionTask, User
+from app.models import ContributionPatchArtifact, ContributionTask, User
 from app.patch_rebase import SourceContext
 from app.provider_adapters import (
     ProviderConnectionError,
@@ -880,9 +882,10 @@ async def execute_task(
     supplied_checkpoint = payload._resume_checkpoint if payload is not None else None
     resume_checkpoint = dict(supplied_checkpoint) if isinstance(supplied_checkpoint, dict) else None
     checkpoint_diff = str(resume_checkpoint.get("diff_text") or "") if resume_checkpoint else ""
+    checkpoint_artifacts = list(resume_checkpoint.get("artifacts") or []) if resume_checkpoint else []
     resume_valid = bool(
         resume_checkpoint
-        and checkpoint_diff
+        and (checkpoint_diff or checkpoint_artifacts)
         and resume_checkpoint.get("pinned_commit_sha") == task.pinned_commit_sha
         and resume_checkpoint.get("allowed_paths") == allowed_paths
         and resume_checkpoint.get("status") in {
@@ -948,6 +951,7 @@ async def execute_task(
         sandbox_ref=sandbox_ref,
         resume_diff_text=checkpoint_diff if resume_checkpoint is not None else None,
         resume_usage=(resume_checkpoint.get("usage") or {}) if resume_checkpoint else None,
+        resume_artifacts=checkpoint_artifacts,
         checkpoint=persist_coding_checkpoint if isinstance(agent, VercelSandboxCodingAgent) else None,
     )
 
@@ -1073,16 +1077,23 @@ async def execute_task(
                 429,
                 "Agent run exceeded the task's configured token, time or cost budget.",
             )
+        verified_artifacts = validate_patch_artifacts(
+            result.artifacts,
+            allowed_paths=agent_input.allowed_paths,
+            protected_paths=agent_input.protected_paths,
+        )
         patch = parse_and_validate_patch(
             result.diff_text,
             allowed_paths=agent_input.allowed_paths,
             protected_paths=agent_input.protected_paths,
+            artifacts=verified_artifacts,
         )
         if isinstance(agent, VercelSandboxCodingAgent):
             persist_coding_checkpoint(
                 "patch_verified",
                 {
                     "diff_text": result.diff_text,
+                    "artifacts": verified_artifacts,
                     "patch_sha256": patch.patch_sha256,
                     "changed_files": patch.changed_files,
                     "added_lines": patch.added_lines,
@@ -1220,6 +1231,23 @@ async def execute_task(
     task.budget = budget.model_dump(mode="json")
     task.patch_metadata = patch.model_dump(mode="json")
     task.run_id = result.run_id
+    # Artifact bytes are stored separately from the human-readable patch manifest.
+    # Replacing an attempt is transactional with its task.patch_metadata update.
+    session.execute(
+        delete(ContributionPatchArtifact).where(ContributionPatchArtifact.task_id == task.id)
+    )
+    for artifact in verified_artifacts:
+        session.add(
+            ContributionPatchArtifact(
+                task_id=task.id,
+                user_id=owner.user_id,
+                path=artifact["path"],
+                media_type=artifact["media_type"],
+                content_base64=artifact["content_base64"],
+                sha256=artifact["sha256"],
+                size_bytes=artifact["size_bytes"],
+            )
+        )
     if isinstance(agent, VercelSandboxCodingAgent):
         persist_coding_checkpoint(
             "completed",
