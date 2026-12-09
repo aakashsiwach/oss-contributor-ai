@@ -5,8 +5,8 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.coding_agent import verify_patch_digest
-from app.models import ContributionTask, TaskApproval
+from app.coding_agent import parse_and_validate_patch, validate_patch_artifacts, verify_patch_digest
+from app.models import ContributionPatchArtifact, ContributionTask, TaskApproval
 from app.schemas import TaskApprovalRequest, ValidationReport
 from app.task_lifecycle import actor_label, transition_task_state
 
@@ -53,9 +53,44 @@ def approve_task_patch(
     patch = task.patch_metadata or {}
     diff_text = str(patch.get("diff_text", ""))
     expected_sha = str(patch.get("patch_sha256", ""))
-    if not diff_text or not expected_sha:
+    artifact_rows = list(
+        session.scalars(
+            select(ContributionPatchArtifact)
+            .where(ContributionPatchArtifact.task_id == task.id)
+            .order_by(ContributionPatchArtifact.path.asc())
+        )
+    )
+    if not diff_text and not artifact_rows:
         raise ApprovalConflictError("Task has no generated patch metadata to approve.")
-    if not verify_patch_digest(diff_text, payload.patch_sha256) or (
+    allowed_paths = list(
+        (task.scope_controls or {}).get("allowed_paths")
+        or (task.execution_plan or {}).get("files_likely_to_change")
+        or []
+    )
+    protected_paths = list((task.execution_plan or {}).get("files_must_not_change") or [])
+    try:
+        artifacts = validate_patch_artifacts(
+            [
+                {
+                    "path": row.path,
+                    "media_type": row.media_type,
+                    "content_base64": row.content_base64,
+                    "sha256": row.sha256,
+                }
+                for row in artifact_rows
+            ],
+            allowed_paths=allowed_paths,
+            protected_paths=protected_paths,
+        )
+        parse_and_validate_patch(
+            diff_text,
+            allowed_paths=allowed_paths,
+            protected_paths=protected_paths,
+            artifacts=artifacts,
+        )
+    except Exception as exc:
+        raise ApprovalConflictError("Stored patch artifacts failed scope or integrity verification.") from exc
+    if not verify_patch_digest(diff_text, payload.patch_sha256, artifacts) or (
         payload.patch_sha256 != expected_sha
     ):
         raise ApprovalConflictError(
