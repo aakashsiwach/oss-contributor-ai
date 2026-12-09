@@ -259,7 +259,9 @@ def test_transient_model_timeout_uses_workflow_budget_not_coding_budget(db_sessi
     db_session.refresh(task)
     db_session.refresh(workflow)
     assert task.retry_count == 1
-    assert workflow.retry_count == 1
+    # A model execution failure is tracked by the coding-attempt budget, not twice
+    # by the generic workflow retry budget.
+    assert workflow.retry_count == 0
     assert workflow.status == "queued"
     assert workflow.current_stage == "Develop"
 
