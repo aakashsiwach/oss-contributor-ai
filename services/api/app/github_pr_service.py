@@ -351,8 +351,12 @@ async def create_draft_pull_request(
             {key: item[key] for key in ("path", "sha256", "media_type", "size_bytes")}
             for item in verified_artifacts
         ]
-        if artifact_manifest != sorted(patch.get("artifacts") or [], key=lambda item: str(item.get("path") or "")):
-            raise ScopeViolationError("Stored image artifact manifest differs from approved patch metadata.")
+        if artifact_manifest != sorted(
+            patch.get("artifacts") or [], key=lambda item: str(item.get("path") or "")
+        ):
+            raise ScopeViolationError(
+                "Stored image artifact manifest differs from approved patch metadata."
+            )
         parse_and_validate_patch(
             diff_text,
             allowed_paths=allowed_paths,
@@ -360,7 +364,9 @@ async def create_draft_pull_request(
             artifacts=verified_artifacts,
         )
     except Exception as exc:
-        raise ApprovalRequiredError("Stored patch artifacts failed scope or integrity verification.") from exc
+        raise ApprovalRequiredError(
+            "Stored patch artifacts failed scope or integrity verification."
+        ) from exc
 
     approval = get_latest_approval(session, task.id)
     if (
