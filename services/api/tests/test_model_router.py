@@ -279,6 +279,33 @@ def test_free_model_catalog_is_ranked_by_agent_success_then_latency():
     assert all(item["free"] is True for item in ranked)
 
 
+def test_fallback_provider_preserves_timeout_telemetry_on_exhaustion(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from app import model_router
+
+    timeout = TimeoutError()
+    failure = model_router.ModelRouteExhausted(
+        "configured routes timed out",
+        [("openrouter", "slow-free-model", timeout)],
+        latency_ms=12_500,
+        attempts=2,
+    )
+
+    async def fail(**_kwargs):  # type: ignore[no-untyped-def]
+        raise failure
+
+    monkeypatch.setattr(model_router, "generate_with_fallback", fail)
+    provider = model_router.FallbackModelProvider(
+        [ModelTarget("openrouter", "slow-free-model", StubProvider("primary"))]
+    )
+
+    with pytest.raises(model_router.ModelRouteExhausted):
+        asyncio.run(provider.generate_plan_json(system_prompt="", user_payload={}))
+
+    assert provider.last_failures == failure.failures
+    assert provider.total_latency_ms == 12_500
+    assert provider.total_attempts == 2
+
+
 def test_model_not_found_can_fall_back_but_auth_errors_cannot():
     assert is_retryable_provider_error(ProviderHTTPError("freellmapi", 404))
     assert not is_retryable_provider_error(ProviderHTTPError("freellmapi", 401))
