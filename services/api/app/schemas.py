@@ -555,6 +555,9 @@ class TaskExecuteRequest(BaseModel):
 
     agent: str | None = Field(default=None, max_length=64)
     repair_context: str | None = Field(default=None, max_length=6000)
+    # Set only by the trusted workflow worker. PrivateAttr keeps this recovery
+    # checkpoint out of the public request/response schema.
+    _resume_checkpoint: dict[str, Any] | None = PrivateAttr(default=None)
 
 
 class PatchMetadata(BaseModel):
