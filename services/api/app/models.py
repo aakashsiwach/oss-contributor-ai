@@ -364,9 +364,7 @@ class ContributionTask(Base):
         server_default=text("'{}'"),
     )
     retry_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
-    coding_attempts_started: Mapped[int] = mapped_column(
-        Integer, default=0, server_default="0"
-    )
+    coding_attempts_started: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     patch_metadata: Mapped[dict | None] = mapped_column(
         JSON().with_variant(JSONB(), "postgresql"), nullable=True
     )
