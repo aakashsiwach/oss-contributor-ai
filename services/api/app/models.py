@@ -353,6 +353,11 @@ class ContributionTask(Base):
     agent_provider: Mapped[str | None] = mapped_column(String(64))
     agent_model: Mapped[str | None] = mapped_column(String(120))
     run_id: Mapped[str | None] = mapped_column(String(120))
+    # Durable Develop checkpoint: the run id, model diff, sandbox identity and phase
+    # survive an API/worker restart. Credentials and provider request bodies are never stored.
+    coding_checkpoint: Mapped[dict | None] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), nullable=True
+    )
     budget: Mapped[dict] = mapped_column(
         JSON().with_variant(JSONB(), "postgresql"),
         default=dict,
