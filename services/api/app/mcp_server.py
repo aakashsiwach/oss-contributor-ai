@@ -73,9 +73,22 @@ def _safe_text(value: Any, limit: int = 1200) -> str | None:
 
 
 _DIAGNOSTIC_PRIVATE_KEYS = {
-    "prompt", "prompt_text", "system_prompt", "messages", "diff", "diff_text",
-    "patch", "patch_text", "content", "content_base64", "authorization",
-    "access_token", "refresh_token", "api_key", "secret", "password",
+    "prompt",
+    "prompt_text",
+    "system_prompt",
+    "messages",
+    "diff",
+    "diff_text",
+    "patch",
+    "patch_text",
+    "content",
+    "content_base64",
+    "authorization",
+    "access_token",
+    "refresh_token",
+    "api_key",
+    "secret",
+    "password",
 }
 
 
@@ -471,59 +484,72 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                 if workflow is not None
                 else []
             )
-            audits = list(session.scalars(
-                select(TaskAuditEvent)
-                .where(TaskAuditEvent.task_id == task.id)
-                .order_by(TaskAuditEvent.created_at.asc())
-                .limit(200)
-            ))
-            all_jobs = list(session.scalars(
-                select(BackgroundJob)
-                .where(BackgroundJob.user_id == identity.user_id)
-                .order_by(BackgroundJob.created_at.desc())
-                .limit(200)
-            ))
+            audits = list(
+                session.scalars(
+                    select(TaskAuditEvent)
+                    .where(TaskAuditEvent.task_id == task.id)
+                    .order_by(TaskAuditEvent.created_at.asc())
+                    .limit(200)
+                )
+            )
+            all_jobs = list(
+                session.scalars(
+                    select(BackgroundJob)
+                    .where(BackgroundJob.user_id == identity.user_id)
+                    .order_by(BackgroundJob.created_at.desc())
+                    .limit(200)
+                )
+            )
             task_jobs = [
-                job for job in all_jobs
+                job
+                for job in all_jobs
                 if str((job.payload or {}).get("task_id") or "") == str(task.id)
                 or (
                     workflow is not None
                     and str((job.payload or {}).get("workflow_id") or "") == str(workflow.id)
                 )
             ][:50]
-            sandboxes = list(session.scalars(
-                select(SandboxWorkspace)
-                .where(
-                    SandboxWorkspace.task_id == task.id,
-                    SandboxWorkspace.user_id == identity.user_id,
+            sandboxes = list(
+                session.scalars(
+                    select(SandboxWorkspace)
+                    .where(
+                        SandboxWorkspace.task_id == task.id,
+                        SandboxWorkspace.user_id == identity.user_id,
+                    )
+                    .order_by(SandboxWorkspace.created_at.desc())
+                    .limit(20)
                 )
-                .order_by(SandboxWorkspace.created_at.desc())
-                .limit(20)
-            ))
-            usage = list(session.scalars(
-                select(ModelUsageEvent)
-                .where(
-                    ModelUsageEvent.task_id == task.id,
-                    ModelUsageEvent.user_id == identity.user_id,
+            )
+            usage = list(
+                session.scalars(
+                    select(ModelUsageEvent)
+                    .where(
+                        ModelUsageEvent.task_id == task.id,
+                        ModelUsageEvent.user_id == identity.user_id,
+                    )
+                    .order_by(ModelUsageEvent.created_at.desc())
+                    .limit(50)
                 )
-                .order_by(ModelUsageEvent.created_at.desc())
-                .limit(50)
-            ))
-            artifacts = list(session.scalars(
-                select(ContributionPatchArtifact)
-                .where(
-                    ContributionPatchArtifact.task_id == task.id,
-                    ContributionPatchArtifact.user_id == identity.user_id,
+            )
+            artifacts = list(
+                session.scalars(
+                    select(ContributionPatchArtifact)
+                    .where(
+                        ContributionPatchArtifact.task_id == task.id,
+                        ContributionPatchArtifact.user_id == identity.user_id,
+                    )
+                    .order_by(ContributionPatchArtifact.created_at.asc())
+                    .limit(50)
                 )
-                .order_by(ContributionPatchArtifact.created_at.asc())
-                .limit(50)
-            ))
-            approvals = list(session.scalars(
-                select(TaskApproval)
-                .where(TaskApproval.task_id == task.id)
-                .order_by(TaskApproval.created_at.asc())
-                .limit(30)
-            ))
+            )
+            approvals = list(
+                session.scalars(
+                    select(TaskApproval)
+                    .where(TaskApproval.task_id == task.id)
+                    .order_by(TaskApproval.created_at.asc())
+                    .limit(30)
+                )
+            )
             pull_request = session.scalars(
                 select(ContributionPullRequest).where(
                     ContributionPullRequest.task_id == task.id,
@@ -536,18 +562,22 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                     ContributionSubmissionAttempt.user_id == identity.user_id,
                 )
             ).one_or_none()
-            ci_rows = list(session.scalars(
-                select(GitHubBuildRun)
-                .where(
-                    GitHubBuildRun.user_id == identity.user_id,
-                    GitHubBuildRun.repository_full_name == task.repository_full_name,
+            ci_rows = list(
+                session.scalars(
+                    select(GitHubBuildRun)
+                    .where(
+                        GitHubBuildRun.user_id == identity.user_id,
+                        GitHubBuildRun.repository_full_name == task.repository_full_name,
+                    )
+                    .order_by(GitHubBuildRun.upstream_updated_at.desc())
+                    .limit(20)
                 )
-                .order_by(GitHubBuildRun.upstream_updated_at.desc())
-                .limit(20)
-            ))
+            )
             checkpoint = task.coding_checkpoint if isinstance(task.coding_checkpoint, dict) else {}
             patch = task.patch_metadata if isinstance(task.patch_metadata, dict) else {}
-            validation = task.validation_results if isinstance(task.validation_results, dict) else {}
+            validation = (
+                task.validation_results if isinstance(task.validation_results, dict) else {}
+            )
             workflow_data = None
             if workflow is not None:
                 workflow_data = {
@@ -566,36 +596,46 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                 }
             issues = []
             if task.state == "failed" or (workflow is not None and workflow.status == "failed"):
-                issues.append({
-                    "severity": "error",
-                    "phase": workflow.current_stage if workflow is not None else task.state,
-                    "message": _safe_text(task.error_detail or (workflow.last_error if workflow else None)),
-                })
+                issues.append(
+                    {
+                        "severity": "error",
+                        "phase": workflow.current_stage if workflow is not None else task.state,
+                        "message": _safe_text(
+                            task.error_detail or (workflow.last_error if workflow else None)
+                        ),
+                    }
+                )
             for run in stage_runs:
                 if run.status == "failed":
-                    issues.append({
-                        "severity": "error",
-                        "phase": run.stage_name,
-                        "attempt": run.attempt,
-                        "message": _safe_text(run.error_detail),
-                        "stage_run_id": str(run.id),
-                    })
+                    issues.append(
+                        {
+                            "severity": "error",
+                            "phase": run.stage_name,
+                            "attempt": run.attempt,
+                            "message": _safe_text(run.error_detail),
+                            "stage_run_id": str(run.id),
+                        }
+                    )
             for job in task_jobs:
                 if job.status in {"failed", "dead_letter"}:
-                    issues.append({
-                        "severity": "error",
-                        "phase": "queue",
-                        "message": _safe_text(job.error_detail),
-                        "job_id": str(job.id),
-                        "job_status": job.status,
-                    })
+                    issues.append(
+                        {
+                            "severity": "error",
+                            "phase": "queue",
+                            "message": _safe_text(job.error_detail),
+                            "job_id": str(job.id),
+                            "job_status": job.status,
+                        }
+                    )
             if checkpoint and checkpoint.get("status") not in {"completed", "validated"}:
-                issues.append({
-                    "severity": "warning",
-                    "phase": "Develop",
-                    "message": "A non-terminal coding checkpoint exists; inspect checkpoint metadata before retrying.",
-                    "checkpoint_status": _safe_text(checkpoint.get("status"), 100),
-                })
+                issues.append(
+                    {
+                        "severity": "warning",
+                        "phase": "Develop",
+                        "message": "A non-terminal coding checkpoint exists; inspect checkpoint metadata before retrying.",
+                        "checkpoint_status": _safe_text(checkpoint.get("status"), 100),
+                    }
+                )
             return {
                 "task": {
                     "id": str(task.id),
@@ -628,7 +668,8 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                         "ended_at": run.ended_at.isoformat() if run.ended_at else None,
                         "duration_seconds": (
                             round((run.ended_at - run.started_at).total_seconds(), 3)
-                            if run.started_at and run.ended_at else None
+                            if run.started_at and run.ended_at
+                            else None
                         ),
                         "input_metadata": _safe_diagnostic_value(run.input_data),
                         "output_metadata": _safe_diagnostic_value(run.output_data),
@@ -667,10 +708,13 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                     for job in task_jobs
                 ],
                 "coding": {
-                    "checkpoint": _safe_diagnostic_value({
-                        key: value for key, value in checkpoint.items()
-                        if key not in {"diff_text", "patch_text", "content", "artifacts"}
-                    }),
+                    "checkpoint": _safe_diagnostic_value(
+                        {
+                            key: value
+                            for key, value in checkpoint.items()
+                            if key not in {"diff_text", "patch_text", "content", "artifacts"}
+                        }
+                    ),
                     "has_persisted_diff": bool(checkpoint.get("diff_text")),
                     "patch_metadata": _safe_diagnostic_value(patch),
                     "validation": _safe_diagnostic_value(validation),
@@ -696,7 +740,9 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                             "resource_usage": _safe_diagnostic_value(item.resource_usage),
                             "logs_excerpt": _safe_text(item.logs_excerpt, 2500),
                             "started_at": item.started_at.isoformat() if item.started_at else None,
-                            "destroyed_at": item.destroyed_at.isoformat() if item.destroyed_at else None,
+                            "destroyed_at": item.destroyed_at.isoformat()
+                            if item.destroyed_at
+                            else None,
                         }
                         for item in sandboxes
                     ],
@@ -747,9 +793,11 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                             "maintainer_outcome": pull_request.maintainer_outcome,
                             "draft": pull_request.draft,
                             "last_synced_at": pull_request.last_synced_at.isoformat()
-                            if pull_request.last_synced_at else None,
+                            if pull_request.last_synced_at
+                            else None,
                         }
-                        if pull_request is not None else None
+                        if pull_request is not None
+                        else None
                     ),
                     "submission_attempt": (
                         {
@@ -761,10 +809,12 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                             "pr_number": submission.pr_number,
                             "pr_url": submission.pr_url,
                             "lease_until": submission.lease_until.isoformat()
-                            if submission.lease_until else None,
+                            if submission.lease_until
+                            else None,
                             "last_error": _safe_text(submission.last_error),
                         }
-                        if submission is not None else None
+                        if submission is not None
+                        else None
                     ),
                 },
                 "ci": {
@@ -783,16 +833,22 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                             "run_number": row.run_number,
                             "run_attempt": row.run_attempt,
                             "updated_at": row.upstream_updated_at.isoformat()
-                            if row.upstream_updated_at else None,
+                            if row.upstream_updated_at
+                            else None,
                         }
                         for row in ci_rows
                     ],
-                    "note": None if ci_rows else "No synchronized CI history is available for this task repository yet.",
+                    "note": None
+                    if ci_rows
+                    else "No synchronized CI history is available for this task repository yet.",
                 },
                 "diagnostic_limits": {
                     "sensitive_content_excluded": [
-                        "model prompts", "patch/diff contents", "binary artifact bodies",
-                        "credentials", "authorization headers",
+                        "model prompts",
+                        "patch/diff contents",
+                        "binary artifact bodies",
+                        "credentials",
+                        "authorization headers",
                     ],
                     "ci_is_snapshot": True,
                     "max_timeline_events": 200,
