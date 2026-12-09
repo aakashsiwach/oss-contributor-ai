@@ -252,10 +252,7 @@ def test_transient_model_timeout_uses_workflow_budget_not_coding_budget(db_sessi
         run=run,
         error=HTTPException(
             status_code=502,
-            detail=(
-                "Coding agent run failed: openrouter (model): "
-                "did not finish within the time limit."
-            ),
+            detail="Coding agent run failed: openrouter (model): did not finish within the time limit.",
         ),
     )
 
