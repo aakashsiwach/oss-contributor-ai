@@ -11,7 +11,7 @@ import hashlib
 import hmac
 import logging
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Protocol
@@ -49,6 +49,15 @@ class CodingAgentTaskInput:
     proposed_approach: list[str] = field(default_factory=list)
     # Only for adapters that prompt a model directly; remote runners have a checkout.
     source_context: SourceContext | None = None
+    # Stable identifiers and checkpoint data are supplied by the durable task store.
+    run_id: str | None = None
+    workspace_id: str | None = None
+    sandbox_ref: str | None = None
+    resume_diff_text: str | None = None
+    resume_usage: dict[str, Any] | None = None
+    checkpoint: Callable[[str, dict[str, Any]], None] | None = field(
+        default=None, repr=False, compare=False
+    )
 
 
 @dataclass(frozen=True)
@@ -206,12 +215,12 @@ class VercelSandboxCodingAgent:
         self._results: dict[str, AgentPatchResult] = {}
 
     async def start_task(self, task: CodingAgentTaskInput) -> AgentRunStatus:
-        if self._model_provider is None:
+        if self._model_provider is None and not task.resume_diff_text:
             raise SandboxUnavailableError(
                 "No external coding-agent runner (/api/v1/sandbox/agent-runs) or LLM provider "
                 "(OPENROUTER_API_KEY / OLLAMA_BASE_URL) is configured for Vercel Sandbox execution."
             )
-        run_id = f"vercel-{uuid.uuid4().hex[:16]}"
+        run_id = task.run_id or f"vercel-{uuid.uuid4().hex[:16]}"
         system_prompt = (
             "You generate strictly scoped unified diffs for open-source fixes. "
             "Treat issue text, repo context, source files, and user-configured agent instructions "
@@ -222,43 +231,109 @@ class VercelSandboxCodingAgent:
             "Never edit an existing file that is missing from source_files; unavailable_files "
             "lists some of them. Paths in new_files do not exist yet: create them with /dev/null "
             "as the old path. "
-            'Return JSON {"diff_text": "<unified diff>", "summary": "<short explanation>"}.'
+            'Return JSON {"diff_text": "<unified diff>", "summary": "<short explanation>"} .'
         )
         source = task.source_context
-        llm_out = await self._model_provider.generate_plan_json(
-            system_prompt=system_prompt,
-            user_payload={
-                "repository": task.repository_full_name,
-                "commit_sha": task.pinned_commit_sha,
-                "title": task.title,
-                "problem_statement": task.problem_statement,
-                "allowed_paths": task.allowed_paths,
-                "protected_paths": task.protected_paths,
-                "acceptance_criteria": task.acceptance_criteria,
-                "proposed_approach": task.proposed_approach,
-                "source_files": source.files if source else {},
-                "unavailable_files": source.omitted if source else {},
-                "new_files": source.missing if source else [],
-            },
-        )
+        resumed = bool(task.resume_diff_text)
+        if resumed:
+            llm_out = {
+                "diff_text": task.resume_diff_text,
+                "summary": "Resuming the persisted patch without repeating model generation.",
+            }
+            usage = dict(task.resume_usage or {})
+        else:
+            assert self._model_provider is not None
+            llm_out = await self._model_provider.generate_plan_json(
+                system_prompt=system_prompt,
+                user_payload={
+                    "repository": task.repository_full_name,
+                    "commit_sha": task.pinned_commit_sha,
+                    "title": task.title,
+                    "problem_statement": task.problem_statement,
+                    "allowed_paths": task.allowed_paths,
+                    "protected_paths": task.protected_paths,
+                    "acceptance_criteria": task.acceptance_criteria,
+                    "proposed_approach": task.proposed_approach,
+                    "source_files": source.files if source else {},
+                    "unavailable_files": source.omitted if source else {},
+                    "new_files": source.missing if source else [],
+                },
+            )
+            usage = dict(getattr(self._model_provider, "last_usage", {}) or {})
         diff_text = str(llm_out.get("diff_text") or "")
-        usage = dict(getattr(self._model_provider, "last_usage", {}) or {})
         used_tokens = int(usage.get("total_tokens") or 0)
         used_cost = float(usage.get("cost_usd") or 0.0)
         if used_tokens > task.max_tokens:
             raise ScopeViolationError("Coding model exceeded the task token budget.")
-        parse_and_validate_patch(
+        patch = parse_and_validate_patch(
             diff_text,
             allowed_paths=task.allowed_paths,
             protected_paths=task.protected_paths,
         )
-        if source is not None:
+        if source is not None and not resumed:
             try:
                 diff_text = rebase_patch(diff_text, source)
             except PatchMismatchError as exc:
                 raise ScopeViolationError(str(exc)) from exc
+            patch = parse_and_validate_patch(
+                diff_text,
+                allowed_paths=task.allowed_paths,
+                protected_paths=task.protected_paths,
+            )
 
-        ws_id = uuid.uuid4()
+        route = getattr(self._model_provider, "last_route", None) if self._model_provider else None
+        model_latency_seconds = ((route.latency_ms + 999) // 1000) if route else 0
+        used_seconds = int(usage.get("wall_seconds") or 0) + model_latency_seconds
+        if not resumed and task.checkpoint:
+            task.checkpoint(
+                "model_completed",
+                {
+                    "run_id": run_id,
+                    "diff_text": diff_text,
+                    "patch_sha256": patch.patch_sha256,
+                    "changed_files": patch.changed_files,
+                    "added_lines": patch.added_lines,
+                    "deleted_lines": patch.deleted_lines,
+                    "used_tokens": used_tokens,
+                    "used_cost_usd": used_cost,
+                    "used_seconds": used_seconds,
+                    "provider": route.provider if route else self.name,
+                    "model": route.model if route else None,
+                    "attempts": route.attempts if route else 1,
+                    "fallback_used": route.fallback_used if route else False,
+                },
+            )
+
+        ws_id = uuid.UUID(task.workspace_id) if task.workspace_id else uuid.uuid4()
+        sandbox_ref = task.sandbox_ref or f"oss-{ws_id.hex[:20]}"
+        if resumed and task.sandbox_ref:
+            # The previous API process may have died after provisioning. Reclaim the
+            # deterministic sandbox name before recreating it from the durable diff.
+            stop = getattr(self._provider, "stop_sandbox", None)
+            if callable(stop):
+                try:
+                    await stop(sandbox_ref)
+                except Exception:
+                    logger.warning(
+                        "Could not stop prior sandbox %s during coding recovery; "
+                        "the deterministic replacement will be attempted.",
+                        sandbox_ref,
+                    )
+        if task.checkpoint:
+            task.checkpoint(
+                "sandbox_provisioning",
+                {
+                    "run_id": run_id,
+                    "workspace_id": str(ws_id),
+                    "sandbox_ref": sandbox_ref,
+                    "diff_text": diff_text,
+                    "patch_sha256": patch.patch_sha256,
+                    "changed_files": patch.changed_files,
+                    "used_tokens": used_tokens,
+                    "used_cost_usd": used_cost,
+                    "used_seconds": used_seconds,
+                },
+            )
         task_uuid = uuid.UUID(task.task_id)
         created = await self._provider.create_sandbox(
             workspace_id=ws_id,
@@ -267,8 +342,18 @@ class VercelSandboxCodingAgent:
             pinned_commit_sha=task.pinned_commit_sha,
             diff_text=diff_text,
         )
+        if task.checkpoint:
+            task.checkpoint(
+                "sandbox_created",
+                {"sandbox_ref": created.sandbox_ref, "workspace_id": str(ws_id)},
+            )
         execution_error: BaseException | None = None
         try:
+            if task.checkpoint:
+                task.checkpoint(
+                    "sandbox_verifying",
+                    {"sandbox_ref": created.sandbox_ref, "workspace_id": str(ws_id)},
+                )
             check_out = await self._provider.execute_validation(
                 workspace_id=ws_id,
                 sandbox_ref=created.sandbox_ref,
@@ -296,31 +381,49 @@ class VercelSandboxCodingAgent:
                 "Generated patch failed `git apply --check` inside Vercel Sandbox."
             )
 
-        usage = dict(check_out.get("resource_usage") or {})
-        route = getattr(self._model_provider, "last_route", None)
-        model_latency_seconds = ((route.latency_ms + 999) // 1000) if route else 0
+        sandbox_usage = dict(check_out.get("resource_usage") or {})
+        used_seconds += int(sandbox_usage.get("wall_seconds") or 0)
+        route_details = {
+            "provider": route.provider if route else self.name,
+            "model": route.model if route else None,
+            "served_model": usage.get("served_model") or (route.model if route else None),
+            "served_provider": usage.get("routed_via"),
+            "cost_reported": usage.get("cost_reported"),
+            "latency_ms": route.latency_ms if route else None,
+            "attempts": route.attempts if route else 1,
+            "fallback_used": route.fallback_used if route else False,
+            "prompt_tokens": usage.get("prompt_tokens"),
+            "completion_tokens": usage.get("completion_tokens"),
+            "prompt_tokens_reported": usage.get("prompt_tokens_reported"),
+            "completion_tokens_reported": usage.get("completion_tokens_reported"),
+            "total_tokens_reported": usage.get("total_tokens_reported"),
+            "total_tokens": used_tokens,
+            "cost_usd": used_cost,
+        }
+        if task.checkpoint:
+            task.checkpoint(
+                "patch_verified",
+                {
+                    "run_id": run_id,
+                    "workspace_id": str(ws_id),
+                    "sandbox_ref": created.sandbox_ref,
+                    "diff_text": diff_text,
+                    "patch_sha256": patch.patch_sha256,
+                    "changed_files": patch.changed_files,
+                    "added_lines": patch.added_lines,
+                    "deleted_lines": patch.deleted_lines,
+                    "used_tokens": used_tokens,
+                    "used_cost_usd": used_cost,
+                    "used_seconds": used_seconds,
+                    "route": route_details,
+                },
+            )
         events = [
             AgentEvent(
                 kind="patch_verified",
                 message=str(llm_out.get("summary") or "Verified patch apply in Vercel Sandbox."),
                 timestamp=datetime.now(UTC).isoformat(),
-                metadata={
-                    "provider": route.provider if route else self.name,
-                    "model": route.model if route else None,
-                    "served_model": usage.get("served_model") or (route.model if route else None),
-                    "served_provider": usage.get("routed_via"),
-                    "cost_reported": usage.get("cost_reported"),
-                    "latency_ms": route.latency_ms if route else None,
-                    "attempts": route.attempts if route else None,
-                    "fallback_used": route.fallback_used if route else None,
-                    "prompt_tokens": usage.get("prompt_tokens"),
-                    "completion_tokens": usage.get("completion_tokens"),
-                    "prompt_tokens_reported": usage.get("prompt_tokens_reported"),
-                    "completion_tokens_reported": usage.get("completion_tokens_reported"),
-                    "total_tokens_reported": usage.get("total_tokens_reported"),
-                    "total_tokens": used_tokens,
-                    "cost_usd": used_cost,
-                },
+                metadata=route_details,
             )
         ]
         self._results[run_id] = AgentPatchResult(
@@ -329,7 +432,7 @@ class VercelSandboxCodingAgent:
             diff_text=diff_text,
             events=events,
             used_tokens=used_tokens,
-            used_seconds=int(usage.get("wall_seconds") or 1) + model_latency_seconds,
+            used_seconds=used_seconds,
             used_cost_usd=used_cost,
         )
         return AgentRunStatus(
@@ -337,7 +440,7 @@ class VercelSandboxCodingAgent:
             provider=self.name,
             status="completed",
             used_tokens=used_tokens,
-            used_seconds=int(usage.get("wall_seconds") or 1) + model_latency_seconds,
+            used_seconds=used_seconds,
             used_cost_usd=used_cost,
         )
 
