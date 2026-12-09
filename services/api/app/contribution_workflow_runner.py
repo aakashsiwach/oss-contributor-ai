@@ -824,9 +824,12 @@ def record_workflow_stage_failure(
         retry_delay_seconds=(
             (rate_limit.retry_after or DEFAULT_RATE_LIMIT_DELAY_SECONDS) if rate_limit else None
         ),
-        # The task coding budget is charged when a real model execution starts.
-        # This separate workflow budget must still advance for every retryable stage
-        # failure, including a model timeout, so repeated provider outages are bounded.
-        consume_retry=True,
+        # GitHub rate limits and Develop coding-agent failures have their own
+        # retry/accounting policy. Keep them out of the generic workflow retry counter;
+        # other transient stage failures consume the workflow budget.
+        consume_retry=rate_limit is None
+        and not (
+            run.stage_name == "Develop" and "Coding agent run failed:" in _error_message(error)
+        ),
         retry_stage=retry_stage,
     )
