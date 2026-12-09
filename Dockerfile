@@ -9,4 +9,4 @@ COPY migrations ./migrations
 EXPOSE 10000
 
 # Apply database migrations before serving API requests.
-CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port "${PORT:-10000}"]
+CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-10000}"]
