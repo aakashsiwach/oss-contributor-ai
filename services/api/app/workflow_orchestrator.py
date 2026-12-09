@@ -361,6 +361,7 @@ def _reset_failed_develop_budget(session: Session, workflow: ContributionWorkflo
         return
     previous_retry_count = task.retry_count
     task.retry_count = 0
+    task.coding_attempts_started = 0
     task.patch_metadata = None
     task.validation_results = None
     task.run_id = None
@@ -434,6 +435,7 @@ def _rewind_failed_validation(session: Session, workflow: ContributionWorkflow) 
             details=details,
         )
     task.retry_count = 0
+    task.coding_attempts_started = 0
     task.patch_metadata = None
     task.validation_results = None
     task.run_id = None
