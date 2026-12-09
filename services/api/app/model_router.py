@@ -184,7 +184,7 @@ async def generate_with_fallback(
             "The configured model targets did not finish within the time limit.",
             [*failures, (current.provider, current.model, exc)],
             latency_ms=int((time.monotonic() - started_at) * 1000),
-            attempts=attempts + 1,
+            attempts=attempts,
         ) from exc
     raise ModelRouteExhausted(
         "All configured model targets are temporarily unavailable.",
