@@ -624,6 +624,7 @@ async def inspect_repository(
         ),
         "repo_map": RepoMap(
             default_branch=default_branch,
+            path_index_version=1,
             total_files=len(safe_blob_paths),
             truncated=tree_truncated or len(raw_tree) > MAX_TREE_ITEMS_INSPECTED,
             directories=directories,
