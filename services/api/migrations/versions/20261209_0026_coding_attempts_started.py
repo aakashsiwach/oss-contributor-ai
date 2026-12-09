@@ -26,18 +26,27 @@ def upgrade() -> None:
     # immediately before each actual Coding-agent start.
     op.execute(
         """
-        WITH coding_starts AS (
-            SELECT task_id, COUNT(*)::integer AS attempts
-            FROM task_audit_events
-            WHERE event_type = 'execution_started'
-            GROUP BY task_id
-        )
-        UPDATE contribution_tasks AS task
-        SET coding_attempts_started = COALESCE(coding_starts.attempts, 0),
-            retry_count = GREATEST(COALESCE(coding_starts.attempts, 0) - 1, 0)
-        FROM (SELECT id, coding_attempts_started FROM contribution_tasks) AS unused
-        LEFT JOIN coding_starts ON coding_starts.task_id = unused.id
-        WHERE task.id = unused.id
+        UPDATE contribution_tasks
+        SET coding_attempts_started = (
+                SELECT COUNT(*)
+                FROM task_audit_events
+                WHERE task_audit_events.task_id = contribution_tasks.id
+                  AND task_audit_events.event_type = 'execution_started'
+            ),
+            retry_count = CASE
+                WHEN (
+                    SELECT COUNT(*)
+                    FROM task_audit_events
+                    WHERE task_audit_events.task_id = contribution_tasks.id
+                      AND task_audit_events.event_type = 'execution_started'
+                ) > 0 THEN (
+                    SELECT COUNT(*) - 1
+                    FROM task_audit_events
+                    WHERE task_audit_events.task_id = contribution_tasks.id
+                      AND task_audit_events.event_type = 'execution_started'
+                )
+                ELSE 0
+            END
         """
     )
 
