@@ -238,6 +238,34 @@ def test_failed_validation_rewinds_to_develop_for_a_new_patch(db_session) -> Non
     assert [job.payload["stage"] for job in queued] == ["Develop"]
 
 
+def test_transient_model_timeout_uses_workflow_budget_not_coding_budget(db_session) -> None:  # type: ignore[no-untyped-def]
+    task, workflow = _started(db_session)
+    task.retry_count = 1
+    workflow.current_stage = "Develop"
+    db_session.commit()
+    _settle_first_job(db_session)
+    run = begin_stage(db_session, workflow=workflow, stage="Develop", attempt=1)
+
+    record_workflow_stage_failure(
+        db_session,
+        workflow=workflow,
+        run=run,
+        error=HTTPException(
+            status_code=502,
+            detail="Coding agent run failed: openrouter (model): did not finish within the time limit.",
+        ),
+    )
+
+    db_session.refresh(task)
+    db_session.refresh(workflow)
+    assert task.retry_count == 1
+    # A model execution failure is tracked by the coding-attempt budget, not twice
+    # by the generic workflow retry budget.
+    assert workflow.retry_count == 0
+    assert workflow.status == "queued"
+    assert workflow.current_stage == "Develop"
+
+
 def test_develop_retry_recovers_failed_task_within_task_budget(db_session) -> None:  # type: ignore[no-untyped-def]
     task, workflow = _started(db_session)
     task.state = "failed"
@@ -279,6 +307,24 @@ def test_develop_retry_recovers_failed_task_within_task_budget(db_session) -> No
         (HTTPException(503, "Sandbox unavailable"), True),
         (HTTPException(429, "Sandbox quota reached; try later."), True),
         (HTTPException(429, "The task's configured model token budget is exhausted."), False),
+        (
+            HTTPException(
+                502,
+                "Coding agent run failed: openrouter (model): did not finish within the time limit.",
+            ),
+            True,
+        ),
+        (
+            HTTPException(
+                502,
+                "Coding agent run failed: openrouter (model): temporarily unavailable.",
+            ),
+            True,
+        ),
+        (
+            HTTPException(422, "Coding agent run failed: model returned invalid JSON."),
+            False,
+        ),
         (HTTPException(409, "Invalid transition"), False),
         (HTTPException(422, "Scope violation"), False),
         (ValueError("Issue qualification rejected this contribution opportunity."), False),
