@@ -299,7 +299,7 @@ class GitHubClient:
                     )
             except GitHubRateLimitError:
                 raise
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 # A transient Redis read timeout must not turn every GitHub operation
                 # into a failed contribution stage. The client falls back to a local
                 # cooldown when GitHub itself reports 403/429 below.
