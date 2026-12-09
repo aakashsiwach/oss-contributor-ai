@@ -279,6 +279,24 @@ def test_develop_retry_recovers_failed_task_within_task_budget(db_session) -> No
         (HTTPException(503, "Sandbox unavailable"), True),
         (HTTPException(429, "Sandbox quota reached; try later."), True),
         (HTTPException(429, "The task's configured model token budget is exhausted."), False),
+        (
+            HTTPException(
+                502,
+                "Coding agent run failed: openrouter (model): did not finish within the time limit.",
+            ),
+            True,
+        ),
+        (
+            HTTPException(
+                502,
+                "Coding agent run failed: openrouter (model): temporarily unavailable.",
+            ),
+            True,
+        ),
+        (
+            HTTPException(422, "Coding agent run failed: model returned invalid JSON."),
+            False,
+        ),
         (HTTPException(409, "Invalid transition"), False),
         (HTTPException(422, "Scope violation"), False),
         (ValueError("Issue qualification rejected this contribution opportunity."), False),
