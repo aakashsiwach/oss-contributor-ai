@@ -411,10 +411,31 @@ async def inspect_repository(
     test_files: list[str] = []
     asset_files: list[str] = []
     docs_paths: list[str] = []
-    source_extensions = set(_EXT_LANGUAGE_MAP) | {".h", ".hpp", ".m", ".mm", ".swift", ".kt", ".kts"}
+    source_extensions = set(_EXT_LANGUAGE_MAP) | {
+        ".h",
+        ".hpp",
+        ".m",
+        ".mm",
+        ".swift",
+        ".kt",
+        ".kts",
+    }
     asset_extensions = {
-        ".png", ".gif", ".svg", ".webp", ".jpg", ".jpeg", ".ico", ".bmp",
-        ".xml", ".json", ".toml", ".yaml", ".yml", ".atlas", ".plist",
+        ".png",
+        ".gif",
+        ".svg",
+        ".webp",
+        ".jpg",
+        ".jpeg",
+        ".ico",
+        ".bmp",
+        ".xml",
+        ".json",
+        ".toml",
+        ".yaml",
+        ".yml",
+        ".atlas",
+        ".plist",
     }
     doc_extensions = {".md", ".rst", ".adoc", ".txt"}
     test_dir_names = {"test", "tests", "spec", "specs", "__tests__"}
@@ -443,7 +464,10 @@ async def inspect_repository(
             workflows.append(path)
         if lowered in _ENTRYPOINT_HINTS and len(entrypoints) < 30:
             entrypoints.append(path)
-        if filename in {"main.rs", "lib.rs", "main.py", "main.go", "index.ts", "index.js"} and len(entrypoints) < 30:
+        if (
+            filename in {"main.rs", "lib.rs", "main.py", "main.go", "index.ts", "index.js"}
+            and len(entrypoints) < 30
+        ):
             entrypoints.append(path)
 
         dot_idx = filename.rfind(".")
@@ -457,7 +481,9 @@ async def inspect_repository(
                 test_files.append(path)
             elif len(source_files) < MAX_INDEXED_SOURCE_PATHS:
                 source_files.append(path)
-        if (ext in asset_extensions or "assets" in path_parts or "catalog_icons" in path_parts) and len(asset_files) < MAX_INDEXED_ASSET_PATHS:
+        if (
+            ext in asset_extensions or "assets" in path_parts or "catalog_icons" in path_parts
+        ) and len(asset_files) < MAX_INDEXED_ASSET_PATHS:
             asset_files.append(path)
         if (
             ext in doc_extensions or filename in {"agents.md", "claude.md", "contributing"}
