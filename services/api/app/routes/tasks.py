@@ -882,15 +882,22 @@ async def execute_task(
     supplied_checkpoint = payload._resume_checkpoint if payload is not None else None
     resume_checkpoint = dict(supplied_checkpoint) if isinstance(supplied_checkpoint, dict) else None
     checkpoint_diff = str(resume_checkpoint.get("diff_text") or "") if resume_checkpoint else ""
-    checkpoint_artifacts = list(resume_checkpoint.get("artifacts") or []) if resume_checkpoint else []
+    checkpoint_artifacts = (
+        list(resume_checkpoint.get("artifacts") or []) if resume_checkpoint else []
+    )
     resume_valid = bool(
         resume_checkpoint
         and (checkpoint_diff or checkpoint_artifacts)
         and resume_checkpoint.get("pinned_commit_sha") == task.pinned_commit_sha
         and resume_checkpoint.get("allowed_paths") == allowed_paths
-        and resume_checkpoint.get("status") in {
-            "model_completed", "sandbox_provisioning", "sandbox_created",
-            "sandbox_verifying", "sandbox_failed", "patch_verified"
+        and resume_checkpoint.get("status")
+        in {
+            "model_completed",
+            "sandbox_provisioning",
+            "sandbox_created",
+            "sandbox_verifying",
+            "sandbox_failed",
+            "patch_verified",
         }
     )
     if not resume_valid:
@@ -901,8 +908,14 @@ async def execute_task(
             f"The task has reached its coding-attempt limit ({budget.max_retries}). Review the failure or revise the task before starting another coding attempt.",
         )
 
-    run_id = str(resume_checkpoint.get("run_id")) if resume_checkpoint else f"vercel-{uuid.uuid4().hex[:16]}"
-    workspace_id = str(resume_checkpoint.get("workspace_id") or "") if resume_checkpoint else str(uuid.uuid4())
+    run_id = (
+        str(resume_checkpoint.get("run_id"))
+        if resume_checkpoint
+        else f"vercel-{uuid.uuid4().hex[:16]}"
+    )
+    workspace_id = (
+        str(resume_checkpoint.get("workspace_id") or "") if resume_checkpoint else str(uuid.uuid4())
+    )
     # The Vercel adapter derives its sandbox name from the workspace UUID. Keep the
     # persisted identity exactly aligned with that deterministic naming rule.
     sandbox_ref = (
@@ -914,16 +927,18 @@ async def execute_task(
     def persist_coding_checkpoint(stage_status: str, details: dict) -> None:
         current = dict(task.coding_checkpoint or {})
         current.update(details)
-        current.update({
-            "version": 1,
-            "status": stage_status,
-            "run_id": run_id,
-            "workspace_id": str(details.get("workspace_id") or workspace_id),
-            "sandbox_ref": str(details.get("sandbox_ref") or sandbox_ref),
-            "pinned_commit_sha": task.pinned_commit_sha,
-            "allowed_paths": list(allowed_paths),
-            "updated_at": datetime.now(UTC).isoformat(),
-        })
+        current.update(
+            {
+                "version": 1,
+                "status": stage_status,
+                "run_id": run_id,
+                "workspace_id": str(details.get("workspace_id") or workspace_id),
+                "sandbox_ref": str(details.get("sandbox_ref") or sandbox_ref),
+                "pinned_commit_sha": task.pinned_commit_sha,
+                "allowed_paths": list(allowed_paths),
+                "updated_at": datetime.now(UTC).isoformat(),
+            }
+        )
         task.coding_checkpoint = current
         task.run_id = run_id
         session.commit()
@@ -952,7 +967,9 @@ async def execute_task(
         resume_diff_text=checkpoint_diff if resume_checkpoint is not None else None,
         resume_usage=(resume_checkpoint.get("usage") or {}) if resume_checkpoint else None,
         resume_artifacts=checkpoint_artifacts,
-        checkpoint=persist_coding_checkpoint if isinstance(agent, VercelSandboxCodingAgent) else None,
+        checkpoint=persist_coding_checkpoint
+        if isinstance(agent, VercelSandboxCodingAgent)
+        else None,
     )
 
     actor = actor_label(owner.user_id)
@@ -1152,19 +1169,26 @@ async def execute_task(
         if owner.user_id is not None:
             provider_failures = list(getattr(exc, "failures", []) or [])
             if not provider_failures:
-                provider_failures = [(
-                    agent_profile.provider if agent_profile else "configured-provider",
-                    agent_profile.model if agent_profile else None,
-                    exc,
-                )]
+                provider_failures = [
+                    (
+                        agent_profile.provider if agent_profile else "configured-provider",
+                        agent_profile.model if agent_profile else None,
+                        exc,
+                    )
+                ]
             total_latency_ms = max(
                 0,
-                int(getattr(exc, "latency_ms", 0) or getattr(coding_provider, "total_latency_ms", 0) or 0),
+                int(
+                    getattr(exc, "latency_ms", 0)
+                    or getattr(coding_provider, "total_latency_ms", 0)
+                    or 0
+                ),
             )
-            for failure_index, (failed_provider, failed_model, provider_error) in enumerate(provider_failures):
-                is_timeout = (
-                    isinstance(provider_error, (TimeoutError, httpx.TimeoutException))
-                    or (isinstance(provider_error, ProviderConnectionError) and provider_error.timed_out)
+            for failure_index, (failed_provider, failed_model, provider_error) in enumerate(
+                provider_failures
+            ):
+                is_timeout = isinstance(provider_error, (TimeoutError, httpx.TimeoutException)) or (
+                    isinstance(provider_error, ProviderConnectionError) and provider_error.timed_out
                 )
                 error_code = (
                     "provider_timeout"
@@ -1187,7 +1211,9 @@ async def execute_task(
                     total_tokens=None,
                     cost_usd=None,
                     cost_reported=False,
-                    latency_ms=total_latency_ms if failure_index == len(provider_failures) - 1 else 0,
+                    latency_ms=total_latency_ms
+                    if failure_index == len(provider_failures) - 1
+                    else 0,
                     status="failed",
                     fallback_used=failure_index > 0,
                     attempt_count=1,
