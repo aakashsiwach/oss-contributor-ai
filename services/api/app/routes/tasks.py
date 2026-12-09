@@ -886,10 +886,13 @@ async def execute_task(
     )
     if not resume_valid:
         resume_checkpoint = None
-    if resume_checkpoint is None and task.retry_count >= budget.max_retries:
+    if (
+        resume_checkpoint is None
+        and task.coding_attempts_started >= budget.max_retries + 1
+    ):
         raise HTTPException(
             409,
-            f"The task has reached its coding-attempt limit ({budget.max_retries}). Review the failure or revise the task before starting another coding attempt.",
+            f"The task has used its initial coding run and all {budget.max_retries} configured retries. Review the failure or revise the task before starting another coding run.",
         )
 
     source_context = None
@@ -996,7 +999,8 @@ async def execute_task(
     # immediately before a real model/agent execution. Recovery of a persisted diff
     # reuses the existing attempt and never increments the coding counter.
     if resume_checkpoint is None:
-        task.retry_count += 1
+        task.coding_attempts_started += 1
+        task.retry_count = max(0, task.coding_attempts_started - 1)
         initial_checkpoint = {
             "version": 1,
             "status": "model_generating",
@@ -1005,7 +1009,8 @@ async def execute_task(
             "sandbox_ref": sandbox_ref,
             "pinned_commit_sha": task.pinned_commit_sha,
             "allowed_paths": list(allowed_paths),
-            "coding_attempt": task.retry_count,
+            "coding_attempt": task.coding_attempts_started,
+            "coding_retry": task.retry_count,
             "updated_at": datetime.now(UTC).isoformat(),
         }
         task.coding_checkpoint = initial_checkpoint
