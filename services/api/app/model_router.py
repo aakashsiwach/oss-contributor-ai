@@ -68,10 +68,17 @@ class ModelRouteExhausted(RuntimeError):
     """All configured retryable model targets failed."""
 
     def __init__(
-        self, message: str, failures: list[tuple[str, str, BaseException]] | None = None
+        self,
+        message: str,
+        failures: list[tuple[str, str, BaseException]] | None = None,
+        *,
+        latency_ms: int = 0,
+        attempts: int = 0,
     ) -> None:
         super().__init__(message)
         self.failures = failures or []
+        self.latency_ms = max(0, latency_ms)
+        self.attempts = max(0, attempts)
 
 
 _HTTP_STATUS_HINTS = {
@@ -176,9 +183,14 @@ async def generate_with_fallback(
         raise ModelRouteExhausted(
             "The configured model targets did not finish within the time limit.",
             [*failures, (current.provider, current.model, exc)],
+            latency_ms=int((time.monotonic() - started_at) * 1000),
+            attempts=attempts + 1,
         ) from exc
     raise ModelRouteExhausted(
-        "All configured model targets are temporarily unavailable.", failures
+        "All configured model targets are temporarily unavailable.",
+        failures,
+        latency_ms=int((time.monotonic() - started_at) * 1000),
+        attempts=attempts,
     ) from (failures[-1][2] if failures else None)
 
 
@@ -395,6 +407,8 @@ class FallbackModelProvider:
         self._max_total_seconds = max_total_seconds
         self.last_usage: dict[str, Any] = {}
         self.last_route: RouteResult | None = None
+        self.last_failures: list[tuple[str, str, BaseException]] = []
+        self.total_attempts = 0
         # Totals across calls, so a schema-repair request does not hide the first one's cost.
         self.total_prompt_tokens = 0
         self.total_completion_tokens = 0
@@ -410,14 +424,22 @@ class FallbackModelProvider:
     async def generate_plan_json(
         self, *, system_prompt: str, user_payload: dict[str, Any]
     ) -> dict[str, Any]:
-        result = await generate_with_fallback(
-            primary=self._targets[0],
-            fallbacks=self._targets[1:],
-            system_prompt=system_prompt,
-            user_payload=user_payload,
-            max_attempts=self._max_attempts,
-            max_total_seconds=self._max_total_seconds,
-        )
+        try:
+            result = await generate_with_fallback(
+                primary=self._targets[0],
+                fallbacks=self._targets[1:],
+                system_prompt=system_prompt,
+                user_payload=user_payload,
+                max_attempts=self._max_attempts,
+                max_total_seconds=self._max_total_seconds,
+            )
+        except ModelRouteExhausted as exc:
+            self.last_failures = list(exc.failures)
+            self.total_latency_ms += exc.latency_ms
+            self.total_attempts += exc.attempts
+            raise
+        self.last_failures = []
+        self.total_attempts += result.attempts
         self.name = f"{result.provider}:{result.model}"
         target = next(
             (
