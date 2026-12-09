@@ -421,9 +421,13 @@ async def execute_workflow_stage(
             else:
                 execute_payload = TaskExecuteRequest()
                 checkpoint = task.coding_checkpoint if isinstance(task.coding_checkpoint, dict) else None
-                if (
+                checkpoint_has_patch = bool(
                     checkpoint
-                    and checkpoint.get("diff_text")
+                    and (checkpoint.get("diff_text") or checkpoint.get("artifacts"))
+                )
+                if (
+                    checkpoint_has_patch
+                    and checkpoint is not None
                     and checkpoint.get("pinned_commit_sha") == task.pinned_commit_sha
                 ):
                     # PrivateAttr is internal-only: callers cannot submit a forged diff,
