@@ -582,6 +582,27 @@ class GitHubClient:
             return None
         return [entry for entry in payload if entry.get("type") == "file"]
 
+    async def get_file_sha(
+        self,
+        owner: str,
+        repo: str,
+        path: str,
+        *,
+        ref: str,
+    ) -> str | None:
+        """Return a file's Git blob SHA without downloading/decoding its contents."""
+        encoded_path = "/".join(quote(segment, safe="") for segment in path.split("/") if segment)
+        try:
+            payload = await self._get_json(
+                f"/repos/{owner}/{repo}/contents/{encoded_path}", {"ref": ref}
+            )
+        except GitHubNotFoundError:
+            return None
+        if not isinstance(payload, dict) or payload.get("type") != "file":
+            return None
+        sha = payload.get("sha")
+        return sha if isinstance(sha, str) and sha else None
+
     async def get_file_blob(
         self,
         owner: str,
