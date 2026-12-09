@@ -860,12 +860,8 @@ async def execute_task(
     # against the pinned commit and approved scope before deciding whether new source
     # contents are required.
     supplied_checkpoint = payload._resume_checkpoint if payload is not None else None
-    resume_checkpoint = (
-        dict(supplied_checkpoint) if isinstance(supplied_checkpoint, dict) else None
-    )
-    checkpoint_diff = (
-        str(resume_checkpoint.get("diff_text") or "") if resume_checkpoint else ""
-    )
+    resume_checkpoint = dict(supplied_checkpoint) if isinstance(supplied_checkpoint, dict) else None
+    checkpoint_diff = str(resume_checkpoint.get("diff_text") or "") if resume_checkpoint else ""
     checkpoint_artifacts = (
         list(resume_checkpoint.get("artifacts") or []) if resume_checkpoint else []
     )
@@ -886,10 +882,7 @@ async def execute_task(
     )
     if not resume_valid:
         resume_checkpoint = None
-    if (
-        resume_checkpoint is None
-        and task.coding_attempts_started >= budget.max_retries + 1
-    ):
+    if resume_checkpoint is None and task.coding_attempts_started >= budget.max_retries + 1:
         raise HTTPException(
             409,
             f"The task has used its initial coding run and all {budget.max_retries} configured retries. Review the failure or revise the task before starting another coding run.",
@@ -1141,7 +1134,9 @@ async def execute_task(
                         "prompt_tokens": route_details.get("prompt_tokens"),
                         "completion_tokens": route_details.get("completion_tokens"),
                         "prompt_tokens_reported": route_details.get("prompt_tokens_reported"),
-                        "completion_tokens_reported": route_details.get("completion_tokens_reported"),
+                        "completion_tokens_reported": route_details.get(
+                            "completion_tokens_reported"
+                        ),
                         "total_tokens_reported": route_details.get("total_tokens_reported"),
                     },
                 },
