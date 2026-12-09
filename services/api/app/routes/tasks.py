@@ -409,9 +409,15 @@ async def plan_task(
             )
         context_row.detected_stack = refreshed["detected_stack"].model_dump(mode="json")
         context_row.repo_map = refreshed["repo_map"].model_dump(mode="json")
-        context_row.project_docs = [doc.model_dump(mode="json") for doc in refreshed["project_docs"]]
-        context_row.dependencies = [dep.model_dump(mode="json") for dep in refreshed["dependencies"]]
-        context_row.vulnerabilities = [vuln.model_dump(mode="json") for vuln in refreshed["vulnerabilities"]]
+        context_row.project_docs = [
+            doc.model_dump(mode="json") for doc in refreshed["project_docs"]
+        ]
+        context_row.dependencies = [
+            dep.model_dump(mode="json") for dep in refreshed["dependencies"]
+        ]
+        context_row.vulnerabilities = [
+            vuln.model_dump(mode="json") for vuln in refreshed["vulnerabilities"]
+        ]
         context_row.analysis_findings = [
             finding.model_dump(mode="json") for finding in refreshed.get("analysis_findings", [])
         ]
