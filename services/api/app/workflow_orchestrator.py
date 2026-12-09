@@ -363,6 +363,7 @@ def _reset_failed_develop_budget(session: Session, workflow: ContributionWorkflo
     task.patch_metadata = None
     task.validation_results = None
     task.run_id = None
+    task.coding_checkpoint = None
     task.error_detail = None
     if previous_retry_count:
         record_audit_event(
@@ -432,6 +433,7 @@ def _rewind_failed_validation(session: Session, workflow: ContributionWorkflow) 
     task.patch_metadata = None
     task.validation_results = None
     task.run_id = None
+    task.coding_checkpoint = None
     task.error_detail = None
     workflow.current_stage = "Develop"
 
