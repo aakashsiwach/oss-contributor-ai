@@ -698,6 +698,31 @@ def recover_stalled_workflows(
                     "Worker lease expired or was missing before the workflow reached a checkpoint."
                 )
 
+            # Re-check after locking expired rows. A heartbeat or a concurrent claim
+            # may have made a dispatch live since the initial candidate scan.
+            live_dispatch_id = session.scalars(
+                select(BackgroundJob.id)
+                .where(
+                    BackgroundJob.job_type == "contribution_workflow",
+                    BackgroundJob.payload["workflow_id"].as_string() == str(workflow.id),
+                    or_(
+                        and_(
+                            BackgroundJob.status == "queued",
+                            BackgroundJob.cancel_requested.is_(False),
+                        ),
+                        and_(
+                            BackgroundJob.status == "running",
+                            BackgroundJob.leased_until.is_not(None),
+                            BackgroundJob.leased_until > datetime.now(UTC),
+                        ),
+                    ),
+                )
+                .limit(1)
+            ).first()
+            if live_dispatch_id is not None:
+                session.commit()
+                continue
+
             orphan = _active_run(session, workflow.id)
             if orphan is not None:
                 fail_stage(
