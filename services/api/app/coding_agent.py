@@ -199,6 +199,7 @@ class HttpSandboxCodingAgent:
             used_tokens=int(data.get("used_tokens", 0)),
             used_seconds=int(data.get("used_seconds", 0)),
             used_cost_usd=float(data.get("used_cost_usd", 0.0)),
+            artifacts=list(data.get("artifacts") or []),
         )
 
 
@@ -390,7 +391,7 @@ class VercelSandboxCodingAgent:
             check_out = await self._provider.execute_validation(
                 workspace_id=ws_id,
                 sandbox_ref=created.sandbox_ref,
-                commands=[f"git apply --check {PATCH_FILENAME}"],
+                commands=[f"git apply --check {PATCH_FILENAME}"] if diff_text.strip() else ["git status --short"],
             )
         except BaseException as exc:
             execution_error = exc
