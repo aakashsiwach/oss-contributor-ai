@@ -506,6 +506,7 @@ def test_github_outage_during_a_repair_rewinds_to_develop(db_session) -> None:  
     assert workflow.status == "queued"
     assert workflow.current_stage == "Develop"
 
+
 def test_develop_model_timeout_uses_coding_budget_not_workflow_retry_budget(
     db_session,
 ) -> None:  # type: ignore[no-untyped-def]
