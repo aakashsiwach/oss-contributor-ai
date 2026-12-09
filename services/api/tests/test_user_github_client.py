@@ -59,7 +59,9 @@ def test_github_client_uses_each_callers_own_oauth_token(monkeypatch: pytest.Mon
     assert alice_client._token != admin_client._token
 
 
-def test_get_file_sha_does_not_decode_existing_binary_content(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_get_file_sha_does_not_decode_existing_binary_content(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     client = GitHubClient()
 
     async def fake_get_json(path: str, params: dict[str, str]) -> dict[str, str]:
@@ -70,9 +72,7 @@ def test_get_file_sha_does_not_decode_existing_binary_content(monkeypatch: pytes
 
     monkeypatch.setattr(client, "_get_json", fake_get_json)
     assert (
-        asyncio.run(
-            client.get_file_sha("owner", "repo", "assets/bird/duck.png", ref="feature")
-        )
+        asyncio.run(client.get_file_sha("owner", "repo", "assets/bird/duck.png", ref="feature"))
         == "blob-sha"
     )
 
