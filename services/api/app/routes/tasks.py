@@ -1126,7 +1126,9 @@ async def execute_task(
     except SandboxUnavailableError as exc:
         if isinstance(agent, VercelSandboxCodingAgent):
             current_checkpoint = dict(task.coding_checkpoint or {})
-            next_status = "sandbox_failed" if current_checkpoint.get("diff_text") else "coding_failed"
+            next_status = (
+                "sandbox_failed" if current_checkpoint.get("diff_text") else "coding_failed"
+            )
             persist_coding_checkpoint(next_status, {"last_error": str(exc)[:1000]})
         transition_task_state(
             session,
@@ -1231,7 +1233,9 @@ async def execute_task(
             current_checkpoint = dict(task.coding_checkpoint or {})
             # Preserve a completed diff so a timeout during sandbox provisioning/checks
             # recovers from the patch rather than paying for another model generation.
-            next_status = "sandbox_failed" if current_checkpoint.get("diff_text") else "coding_failed"
+            next_status = (
+                "sandbox_failed" if current_checkpoint.get("diff_text") else "coding_failed"
+            )
             persist_coding_checkpoint(next_status, {"last_error": failure[:1000]})
         transition_task_state(
             session,
