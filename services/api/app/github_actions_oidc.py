@@ -21,7 +21,9 @@ GITHUB_ACTIONS_OIDC_AUDIENCE = "oss-contributor-ai-worker"
 TRUSTED_REPOSITORY = "aakashsiwach/oss-contributor-ai"
 TRUSTED_REPOSITORY_ID = "1479424293"
 TRUSTED_REF = "refs/heads/main"
-TRUSTED_WORKFLOW_REF = "aakashsiwach/oss-contributor-ai/.github/workflows/autonomous-worker.yml@refs/heads/main"
+TRUSTED_WORKFLOW_REF = (
+    "aakashsiwach/oss-contributor-ai/.github/workflows/autonomous-worker.yml@refs/heads/main"
+)
 TRUSTED_SUBJECT = "repo:aakashsiwach@55450641/oss-contributor-ai@1479424293:ref:refs/heads/main"
 TRUSTED_EVENTS = frozenset({"push", "schedule", "workflow_dispatch"})
 
