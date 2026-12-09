@@ -642,6 +642,30 @@ class GitHubClient:
             "PUT", f"/repos/{owner}/{repo}/contents/{encoded_path}", json_body=body
         )
 
+    async def put_file_contents_base64(
+        self,
+        owner: str,
+        repo: str,
+        path: str,
+        *,
+        branch: str,
+        message: str,
+        content_base64: str,
+        sha: str | None = None,
+    ) -> dict[str, Any]:
+        """Write already-verified raw bytes without a UTF-8 decode/re-encode round trip."""
+        encoded_path = "/".join(quote(segment, safe="") for segment in path.split("/") if segment)
+        body: dict[str, Any] = {
+            "message": message,
+            "content": content_base64,
+            "branch": branch,
+        }
+        if sha:
+            body["sha"] = sha
+        return await self._request_json(
+            "PUT", f"/repos/{owner}/{repo}/contents/{encoded_path}", json_body=body
+        )
+
     async def delete_file_contents(
         self,
         owner: str,
