@@ -142,5 +142,12 @@ async def verify_github_actions_oidc_token(
         signing_input = f"{parts[0]}.{parts[1]}".encode("ascii")
         public_key.verify(signature, signing_input, padding.PKCS1v15(), hashes.SHA256())
         _validate_claims(claims, now=time.time())
-    except (httpx.HTTPError, InvalidSignature, KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+    except (
+        httpx.HTTPError,
+        InvalidSignature,
+        KeyError,
+        TypeError,
+        ValueError,
+        json.JSONDecodeError,
+    ) as exc:
         raise GitHubActionsOIDCError("GitHub Actions identity could not be verified.") from exc
