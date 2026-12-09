@@ -353,12 +353,18 @@ class ContributionTask(Base):
     agent_provider: Mapped[str | None] = mapped_column(String(64))
     agent_model: Mapped[str | None] = mapped_column(String(120))
     run_id: Mapped[str | None] = mapped_column(String(120))
+    # Durable Develop checkpoint: the run id, model diff, sandbox identity and phase
+    # survive an API/worker restart. Credentials and provider request bodies are never stored.
+    coding_checkpoint: Mapped[dict | None] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), nullable=True
+    )
     budget: Mapped[dict] = mapped_column(
         JSON().with_variant(JSONB(), "postgresql"),
         default=dict,
         server_default=text("'{}'"),
     )
     retry_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    coding_attempts_started: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     patch_metadata: Mapped[dict | None] = mapped_column(
         JSON().with_variant(JSONB(), "postgresql"), nullable=True
     )
@@ -370,6 +376,31 @@ class ContributionTask(Base):
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = _updated_at()
+
+
+class ContributionPatchArtifact(Base):
+    """Verified binary image artifact bound to one contribution patch and approval digest."""
+
+    __tablename__ = "contribution_patch_artifacts"
+    __table_args__ = (
+        UniqueConstraint("task_id", "path", name="uq_contribution_patch_artifact_path"),
+        Index(None, "task_id"),
+        Index(None, "user_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    task_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("contribution_tasks.id", ondelete="CASCADE")
+    )
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=True
+    )
+    path: Mapped[str] = mapped_column(String(300))
+    media_type: Mapped[str] = mapped_column(String(40))
+    content_base64: Mapped[str] = mapped_column(Text)
+    sha256: Mapped[str] = mapped_column(String(64))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = _created_at()
 
 
 class TaskAuditEvent(Base):

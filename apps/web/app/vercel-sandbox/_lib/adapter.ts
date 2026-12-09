@@ -7,6 +7,8 @@ export const DEFAULT_SANDBOX_TIMEOUT_MS = 5 * 60 * 1000;
 export const DEFAULT_VCPUS = 1;
 export const MAX_OUTPUT_CHARS = 65_536;
 export const MAX_FILE_BYTES = 1_048_576;
+export const MAX_ARTIFACT_FILES = 12;
+export const MAX_ARTIFACT_BATCH_BYTES = 5 * 1024 * 1024;
 
 export const BLOCKED_SUBNETS_CIDR = [
   "10.0.0.0/8",
@@ -244,6 +246,38 @@ export function sanitizeSandboxPath(rawPath: string): string {
     }
   }
   return normalized;
+}
+
+function decodeAndVerifyImageArtifact(path: string, rawBase64: string, expectedSha256: string): Buffer {
+  if (!rawBase64 || rawBase64.length > Math.ceil(MAX_FILE_BYTES / 3) * 4 + 4) {
+    throw new AdapterPolicyError(`Artifact '${path}' is empty or exceeds ${MAX_FILE_BYTES} bytes.`);
+  }
+  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(rawBase64)) {
+    throw new AdapterPolicyError(`Artifact '${path}' is not valid canonical base64.`);
+  }
+  const content = Buffer.from(rawBase64, "base64");
+  if (!content.length || content.length > MAX_FILE_BYTES || content.toString("base64") !== rawBase64) {
+    throw new AdapterPolicyError(`Artifact '${path}' is empty, non-canonical or too large.`);
+  }
+  const extension = path.toLowerCase().slice(path.lastIndexOf("."));
+  const signatures: Record<string, (buffer: Buffer) => boolean> = {
+    ".png": (b) => b.length >= 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
+    ".gif": (b) => b.length >= 6 && (b.subarray(0, 6).toString("ascii") === "GIF87a" || b.subarray(0, 6).toString("ascii") === "GIF89a"),
+    ".jpg": (b) => b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
+    ".jpeg": (b) => b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
+    ".webp": (b) => b.length >= 12 && b.subarray(0, 4).toString("ascii") === "RIFF" && b.subarray(8, 12).toString("ascii") === "WEBP",
+    ".bmp": (b) => b.length >= 2 && b.subarray(0, 2).toString("ascii") === "BM",
+    ".ico": (b) => b.length >= 4 && b[0] === 0 && b[1] === 0 && b[2] === 1 && b[3] === 0,
+  };
+  const signatureCheck = signatures[extension];
+  if (!signatureCheck || !signatureCheck(content)) {
+    throw new AdapterPolicyError(`Artifact '${path}' does not match an allowed image file signature.`);
+  }
+  const digest = createHash("sha256").update(content).digest("hex");
+  if (!/^[a-f0-9]{64}$/.test(expectedSha256) || !timingSafeEqual(Buffer.from(digest), Buffer.from(expectedSha256))) {
+    throw new AdapterPolicyError(`Artifact '${path}' failed SHA-256 verification.`);
+  }
+  return content;
 }
 
 export function buildSafeNetworkPolicy(mode?: string): NetworkPolicy {
@@ -490,7 +524,7 @@ export async function handleCreateSandbox(
   let image: string;
   let networkPolicy: NetworkPolicy;
   let source: Record<string, unknown> | undefined;
-  let files: { path: string; content: string; mode?: number }[] = [];
+  let files: { path: string; content: Buffer | string; mode?: number }[] = [];
   let initialCmd: ReturnType<typeof parseAndValidateCommand> | null = null;
   let timeoutMs: number;
   let vcpus: number;
@@ -514,10 +548,29 @@ export async function handleCreateSandbox(
     vcpus = Math.max(1, Math.min(2, Number(body.vcpus ?? DEFAULT_VCPUS)));
 
     if (Array.isArray(body.files)) {
+      if (body.files.length > 32) {
+        throw new AdapterPolicyError("Sandbox initialization accepts at most 32 files.");
+      }
+      const binaryItems = body.files.filter((item) => Boolean((item as Record<string, unknown>).contentBase64));
+      if (binaryItems.length > MAX_ARTIFACT_FILES) {
+        throw new AdapterPolicyError(`Sandbox initialization accepts at most ${MAX_ARTIFACT_FILES} binary image artifacts.`);
+      }
+      let artifactBytes = 0;
       files = body.files.map((item) => {
-        const entry = item as { path?: string; content?: string; mode?: number };
+        const entry = item as { path?: string; content?: string; contentBase64?: string; sha256?: string; mode?: number };
         const safePath = sanitizeSandboxPath(String(entry.path ?? ""));
-        const content = String(entry.content ?? "");
+        if (typeof entry.contentBase64 === "string") {
+          const content = decodeAndVerifyImageArtifact(safePath, entry.contentBase64, String(entry.sha256 ?? ""));
+          artifactBytes += content.byteLength;
+          if (artifactBytes > MAX_ARTIFACT_BATCH_BYTES) {
+            throw new AdapterPolicyError(`Binary artifacts exceed the ${MAX_ARTIFACT_BATCH_BYTES}-byte aggregate limit.`);
+          }
+          return { path: safePath, content, mode: 0o644 };
+        }
+        if (typeof entry.content !== "string") {
+          throw new AdapterPolicyError(`Uploaded file '${safePath}' must provide UTF-8 content or a verified image artifact.`);
+        }
+        const content = entry.content;
         if (Buffer.byteLength(content, "utf8") > MAX_FILE_BYTES) {
           throw new AdapterPolicyError(`Uploaded file '${safePath}' exceeds ${MAX_FILE_BYTES} bytes.`);
         }
@@ -561,7 +614,7 @@ export async function handleCreateSandbox(
 
     if (files.length > 0) {
       await sandbox.writeFiles(
-        files.map((f) => ({ path: f.path, content: Buffer.from(f.content, "utf8"), mode: f.mode })),
+        files.map((f) => ({ path: f.path, content: Buffer.isBuffer(f.content) ? f.content : Buffer.from(f.content, "utf8"), mode: f.mode })),
       );
     }
 

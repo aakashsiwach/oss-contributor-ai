@@ -39,6 +39,36 @@ An invalid `DATABASE_URL` scheme stops startup with an error that does not echo 
 
 Connection handling: the pool runs pre-ping health checks, recycles connections after 300 s (serverless Postgres closes idle connections), and uses a 10 s connect timeout. There is one session per request, and uncommitted work is rolled back on error.
 
+## Dedicated Render background worker
+
+Long-running contribution stages must not share the FastAPI web process lifecycle. The API image already contains a standalone PostgreSQL queue worker:
+
+```bash
+cd services/api
+python -m app.worker
+```
+
+For production, provision a Render **Background Worker** from the same repository and branch, using the API service's Docker context (`services/api`) and Dockerfile (`Dockerfile`), with the start command overridden to `python -m app.worker`. Do not expose a public port and do not run `uvicorn` in this service.
+
+Configure the same required runtime settings as the API for the worker, especially:
+
+- `DATABASE_URL` (same PostgreSQL database as the API)
+- `TOKEN_ENCRYPTION_KEY` (same key ring so the worker can decrypt user-owned GitHub credentials)
+- `SANDBOX_RUNNER_URL` and `SANDBOX_RUNNER_TOKEN`
+- `EXECUTION_MODE=AI_MODE` when model-backed Develop is enabled
+- `REDIS_URL` when shared GitHub cooldown coordination is configured
+- Provider credentials and agent profiles remain user-scoped in PostgreSQL; do not copy user API keys into shared worker environment variables.
+
+The API web service currently runs Alembic migrations before starting Uvicorn. Start the background worker only after the API deploy has applied migrations and become healthy. Keep the GitHub Actions `autonomous-worker.yml` tick as a bounded recovery/backup dispatcher during the migration period; both dispatchers use the same PostgreSQL lease/claim rules, so they can safely coexist without claiming the same queued job. Do not scale the API service to execute long-running workflow jobs.
+
+Worker operations:
+- Each job is claimed with a PostgreSQL lease and a heartbeat renews it every 60 seconds (configurable via `WORKER_HEARTBEAT_INTERVAL_SECONDS`).
+- Stalled workflow supervision runs periodically; a durable task checkpoint allows a completed model diff to resume sandbox verification after worker restart.
+- Set `WORKER_POLL_INTERVAL_SECONDS` to tune idle polling and `WORKER_SUPERVISOR_INTERVAL_SECONDS` to tune recovery scans.
+- Monitor worker stdout for `Recovered stalled contribution workflow`, repeated lease expiry, `dead_letter`, and stage retry exhaustion.
+
+Do not mark the separate worker as deployed until a Render Background Worker service is actually provisioned and its first successful job is observed.
+
 ## Database migrations
 
 The current Alembic history includes revisions through `0021` (content-free per-user model usage events). The schema is managed only by Alembic; the app never creates tables itself. Apply migrations to the target database before starting the application or worker.

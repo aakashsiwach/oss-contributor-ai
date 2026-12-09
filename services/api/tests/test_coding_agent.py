@@ -1,6 +1,8 @@
 """Tests for Stage 4.4-4.5 CodingAgent adapters, fail-closed sandbox, scope & budget controls."""
 
 import asyncio
+import base64
+import hashlib
 import uuid
 from dataclasses import replace
 
@@ -13,6 +15,7 @@ from app.coding_agent import (
     ScopeViolationError,
     VercelSandboxCodingAgent,
     parse_and_validate_patch,
+    validate_patch_artifacts,
     verify_patch_digest,
 )
 from app.config import SandboxSettings
@@ -67,6 +70,54 @@ def test_patch_validation_enforces_scope_protected_paths_and_sha256() -> None:
 
     with pytest.raises(ScopeViolationError, match="Binary"):
         parse_and_validate_patch("Binary files a/foo and b/foo differ\n", allowed_paths=[])
+
+
+def test_image_artifacts_are_scoped_signature_checked_and_hash_bound() -> None:
+    content = b"\x89PNG\r\n\x1a\n" + b"image-payload"
+    encoded = base64.b64encode(content).decode("ascii")
+    digest = hashlib.sha256(content).hexdigest()
+    raw = {
+        "path": "assets/bird/duck.png",
+        "media_type": "image/png",
+        "content_base64": encoded,
+        "sha256": digest,
+    }
+
+    artifacts = validate_patch_artifacts(
+        [raw],
+        allowed_paths=["assets/bird"],
+        protected_paths=[],
+    )
+    patch = parse_and_validate_patch(
+        "",
+        allowed_paths=["assets/bird"],
+        protected_paths=[],
+        artifacts=artifacts,
+    )
+    assert patch.diff_text == ""
+    assert patch.changed_files == ["assets/bird/duck.png"]
+    assert patch.artifacts[0].sha256 == digest
+    assert verify_patch_digest("", patch.patch_sha256, artifacts)
+
+    altered = dict(raw, sha256="0" * 64)
+    with pytest.raises(ScopeViolationError, match="SHA-256"):
+        validate_patch_artifacts([altered], allowed_paths=["assets/bird"], protected_paths=[])
+
+    wrong_signature = dict(
+        raw,
+        path="assets/bird/duck.gif",
+        media_type="image/gif",
+    )
+    with pytest.raises(ScopeViolationError, match="signature"):
+        validate_patch_artifacts(
+            [wrong_signature], allowed_paths=["assets/bird"], protected_paths=[]
+        )
+
+    with pytest.raises(ScopeViolationError, match="out-of-scope"):
+        validate_patch_artifacts([raw], allowed_paths=["src"], protected_paths=[])
+
+    with pytest.raises(ScopeViolationError, match="protected path"):
+        validate_patch_artifacts([raw], allowed_paths=["assets"], protected_paths=["assets/**"])
 
 
 def test_execute_fails_closed_without_sandbox_runner(
@@ -140,6 +191,8 @@ def test_execute_with_mocked_sandbox_runner_and_retry_limits(
         assert body["agent_provider"] == "mini-swe-agent"
         assert body["run_id"] == "run-abc"
         assert body["budget"]["used_tokens"] == 1200
+        # retry_count tracks retries after the initial run; attempts_started is internal.
+        assert body["retry_count"] == 0
         assert body["patch_metadata"]["changed_files"] == ["src/index.ts"]
         assert verify_patch_digest(VALID_DIFF, body["patch_metadata"]["patch_sha256"])
 
@@ -186,7 +239,8 @@ def test_execute_rejects_out_of_scope_diff_and_respects_retry_cap(
 
         retried = api_client.post(f"/api/v1/tasks/{task_id}/retry")
         assert retried.status_code == 200
-        assert retried.json()["retry_count"] == 1
+        # The explicit state transition is not itself a coding retry or execution.
+        assert retried.json()["retry_count"] == 0
         assert retried.json()["state"] == "awaiting_execution"
 
         # Retried task can both regenerate a plan and re-execute (failing again moves it back to failed).
@@ -255,7 +309,8 @@ def test_retry_from_failed_planning_returns_to_created_and_allows_replan(
     retried = api_client.post(f"/api/v1/tasks/{task_id}/retry")
     assert retried.status_code == 200
     assert retried.json()["state"] == "created"
-    assert retried.json()["retry_count"] == 1
+    # Failed planning never entered the coding agent.
+    assert retried.json()["retry_count"] == 0
 
     replanned = api_client.post(f"/api/v1/tasks/{task_id}/plan", json={})
     assert replanned.status_code == 200

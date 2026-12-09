@@ -348,11 +348,19 @@ class RepoMapDirectory(BaseModel):
 
 class RepoMap(BaseModel):
     default_branch: str
+    # 0 means a legacy/sampled context; 1 is the bounded recursive path inventory.
+    path_index_version: int = Field(default=0, ge=0)
     total_files: int = Field(ge=0)
     truncated: bool = False
     directories: list[RepoMapDirectory] = Field(default_factory=list)
     entrypoints: list[str] = Field(default_factory=list)
     manifests: list[str] = Field(default_factory=list)
+    # Bounded recursive indexes from the pinned Git tree. These are paths only;
+    # source contents are fetched separately after the execution scope is approved.
+    source_files: list[str] = Field(default_factory=list, max_length=600)
+    test_files: list[str] = Field(default_factory=list, max_length=300)
+    asset_files: list[str] = Field(default_factory=list, max_length=300)
+    docs_paths: list[str] = Field(default_factory=list, max_length=200)
 
 
 class UntrustedDocument(BaseModel):
@@ -555,14 +563,29 @@ class TaskExecuteRequest(BaseModel):
 
     agent: str | None = Field(default=None, max_length=64)
     repair_context: str | None = Field(default=None, max_length=6000)
+    # Set only by the trusted workflow worker. PrivateAttr keeps this recovery
+    # checkpoint out of the public request/response schema.
+    _resume_checkpoint: dict[str, Any] | None = PrivateAttr(default=None)
+
+
+class PatchArtifactMetadata(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    path: str = Field(min_length=1, max_length=300)
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    media_type: Literal[
+        "image/png", "image/gif", "image/jpeg", "image/webp", "image/bmp", "image/x-icon"
+    ]
+    size_bytes: int = Field(ge=1, le=1_048_576)
 
 
 class PatchMetadata(BaseModel):
-    diff_text: str
+    diff_text: str = ""
     patch_sha256: str
     changed_files: list[str] = Field(default_factory=list)
     added_lines: int = Field(default=0, ge=0)
     deleted_lines: int = Field(default=0, ge=0)
+    artifacts: list[PatchArtifactMetadata] = Field(default_factory=list, max_length=12)
 
 
 class ValidationCheckResult(BaseModel):

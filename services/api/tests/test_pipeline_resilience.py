@@ -244,18 +244,30 @@ def test_develop_retry_recovers_failed_task_within_task_budget(db_session) -> No
     task.execution_plan = {"recommended_action": "proceed"}
     task.patch_metadata = {"patch_sha256": "stale"}
     task.budget = {"max_retries": 1}
+    task.coding_checkpoint = {
+        "version": 1,
+        "status": "sandbox_failed",
+        "run_id": "vercel-recovered-run",
+        "pinned_commit_sha": task.pinned_commit_sha,
+        "allowed_paths": ["src/app.py"],
+        "diff_text": "--- a/src/app.py\n+++ b/src/app.py\n@@ -1 +1,2 @@\n old\n+new\n",
+    }
     db_session.commit()
 
     _recover_failed_task_for_coding(db_session, task=task, workflow=workflow)
 
     assert task.state == "awaiting_execution"
-    assert task.retry_count == 1
+    assert task.retry_count == 0
     assert task.patch_metadata is None
+    assert task.coding_checkpoint["status"] == "sandbox_failed"
+    assert task.coding_checkpoint["run_id"] == "vercel-recovered-run"
 
     task.state = "failed"
     db_session.commit()
-    with pytest.raises(ValueError, match="maximum coding retries"):
-        _recover_failed_task_for_coding(db_session, task=task, workflow=workflow)
+    _recover_failed_task_for_coding(db_session, task=task, workflow=workflow)
+    assert task.state == "awaiting_execution"
+    assert task.retry_count == 0
+    assert task.coding_checkpoint["diff_text"].endswith("+new\n")
 
 
 @pytest.mark.parametrize(
@@ -379,20 +391,24 @@ def test_develop_recovers_task_left_executing_by_a_dead_worker(db_session) -> No
     task.state = "executing"
     task.execution_plan = {"recommended_action": "proceed"}
     task.budget = {"max_retries": 1}
+    task.coding_checkpoint = {"version": 1, "status": "model_generating", "run_id": "run-17"}
     db_session.commit()
 
     _recover_failed_task_for_coding(db_session, task=task, workflow=workflow)
 
     assert task.state == "awaiting_execution"
-    assert task.retry_count == 1
+    assert task.retry_count == 0
+    assert task.coding_checkpoint["run_id"] == "run-17"
     events = db_session.query(TaskAuditEvent).filter_by(task_id=task.id).all()
-    assert {"execution_interrupted", "task_retried"} <= {event.event_type for event in events}
+    assert {"execution_interrupted", "coding_execution_recovered"} <= {
+        event.event_type for event in events
+    }
 
     task.state = "executing"
     db_session.commit()
-    with pytest.raises(ValueError, match="maximum coding retries"):
-        _recover_failed_task_for_coding(db_session, task=task, workflow=workflow)
-    assert task.state == "failed"
+    _recover_failed_task_for_coding(db_session, task=task, workflow=workflow)
+    assert task.state == "awaiting_execution"
+    assert task.retry_count == 0
 
 
 def _failed_test_stage(session, *, state: str, report: dict | None):  # type: ignore[no-untyped-def]
@@ -489,3 +505,60 @@ def test_github_outage_during_a_repair_rewinds_to_develop(db_session) -> None:  
 
     assert workflow.status == "queued"
     assert workflow.current_stage == "Develop"
+
+
+def test_develop_model_timeout_uses_coding_budget_not_workflow_retry_budget(
+    db_session,
+) -> None:  # type: ignore[no-untyped-def]
+    task, workflow = _started(db_session)
+    _settle_first_job(db_session)
+    workflow.current_stage = "Develop"
+    workflow.retry_count = 1
+    task.state = "failed"
+    task.execution_plan = {"recommended_action": "proceed"}
+    task.retry_count = 1
+    db_session.commit()
+    run = begin_stage(db_session, workflow=workflow, stage="Develop", attempt=14)
+
+    record_workflow_stage_failure(
+        db_session,
+        workflow=workflow,
+        run=run,
+        error=HTTPException(
+            status_code=502,
+            detail="Coding agent run failed: openrouter (model-free): did not finish within the time limit.",
+        ),
+    )
+
+    assert workflow.status == "queued"
+    assert workflow.retry_count == 1
+    assert run.status == "failed"
+    assert run.error_detail is not None and "Coding agent run failed" in run.error_detail
+    queued = [job for job in _jobs(db_session) if job.status == "queued"]
+    assert [job.payload["stage"] for job in queued] == ["Develop"]
+    assert task.retry_count == 1
+
+
+def test_develop_source_read_failure_uses_workflow_retry_not_coding_budget(db_session) -> None:  # type: ignore[no-untyped-def]
+    task, workflow = _started(db_session)
+    _settle_first_job(db_session)
+    workflow.current_stage = "Develop"
+    workflow.retry_count = 0
+    task.state = "failed"
+    task.execution_plan = {"recommended_action": "proceed"}
+    task.retry_count = 0
+    db_session.commit()
+    run = begin_stage(db_session, workflow=workflow, stage="Develop", attempt=15)
+
+    record_workflow_stage_failure(
+        db_session,
+        workflow=workflow,
+        run=run,
+        error=HTTPException(
+            status_code=502, detail="Could not read the source files: GitHub unavailable."
+        ),
+    )
+
+    assert workflow.status == "queued"
+    assert workflow.retry_count == 1
+    assert task.retry_count == 0

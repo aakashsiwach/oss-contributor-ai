@@ -18,12 +18,18 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.auth import owned_by
-from app.coding_agent import ScopeViolationError, parse_and_validate_patch, verify_patch_digest
+from app.coding_agent import (
+    ScopeViolationError,
+    parse_and_validate_patch,
+    validate_patch_artifacts,
+    verify_patch_digest,
+)
 from app.config import Settings
 from app.crypto import DecryptionError, TokenCipher
 from app.github_client import GitHubClient
 from app.github_permissions import has_public_repository_write_scope
 from app.models import (
+    ContributionPatchArtifact,
     ContributionPullRequest,
     ContributionSubmissionAttempt,
     ContributionTask,
@@ -310,8 +316,57 @@ async def create_draft_pull_request(
     patch = task.patch_metadata or {}
     diff_text = str(patch.get("diff_text", ""))
     expected_sha = str(patch.get("patch_sha256", ""))
-    if not diff_text or not expected_sha:
+    artifact_rows = list(
+        session.scalars(
+            select(ContributionPatchArtifact)
+            .where(
+                ContributionPatchArtifact.task_id == task.id,
+                ContributionPatchArtifact.user_id == owner_id,
+            )
+            .order_by(ContributionPatchArtifact.path.asc())
+        )
+    )
+    if (not diff_text and not artifact_rows) or not expected_sha:
         raise ApprovalRequiredError("Task has no validated patch metadata.")
+
+    plan = task.execution_plan or {}
+    scope = task.scope_controls or {}
+    allowed_paths = list(scope.get("allowed_paths") or plan.get("files_likely_to_change") or [])
+    protected_paths = list(plan.get("files_must_not_change") or [])
+    try:
+        verified_artifacts = validate_patch_artifacts(
+            [
+                {
+                    "path": row.path,
+                    "media_type": row.media_type,
+                    "content_base64": row.content_base64,
+                    "sha256": row.sha256,
+                }
+                for row in artifact_rows
+            ],
+            allowed_paths=allowed_paths,
+            protected_paths=protected_paths,
+        )
+        artifact_manifest = [
+            {key: item[key] for key in ("path", "sha256", "media_type", "size_bytes")}
+            for item in verified_artifacts
+        ]
+        if artifact_manifest != sorted(
+            patch.get("artifacts") or [], key=lambda item: str(item.get("path") or "")
+        ):
+            raise ScopeViolationError(
+                "Stored image artifact manifest differs from approved patch metadata."
+            )
+        parse_and_validate_patch(
+            diff_text,
+            allowed_paths=allowed_paths,
+            protected_paths=protected_paths or None,
+            artifacts=verified_artifacts,
+        )
+    except Exception as exc:
+        raise ApprovalRequiredError(
+            "Stored patch artifacts failed scope or integrity verification."
+        ) from exc
 
     approval = get_latest_approval(session, task.id)
     if (
@@ -320,21 +375,11 @@ async def create_draft_pull_request(
         or not approval.patch_sha256
         or (approval.user_id is not None and owner_id is not None and approval.user_id != owner_id)
         or not hmac.compare_digest(approval.patch_sha256, expected_sha)
-        or not verify_patch_digest(diff_text, approval.patch_sha256)
+        or not verify_patch_digest(diff_text, approval.patch_sha256, verified_artifacts)
     ):
         raise ApprovalRequiredError(
             "Latest approval record is missing, belongs to another user, or does not match the current patch SHA-256."
         )
-
-    plan = task.execution_plan or {}
-    scope = task.scope_controls or {}
-    allowed_paths = list(scope.get("allowed_paths") or plan.get("files_likely_to_change") or [])
-    protected_paths = list(plan.get("files_must_not_change") or [])
-    parse_and_validate_patch(
-        diff_text,
-        allowed_paths=allowed_paths,
-        protected_paths=protected_paths or None,
-    )
 
     owner_name, repo_name = task.repository_full_name.split("/", 1)
     repo_info = await client.get_repository(owner_name, repo_name)
@@ -459,6 +504,22 @@ async def create_draft_pull_request(
                         content_text=updated_text,
                         sha=blob_sha,
                     )
+
+            # Binary artifacts are committed from the exact base64 bytes that were
+            # verified, included in the approval digest, and stored with this task.
+            for artifact in verified_artifacts:
+                existing_blob_sha = await client.get_file_sha(
+                    fork_owner, fork_repo, artifact["path"], ref=branch_name
+                )
+                await client.put_file_contents_base64(
+                    fork_owner,
+                    fork_repo,
+                    artifact["path"],
+                    branch=branch_name,
+                    message=f"fix: {payload.title[:72]}",
+                    content_base64=artifact["content_base64"],
+                    sha=existing_blob_sha,
+                )
 
             issue_ref = (
                 f"Closes #{task.issue_number}"

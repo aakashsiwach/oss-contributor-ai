@@ -10,7 +10,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, delete, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -18,6 +18,7 @@ from app.auth import owned_by
 from app.job_queue import enqueue_job
 from app.models import (
     BackgroundJob,
+    ContributionPatchArtifact,
     ContributionTask,
     ContributionWorkflow,
     WorkflowStageRun,
@@ -360,9 +361,14 @@ def _reset_failed_develop_budget(session: Session, workflow: ContributionWorkflo
         return
     previous_retry_count = task.retry_count
     task.retry_count = 0
+    task.coding_attempts_started = 0
     task.patch_metadata = None
     task.validation_results = None
     task.run_id = None
+    task.coding_checkpoint = None
+    session.execute(
+        delete(ContributionPatchArtifact).where(ContributionPatchArtifact.task_id == task.id)
+    )
     task.error_detail = None
     if previous_retry_count:
         record_audit_event(
@@ -429,9 +435,14 @@ def _rewind_failed_validation(session: Session, workflow: ContributionWorkflow) 
             details=details,
         )
     task.retry_count = 0
+    task.coding_attempts_started = 0
     task.patch_metadata = None
     task.validation_results = None
     task.run_id = None
+    task.coding_checkpoint = None
+    session.execute(
+        delete(ContributionPatchArtifact).where(ContributionPatchArtifact.task_id == task.id)
+    )
     task.error_detail = None
     workflow.current_stage = "Develop"
 

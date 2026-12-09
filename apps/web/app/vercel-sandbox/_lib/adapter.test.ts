@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import test from "node:test";
 import {
   type AdapterEnv,
@@ -6,6 +7,8 @@ import {
   type CommandLike,
   DEFAULT_VERCEL_SANDBOX_IMAGE,
   HOBBY_MAX_TIMEOUT_MS,
+  MAX_ARTIFACT_FILES,
+  MAX_FILE_BYTES,
   MAX_OUTPUT_CHARS,
   type SandboxInstanceLike,
   type SandboxSdkClient,
@@ -258,6 +261,87 @@ test("repository sources require a canonical credential-free GitHub URL and pinn
       depth: Number.NaN,
     }),
   );
+});
+
+test("sandbox image artifacts require scoped paths, matching signatures and exact SHA-256", async () => {
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
+  const contentBase64 = png.toString("base64");
+  const sha256 = createHash("sha256").update(png).digest("hex");
+  const sdk = createFakeSdk();
+  const created = await handleCreateSandbox(
+    makeRequest("http://localhost/vercel-sandbox/sandboxes", {
+      method: "POST",
+      token: AUTH_ENV.runnerToken,
+      body: {
+        files: [{
+          path: "assets/birds/duck.png",
+          contentBase64,
+          sha256,
+        }],
+      },
+    }),
+    sdk.sdk,
+    AUTH_ENV,
+  );
+  assert.equal(created.status, 201);
+  assert.equal(sdk.state.written.length, 1);
+  const written = sdk.state.written[0] as { path: string; content: Buffer };
+  assert.equal(written.path, "assets/birds/duck.png");
+  assert.ok(written.content.equals(png));
+});
+
+test("sandbox rejects image artifact traversal, wrong digest, wrong signature and size overflow", async () => {
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const contentBase64 = png.toString("base64");
+  const sha256 = createHash("sha256").update(png).digest("hex");
+  const invalidBodies = [
+    { files: [{ path: "../../outside.png", contentBase64, sha256 }] },
+    { files: [{ path: "assets/duck.png", contentBase64, sha256: "0".repeat(64) }] },
+    { files: [{ path: "assets/duck.gif", contentBase64, sha256 }] },
+    { files: [{ path: "assets/duck.png", contentBase64: Buffer.alloc(MAX_FILE_BYTES + 1, 1).toString("base64"), sha256 }] },
+  ];
+  for (const body of invalidBodies) {
+    const result = await handleCreateSandbox(
+      makeRequest("http://localhost/vercel-sandbox/sandboxes", {
+        method: "POST",
+        token: AUTH_ENV.runnerToken,
+        body,
+      }),
+      createFakeSdk().sdk,
+      AUTH_ENV,
+    );
+    assert.equal(result.status, 400);
+  }
+});
+
+test("sandbox caps image artifact count and aggregate bytes", async () => {
+  const bytes = Buffer.alloc(450_000);
+  bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const contentBase64 = bytes.toString("base64");
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  const tooMany = Array.from({ length: MAX_ARTIFACT_FILES + 1 }, (_, index) => ({
+    path: `assets/image-${index}.png`, contentBase64, sha256,
+  }));
+  const tooManyResult = await handleCreateSandbox(
+    makeRequest("http://localhost/vercel-sandbox/sandboxes", {
+      method: "POST", token: AUTH_ENV.runnerToken, body: { files: tooMany },
+    }),
+    createFakeSdk().sdk,
+    AUTH_ENV,
+  );
+  assert.equal(tooManyResult.status, 400);
+
+  const tooLargeBatch = Array.from({ length: 12 }, (_, index) => ({
+    path: `assets/image-${index}.png`, contentBase64, sha256,
+  }));
+  const batchResult = await handleCreateSandbox(
+    makeRequest("http://localhost/vercel-sandbox/sandboxes", {
+      method: "POST", token: AUTH_ENV.runnerToken, body: { files: tooLargeBatch },
+    }),
+    createFakeSdk().sdk,
+    AUTH_ENV,
+  );
+  assert.equal(batchResult.status, 400);
 });
 
 test("detached lifecycle: create -> runCommand -> poll status -> cancel -> stop/delete", async () => {

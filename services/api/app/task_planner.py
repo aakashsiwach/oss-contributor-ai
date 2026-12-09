@@ -369,15 +369,27 @@ def _build_deterministic_plan(
     safe_commands = filter_safe_commands(
         [*context.detected_stack.test_commands, *context.detected_stack.lint_commands]
     )
-    inspected_paths = [
-        *context.repo_map.entrypoints,
-        *context.repo_map.manifests,
-        *(path for directory in context.repo_map.directories for path in directory.sample_files),
-    ]
+    inspected_paths = list(
+        dict.fromkeys(
+            [
+                *context.repo_map.entrypoints,
+                *context.repo_map.manifests,
+                *getattr(context.repo_map, "source_files", []),
+                *getattr(context.repo_map, "test_files", []),
+                *getattr(context.repo_map, "asset_files", []),
+                *(
+                    path
+                    for directory in context.repo_map.directories
+                    for path in directory.sample_files
+                ),
+            ]
+        )
+    )
     candidate_files = rank_repository_files(
         inspected_paths,
         issue_text=f"{title}\n{description}",
         allowed_paths=allowed_paths or None,
+        limit=8,
     )
     keyword_matched_files = bool(candidate_files)
     if not candidate_files:
@@ -387,7 +399,9 @@ def _build_deterministic_plan(
         )
     if not candidate_files:
         candidate_files = sanitize_repo_paths(allowed_paths[:4])
-    test_targets = [path for path in context.repo_map.entrypoints if "test" in path.lower()]
+    test_targets = list(getattr(context.repo_map, "test_files", [])[:8])
+    if not test_targets:
+        test_targets = [path for path in context.repo_map.entrypoints if "test" in path.lower()]
     if not test_targets and context.detected_stack.languages:
         if "Python" in context.detected_stack.languages:
             test_targets = ["tests/test_regression.py"]
@@ -406,6 +420,13 @@ def _build_deterministic_plan(
         f"Repository map covers {context.repo_map.total_files} files across "
         f"{len(context.repo_map.directories)} directories and "
         f"{len(context.repo_map.manifests)} dependency/build manifests."
+    )
+    confirmed_facts.append(
+        "Pinned tree index contains "
+        f"{len(getattr(context.repo_map, 'source_files', []))} source paths, "
+        f"{len(getattr(context.repo_map, 'test_files', []))} test paths, "
+        f"{len(getattr(context.repo_map, 'asset_files', []))} asset/config paths and "
+        f"{len(getattr(context.repo_map, 'docs_paths', []))} documentation paths."
     )
     if candidate_files and keyword_matched_files:
         confirmed_facts.append(

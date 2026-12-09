@@ -7,9 +7,9 @@ from typing import Any
 import httpx
 from sqlalchemy.orm import Session
 
-from app.coding_agent import ScopeViolationError, parse_and_validate_patch
+from app.coding_agent import ScopeViolationError, parse_and_validate_patch, validate_patch_artifacts
 from app.config import SandboxSettings
-from app.models import ContributionTask
+from app.models import ContributionPatchArtifact, ContributionTask
 from app.patch_rebase import split_lines
 from app.sandbox_http import SandboxUnavailableError
 from app.sandbox_install import DependencyInstallError, changed_dependency_files
@@ -82,6 +82,7 @@ def evaluate_patch_quality(
     diff_text: str,
     allowed_paths: list[str],
     protected_paths: list[str],
+    artifacts: list[dict[str, Any]] | None = None,
 ) -> tuple[list[str], list[str], str]:
     """Verify scope, detect deleted tests / missing test additions, return patch SHA-256."""
     scope_findings: list[str] = []
@@ -93,6 +94,7 @@ def evaluate_patch_quality(
             diff_text,
             allowed_paths=allowed_paths,
             protected_paths=protected_paths,
+            artifacts=artifacts,
         )
         sha256 = meta.patch_sha256
     except ScopeViolationError as exc:
@@ -147,7 +149,13 @@ async def validate_task_patch(
     """Run static secret/scope checks plus isolated Stage 5 sandbox test validation."""
     patch = task.patch_metadata or {}
     diff_text = str(patch.get("diff_text", ""))
-    if not diff_text:
+    artifact_rows = list(
+        session.query(ContributionPatchArtifact)
+        .filter(ContributionPatchArtifact.task_id == task.id)
+        .order_by(ContributionPatchArtifact.path.asc())
+        .all()
+    )
+    if not diff_text and not artifact_rows:
         raise ValueError("Task has no generated patch to validate.")
 
     scope = TaskScopeControls.model_validate(task.scope_controls)
@@ -155,12 +163,36 @@ async def validate_task_patch(
     allowed_paths = scope.allowed_paths or (plan.files_likely_to_change if plan else [])
     protected_paths = plan.files_must_not_change if plan else []
     commands = plan.validation_commands if plan else scope.required_validation_checks
+    verified_artifacts = validate_patch_artifacts(
+        [
+            {
+                "path": row.path,
+                "media_type": row.media_type,
+                "content_base64": row.content_base64,
+                "sha256": row.sha256,
+            }
+            for row in artifact_rows
+        ],
+        allowed_paths=allowed_paths,
+        protected_paths=protected_paths,
+    )
+    manifest = [
+        {key: artifact[key] for key in ("path", "sha256", "media_type", "size_bytes")}
+        for artifact in verified_artifacts
+    ]
+    if manifest != sorted(
+        patch.get("artifacts") or [], key=lambda item: str(item.get("path") or "")
+    ):
+        raise ScopeViolationError(
+            "Stored image artifacts do not match the approved patch manifest."
+        )
 
     secret_findings = scan_diff_for_secrets(diff_text)
     scope_findings, quality_warnings, sha256 = evaluate_patch_quality(
         diff_text=diff_text,
         allowed_paths=allowed_paths,
         protected_paths=protected_paths,
+        artifacts=verified_artifacts,
     )
     if not sha256:
         sha256 = str(patch.get("patch_sha256", ""))
@@ -193,6 +225,7 @@ async def validate_task_patch(
             repository_full_name=task.repository_full_name,
             pinned_commit_sha=task.pinned_commit_sha,
             diff_text=diff_text,
+            artifacts=verified_artifacts,
         )
         sandbox_ref = str(created.get("sandbox_ref") or workspace.id)
         workspace.limits = {
@@ -204,6 +237,7 @@ async def validate_task_patch(
             workspace.id,
             commands=commands,
             sandbox_ref=sandbox_ref,
+            apply_patch=bool(diff_text.strip()),
         )
         for item in run_out.get("checks", []):
             validated_check = ValidationCheckResult.model_validate(item)

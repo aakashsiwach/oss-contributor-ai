@@ -1,6 +1,7 @@
 """Tests for Stage 4 task lifecycle state machine, planner, scope controls, and audit log."""
 
 import json
+import uuid
 from dataclasses import replace
 
 import httpx
@@ -10,7 +11,7 @@ from sqlalchemy.orm import Session
 from app import auth as auth_core
 from app import task_lifecycle, task_planner
 from app.config import ModelSettings
-from app.models import TASK_STATES, User
+from app.models import TASK_STATES, RepoContext, User
 from app.schemas import ExecutionBudget
 from tests.conftest import FakeGitHub, FakeOSV
 
@@ -224,6 +225,57 @@ def test_create_plan_and_cancel_task_persists_audit_events(
     # Terminal tasks cannot re-enter planning or cancel twice (409).
     assert api_client.post(f"/api/v1/tasks/{task_id}/plan", json={}).status_code == 409
     assert api_client.post(f"/api/v1/tasks/{task_id}/cancel").status_code == 409
+
+
+def test_replanning_legacy_context_refreshes_recursive_path_index_at_pinned_sha(
+    api_client: TestClient,
+    db_session: Session,
+    fake_github: FakeGitHub,
+    fake_osv: FakeOSV,
+) -> None:
+    context_id = _seed_context(api_client, fake_github, fake_osv)
+    created = api_client.post(
+        "/api/v1/tasks",
+        json={
+            "context_id": context_id,
+            "github_url": "https://github.com/example/demo/issues/42",
+            "title": "Fix query parser crash",
+            "task_description": "Handle empty query strings safely.",
+            "allowed_paths": ["src/index.ts"],
+        },
+    )
+    assert created.status_code == 201
+    task_id = created.json()["id"]
+
+    context = db_session.get(RepoContext, uuid.UUID(context_id))
+    assert context is not None
+    context.repo_map = {
+        "default_branch": "main",
+        "total_files": 3,
+        "truncated": False,
+        "directories": [],
+        "entrypoints": [],
+        "manifests": ["package.json"],
+    }
+    db_session.commit()
+
+    original_handler = fake_github.handler
+
+    def pinned_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/repos/example/demo/commits/deadbeef1234567890":
+            return httpx.Response(200, json={"sha": "deadbeef1234567890"})
+        return original_handler(request)
+
+    fake_github.handler = pinned_handler
+    planned = api_client.post(f"/api/v1/tasks/{task_id}/plan", json={})
+
+    assert planned.status_code == 200
+    assert planned.json()["state"] == "awaiting_execution"
+    db_session.refresh(context)
+    assert context.commit_sha == "deadbeef1234567890"
+    assert context.repo_map["path_index_version"] == 1
+    assert "src/index.ts" in context.repo_map["source_files"]
+    assert "tests/index.test.ts" in context.repo_map["test_files"]
 
 
 def test_planner_rejects_disqualified_issue_and_never_leaks_secrets(
