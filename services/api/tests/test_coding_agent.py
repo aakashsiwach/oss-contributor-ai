@@ -72,10 +72,8 @@ def test_patch_validation_enforces_scope_protected_paths_and_sha256() -> None:
         parse_and_validate_patch("Binary files a/foo and b/foo differ\n", allowed_paths=[])
 
 
-
-
 def test_image_artifacts_are_scoped_signature_checked_and_hash_bound() -> None:
-    content = b"\\x89PNG\\r\\n\\x1a\\n" + b"image-payload"
+    content = b"\x89PNG\r\n\x1a\n" + b"image-payload"
     encoded = base64.b64encode(content).decode("ascii")
     digest = hashlib.sha256(content).hexdigest()
     raw = {
@@ -111,7 +109,9 @@ def test_image_artifacts_are_scoped_signature_checked_and_hash_bound() -> None:
         media_type="image/gif",
     )
     with pytest.raises(ScopeViolationError, match="signature"):
-        validate_patch_artifacts([wrong_signature], allowed_paths=["assets/bird"], protected_paths=[])
+        validate_patch_artifacts(
+            [wrong_signature], allowed_paths=["assets/bird"], protected_paths=[]
+        )
 
     with pytest.raises(ScopeViolationError, match="out-of-scope"):
         validate_patch_artifacts([raw], allowed_paths=["src"], protected_paths=[])
