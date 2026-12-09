@@ -88,14 +88,11 @@ def _recover_failed_task_for_coding(
     task: ContributionTask,
     workflow: ContributionWorkflow,
 ) -> None:
-    """Return a task left ``failed`` by an earlier attempt to ``awaiting_execution``.
+    """Restore a failed/interrupted task to a runnable state without spending coding budget.
 
-    ``failed -> executing`` is not a legal transition, so without this step every
-    Develop retry would hit a 409 and the workflow could never recover from a transient
-    sandbox or model outage. Recovery is bounded by the task's own retry budget.
-
-    A worker that died mid-run leaves the task ``executing`` instead; this stage attempt
-    now owns the workflow checkpoint, so that run is recorded as failed and recovered too.
+    The task counter measures actual model/coding attempts only. Queue dispatch recovery
+    belongs to the workflow retry counter. A persisted completed model diff is retained so
+    the next Develop execution can resume sandbox verification without another model call.
     """
     if task.state not in {"failed", "executing"} or task.execution_plan is None:
         return
@@ -111,33 +108,29 @@ def _recover_failed_task_for_coding(
                 "workflow_id": str(workflow.id),
                 "correlation_id": workflow.correlation_id,
                 "interrupted_run_id": task.run_id,
+                "coding_attempt": task.retry_count,
+                "checkpoint_status": (task.coding_checkpoint or {}).get("status"),
             },
-            error_detail="The coding run was interrupted before it produced a patch.",
+            error_detail="The coding run was interrupted; recovering its durable checkpoint.",
         )
         session.commit()
-    budget = ExecutionBudget.model_validate(task.budget)
-    if task.retry_count >= budget.max_retries:
-        raise ValueError(
-            f"Task has reached its maximum coding retries ({budget.max_retries}); "
-            "review the failure before retrying."
-        )
     transition_task_state(
         session,
         task,
         "awaiting_execution",
-        event_type="task_retried",
+        event_type="coding_execution_recovered",
         actor="contribution-orchestrator",
         user_id=workflow.user_id,
         details={
-            "retry_count": task.retry_count + 1,
+            "coding_attempt": task.retry_count,
+            "checkpoint_status": (task.coding_checkpoint or {}).get("status"),
             "workflow_id": str(workflow.id),
             "correlation_id": workflow.correlation_id,
         },
     )
-    task.retry_count += 1
     task.error_detail = None
-    task.patch_metadata = None
-    task.validation_results = None
+    # Deliberately do not clear coding_checkpoint, run_id or increment retry_count.
+    # execute_task validates the pinned SHA/path scope before accepting a resume.
     session.commit()
 
 
@@ -389,7 +382,20 @@ async def execute_workflow_stage(
                 task = _task(session, workflow)
 
             _recover_failed_task_for_coding(session, task=task, workflow=workflow)
-            result = await execute_task(task.id, session, owner, request, TaskExecuteRequest())
+            task = _task(session, workflow)
+            execute_payload = TaskExecuteRequest()
+            checkpoint = task.coding_checkpoint if isinstance(task.coding_checkpoint, dict) else None
+            if (
+                checkpoint
+                and checkpoint.get("diff_text")
+                and checkpoint.get("pinned_commit_sha") == task.pinned_commit_sha
+            ):
+                # PrivateAttr is internal-only: MCP/API callers cannot submit a forged
+                # diff, run id, workspace name or sandbox identity as a request field.
+                execute_payload._resume_checkpoint = dict(checkpoint)
+            result = await execute_task(
+                task.id, session, owner, request, execute_payload
+            )
             if result.state != "validating":
                 raise ValueError(
                     f"Coding stage did not produce a patch for validation (task state: '{result.state}')."
@@ -731,6 +737,12 @@ def record_workflow_stage_failure(
         retry_delay_seconds=(
             (rate_limit.retry_after or DEFAULT_RATE_LIMIT_DELAY_SECONDS) if rate_limit else None
         ),
-        consume_retry=rate_limit is None,
+        # Model/coding failures are charged to contribution_tasks.retry_count at the
+        # moment a real coding execution starts. Queue/infrastructure backoff uses the
+        # separate workflow.retry_count. Never charge both for the same model timeout.
+        consume_retry=rate_limit is None and not (
+            run.stage_name == "Develop"
+            and "Coding agent run failed:" in _error_message(error)
+        ),
         retry_stage=retry_stage,
     )
