@@ -506,9 +506,9 @@ def test_github_outage_during_a_repair_rewinds_to_develop(db_session) -> None:  
     assert workflow.status == "queued"
     assert workflow.current_stage == "Develop"
 
-
-
-def test_develop_model_timeout_uses_coding_budget_not_workflow_retry_budget(db_session) -> None:  # type: ignore[no-untyped-def]
+def test_develop_model_timeout_uses_coding_budget_not_workflow_retry_budget(
+    db_session,
+) -> None:  # type: ignore[no-untyped-def]
     task, workflow = _started(db_session)
     _settle_first_job(db_session)
     workflow.current_stage = "Develop"
@@ -553,7 +553,9 @@ def test_develop_source_read_failure_uses_workflow_retry_not_coding_budget(db_se
         db_session,
         workflow=workflow,
         run=run,
-        error=HTTPException(status_code=502, detail="Could not read the source files: GitHub unavailable."),
+        error=HTTPException(
+            status_code=502, detail="Could not read the source files: GitHub unavailable."
+        ),
     )
 
     assert workflow.status == "queued"
