@@ -567,13 +567,13 @@ _MAX_PATCH_ARTIFACTS = 12
 _MAX_PATCH_ARTIFACT_BYTES = 1_048_576
 _MAX_PATCH_ARTIFACT_TOTAL_BYTES = 5 * 1024 * 1024
 _ARTIFACT_TYPES: dict[str, tuple[str, tuple[bytes, ...]]] = {
-    ".png": ("image/png", (b"\\x89PNG\\r\\n\\x1a\\n",)),
+    ".png": ("image/png", (b"\x89PNG\r\n\x1a\n",)),
     ".gif": ("image/gif", (b"GIF87a", b"GIF89a")),
-    ".jpg": ("image/jpeg", (b"\\xff\\xd8\\xff",)),
-    ".jpeg": ("image/jpeg", (b"\\xff\\xd8\\xff",)),
+    ".jpg": ("image/jpeg", (b"\xff\xd8\xff",)),
+    ".jpeg": ("image/jpeg", (b"\xff\xd8\xff",)),
     ".webp": ("image/webp", (b"RIFF",)),
     ".bmp": ("image/bmp", (b"BM",)),
-    ".ico": ("image/x-icon", (b"\\x00\\x00\\x01\\x00",)),
+    ".ico": ("image/x-icon", (b"\x00\x00\x01\x00",)),
 }
 
 
@@ -665,7 +665,7 @@ def validate_patch_artifacts(
 
 
 def _patch_digest(diff_text: str, artifacts: list[dict[str, Any]] | None = None) -> str:
-    cleaned = diff_text.strip("\\r\\n")
+    cleaned = diff_text.strip("\r\n")
     if not artifacts:
         return hashlib.sha256(cleaned.encode("utf-8")).hexdigest()
     manifest = [
@@ -682,7 +682,7 @@ def _patch_digest(diff_text: str, artifacts: list[dict[str, Any]] | None = None)
         sort_keys=True,
         separators=(",", ":"),
     )
-    return hashlib.sha256(cleaned.encode("utf-8") + b"\\x00" + canonical.encode("utf-8")).hexdigest()
+    return hashlib.sha256(cleaned.encode("utf-8") + b"\x00" + canonical.encode("utf-8")).hexdigest()
 
 
 def parse_and_validate_patch(
@@ -693,7 +693,7 @@ def parse_and_validate_patch(
     artifacts: list[dict[str, Any]] | None = None,
 ) -> PatchMetadata:
     """Validate scoped text edits and separately verified binary image artifacts."""
-    cleaned = diff_text.strip("\\r\\n")
+    cleaned = diff_text.strip("\r\n")
     artifact_items = artifacts or []
     if not cleaned and not artifact_items:
         raise ScopeViolationError("Agent produced neither a text patch nor binary artifacts.")
@@ -701,7 +701,7 @@ def parse_and_validate_patch(
         raise ScopeViolationError("Patch exceeds maximum permitted size (256 KiB).")
     if "GIT binary patch" in cleaned or "Binary files " in cleaned:
         raise ScopeViolationError("Binary changes must use the verified image artifact channel.")
-    if "file mode 120000" in cleaned or ("\\nindex " in cleaned and " 120000\\n" in cleaned):
+    if "file mode 120000" in cleaned or ("\nindex " in cleaned and " 120000\n" in cleaned):
         raise ScopeViolationError("Symbolic link modifications in patches are prohibited.")
     if "new file mode 100755" in cleaned or "new mode 100755" in cleaned:
         raise ScopeViolationError("Executable file permission changes (100755) are prohibited.")
