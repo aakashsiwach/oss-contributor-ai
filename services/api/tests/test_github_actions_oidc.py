@@ -83,7 +83,9 @@ def signing_key():  # type: ignore[no-untyped-def]
 
 
 @pytest.mark.asyncio
-async def test_accepts_oidc_token_from_trusted_main_worker(signing_key) -> None:  # type: ignore[no-untyped-def]
+async def test_accepts_oidc_token_from_trusted_main_worker(
+    signing_key,
+) -> None:  # type: ignore[no-untyped-def]
     await _verify(_token(signing_key), _jwks(signing_key))
 
 
@@ -116,7 +118,9 @@ async def test_rejects_expired_token(signing_key) -> None:  # type: ignore[no-un
 
 
 @pytest.mark.asyncio
-async def test_rejects_token_signed_by_unknown_key(signing_key) -> None:  # type: ignore[no-untyped-def]
+async def test_rejects_token_signed_by_unknown_key(
+    signing_key,
+) -> None:  # type: ignore[no-untyped-def]
     other_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     token = _token(signing_key)
     with pytest.raises(GitHubActionsOIDCError):
@@ -130,4 +134,6 @@ async def test_rejects_malformed_token_without_fetching_keys() -> None:
             raise AssertionError("Malformed JWT must be rejected before key lookup.")
 
     with pytest.raises(GitHubActionsOIDCError):
-        await verify_github_actions_oidc_token("not-a-jwt", http_client=NoNetworkClient())  # type: ignore[arg-type]
+        await verify_github_actions_oidc_token(
+            "not-a-jwt", http_client=NoNetworkClient()
+        )  # type: ignore[arg-type]
