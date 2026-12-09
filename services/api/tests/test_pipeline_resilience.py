@@ -138,11 +138,7 @@ def test_supervisor_recovers_running_dispatch_without_a_live_lease(db_session, l
     job = db_session.query(BackgroundJob).one()
     job.status = "running"
     job.worker_id = "worker-that-disappeared"
-    job.leased_until = (
-        None
-        if lease_state == "missing"
-        else datetime.now(UTC) - timedelta(seconds=1)
-    )
+    job.leased_until = None if lease_state == "missing" else datetime.now(UTC) - timedelta(seconds=1)
     db_session.commit()
 
     recovered = recover_stalled_workflows(db_session, stale_after_seconds=0)
