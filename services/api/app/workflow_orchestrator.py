@@ -686,7 +686,7 @@ def recover_stalled_workflows(
                             BackgroundJob.leased_until <= recovery_time,
                         ),
                     )
-                    .with_for_update(skip_locked=True)
+                    .with_for_update()
                 )
             )
             for dispatch in expired_dispatches:
@@ -717,6 +717,7 @@ def recover_stalled_workflows(
                         ),
                     ),
                 )
+                .with_for_update()
                 .limit(1)
             ).first()
             if live_dispatch_id is not None:
