@@ -7,6 +7,7 @@ on:
       - ".github/workflows/autonomous-worker.yml"
       - "services/api/app/github_actions_oidc.py"
       - "services/api/app/routes/jobs.py"
+      - "services/api/app/workflow_orchestrator.py"
   schedule:
     - cron: "*/5 * * * *"
   workflow_dispatch:
