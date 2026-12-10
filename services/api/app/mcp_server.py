@@ -1094,6 +1094,76 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
             }
 
     @server.tool(annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False))
+    async def approve_task_patch(task_id: str, patch_sha256: str, comment: str = "") -> dict[str, Any]:
+        """Record explicit human approval for the exact validated patch hash; requires tasks:approve."""
+        identity = _identity("tasks:approve")
+        from app.review_service import ApprovalConflictError, ApprovalPolicyError, approve_task_patch as approve_patch
+        from app.schemas import TaskApprovalRequest
+
+        if not re.fullmatch(r"[a-fA-F0-9]{64}", patch_sha256):
+            raise ValueError("patch_sha256 must be a 64-character SHA-256 hex digest.")
+        if len(comment) > 2000:
+            raise ValueError("comment must be at most 2000 characters.")
+        with _session(parent_app) as session:
+            task = _owned_task(session, identity, task_id)
+            try:
+                approval = approve_patch(
+                    session,
+                    task=task,
+                    owner_id=identity.user_id,
+                    payload=TaskApprovalRequest(patch_sha256=patch_sha256.lower(), comment=comment),
+                )
+            except (ApprovalConflictError, ApprovalPolicyError) as exc:
+                raise ValueError(str(exc)) from exc
+            session.commit()
+            session.refresh(approval)
+            return {
+                "task_id": str(task.id),
+                "approval_id": str(approval.id),
+                "decision": approval.decision,
+                "patch_sha256": approval.patch_sha256,
+                "created_at": approval.created_at.isoformat(),
+            }
+
+    @server.tool(annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False))
+    async def submit_approved_task_pr(task_id: str, title: str, body: str = "", branch_name: str | None = None) -> dict[str, Any]:
+        """Submit an approved validated patch via the audited GitHub write gateway; always draft, never merge."""
+        identity = _identity("github:write")
+        from app import github_pr_service
+        from app.auth import OpportunityOwner
+        from app.routes.contributions import _build_write_client
+        from app.schemas import CreatePullRequestRequest
+
+        with _session(parent_app) as session:
+            task = _owned_task(session, identity, task_id)
+            if task.state != "approved":
+                raise PermissionError("Task must be explicitly approved before GitHub submission.")
+            request = _internal_request(parent_app)
+            owner = OpportunityOwner(user_id=identity.user_id)
+            client = _build_write_client(request, session=session, owner=owner)
+            try:
+                record = await github_pr_service.create_draft_pull_request(
+                    session,
+                    task=task,
+                    owner_id=identity.user_id,
+                    payload=CreatePullRequestRequest(title=title, body=body, branch_name=branch_name),
+                    client=client,
+                )
+            except (github_pr_service.ApprovalRequiredError, github_pr_service.GitHubWriteAuthError) as exc:
+                raise PermissionError(str(exc)) from exc
+            return {
+                "task_id": str(task.id),
+                "repository": record.repository_full_name,
+                "fork": record.fork_full_name,
+                "branch": record.branch_name,
+                "pr_number": record.pr_number,
+                "pr_url": record.pr_url,
+                "draft": record.draft,
+                "patch_sha256": record.patch_sha256,
+                "auto_merge": False,
+            }
+
+    @server.tool(annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False))
     async def replan_task(task_id: str, allowed_paths: list[str]) -> dict[str, Any]:
         """Regenerate an owned task plan with explicit approved paths; requires workflow:run."""
         identity = _identity("workflow:run")
