@@ -1,0 +1,315 @@
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from app.executor_handoff import (
+    ExecutorHandoffPatch,
+    HandoffConflictError,
+    HandoffPolicyError,
+    claim_external_executor_handoff,
+    complete_external_executor_handoff,
+    create_external_executor_handoff,
+    fail_external_executor_handoff,
+    request_external_executor_fallback,
+)
+from app.models import (
+    ContributionTask,
+    ContributionWorkflow,
+    User,
+    WorkflowStageRun,
+)
+
+
+def _seed_handoff(session_factory, *, task_state: str = "executing"):
+    user_id = uuid.uuid4()
+    task_id = uuid.uuid4()
+    workflow_id = uuid.uuid4()
+    run_id = uuid.uuid4()
+    with session_factory() as session:
+        user = User(
+            id=user_id,
+            github_user_id=9_000_000 + uuid.uuid4().int % 900_000,
+            github_login="handoff-test",
+            access_status="approved",
+        )
+        task = ContributionTask(
+            id=task_id,
+            user_id=user_id,
+            repository_full_name="example/project",
+            issue_number=42,
+            github_url="https://github.com/example/project/issues/42",
+            pinned_commit_sha="a" * 40,
+            title="Add a safe helper",
+            task_description="Implement the helper and add focused tests.",
+            state=task_state,
+            execution_plan={
+                "problem_statement": "Add a helper",
+                "files_likely_to_change": ["src"],
+                "files_must_not_change": ["src/generated/**"],
+                "acceptance_criteria": ["The helper returns the expected value."],
+                "proposed_approach": ["Add the helper in src/example.py."],
+                "validation_commands": ["pytest -q"],
+            },
+            scope_controls={
+                "allowed_paths": ["src"],
+                "external_executor_fallback": {
+                    "enabled": True,
+                    "attempts": 0,
+                    "max_attempts": 2,
+                },
+            },
+            budget={"max_retries": 2},
+        )
+        workflow = ContributionWorkflow(
+            id=workflow_id,
+            task_id=task_id,
+            user_id=user_id,
+            status="running",
+            current_stage="Develop",
+            autonomy_policy="review_before_submit",
+            policy_version=1,
+            correlation_id=uuid.uuid4().hex,
+        )
+        run = WorkflowStageRun(
+            id=run_id,
+            workflow_id=workflow_id,
+            stage_name="Develop",
+            attempt=1,
+            status="running",
+            idempotency_key=f"test-handoff:{uuid.uuid4().hex}",
+            input_data={"task_id": str(task_id)},
+            evidence={},
+        )
+        session.add_all([user, task, workflow, run])
+        session.commit()
+        handoff = create_external_executor_handoff(
+            session, task=task, workflow=workflow, run=run
+        )
+        return {
+            "user_id": user_id,
+            "task_id": task_id,
+            "workflow_id": workflow_id,
+            "run_id": run_id,
+            "handoff_id": uuid.UUID(handoff["handoff_id"]),
+            "token_one": uuid.uuid4(),
+            "token_two": uuid.uuid4(),
+        }
+
+
+def _load(session, ids):
+    task = session.get(ContributionTask, ids["task_id"])
+    workflow = session.get(ContributionWorkflow, ids["workflow_id"])
+    assert task is not None and workflow is not None
+    return task, workflow
+
+
+def test_handoff_claim_is_single_writer_and_idempotent(session_factory):
+    ids = _seed_handoff(session_factory)
+    with session_factory() as session:
+        task, workflow = _load(session, ids)
+        first = claim_external_executor_handoff(
+            session,
+            task=task,
+            workflow=workflow,
+            token_id=ids["token_one"],
+            handoff_id=ids["handoff_id"],
+        )
+        assert first["status"] == "claimed"
+        assert first["idempotent"] is False
+
+    with session_factory() as session:
+        task, workflow = _load(session, ids)
+        repeated = claim_external_executor_handoff(
+            session,
+            task=task,
+            workflow=workflow,
+            token_id=ids["token_one"],
+            handoff_id=ids["handoff_id"],
+        )
+        assert repeated["idempotent"] is True
+
+    with session_factory() as session:
+        task, workflow = _load(session, ids)
+        with pytest.raises(HandoffConflictError, match="Another MCP executor"):
+            claim_external_executor_handoff(
+                session,
+                task=task,
+                workflow=workflow,
+                token_id=ids["token_two"],
+                handoff_id=ids["handoff_id"],
+            )
+
+
+def test_handoff_rejects_out_of_scope_patch_and_keeps_lease(session_factory):
+    ids = _seed_handoff(session_factory)
+    with session_factory() as session:
+        task, workflow = _load(session, ids)
+        claim_external_executor_handoff(
+            session,
+            task=task,
+            workflow=workflow,
+            token_id=ids["token_one"],
+            handoff_id=ids["handoff_id"],
+        )
+        unsafe = (
+            "--- /dev/null\n"
+            "+++ b/README.md\n"
+            "@@ -0,0 +1 @@\n"
+            "+outside the approved source scope\n"
+        )
+        with pytest.raises(HandoffPolicyError, match="out-of-scope"):
+            complete_external_executor_handoff(
+                session,
+                task=task,
+                workflow=workflow,
+                token_id=ids["token_one"],
+                payload=ExecutorHandoffPatch(
+                    handoff_id=ids["handoff_id"], patch_diff=unsafe
+                ),
+            )
+        assert task.state == "executing"
+        assert workflow.status == "paused"
+
+
+def test_handoff_rejects_secret_findings(session_factory):
+    ids = _seed_handoff(session_factory)
+    with session_factory() as session:
+        task, workflow = _load(session, ids)
+        claim_external_executor_handoff(
+            session,
+            task=task,
+            workflow=workflow,
+            token_id=ids["token_one"],
+            handoff_id=ids["handoff_id"],
+        )
+        secret_diff = (
+            "--- /dev/null\n"
+            "+++ b/src/example.py\n"
+            "@@ -0,0 +1 @@\n"
+            "+token = 'ghp_abcdefghijklmnopqrstuvwxyz1234567890'\n"
+        )
+        with pytest.raises(HandoffPolicyError, match="potential secret"):
+            complete_external_executor_handoff(
+                session,
+                task=task,
+                workflow=workflow,
+                token_id=ids["token_one"],
+                payload=ExecutorHandoffPatch(
+                    handoff_id=ids["handoff_id"], patch_diff=secret_diff
+                ),
+            )
+
+
+def test_handoff_completion_advances_to_isolated_test_stage(session_factory):
+    ids = _seed_handoff(session_factory)
+    diff = (
+        "--- /dev/null\n"
+        "+++ b/src/example.py\n"
+        "@@ -0,0 +1 @@\n"
+        "+def answer():\n"
+        "+    return 42\n"
+    )
+    with session_factory() as session:
+        task, workflow = _load(session, ids)
+        claim_external_executor_handoff(
+            session,
+            task=task,
+            workflow=workflow,
+            token_id=ids["token_one"],
+            handoff_id=ids["handoff_id"],
+        )
+        result = complete_external_executor_handoff(
+            session,
+            task=task,
+            workflow=workflow,
+            token_id=ids["token_one"],
+            payload=ExecutorHandoffPatch(
+                handoff_id=ids["handoff_id"], patch_diff=diff
+            ),
+        )
+        assert result["status"] == "completed"
+        assert result["next_stage"] == "Test"
+        assert result["sandbox_validation_pending"] is True
+        assert result["auto_merge"] is False
+        assert task.state == "validating"
+        assert task.patch_metadata["executor"] == "mcp_external"
+        assert task.patch_metadata["patch_sha256"] == result["patch_sha256"]
+        assert workflow.current_stage == "Test"
+        assert workflow.status == "queued"
+        assert workflow.pause_requested is False
+
+
+def test_handoff_failure_is_audited_and_can_be_retried_within_budget(session_factory):
+    ids = _seed_handoff(session_factory)
+    with session_factory() as session:
+        task, workflow = _load(session, ids)
+        claim_external_executor_handoff(
+            session,
+            task=task,
+            workflow=workflow,
+            token_id=ids["token_one"],
+            handoff_id=ids["handoff_id"],
+        )
+        failed = fail_external_executor_handoff(
+            session,
+            task=task,
+            workflow=workflow,
+            token_id=ids["token_one"],
+            handoff_id=ids["handoff_id"],
+            reason="Executor could not produce a valid patch.",
+        )
+        assert failed["status"] == "failed"
+        assert failed["fallback_attempts_remaining"] == 1
+        assert task.state == "failed"
+        assert workflow.status == "failed"
+
+    with session_factory() as session:
+        task, workflow = _load(session, ids)
+        retried = request_external_executor_fallback(
+            session,
+            task=task,
+            workflow=workflow,
+            user_id=ids["user_id"],
+            token_id=ids["token_two"],
+        )
+        assert retried["status"] == "queued"
+        assert retried["current_stage"] == "Develop"
+        assert retried["attempt"] == 2
+        assert task.scope_controls["external_executor_fallback"]["enabled"] is True
+
+
+def test_handoff_rejects_expired_lease(session_factory):
+    ids = _seed_handoff(session_factory)
+    with session_factory() as session:
+        task, workflow = _load(session, ids)
+        claimed = claim_external_executor_handoff(
+            session,
+            task=task,
+            workflow=workflow,
+            token_id=ids["token_one"],
+            handoff_id=ids["handoff_id"],
+        )
+        run = session.get(WorkflowStageRun, ids["run_id"])
+        handoff = run.evidence["executor_handoff"]
+        handoff["lease_until"] = (datetime.now(UTC) - timedelta(seconds=1)).isoformat()
+        run.evidence = {**run.evidence, "executor_handoff": handoff}
+        session.commit()
+
+    with session_factory() as session:
+        task, workflow = _load(session, ids)
+        with pytest.raises(HandoffConflictError, match="lease expired"):
+            complete_external_executor_handoff(
+                session,
+                task=task,
+                workflow=workflow,
+                token_id=ids["token_one"],
+                payload=ExecutorHandoffPatch(
+                    handoff_id=ids["handoff_id"],
+                    patch_diff=(
+                        "--- /dev/null\n+++ b/src/example.py\n@@ -0,0 +1 @@\n+value = 1\n"
+                    ),
+                ),
+            )
