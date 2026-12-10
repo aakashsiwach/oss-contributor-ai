@@ -388,7 +388,11 @@ def complete_external_executor_handoff(
     handoff = _handoff_for_run(run, payload.handoff_id)
     if run.status == "succeeded" and handoff.get("state") == "completed":
         recorded_sha = str((task.patch_metadata or {}).get("patch_sha256") or "")
-        if recorded_sha and recorded_sha == str(handoff.get("patch_sha256")):
+        if (
+            recorded_sha
+            and recorded_sha == str(handoff.get("patch_sha256"))
+            and payload.patch_diff == str((task.patch_metadata or {}).get("diff_text") or "")
+        ):
             return {
                 "task_id": str(task.id),
                 "workflow_id": str(workflow.id),
