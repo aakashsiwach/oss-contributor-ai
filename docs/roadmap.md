@@ -254,17 +254,27 @@ The Next.js proxy forwards `/.well-known/*` and `/oauth/*` to FastAPI. Migration
 
 **Status:** source implementation and tests added on the feature branch; CI and live ChatGPT handshake are pending. No production deployment or environment change was performed. Do not mark ChatGPT MCP as connected/production verified until the public metadata endpoints return the expected documents and the ChatGPT client completes OAuth and MCP tool discovery.
 
-## OSS ↔ GitHub MCP collaboration integration (proposed; implementation not started)
+## OSS ↔ GitHub MCP collaboration integration (implementation in progress)
 
-Design: [OSS and GitHub MCP collaboration architecture](architecture/oss-mcp-collaboration.md). This design reuses the existing eight-stage lifecycle, PostgreSQL-backed orchestrator, sandbox, patch artifacts, approval service and audited PR gateway. It does not add a parallel workflow engine or permit direct MCP writes around contribution policy.
+Design: [OSS and GitHub MCP collaboration architecture](architecture/oss-mcp-collaboration.md). Implementation is on branch feat/oss-mcp-executor-handoff and reuses the existing eight-stage lifecycle, PostgreSQL-backed orchestrator, WorkflowStageRun evidence, task patch metadata, sandbox, approval service and audited PR gateway. No new table, migration, queue, service, or state machine is introduced.
 
-Implementation order:
-1. **Phase 0 — contract audit:** map existing task/workflow/stage-run/artifact/approval models and MCP scopes; trace Develop → Test → review → Submit PR; document only evidenced gaps.
-2. **Phase 1 — handoff contract:** add versioned typed inputs/outputs and idempotent handoff records only where existing persistence cannot represent them.
-3. **Phase 2 — executor adapter:** enforce one active writer lease, pinned base commit, allowed paths, bounded retries, cancellation and artifact-backed patch output.
-4. **Phase 3 — MCP integration:** expose narrowly scoped task dispatch/status operations through the existing orchestrator; GitHub MCP is not itself a coding executor.
-5. **Phase 4 — independent validation:** verify patch digest, file scope, tests, secret scanning, and review evidence.
-6. **Phase 5 — approval and submission:** bind approval to the exact patch digest and route all branch/commit/PR operations through the existing audited gateway; draft-only and no auto-merge.
-7. **Phase 6–7 — observability and pilot:** surface handoff/attempt/evidence history and run a bounded pilot with permission, rate-limit, retry, cancellation and duplicate-submission tests.
+### Completed source slices (CI still required)
 
-**Current status:** architecture documentation and Phase 0 checklist only. No implementation capability is claimed complete. Begin with the Phase 0 audit; do not add schema, services, MCP scopes or new infrastructure until code inspection proves they are required.
+- [x] Phase 0 — contract audit: existing task/workflow/stage-run/artifact/approval records and MCP authorization were inspected. WorkflowStageRun evidence/output_data stores the handoff, task.patch_metadata stores the diff/digest, and existing services cover validation, approval and submission.
+- [x] Phase 1 — versioned handoff contract: Pydantic v1 contract and patch request schemas; idempotency key, pinned SHA, allowed/protected paths, validation commands and artifact reference are persisted in existing records.
+- [x] Phase 2 — executor adapter: OSS remains default; owner-requested MCP fallback is allowed only after failed Develop/Test. One active token lease, bounded claims/fallback attempts, expiry, cancellation and idempotent patch completion are implemented.
+- [x] Phase 3 — MCP integration: executor:write scope added to personal tokens and OAuth; five tools expose fallback request, contract read, claim, complete and fail. Source reads continue through pinned-commit path-scoped tools.
+- [x] Phase 4 — independent validation path: accepted diff is path/protected-file checked and secret-scanned before persistence; the existing Test stage runs the patch in the isolated sandbox.
+- [x] Phase 5 — approval/submission reuse: existing tasks:approve and github:write tools, digest-bound approval and audited draft-only Stage 7 gateway remain authoritative; no direct MCP GitHub write bypass is added.
+- [x] Phase 6 — observability source slice: pipeline status includes handoff metadata; workflow UI shows executor state, fallback/claim attempts, lease deadline and sanitized reason; audit events record handoff lifecycle.
+- [ ] Phase 7 — controlled pilot: run the real fallback path on a test repository, pass sandbox validation, approve the exact digest, submit a draft PR through the existing gateway, and track CI/review.
+
+### Verification still required
+
+- [ ] Run API handoff and MCP tool-discovery tests, full API SQLite/PostgreSQL suites, Ruff lint/format, web typecheck/unit/lint/build, and GitHub Actions on the latest branch head.
+- [ ] Verify PostgreSQL concurrent claim contention, stale lease recovery, worker-supervisor expiry, cancellation, cross-user denial, malformed/out-of-scope diff, secret detection, exact-patch idempotency and duplicate submission.
+- [ ] Verify live MCP tool discovery and that personal-token/OAuth scope selection works after deployment.
+- [ ] Complete one controlled end-to-end pilot using an actual coding-capable MCP host. GitHub MCP alone is not a coding executor.
+- [ ] Keep the broader genuine upstream contribution acceptance exercise separate; never create duplicate/low-quality PRs to satisfy a count.
+
+**Current status:** source implementation and regression tests are committed on the feature branch. CI, PostgreSQL concurrency verification, live MCP discovery, deployed behavior, and the controlled draft-PR pilot are not yet verified. Do not mark the integration complete until those gates have evidence. No deployment, production secret/configuration change, merge, or auto-merge was performed.
