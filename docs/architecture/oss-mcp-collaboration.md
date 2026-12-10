@@ -99,24 +99,27 @@ Contract rules:
 
 ## 6. Handoff protocol
 
-All handoffs use persisted records and stable identifiers. A handoff carries contract version, task/workflow/stage-run IDs, idempotency key, executor, action, input artifact IDs, allowed paths, bounded budget, and expected output artifact types.
+All handoffs use persisted records and stable identifiers. The implemented version-1 wire contract includes task/workflow/stage-run/handoff IDs, the stage idempotency key, repository and issue identity, pinned base commit, approved/protected paths, plan acceptance criteria, validation commands, submission policy/version, fallback attempt, and bounded patch size. Owner identity is derived from the authenticated MCP token and is not caller-supplied.
 
-A completion carries task and stage-run IDs, status, patch artifact ID, SHA-256 digest, changed paths, executed commands, exit codes, limitations, and timestamp. Large patches and logs are stored as artifacts, not copied into unbounded tool responses.
+The external client submits only a small request containing contract_version, handoff_id, and patch_diff (a unified text diff). It cannot supply its own test results or claim that validation passed. The server computes the SHA-256, changed paths, line counts and a stable patch_artifact_ref to the persisted task.patch_metadata record. The existing Test stage generates authoritative command, exit-code, sandbox and cleanup evidence.
 
-The server validates ownership, active lease, contract version, artifact provenance, path scope, digest, and expected state before accepting a completion. Duplicate handoffs with the same idempotency key return the existing result.
+The active Develop WorkflowStageRun stores the versioned handoff in evidence/output_data. PostgreSQL row locks serialize claim/complete/cancel operations. The lease is owned by the issuing MCP token ID, defaults to 15 minutes, and is bounded to 60–1800 seconds with at most two claims. The same token may safely repeat its claim; a second token cannot write until the lease expires. The same completed diff is idempotent; a different diff under the same handoff ID is rejected.
+
+The task row stores the exact diff, digest, changed files and artifact reference. No separate handoff table, queue, or workflow state machine is required. The existing worker supervisor fails abandoned pending/claimed handoffs after 24 hours; the owner may then request another fallback if the two-attempt task budget is not exhausted.
 
 ## 7. Execution ownership and fallback
 
 **One writer per task attempt.** Only one implementation executor may hold the active development lease. MCP may inspect, comment on, or review while OSS is coding, but must not mutate the same workspace concurrently.
 
-1. OSS is the preferred implementation executor when enabled and healthy.
-2. If OSS fails before producing a patch, the orchestrator may assign a fresh attempt to an MCP-assisted coding executor only when an actual coding executor is configured.
-3. If a patch exists but validation fails, return structured findings to the same executor for one correction attempt.
-4. A retry starts from the pinned base and recorded attempt artifacts, not an untracked mutable workspace.
-5. After two failed correction cycles, mark the stage blocked/failed and surface diagnostics.
-6. Review is independent from implementation; an executor must not approve its own patch.
+1. OSS remains the default implementation executor.
+2. Only after a failed Develop or Test stage may the owner explicitly request the external MCP fallback. The request requires executor:write plus workflow:control; the coding-capable MCP host is therefore an explicit, user-authorized executor rather than an automatic failover.
+3. The orchestrator creates a fresh Develop attempt from the pinned base and records the fallback reason and attempt number.
+4. One active MCP token owns the writer lease. A second client cannot mutate the same task attempt concurrently.
+5. The external client returns a text diff only. It cannot execute repository code, write arbitrary files, access secrets, or submit GitHub changes directly.
+6. The existing Test stage validates the patch in the isolated sandbox. A failed external attempt may be retried once within the bounded fallback budget; no unbounded loop is allowed.
+7. Review remains independent; an executor cannot approve its own patch.
 
-A GitHub MCP connection alone is not a coding executor and does not provide arbitrary repository editing or sandbox execution. Without a separately configured coding executor, MCP remains a GitHub/review/submission adapter and OSS remains the developer.
+GitHub MCP alone is not a coding executor. The external MCP host must be capable of generating a patch and hold the explicit executor:write scope. If no such host is configured, OSS remains the only developer and the workflow does not silently hand off.
 
 ## 8. Review, approval and submission
 
@@ -138,6 +141,8 @@ Do not create a second MCP write path that calls GitHub branch/commit/PR APIs di
 | Read own task and pipeline | `tasks:read` | Owner-scoped bounded metadata |
 | Read pinned context/scoped files | `tasks:read` | Only paths approved for that task |
 | Read CI runs and bounded logs | `tasks:read` | Repository/run ownership checked |
+| Read external handoff contract | `tasks:read` + `repository:read` | Versioned contract, pinned commit, allowed paths and policy metadata |
+| Request/claim/complete/fail external fallback | `executor:write` (request also requires `workflow:control`; claim requires read scopes) | Failed Develop/Test only; single-writer lease; bounded text diff; no GitHub write bypass |
 | Start/retry/pause/resume | `workflow:run` | Existing orchestrator, budgets and idempotency |
 | Approve exact patch | `tasks:approve` | Persist digest-bound approval after explicit user action |
 | Submit approved PR | `github:write` | Existing Stage 7 gateway; fork-aware; draft only |
