@@ -1114,9 +1114,9 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
     ) -> dict[str, Any]:
         """Claim a pending handoff with a single-writer lease; requires executor:write."""
         identity = _identity("executor:write")
-        if "repository:read" not in identity.scopes:
+        if "tasks:read" not in identity.scopes or "repository:read" not in identity.scopes:
             raise PermissionError(
-                "The MCP token must also include repository:read to claim a coding handoff."
+                "The MCP token must also include tasks:read and repository:read to claim a coding handoff."
             )
         try:
             parsed_handoff_id = uuid.UUID(handoff_id)
