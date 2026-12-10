@@ -132,7 +132,6 @@ def create_external_executor_handoff(
 
     now = datetime.now(UTC)
     handoff_id = uuid.uuid4()
-    context = None
     # The task row already pins the commit; the context's default branch is optional
     # metadata and is not trusted as a replacement for that immutable SHA.
     contract = ExecutorHandoffContract(
