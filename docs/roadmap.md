@@ -16,9 +16,9 @@
 
 ### Optional MCP debugging and workflow controls — 8 December 2026
 
-The focused branch `feature/mcp-debugging-tool-layer` adds an authenticated Streamable HTTP MCP adapter at `/mcp/` on the existing FastAPI service. Users can issue a short-lived, scoped personal token from AI Agents & Models and connect an MCP host to read owner-scoped task status, pinned repository context/source files, and tracked CI logs. Optional workflow scopes permit start/retry/pause/resume through the existing contribution orchestrator. The adapter does not add a separate runtime or bypass the existing sandbox, validation, GitHub write, approval, or no-auto-merge boundaries.
+The authenticated Streamable HTTP MCP adapter is implemented on main at commit `d85b2f657a4f065846452398151ce452d60b5b6d`. It includes owner-scoped `debug_task` diagnostics, task/pipeline status, pinned repository context/source reads, tracked CI diagnostics, explicit plan recovery, and opt-in workflow controls. `debug_task` requires `tasks:read`, is read-only, and returns bounded plan/scope, stage, audit, queue, sandbox, model-usage, validation, approval, PR and synchronized-CI metadata without prompts, patch bodies or credentials.
 
-**Status:** implementation and regression tests are on a review branch. CI and the remote MCP client smoke test are pending. Production deployment additionally requires owner-configured `MCP_ALLOWED_HOSTS` and `MCP_ALLOWED_ORIGINS`. This is an optional integration, not a required setup step or proof of production readiness. See [ADR-0012](architecture/adr/0012-authenticated-mcp-debugging.md).
+**Current follow-up:** add a wire-level `tools/list` regression test and align the API contract/diagnostics docs so MCP clients reliably discover `debug_task`. Deployment and client-side catalogue refresh remain separate verification steps; no production environment values or deployment are changed by this code update. See [ADR-0012](architecture/adr/0012-authenticated-mcp-debugging.md).
 
 ### Evidence-based stage status (supersedes the older unchecked milestone boxes below)
 

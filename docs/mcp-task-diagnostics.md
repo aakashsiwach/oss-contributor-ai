@@ -31,3 +31,10 @@ The tool returns one owner-scoped snapshot containing:
 The diagnostic bundle deliberately excludes model prompts, patch/diff bodies, binary artifact contents, credentials and authorization headers. Repository content, issue descriptions, CI logs and model output remain untrusted data. Read tools do not change workflow state. Retry, resume, pause and re-plan tools retain their existing scopes, approval requirements, and bounded retry behavior. The platform never auto-merges pull requests.
 
 CI data in `debug_task` is the latest synchronized snapshot, not a live GitHub query. If no snapshot exists, the tool says so rather than implying that CI passed.
+
+
+## MCP client tool discovery
+
+The API registers diagnostics as an MCP tool, not as a separate REST endpoint. After authenticating to `/mcp/`, clients should perform the MCP initialization handshake and call `tools/list`. The returned list must include `debug_task` with a required `task_id` string and a read-only annotation. Clients that cache tool definitions must refresh/reconnect after the API release; a stale client-side tool catalogue cannot be repaired by changing task permissions.
+
+The diagnostic tool requires only `tasks:read`. It is safe to call before source reads or workflow actions and does not consume model/sandbox execution budget.

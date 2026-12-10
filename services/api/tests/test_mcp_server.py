@@ -301,3 +301,64 @@ def test_mcp_diagnostic_sanitizer_keeps_metadata_and_drops_sensitive_payloads():
         "patch_sha256": "a" * 64,
         "nested": {"provider": "openrouter", "latency_ms": 1200},
     }
+
+
+def test_mcp_tools_list_exposes_debug_task_as_read_only(api_client, session_factory):
+    """The live MCP discovery contract must advertise the diagnostics tool."""
+    _, cookie = _signed_in_user(session_factory)
+    with api_client as client:
+        # Lifespan startup installs the app's default DB factory; restore the
+        # migrated per-test database used by this integration test.
+        client.app.state.session_factory = session_factory
+        created = client.post(
+            "/api/v1/mcp/tokens",
+            cookies={SESSION_COOKIE: cookie},
+            headers={"X-Requested-With": "oss-contributor-ai"},
+            json={
+                "name": "MCP tool discovery",
+                "scopes": ["tasks:read"],
+                "expires_in_days": 7,
+            },
+        )
+        assert created.status_code == 201
+        token = created.json()["token"]
+        headers = {
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/json, text/event-stream",
+        }
+        initialized = client.post(
+            "/mcp/",
+            headers=headers,
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2025-03-26",
+                    "capabilities": {},
+                    "clientInfo": {
+                        "name": "mcp-tool-discovery-test",
+                        "version": "1.0.0",
+                    },
+                },
+            },
+        )
+        assert initialized.status_code == 200, initialized.text
+        protocol_version = initialized.json()["result"]["protocolVersion"]
+        discovered = client.post(
+            "/mcp/",
+            headers={**headers, "MCP-Protocol-Version": protocol_version},
+            json={
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/list",
+                "params": {},
+            },
+        )
+        assert discovered.status_code == 200, discovered.text
+        tools = discovered.json()["result"]["tools"]
+        debug_tool = next((tool for tool in tools if tool["name"] == "debug_task"), None)
+        assert debug_tool is not None
+        assert debug_tool["annotations"]["readOnlyHint"] is True
+        assert "task_id" in debug_tool["inputSchema"]["properties"]
+        assert "task_id" in debug_tool["inputSchema"]["required"]
