@@ -190,11 +190,7 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow: work
   const completedStageCount = workflow ? countCompletedStages(selectedStages) : 0;
   const stages = PIPELINE_STAGES;
   const retries = activeTask ? runRetries(activeTask, workflow) : null;
-  const runActions = activeTask
-    ? availableRunActions(activeTask, workflow).filter((action) =>
-        aiExecutionEnabled || !["resume", "retry"].includes(action),
-      )
-    : [];
+  const runActions = activeTask ? availableRunActions(activeTask, workflow) : [];
   const incidents = useMemo(() => {
     const items: Incident[] = [];
     if (activeTask?.error_detail) items.push({ id: "task-" + activeTask.id, source: "Task", category: classifyFailure(activeTask.error_detail), title: "Task reported an error", detail: activeTask.error_detail, timestamp: activeTask.updated_at, severity: "critical" });
