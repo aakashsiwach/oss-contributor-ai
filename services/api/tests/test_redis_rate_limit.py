@@ -468,6 +468,7 @@ def test_worker_runs_github_jobs_without_redis_while_it_is_down(monkeypatch, cap
     )
     assert isinstance(asyncio.run(worker._connect_job_redis(strict)), DeadRedis)
 
+
 def test_persistent_github_cooldown_key_is_repaired_with_bounded_expiry():
     import httpx
     import pytest
@@ -512,7 +513,6 @@ def test_persistent_github_cooldown_key_is_repaired_with_bounded_expiry():
     assert calls == 0
     assert len(redis.expire_calls) == 1
     assert redis.expire_calls[0][1] == 60
-
 
 
 def test_parse_retry_after_accepts_http_date(monkeypatch):
