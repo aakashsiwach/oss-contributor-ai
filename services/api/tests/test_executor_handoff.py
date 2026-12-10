@@ -222,6 +222,8 @@ def test_handoff_completion_advances_to_isolated_test_stage(session_factory):
         assert workflow.current_stage == "Test"
         assert workflow.status == "queued"
         assert workflow.pause_requested is False
+        completed_run = session.get(WorkflowStageRun, ids["run_id"])
+        assert completed_run.evidence["executor_handoff"]["state"] == "completed"
         replay = complete_external_executor_handoff(
             session,
             task=task,
