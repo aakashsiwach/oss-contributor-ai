@@ -4,6 +4,8 @@ import logging
 import re
 import threading
 import time
+from datetime import UTC
+from email.utils import parsedate_to_datetime
 from typing import Any
 from urllib.parse import quote
 
@@ -145,7 +147,16 @@ def _parse_retry_after(response: httpx.Response) -> int | None:
             if seconds > 0:
                 return seconds
         except ValueError:
-            pass
+            # RFC 9110 also permits an HTTP-date in Retry-After.
+            try:
+                retry_at = parsedate_to_datetime(raw_retry_after)
+                if retry_at.tzinfo is None:
+                    retry_at = retry_at.replace(tzinfo=UTC)
+                wait_seconds = retry_at.timestamp() - time.time()
+                if wait_seconds > 0:
+                    return max(1, int(wait_seconds + 0.999))
+            except (TypeError, ValueError, OverflowError):
+                pass
 
     raw_reset = response.headers.get("X-RateLimit-Reset")
     if raw_reset:
@@ -292,11 +303,26 @@ class GitHubClient:
             try:
                 cooldown = await self._redis_client.get(self._rate_limit_key)
                 if cooldown:
-                    ttl = await self._redis_client.ttl(self._rate_limit_key)
-                    raise GitHubRateLimitError(
-                        "GitHub API requests are paused by a shared rate-limit cooldown.",
-                        retry_after=max(1, int(ttl or 1)),
-                    )
+                    ttl = int(await self._redis_client.ttl(self._rate_limit_key))
+                    if ttl == -2:
+                        # The key expired between GET and TTL; there is no active cooldown.
+                        cooldown = None
+                    elif ttl == -1:
+                        # All cooldown writes use SET EX. A persistent legacy/orphaned
+                        # key must not pause this token forever; repair it with a bounded
+                        # expiry rather than deleting a potentially active shared signal.
+                        repaired = await self._redis_client.expire(self._rate_limit_key, 60)
+                        if repaired:
+                            raise GitHubRateLimitError(
+                                "GitHub API cooldown had no expiry; retrying in 60 seconds.",
+                                retry_after=60,
+                            )
+                        cooldown = None
+                    else:
+                        raise GitHubRateLimitError(
+                            "GitHub API requests are paused by a shared rate-limit cooldown.",
+                            retry_after=max(1, ttl),
+                        )
             except GitHubRateLimitError:
                 raise
             except Exception as exc:  # noqa: BLE001

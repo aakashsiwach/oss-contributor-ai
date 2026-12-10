@@ -24,7 +24,7 @@ If a worker crashes mid-validation leaving a `sandbox_workspaces` row in `status
 - If `REDIS_URL` is configured but Redis is unavailable, the API returns `503` for requests requiring distributed rate limiting. It does **not** silently switch to per-process buckets.
 - Verify the Render service's `REDIS_URL`, TLS scheme (`rediss://` for TLS endpoints), credentials, allowed network access, and provider connection limits. Never paste the full URL into logs or tickets.
 - If `REDIS_URL` is intentionally absent, `/ready` reports Redis as `unconfigured` and the API uses process-local limits. This mode is suitable only for a single API instance, not horizontally scaled production.
-- GitHub primary/secondary rate-limit responses publish a shared per-user cooldown. Background jobs are deferred using GitHub's `Retry-After` when supplied; generic transient failures use jittered exponential backoff.
+- GitHub primary/secondary rate-limit responses publish a shared per-user cooldown scoped to the authenticated token. Background jobs are deferred using GitHub's `Retry-After` (delta-seconds or HTTP-date) or `X-RateLimit-Reset`; rate-limit deferrals do not consume application retry attempts. Cooldown keys must have an expiry. If a legacy/orphaned key is found without a TTL, the client repairs it with a bounded 60-second expiry instead of pausing that token indefinitely. Reloading the browser does not clear GitHub's upstream quota or the shared Redis cooldown; inspect `/ready`, wait for the reset, and retry the queued job after the cooldown.
 
 ## Sandbox cleanup verification
 
