@@ -311,7 +311,10 @@ async def test_github_client_posts_issue_discussion_comment(monkeypatch):
 
     async def fake_request_json(method, path, *, params=None, json_body=None):
         calls.append((method, path, json_body))
-        return {"id": 123, "html_url": "https://github.com/example/project/issues/7#issuecomment-123"}
+        return {
+            "id": 123,
+            "html_url": "https://github.com/example/project/issues/7#issuecomment-123",
+        }
 
     monkeypatch.setattr(client, "_request_json", fake_request_json)
     result = await client.create_issue_comment(
