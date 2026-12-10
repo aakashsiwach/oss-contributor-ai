@@ -432,4 +432,3 @@ def test_handoff_contract_is_versioned_and_pinned(session_factory):
         assert contract["allowed_paths"] == ["src"]
         assert contract["submission_policy"] == "review_before_submit"
         assert contract["max_patch_bytes"] == 256 * 1024
-
