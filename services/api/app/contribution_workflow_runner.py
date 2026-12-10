@@ -10,6 +10,7 @@ from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.orm import Session
 
 from app import context_store, github_pr_service, review_service, task_store
+from app.executor_handoff import create_external_executor_handoff
 from app.auth import OpportunityOwner
 from app.crypto import TokenCipher
 from app.github_client import GitHubClient, GitHubRateLimitError
@@ -324,6 +325,39 @@ async def execute_workflow_stage(
             }
 
     elif stage == "Develop":
+        fallback = (task.scope_controls or {}).get("external_executor_fallback") or {}
+        if fallback.get("enabled") is True:
+            _recover_failed_task_for_coding(session, task=task, workflow=workflow)
+            task = _task(session, workflow)
+            if task.state == "awaiting_execution":
+                transition_task_state(
+                    session,
+                    task,
+                    "executing",
+                    event_type="external_executor_develop_started",
+                    actor="contribution-orchestrator",
+                    user_id=workflow.user_id,
+                    details={
+                        "workflow_id": str(workflow.id),
+                        "correlation_id": workflow.correlation_id,
+                        "executor": "mcp_external",
+                    },
+                )
+            elif task.state != "executing":
+                raise ValueError(
+                    f"Task cannot enter external execution from state '{task.state}'."
+                )
+            session.commit()
+            handoff = create_external_executor_handoff(
+                session, task=task, workflow=workflow, run=run
+            )
+            return {
+                "_external_handoff_pending": True,
+                "workflow_id": str(workflow.id),
+                "stage_run_id": str(run.id),
+                **handoff,
+            }
+
         if task.patch_metadata is not None and task.state in {
             "validating",
             "awaiting_review",
