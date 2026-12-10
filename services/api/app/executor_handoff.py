@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.coding_agent import ScopeViolationError, parse_and_validate_patch
 from app.models import ContributionTask, ContributionWorkflow, WorkflowStageRun
-from app.task_lifecycle import actor_label, record_audit_event, transition_task_state
+from app.task_lifecycle import record_audit_event, transition_task_state
 from app.validation_engine import redact_secrets, scan_diff_for_secrets
 
 HANDOFF_VERSION = "1"
@@ -68,7 +68,11 @@ class ExecutorHandoffPatch(BaseModel):
 
 
 def _latest_develop_run(
-    session: Session, workflow: ContributionWorkflow, *, lock: bool = False
+    session: Session,
+    workflow: ContributionWorkflow,
+    *,
+    lock: bool = False,
+    allow_completed: bool = False,
 ) -> WorkflowStageRun:
     statement = (
         select(WorkflowStageRun)
@@ -82,7 +86,8 @@ def _latest_develop_run(
     if lock:
         statement = statement.with_for_update()
     run = session.scalars(statement).first()
-    if run is None or run.status != "running":
+    allowed_statuses = {"running", "succeeded"} if allow_completed else {"running"}
+    if run is None or run.status not in allowed_statuses:
         raise HandoffConflictError("The workflow has no active Develop stage to hand off.")
     return run
 
@@ -211,7 +216,7 @@ def get_external_executor_handoff(
     task: ContributionTask,
     workflow: ContributionWorkflow,
 ) -> dict[str, Any]:
-    run = _latest_develop_run(session, workflow)
+    run = _latest_develop_run(session, workflow, allow_completed=True)
     handoff = _handoff_for_run(run)
     return {
         "task_id": str(task.id),
@@ -272,7 +277,41 @@ def claim_external_executor_handoff(
         raise HandoffConflictError(f"The handoff cannot be claimed from state '{state}'.")
     claims = int(handoff.get("claim_attempts") or 0)
     if claims >= int(handoff.get("max_claim_attempts") or MAX_HANDOFF_CLAIMS):
-        raise HandoffConflictError("The external executor claim retry budget is exhausted.")
+        reason = "External executor lease expired after the bounded claim attempts."
+        handoff.update(
+            {
+                "state": "failed",
+                "failed_at": now.isoformat(),
+                "failure_reason": reason,
+                "lease_owner_token_id": None,
+                "lease_until": None,
+            }
+        )
+        run.evidence = {**(run.evidence or {}), "executor_handoff": handoff}
+        run.status = "failed"
+        run.error_detail = reason
+        run.ended_at = now
+        transition_task_state(
+            session,
+            task,
+            "failed",
+            event_type="external_executor_lease_exhausted",
+            actor="contribution-orchestrator",
+            user_id=workflow.user_id,
+            details={
+                "workflow_id": str(workflow.id),
+                "stage_run_id": str(run.id),
+                "handoff_id": str(handoff_id),
+                "claim_attempts": claims,
+            },
+            error_detail=reason,
+        )
+        workflow.status = "failed"
+        workflow.pause_requested = False
+        workflow.last_error = reason
+        workflow.ended_at = now
+        session.commit()
+        raise HandoffConflictError(reason)
 
     lease_until = now + timedelta(seconds=lease_seconds)
     handoff.update(
@@ -345,8 +384,27 @@ def complete_external_executor_handoff(
     """Validate a patch and atomically advance the paused Develop stage to Test."""
     from app.workflow_orchestrator import complete_stage
 
-    run = _latest_develop_run(session, workflow, lock=True)
+    run = _latest_develop_run(session, workflow, lock=True, allow_completed=True)
     handoff = _handoff_for_run(run, payload.handoff_id)
+    if run.status == "succeeded" and handoff.get("state") == "completed":
+        recorded_sha = str((task.patch_metadata or {}).get("patch_sha256") or "")
+        if recorded_sha and recorded_sha == str(handoff.get("patch_sha256")):
+            return {
+                "task_id": str(task.id),
+                "workflow_id": str(workflow.id),
+                "stage_run_id": str(run.id),
+                "handoff_id": str(payload.handoff_id),
+                "status": "completed",
+                "patch_sha256": recorded_sha,
+                "changed_files": list(handoff.get("changed_files") or []),
+                "next_stage": "Test",
+                "sandbox_validation_pending": True,
+                "auto_merge": False,
+                "idempotent": True,
+            }
+        raise HandoffConflictError("The completed handoff cannot be replayed with a different patch.")
+    if run.status != "running":
+        raise HandoffConflictError("The Develop stage is no longer accepting an external patch.")
     _require_active_lease(handoff, token_id=token_id, handoff_id=payload.handoff_id)
     if workflow.status != "paused" or workflow.pause_requested is not True:
         raise HandoffConflictError("The workflow is no longer waiting for this handoff.")
