@@ -648,10 +648,15 @@ def request_external_executor_fallback(
         raise HandoffConflictError("The current workflow checkpoint has no failed stage attempt.")
     if task.state not in {"failed", "executing", "awaiting_execution", "validating"}:
         raise HandoffConflictError("The task is not in a recoverable failed implementation state.")
-    if session.query(ContributionTask).filter(
-        ContributionTask.id == task.id,
-        ContributionTask.user_id == user_id,
-    ).one_or_none() is None:
+    if (
+        workflow.current_stage == "Test"
+        and isinstance(task.validation_results, dict)
+        and task.validation_results.get("overall_status") == "passed"
+    ):
+        raise HandoffConflictError(
+            "The Test stage already has a passing validation report; use the normal workflow retry instead."
+        )
+    if task.user_id != user_id:
         raise HandoffConflictError("Task ownership could not be verified.")
     config = dict((task.scope_controls or {}).get("external_executor_fallback") or {})
     attempts = int(config.get("attempts") or 0)
