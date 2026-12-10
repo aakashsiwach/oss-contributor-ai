@@ -448,7 +448,8 @@ def complete_external_executor_handoff(
 
     session.refresh(workflow, with_for_update=True)
     session.refresh(task, with_for_update=True)
-    run = _latest_develop_run(session, workflow, lock=True, allow_completed=True)
+    _assert_task_workflow_owner(task, workflow)
+    run = _latest_develop_run(session, workflow, lock=True, allow_terminal=True)
     handoff = _handoff_for_run(run, payload.handoff_id)
     if run.status == "succeeded" and handoff.get("state") == "completed":
         recorded_sha = str((task.patch_metadata or {}).get("patch_sha256") or "")
