@@ -712,3 +712,92 @@ def pending_external_handoff(run: WorkflowStageRun | None) -> dict[str, Any] | N
         "claim_attempts": int(handoff.get("claim_attempts") or 0),
         "max_claim_attempts": int(handoff.get("max_claim_attempts") or MAX_HANDOFF_CLAIMS),
     }
+
+
+def expire_stale_external_handoffs(
+    session: Session, *, limit: int = 50, pending_timeout_seconds: int = 86_400
+) -> list[dict[str, str]]:
+    """Fail abandoned paused handoffs so they cannot strand a workflow indefinitely."""
+    now = datetime.now(UTC)
+    workflows = list(
+        session.scalars(
+            select(ContributionWorkflow)
+            .where(
+                ContributionWorkflow.status == "paused",
+                ContributionWorkflow.current_stage == "Develop",
+                ContributionWorkflow.pause_requested.is_(True),
+            )
+            .order_by(ContributionWorkflow.updated_at.asc())
+            .limit(limit)
+            .with_for_update(skip_locked=True)
+        )
+    )
+    expired: list[dict[str, str]] = []
+    for workflow in workflows:
+        run = session.scalars(
+            select(WorkflowStageRun)
+            .where(
+                WorkflowStageRun.workflow_id == workflow.id,
+                WorkflowStageRun.stage_name == "Develop",
+                WorkflowStageRun.status == "running",
+            )
+            .order_by(WorkflowStageRun.attempt.desc())
+            .limit(1)
+            .with_for_update()
+        ).first()
+        if run is None:
+            continue
+        handoff = (run.evidence or {}).get("executor_handoff")
+        if not isinstance(handoff, dict) or handoff.get("state") not in {"pending", "claimed"}:
+            continue
+        created_value = handoff.get("created_at")
+        created_at = datetime.fromisoformat(created_value) if isinstance(created_value, str) else now
+        if created_at.tzinfo is None:
+            created_at = created_at.replace(tzinfo=UTC)
+        if (now - created_at).total_seconds() < pending_timeout_seconds:
+            continue
+
+        reason = "External executor handoff expired after 24 hours without a completed patch."
+        handoff.update(
+            {
+                "state": "expired",
+                "expired_at": now.isoformat(),
+                "failure_reason": reason,
+                "lease_owner_token_id": None,
+                "lease_until": None,
+            }
+        )
+        run.evidence = {**(run.evidence or {}), "executor_handoff": handoff}
+        run.status = "failed"
+        run.error_detail = reason
+        run.ended_at = now
+        task = session.get(ContributionTask, workflow.task_id)
+        if task is not None and task.state == "executing":
+            transition_task_state(
+                session,
+                task,
+                "failed",
+                event_type="external_executor_handoff_expired",
+                actor="contribution-orchestrator",
+                user_id=workflow.user_id,
+                details={
+                    "workflow_id": str(workflow.id),
+                    "stage_run_id": str(run.id),
+                    "handoff_id": str(handoff.get("handoff_id")),
+                },
+                error_detail=reason,
+            )
+        workflow.status = "failed"
+        workflow.pause_requested = False
+        workflow.last_error = reason
+        workflow.ended_at = now
+        expired.append(
+            {
+                "workflow_id": str(workflow.id),
+                "stage": "Develop",
+                "action": "external_handoff_expired",
+            }
+        )
+    if expired:
+        session.commit()
+    return expired
