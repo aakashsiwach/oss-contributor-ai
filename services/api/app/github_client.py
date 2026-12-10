@@ -4,8 +4,8 @@ import logging
 import re
 import threading
 import time
-from email.utils import parsedate_to_datetime
 from datetime import UTC
+from email.utils import parsedate_to_datetime
 from typing import Any
 from urllib.parse import quote
 
