@@ -12,6 +12,7 @@ import ContextWorkspace from "./context-workspace";
 import OperationsPanel from "./operations-panel";
 import TaskWorkspace from "./task-workspace";
 import ActivityCenter from "./activity-center";
+import { MCPConnectionPanel } from "./mcp-connection-panel";
 import ToastRegion from "./toast-region";
 import { RepositoryAccessNotice } from "./connected-github-repositories";
 import DiscoveryDashboard from "../discovery-dashboard";
@@ -1114,4 +1115,14 @@ test("EngineeringInsights exposes the Build Monitor, contribution feedback, and 
   assert.match(html, /Enter a repository and load its recent GitHub Actions runs/);
   assert.match(html, /No authored pull requests were found/);
   assert.match(html, /No saved scan evidence yet/);
+});
+
+
+test("MCP connection settings exposes least-privilege executor and contribution scopes", () => {
+  const markup = renderToStaticMarkup(
+    React.createElement(MCPConnectionPanel, { apiBaseUrl: "http://localhost:8000" }),
+  );
+  assert.match(markup, /external coding-executor patch/);
+  assert.match(markup, /Approve the exact validated patch digest/);
+  assert.match(markup, /Create draft pull requests after approval/);
 });

@@ -75,7 +75,8 @@ jobs:
         run: npm audit --audit-level=high
 
   e2e:
-    runs-on: ubuntu-latest
+    # Playwright's Ubuntu 26.04 --with-deps package list currently references removed font packages.
+    runs-on: ubuntu-24.04
     needs: [api, web]
     steps:
       - uses: actions/checkout@v4

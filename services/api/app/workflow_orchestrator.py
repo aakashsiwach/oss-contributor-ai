@@ -7,6 +7,7 @@ existing policy-aware services; this module never performs GitHub writes itself.
 import logging
 import random
 import uuid
+from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -332,9 +333,17 @@ def resume_workflow(
 ) -> ContributionWorkflow:
     if workflow.status != "paused":
         raise WorkflowConflictError(f"Workflow cannot resume from '{workflow.status}'.")
+    active_run = _active_run(session, workflow.id)
+    if active_run is not None:
+        from app.executor_handoff import pending_external_handoff
+
+        if pending_external_handoff(active_run) is not None:
+            raise WorkflowConflictError(
+                "The workflow is waiting for an external executor handoff; complete, fail, or cancel it before resuming."
+            )
     workflow.pause_requested = False
     workflow.cancel_requested = False
-    if _active_run(session, workflow.id) is not None:
+    if active_run is not None:
         # The stage paused mid-flight is still executing; it advances the workflow at its
         # checkpoint. Dispatching another attempt would run the same stage twice.
         workflow.status = "running"
@@ -513,6 +522,7 @@ def cancel_workflow(
     session: Session,
     workflow: ContributionWorkflow,
 ) -> ContributionWorkflow:
+    session.refresh(workflow, with_for_update=True)
     if workflow.status in {"completed", "failed", "cancelled"}:
         raise WorkflowConflictError(f"Workflow is already terminal ('{workflow.status}').")
     workflow.cancel_requested = True
@@ -554,9 +564,51 @@ def cancel_workflow(
         workflow.status = "cancelled"
         workflow.ended_at = now
     else:
-        # Cancellation is cooperative while a stage is executing. The stage runner
-        # finalizes the cancellation at the next safe checkpoint.
-        workflow.status = "running"
+        # An external MCP handoff has no worker process to observe a cooperative
+        # cancel flag. Retire that persisted lease and terminalize it here.
+        handoff = deepcopy((active_run.evidence or {}).get("executor_handoff"))
+        if (
+            workflow.status == "paused"
+            and isinstance(handoff, dict)
+            and handoff.get("state")
+            in {
+                "pending",
+                "claimed",
+            }
+        ):
+            handoff.update(
+                {
+                    "state": "cancelled",
+                    "cancelled_at": now.isoformat(),
+                    "lease_owner_token_id": None,
+                    "lease_until": None,
+                }
+            )
+            active_run.evidence = {**(active_run.evidence or {}), "executor_handoff": handoff}
+            active_run.status = "cancelled"
+            active_run.ended_at = now
+            active_run.error_detail = "External executor handoff was cancelled by the task owner."
+            task = session.get(ContributionTask, workflow.task_id)
+            if task is not None and task.state == "executing":
+                transition_task_state(
+                    session,
+                    task,
+                    "cancelled",
+                    event_type="external_executor_handoff_cancelled",
+                    actor="workflow-owner" if workflow.user_id else "operator",
+                    user_id=workflow.user_id,
+                    details={
+                        "workflow_id": str(workflow.id),
+                        "stage_run_id": str(active_run.id),
+                        "handoff_id": str(handoff.get("handoff_id")),
+                    },
+                )
+            workflow.status = "cancelled"
+            workflow.ended_at = now
+        else:
+            # Cancellation is cooperative while a stage is executing. The stage runner
+            # finalizes the cancellation at the next safe checkpoint.
+            workflow.status = "running"
     session.commit()
     session.refresh(workflow)
     return workflow
@@ -633,6 +685,9 @@ def recover_stalled_workflows(
     forever), or finalized as paused/cancelled/failed. Human approval gates are untouched:
     paused workflows are never resumed here.
     """
+    from app.executor_handoff import expire_stale_external_handoffs
+
+    recovered = expire_stale_external_handoffs(session, limit=limit)
     cutoff = datetime.now(UTC) - timedelta(seconds=stale_after_seconds)
     statement = (
         select(ContributionWorkflow)
@@ -648,7 +703,7 @@ def recover_stalled_workflows(
     candidates = list(session.scalars(statement))
     if not candidates:
         session.commit()
-        return []
+        return recovered
 
     # A running row is live only while its worker lease is still valid. Treating
     # every status="running" row as active strands workflows forever when a worker
@@ -672,7 +727,6 @@ def recover_stalled_workflows(
     }
     session.commit()
 
-    recovered: list[dict[str, str]] = []
     for workflow in candidates:
         if str(workflow.id) in live_ids:
             continue
