@@ -10,9 +10,9 @@ from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.orm import Session
 
 from app import context_store, github_pr_service, review_service, task_store
-from app.executor_handoff import create_external_executor_handoff
 from app.auth import OpportunityOwner
 from app.crypto import TokenCipher
+from app.executor_handoff import create_external_executor_handoff
 from app.github_client import GitHubClient, GitHubRateLimitError
 from app.models import (
     ContributionTask,
