@@ -14,6 +14,7 @@ from app.executor_handoff import (
     create_external_executor_handoff,
     expire_stale_external_handoffs,
     fail_external_executor_handoff,
+    get_external_executor_handoff,
     request_external_executor_fallback,
 )
 from app.models import (
@@ -229,6 +230,16 @@ def test_handoff_completion_advances_to_isolated_test_stage(session_factory):
             ),
         )
         assert replay["idempotent"] is True
+        with pytest.raises(HandoffConflictError, match="different patch"):
+            complete_external_executor_handoff(
+                session,
+                task=task,
+                workflow=workflow,
+                token_id=ids["token_one"],
+                payload=ExecutorHandoffPatch(
+                    handoff_id=ids["handoff_id"], patch_diff=diff + "\n"
+                ),
+            )
 
 
 def test_handoff_failure_is_audited_and_can_be_retried_within_budget(session_factory):
@@ -408,3 +419,20 @@ def test_external_handoff_task_lookup_is_owner_scoped(session_factory):
         )
         with pytest.raises(ValueError, match="not found in this user's workspace"):
             _owned_task(session, identity, str(ids["task_id"]))
+
+
+def test_handoff_contract_is_versioned_and_pinned(session_factory):
+    ids = _seed_handoff(session_factory)
+    with session_factory() as session:
+        task, workflow = _load(session, ids)
+        result = get_external_executor_handoff(session, task=task, workflow=workflow)
+        contract = result["contract"]
+        assert contract["contract_version"] == "1"
+        assert contract["repository"] == "example/project"
+        assert contract["issue_number"] == 42
+        assert contract["base_commit_sha"] == "a" * 40
+        assert contract["allowed_paths"] == ["src"]
+        assert contract["submission_policy"] == "review_before_submit"
+        assert contract["max_patch_bytes"] == 256 * 1024
+
+
