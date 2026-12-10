@@ -629,8 +629,19 @@ def fail_external_executor_handoff(
     """Fail the active external attempt without silently retrying or bypassing review."""
     session.refresh(workflow, with_for_update=True)
     session.refresh(task, with_for_update=True)
-    run = _latest_develop_run(session, workflow, lock=True)
+    run = _latest_develop_run(session, workflow, lock=True, allow_terminal=True)
     handoff = _handoff_for_run(run, handoff_id)
+    if run.status == "failed" and handoff.get("state") in {"failed", "expired"}:
+        return {
+            "task_id": str(task.id),
+            "workflow_id": str(workflow.id),
+            "handoff_id": str(handoff_id),
+            "status": "failed",
+            "reason": handoff.get("failure_reason"),
+            "idempotent": True,
+        }
+    if run.status != "running":
+        raise HandoffConflictError("The Develop stage is no longer accepting an external failure report.")
     _require_active_lease(handoff, token_id=token_id, handoff_id=handoff_id)
     if workflow.status != "paused" or task.state != "executing":
         raise HandoffConflictError("The workflow is no longer waiting for this executor.")
