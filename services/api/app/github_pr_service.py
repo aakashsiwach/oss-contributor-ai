@@ -8,6 +8,7 @@ Threat Model (§5.2 & T14) invariants:
 - Never auto-merges and always creates pull requests with ``draft=True``.
 """
 
+import hashlib
 import hmac
 import re
 import uuid
@@ -625,6 +626,89 @@ async def create_draft_pull_request(
     session.commit()
     session.refresh(pr_record)
     return pr_record
+
+
+async def create_task_discussion_comment(
+    session: Session,
+    *,
+    task: ContributionTask,
+    owner_id: uuid.UUID | None,
+    body: str,
+    client: GitHubClient,
+    pull_request_number: int | None = None,
+) -> dict[str, Any]:
+    """Post a user-requested comment only to the task's issue or its recorded PR.
+
+    This is an audited, task-scoped GitHub write. It deliberately does not accept an
+    arbitrary repository or issue number from the caller.
+    """
+    locked_task = session.scalars(
+        select(ContributionTask)
+        .where(
+            ContributionTask.id == task.id,
+            owned_by(ContributionTask, owner_id),
+        )
+        .with_for_update()
+    ).one_or_none()
+    if locked_task is None:
+        raise ApprovalRequiredError("Contribution task is no longer available to this user.")
+    if owner_id is None or not has_public_repository_write_scope(session, owner_id):
+        raise GitHubWriteAuthError(
+            "Reconnect GitHub and grant the public_repo permission before posting comments."
+        )
+    normalized_body = body.strip()
+    if not normalized_body or len(normalized_body) > 5000:
+        raise ValueError("Comment body must contain 1 to 5000 characters.")
+
+    target_type = "issue"
+    target_number = locked_task.issue_number
+    if pull_request_number is not None:
+        recorded_pr = get_pull_request_for_task(session, locked_task.id, owner_id=owner_id)
+        if recorded_pr is None or recorded_pr.pr_number != pull_request_number:
+            raise ApprovalRequiredError(
+                "PR comments are limited to the pull request recorded for this task."
+            )
+        target_type = "pull_request"
+        target_number = recorded_pr.pr_number
+    if target_number is None:
+        raise ApprovalRequiredError("This task has no issue or recorded pull request to comment on.")
+
+    owner_name, repo_name = locked_task.repository_full_name.split("/", 1)
+    target = await client.get_issue(owner_name, repo_name, target_number)
+    is_pr = isinstance(target.get("pull_request"), dict)
+    if (target_type == "pull_request" and not is_pr) or (target_type == "issue" and is_pr):
+        raise ApprovalRequiredError("The GitHub discussion target does not match this task.")
+
+    result = await client.create_issue_comment(
+        owner_name, repo_name, target_number, body=normalized_body
+    )
+    comment_id = result.get("id")
+    comment_url = result.get("html_url")
+    record_audit_event(
+        session,
+        task=locked_task,
+        event_type="github_discussion_comment_created",
+        from_state=locked_task.state,
+        to_state=locked_task.state,
+        actor=actor_label(owner_id),
+        user_id=owner_id,
+        details={
+            "target_type": target_type,
+            "target_number": target_number,
+            "comment_id": int(comment_id) if isinstance(comment_id, int) else None,
+            "comment_sha256": hashlib.sha256(normalized_body.encode("utf-8")).hexdigest(),
+            "comment_length": len(normalized_body),
+        },
+    )
+    session.commit()
+    return {
+        "task_id": str(locked_task.id),
+        "repository": locked_task.repository_full_name,
+        "target_type": target_type,
+        "target_number": target_number,
+        "comment_id": comment_id,
+        "comment_url": comment_url,
+    }
 
 
 async def sync_pull_request_status(
