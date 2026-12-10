@@ -757,7 +757,13 @@ def request_external_executor_fallback(
     ).first()
     if latest is None or latest.status != "failed":
         raise HandoffConflictError("The current workflow checkpoint has no failed stage attempt.")
-    if task.state not in {"failed", "executing", "awaiting_execution"}:
+    if task.state not in {
+        "failed",
+        "executing",
+        "awaiting_execution",
+        "awaiting_review",
+        "revision_requested",
+    }:
         raise HandoffConflictError("The task is not in a recoverable failed implementation state.")
     if (
         workflow.current_stage == "Test"
