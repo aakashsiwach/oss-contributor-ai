@@ -34,6 +34,13 @@ class HandoffPolicyError(ValueError):
     """Raised when an external executor response violates the task contract."""
 
 
+def _assert_task_workflow_owner(
+    task: ContributionTask, workflow: ContributionWorkflow
+) -> None:
+    if task.user_id != workflow.user_id:
+        raise HandoffConflictError("Task and workflow ownership do not match.")
+
+
 class ExecutorHandoffContract(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -132,6 +139,7 @@ def create_external_executor_handoff(
     session.refresh(workflow, with_for_update=True)
     session.refresh(task, with_for_update=True)
     session.refresh(run, with_for_update=True)
+    _assert_task_workflow_owner(task, workflow)
     if run.stage_name != "Develop" or run.status != "running":
         raise HandoffConflictError("External execution is only valid for an active Develop stage.")
     if workflow.current_stage != "Develop" or workflow.status != "running":
@@ -264,6 +272,7 @@ def get_external_executor_handoff(
     task: ContributionTask,
     workflow: ContributionWorkflow,
 ) -> dict[str, Any]:
+    _assert_task_workflow_owner(task, workflow)
     run = _latest_develop_run(session, workflow, allow_terminal=True)
     handoff = _handoff_for_run(run)
     return {
@@ -297,6 +306,7 @@ def claim_external_executor_handoff(
         )
     session.refresh(workflow, with_for_update=True)
     session.refresh(task, with_for_update=True)
+    _assert_task_workflow_owner(task, workflow)
     run = _latest_develop_run(session, workflow, lock=True)
     handoff = _handoff_for_run(run, handoff_id)
     if workflow.status != "paused" or workflow.pause_requested is not True:
@@ -629,6 +639,7 @@ def fail_external_executor_handoff(
     """Fail the active external attempt without silently retrying or bypassing review."""
     session.refresh(workflow, with_for_update=True)
     session.refresh(task, with_for_update=True)
+    _assert_task_workflow_owner(task, workflow)
     run = _latest_develop_run(session, workflow, lock=True, allow_terminal=True)
     handoff = _handoff_for_run(run, handoff_id)
     if run.status == "failed" and handoff.get("state") in {"failed", "expired"}:
@@ -710,6 +721,8 @@ def request_external_executor_fallback(
 
     session.refresh(workflow, with_for_update=True)
     session.refresh(task, with_for_update=True)
+    if task.user_id != user_id or workflow.user_id != user_id:
+        raise HandoffConflictError("Task ownership could not be verified.")
     config = dict((task.scope_controls or {}).get("external_executor_fallback") or {})
     if (
         workflow.status in {"queued", "running", "paused"}
@@ -754,8 +767,6 @@ def request_external_executor_fallback(
         raise HandoffConflictError(
             "The Test stage already has a passing validation report; use the normal workflow retry instead."
         )
-    if task.user_id != user_id:
-        raise HandoffConflictError("Task ownership could not be verified.")
     attempts = int(config.get("attempts") or 0)
     if attempts >= MAX_FALLBACK_ATTEMPTS:
         raise HandoffConflictError("The bounded external executor fallback budget is exhausted.")
