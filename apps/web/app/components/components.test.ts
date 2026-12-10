@@ -563,6 +563,23 @@ test("TaskWorkspace renders Stage 4 bounded plan, scope controls, and audit trai
   assert.match(html, /Re-plan with explicit file scope/);
   assert.match(html, /Generate plan with these paths/);
 
+  const aiDisabledHtml = renderToStaticMarkup(
+    React.createElement(TaskWorkspace, {
+      ...taskWorkspaceProps,
+      tasks: [{ ...sampleTask, state: "created" }],
+      activeTask: { ...sampleTask, state: "created" },
+      aiExecutionEnabled: false,
+      onStartWorkflow: () => {},
+    }),
+  );
+  const startButtonIndex = aiDisabledHtml.indexOf("Start end-to-end contribution");
+  const startButtonOpen = aiDisabledHtml.lastIndexOf("<button", startButtonIndex);
+  const startButtonClose = aiDisabledHtml.indexOf("</button>", startButtonIndex);
+  assert.ok(startButtonIndex >= 0 && startButtonOpen >= 0 && startButtonClose >= 0);
+  assert.match(aiDisabledHtml.slice(startButtonOpen, startButtonClose), /disabled=""/);
+  assert.match(aiDisabledHtml, /End-to-end AI workflows are disabled because the server is in FREE_MODE/);
+
+
   const queuedWorkflowHtml = renderToStaticMarkup(
     React.createElement(TaskWorkspace, {
       ...taskWorkspaceProps,
@@ -657,6 +674,7 @@ test("TaskWorkspace renders Stage 4 bounded plan, scope controls, and audit trai
       jobs: [],
       activeTask: redisTask,
       workflow: redisWorkflow,
+      aiExecutionEnabled: false,
       onSelectTask: () => {},
       onRefresh: () => {},
     }),
@@ -664,6 +682,12 @@ test("TaskWorkspace renders Stage 4 bounded plan, scope controls, and audit trai
   assert.match(redisIncidentHtml, /Redis \/ shared coordination/);
   assert.doesNotMatch(redisIncidentHtml, /Develop deferred by GitHub rate limit/);
   assert.match(redisIncidentHtml, /Develop failed/);
+  assert.match(redisIncidentHtml, /AI workflow actions are disabled because the server is in FREE_MODE/);
+  assert.match(redisIncidentHtml, /Retry from failed stage/);
+  const retryButtonIndex = redisIncidentHtml.indexOf("Retry from failed stage");
+  const retryButtonOpen = redisIncidentHtml.lastIndexOf("<button", retryButtonIndex);
+  const retryButtonClose = redisIncidentHtml.indexOf("</button>", retryButtonIndex);
+  assert.match(redisIncidentHtml.slice(retryButtonOpen, retryButtonClose), /disabled=""/);
 
   assert.match(html, /TASKS &amp; PRS · TASK PLANNING/);
   // Item 11: refresh button sits in the heading row; limits are in a disclosure;
