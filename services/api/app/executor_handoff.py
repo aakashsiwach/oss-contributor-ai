@@ -149,7 +149,7 @@ def create_external_executor_handoff(
         base_ref=scope.get("base_ref"),
         base_commit_sha=task.pinned_commit_sha,
         title=task.title,
-        problem_statement=task.task_description or task.title,
+        problem_statement=(task.task_description or task.title)[:8000],
         allowed_paths=allowed_paths,
         protected_paths=plan.get("files_must_not_change") or [],
         acceptance_criteria=plan.get("acceptance_criteria") or [],
