@@ -125,10 +125,15 @@ def create_external_executor_handoff(
     run: WorkflowStageRun,
 ) -> dict[str, Any]:
     """Persist a single-writer external handoff and pause at the Develop checkpoint."""
+    session.refresh(workflow, with_for_update=True)
+    session.refresh(task, with_for_update=True)
+    session.refresh(run, with_for_update=True)
     if run.stage_name != "Develop" or run.status != "running":
         raise HandoffConflictError("External execution is only valid for an active Develop stage.")
     if workflow.current_stage != "Develop" or workflow.status != "running":
         raise HandoffConflictError("Workflow is not at a runnable Develop checkpoint.")
+    if workflow.cancel_requested:
+        raise HandoffConflictError("Workflow cancellation was requested before the handoff could be created.")
     config = dict((task.scope_controls or {}).get("external_executor_fallback") or {})
     if config.get("enabled") is not True:
         raise HandoffConflictError("External executor fallback was not explicitly enabled.")
