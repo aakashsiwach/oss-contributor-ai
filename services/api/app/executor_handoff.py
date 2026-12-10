@@ -34,9 +34,7 @@ class HandoffPolicyError(ValueError):
     """Raised when an external executor response violates the task contract."""
 
 
-def _assert_task_workflow_owner(
-    task: ContributionTask, workflow: ContributionWorkflow
-) -> None:
+def _assert_task_workflow_owner(task: ContributionTask, workflow: ContributionWorkflow) -> None:
     if task.user_id != workflow.user_id:
         raise HandoffConflictError("Task and workflow ownership do not match.")
 
@@ -102,7 +100,9 @@ def _latest_develop_run(
     if lock:
         statement = statement.with_for_update()
     run = session.scalars(statement).first()
-    allowed_statuses = {"running", "succeeded", "failed", "cancelled"} if allow_terminal else {"running"}
+    allowed_statuses = (
+        {"running", "succeeded", "failed", "cancelled"} if allow_terminal else {"running"}
+    )
     if run is None or run.status not in allowed_statuses:
         raise HandoffConflictError("The workflow has no active Develop stage to hand off.")
     return run
@@ -653,7 +653,9 @@ def fail_external_executor_handoff(
             "idempotent": True,
         }
     if run.status != "running":
-        raise HandoffConflictError("The Develop stage is no longer accepting an external failure report.")
+        raise HandoffConflictError(
+            "The Develop stage is no longer accepting an external failure report."
+        )
     _require_active_lease(handoff, token_id=token_id, handoff_id=handoff_id)
     if workflow.status != "paused" or task.state != "executing":
         raise HandoffConflictError("The workflow is no longer waiting for this executor.")
@@ -725,10 +727,7 @@ def request_external_executor_fallback(
     if task.user_id != user_id or workflow.user_id != user_id:
         raise HandoffConflictError("Task ownership could not be verified.")
     config = dict((task.scope_controls or {}).get("external_executor_fallback") or {})
-    if (
-        workflow.status in {"queued", "running", "paused"}
-        and config.get("enabled") is True
-    ):
+    if workflow.status in {"queued", "running", "paused"} and config.get("enabled") is True:
         attempts = int(config.get("attempts") or 0)
         existing_handoff_id = config.get("last_handoff_id")
         return {
