@@ -12,9 +12,11 @@ from app.executor_handoff import (
     claim_external_executor_handoff,
     complete_external_executor_handoff,
     create_external_executor_handoff,
+    expire_stale_external_handoffs,
     fail_external_executor_handoff,
     request_external_executor_fallback,
 )
+from app.workflow_orchestrator import WorkflowConflictError, cancel_workflow, resume_workflow
 from app.models import (
     ContributionTask,
     ContributionWorkflow,
@@ -32,7 +34,7 @@ def _seed_handoff(session_factory, *, task_state: str = "executing"):
         user = User(
             id=user_id,
             github_user_id=9_000_000 + uuid.uuid4().int % 900_000,
-            github_login="handoff-test",
+            github_login=f"handoff-{uuid.uuid4().hex[:8]}",
             access_status="approved",
         )
         task = ContributionTask(
@@ -373,3 +375,51 @@ def test_expired_external_executor_lease_can_be_reclaimed_once_then_fails_closed
             )
         assert task.state == "failed"
         assert workflow.status == "failed"
+
+
+def test_resume_is_blocked_while_external_handoff_is_active(session_factory):
+    ids = _seed_handoff(session_factory)
+    with session_factory() as session:
+        _, workflow = _load(session, ids)
+        with pytest.raises(WorkflowConflictError, match="waiting for an external executor"):
+            resume_workflow(session, workflow)
+
+
+def test_cancel_terminalizes_pending_external_handoff(session_factory):
+    ids = _seed_handoff(session_factory)
+    with session_factory() as session:
+        task, workflow = _load(session, ids)
+        cancelled = cancel_workflow(session, workflow)
+        run = session.get(WorkflowStageRun, ids["run_id"])
+        assert cancelled.status == "cancelled"
+        assert task.state == "cancelled"
+        assert run.status == "cancelled"
+        assert run.evidence["executor_handoff"]["state"] == "cancelled"
+
+
+def test_supervisor_expires_unclaimed_handoff_after_deadline(session_factory):
+    ids = _seed_handoff(session_factory)
+    with session_factory() as session:
+        run = session.get(WorkflowStageRun, ids["run_id"])
+        handoff = run.evidence["executor_handoff"]
+        handoff["created_at"] = (datetime.now(UTC) - timedelta(hours=25)).isoformat()
+        run.evidence = {**run.evidence, "executor_handoff": handoff}
+        session.commit()
+
+    with session_factory() as session:
+        expired = expire_stale_external_handoffs(
+            session, pending_timeout_seconds=60
+        )
+        assert expired == [
+            {
+                "workflow_id": str(ids["workflow_id"]),
+                "stage": "Develop",
+                "action": "external_handoff_expired",
+            }
+        ]
+        task, workflow = _load(session, ids)
+        run = session.get(WorkflowStageRun, ids["run_id"])
+        assert workflow.status == "failed"
+        assert task.state == "failed"
+        assert run.status == "failed"
+        assert run.evidence["executor_handoff"]["state"] == "expired"
