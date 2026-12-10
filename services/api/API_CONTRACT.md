@@ -505,7 +505,7 @@ Allowed scopes: `tasks:read`, `repository:read`, `ci:read`, `workflow:run`, `wor
 ### Initial MCP tools
 
 Read tools:
-- `list_my_tasks`, `get_pipeline_status` (`tasks:read`)
+- `list_my_tasks`, `get_pipeline_status`, `debug_task` (`tasks:read`). `debug_task(task_id)` returns an owner-scoped, bounded diagnostic snapshot of the saved plan and approved paths, phase attempts/evidence, audit events, queue leases, checkpoint metadata, sandbox lifecycle, content-free model usage, validation, approvals, PR/submission state, and latest synchronized CI. It deliberately excludes prompts, patch/diff bodies, binary contents, credentials, and authorization headers.
 - `inspect_repository_context`, `read_scoped_source_files` (`repository:read`); source files are pinned to the task's commit and limited to approved task paths.
 - `get_recent_ci_runs`, `get_ci_job_logs` (`ci:read`); logs are available only for repositories in the user's task history and are bounded/redacted.
 
@@ -516,7 +516,7 @@ Workflow control tools:
 - `start_pipeline` (`workflow:run`)
 - `retry_failed_pipeline`, `pause_pipeline`, `resume_pipeline` (`workflow:control`)
 
-The workflow tools call the existing contribution orchestrator. They do not bypass AI_MODE, task ownership, retry budgets, sandbox isolation, validation, patch approvals, GitHub write authorization, or the configured submission policy. No direct file-write, arbitrary-command, or auto-merge tool is exposed.
+Clients discover the current tool set through the MCP `tools/list` method after initialization; clients that cache tool schemas must refresh/reconnect after an API release. `debug_task` is a read-only diagnostic tool and requires only `tasks:read`; it does not start, retry, pause, resume, or re-plan a workflow. The workflow tools call the existing contribution orchestrator. They do not bypass AI_MODE, task ownership, retry budgets, sandbox isolation, validation, patch approvals, GitHub write authorization, or the configured submission policy. No direct file-write, arbitrary-command, or auto-merge tool is exposed.
 
 
 ### MCP task plan recovery
