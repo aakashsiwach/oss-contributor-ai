@@ -752,6 +752,7 @@ def request_external_executor_fallback(
         {
             "enabled": True,
             "completed": False,
+            "last_handoff_id": None,
             "requested_by_token_id": str(token_id),
             "requested_at": datetime.now(UTC).isoformat(),
             "reason": redact_secrets(
