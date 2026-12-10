@@ -23,6 +23,7 @@ from app.models import (
     WorkflowStageRun,
 )
 from app.workflow_orchestrator import WorkflowConflictError, cancel_workflow, resume_workflow
+from app.mcp_server import MCPIdentity, _owned_task
 
 
 def _seed_handoff(session_factory, *, task_state: str = "executing"):
@@ -395,3 +396,15 @@ def test_supervisor_expires_unclaimed_handoff_after_deadline(session_factory):
         assert task.state == "failed"
         assert run.status == "failed"
         assert run.evidence["executor_handoff"]["state"] == "expired"
+
+
+def test_external_handoff_task_lookup_is_owner_scoped(session_factory):
+    ids = _seed_handoff(session_factory)
+    with session_factory() as session:
+        identity = MCPIdentity(
+            user_id=uuid.uuid4(),
+            token_id=uuid.uuid4(),
+            scopes=frozenset({"tasks:read", "repository:read", "executor:write"}),
+        )
+        with pytest.raises(ValueError, match="not found in this user's workspace"):
+            _owned_task(session, identity, str(ids["task_id"]))
