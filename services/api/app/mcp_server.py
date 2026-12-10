@@ -23,7 +23,12 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app import context_store, task_store, workflow_orchestrator
 from app.agent_profile_store import select_agent_for_stage
-from app.executor_handoff import ExecutorHandoffPatch, HandoffConflictError, HandoffPolicyError, pending_external_handoff
+from app.executor_handoff import (
+    ExecutorHandoffPatch,
+    HandoffConflictError,
+    HandoffPolicyError,
+    pending_external_handoff,
+)
 from app.executor_handoff import claim_external_executor_handoff as claim_mcp_executor_handoff
 from app.executor_handoff import complete_external_executor_handoff as complete_mcp_executor_handoff
 from app.executor_handoff import fail_external_executor_handoff as fail_mcp_executor_handoff
