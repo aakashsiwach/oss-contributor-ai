@@ -566,10 +566,15 @@ def cancel_workflow(
         # An external MCP handoff has no worker process to observe a cooperative
         # cancel flag. Retire that persisted lease and terminalize it here.
         handoff = (active_run.evidence or {}).get("executor_handoff")
-        if workflow.status == "paused" and isinstance(handoff, dict) and handoff.get("state") in {
-            "pending",
-            "claimed",
-        }:
+        if (
+            workflow.status == "paused"
+            and isinstance(handoff, dict)
+            and handoff.get("state")
+            in {
+                "pending",
+                "claimed",
+            }
+        ):
             handoff.update(
                 {
                     "state": "cancelled",
