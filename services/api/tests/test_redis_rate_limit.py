@@ -514,7 +514,6 @@ def test_persistent_github_cooldown_key_is_repaired_with_bounded_expiry():
     assert len(redis.expire_calls) == 1
     assert redis.expire_calls[0][1] == 60
 
-
 def test_parse_retry_after_accepts_http_date(monkeypatch):
     from datetime import UTC, datetime
     from email.utils import format_datetime
@@ -532,4 +531,3 @@ def test_parse_retry_after_accepts_http_date(monkeypatch):
     )
 
     assert _parse_retry_after(response) == 120
-
