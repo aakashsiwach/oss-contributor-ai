@@ -272,11 +272,7 @@ export default function TaskWorkspace({
   }
 
   const workflow = workflowForTask(activeTask, workflowProp ?? null);
-  const runActions = activeTask
-    ? availableRunActions(activeTask, workflow).filter((action) =>
-        aiExecutionEnabled || !["resume", "retry"].includes(action),
-      )
-    : [];
+  const runActions = activeTask ? availableRunActions(activeTask, workflow) : [];
   const workflowUnavailableMessage = "End-to-end AI workflows are disabled because the server is in FREE_MODE. Enable AI_MODE and configure a provider before starting, resuming, or retrying this pipeline.";
   const retries = activeTask ? runRetries(activeTask, workflow) : null;
   const plan = activeTask?.execution_plan ?? null;
