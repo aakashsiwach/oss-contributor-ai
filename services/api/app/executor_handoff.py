@@ -81,7 +81,7 @@ def _latest_develop_run(
     workflow: ContributionWorkflow,
     *,
     lock: bool = False,
-    allow_completed: bool = False,
+    allow_terminal: bool = False,
 ) -> WorkflowStageRun:
     statement = (
         select(WorkflowStageRun)
@@ -95,7 +95,7 @@ def _latest_develop_run(
     if lock:
         statement = statement.with_for_update()
     run = session.scalars(statement).first()
-    allowed_statuses = {"running", "succeeded"} if allow_completed else {"running"}
+    allowed_statuses = {"running", "succeeded", "failed", "cancelled"} if allow_terminal else {"running"}
     if run is None or run.status not in allowed_statuses:
         raise HandoffConflictError("The workflow has no active Develop stage to hand off.")
     return run
@@ -264,7 +264,7 @@ def get_external_executor_handoff(
     task: ContributionTask,
     workflow: ContributionWorkflow,
 ) -> dict[str, Any]:
-    run = _latest_develop_run(session, workflow, allow_completed=True)
+    run = _latest_develop_run(session, workflow, allow_terminal=True)
     handoff = _handoff_for_run(run)
     return {
         "task_id": str(task.id),
@@ -699,6 +699,25 @@ def request_external_executor_fallback(
 
     session.refresh(workflow, with_for_update=True)
     session.refresh(task, with_for_update=True)
+    config = dict((task.scope_controls or {}).get("external_executor_fallback") or {})
+    if (
+        workflow.status in {"queued", "running", "paused"}
+        and config.get("enabled") is True
+    ):
+        attempts = int(config.get("attempts") or 0)
+        existing_handoff_id = config.get("last_handoff_id")
+        return {
+            "task_id": str(task.id),
+            "workflow_id": str(workflow.id),
+            "status": workflow.status,
+            "current_stage": workflow.current_stage,
+            "executor": "mcp_external",
+            "attempt": attempts if existing_handoff_id else attempts + 1,
+            "max_attempts": MAX_FALLBACK_ATTEMPTS,
+            "handoff_id": existing_handoff_id,
+            "idempotent": True,
+            "message": "The external executor fallback is already queued or active.",
+        }
     if workflow.status != "failed" or workflow.current_stage not in {"Develop", "Test"}:
         raise HandoffConflictError(
             "External executor fallback is available only after a failed Develop or Test stage."
@@ -726,7 +745,6 @@ def request_external_executor_fallback(
         )
     if task.user_id != user_id:
         raise HandoffConflictError("Task ownership could not be verified.")
-    config = dict((task.scope_controls or {}).get("external_executor_fallback") or {})
     attempts = int(config.get("attempts") or 0)
     if attempts >= MAX_FALLBACK_ATTEMPTS:
         raise HandoffConflictError("The bounded external executor fallback budget is exhausted.")
