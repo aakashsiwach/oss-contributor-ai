@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import uuid
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -460,3 +462,31 @@ def test_handoff_rejects_malformed_and_null_byte_diffs(session_factory):
                 )
         assert task.state == "executing"
         assert workflow.status == "paused"
+
+
+def test_postgres_concurrent_handoff_claims_have_one_writer(session_factory):
+    with session_factory() as session:
+        if session.get_bind().dialect.name != "postgresql":
+            pytest.skip("PostgreSQL row-lock contention is verified in the PostgreSQL CI job.")
+    ids = _seed_handoff(session_factory)
+    barrier = Barrier(2)
+
+    def claim(token_id):
+        with session_factory() as session:
+            task, workflow = _load(session, ids)
+            barrier.wait(timeout=10)
+            try:
+                result = claim_external_executor_handoff(
+                    session,
+                    task=task,
+                    workflow=workflow,
+                    token_id=token_id,
+                    handoff_id=ids["handoff_id"],
+                )
+                return result["status"]
+            except HandoffConflictError:
+                return "conflict"
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(claim, [ids["token_one"], ids["token_two"]]))
+    assert sorted(results) == ["claimed", "conflict"]
