@@ -10,8 +10,8 @@ from fastapi.testclient import TestClient
 from starlette.responses import JSONResponse
 
 from app.auth import SESSION_COOKIE, create_session
-from app.main import app
 from app.github_client import GitHubClient
+from app.main import app
 from app.mcp_server import (
     _MCP_IDENTITY,
     MCPBearerAuthMiddleware,
