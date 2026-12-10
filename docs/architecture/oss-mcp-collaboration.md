@@ -1,6 +1,6 @@
 # OSS ↔ GitHub MCP Collaboration Architecture
 
-**Status:** Proposed implementation design  
+**Status:** Implementation in progress — source changes and regression tests are on feat/oss-mcp-executor-handoff; CI and live pilot remain pending  
 **Scope:** Coordinate OSS Contributor AI with external MCP clients such as GitHub MCP.  
 **Compatibility:** Extends the existing eight-stage lifecycle and PostgreSQL-backed orchestrator; it does not add a second workflow engine.
 
@@ -223,10 +223,49 @@ The integration is ready for a controlled pilot only after a real end-to-end run
 
 ## 15. Open decisions
 
-- Which external coding executor, if any, implements MCP fallback? GitHub MCP alone is not a coding agent.
+- The external executor is the coding-capable MCP host holding an explicitly granted executor:write token. GitHub MCP alone is not a coding agent.
 - Is executor routing per-user opt-in, per-task choice, or server policy? Default remains existing OSS behavior.
 - Which existing artifact store/retention policy holds patches and evidence? Reuse current implementation.
 - Which independent reviewer is available when OSS implements the patch?
 - What GitHub installation/OAuth scope is required for cross-repository fork creation? Verify live; never infer from public visibility.
 
 Resolve these using actual adapters and owner direction before adding abstractions. No PR is auto-merged.
+
+## 18. Implementation status and code mapping (10 December 2026)
+
+The first implementation slice is on branch feat/oss-mcp-executor-handoff. It reuses existing records and services; no new database table, Alembic migration, queue, service, or workflow state machine was added.
+
+| Design requirement | Implementation |
+|---|---|
+| Versioned task/handoff contract | Pydantic ExecutorHandoffContract and ExecutorHandoffPatch in services/api/app/executor_handoff.py; contract version 1 |
+| Durable handoff/checkpoint | WorkflowStageRun.evidence and output_data hold the handoff contract, status, lease, attempts and evidence |
+| Patch artifact and digest | Existing ContributionTask.patch_metadata stores exact diff, changed paths and SHA-256; patch_artifact_ref points to that task-scoped record |
+| One writer per attempt | PostgreSQL row lock on the active Develop stage run; lease owner is the issuing MCP token ID |
+| Internal OSS first | Normal workflow continues to use the existing OSS coding executor; external fallback can be requested only after Develop/Test fails |
+| Bounded external execution | Two fallback attempts; 15-minute default lease, 60–1800 second range, two claim attempts |
+| Narrow MCP capabilities | New executor:write scope and five MCP tools; source reads still require repository:read and use the pinned-commit path guard |
+| Independent validation | Accepted diff advances to the existing Test stage; validation still runs in the configured isolated sandbox |
+| Approval and submission | Existing review_service, tasks:approve, github:write and audited Stage 7 draft-PR gateway remain unchanged |
+| Recovery and cancellation | Resume is blocked while a handoff is active; owner cancellation terminalizes it; existing worker supervisor expires abandoned handoffs after 24 hours |
+| Dashboard visibility | WorkflowFlow displays external executor state, fallback attempt, claim attempts, lease deadline and sanitized failure reason |
+| Security | No arbitrary shell/file-write tool, GitHub credential, provider key, or sandbox credential is exposed to the MCP client |
+
+### Implemented MCP tool contract
+
+- get_external_executor_handoff(task_id): tasks:read + repository:read; returns the versioned task envelope.
+- request_external_executor_fallback(task_id): executor:write + workflow:control; available only after failed Develop/Test.
+- claim_external_executor_handoff(task_id, handoff_id, lease_seconds): executor:write + repository:read; atomically claims the lease.
+- complete_external_executor_handoff(task_id, handoff_id, patch_diff, contract_version): executor:write; validates patch scope and secret findings, persists digest, and queues Test.
+- fail_external_executor_handoff(task_id, handoff_id, reason): executor:write; records a sanitized failure and ends the attempt.
+
+The user issues executor:write as a separate opt-in personal-token or OAuth scope. It is not equivalent to github:write. A connected MCP host must actually be able to produce a patch; GitHub MCP by itself only supplies GitHub operations.
+
+### Remaining verification gates
+
+- API unit/integration tests, Ruff formatting/lint, web typecheck/unit/lint/build, PostgreSQL concurrency behavior, and full CI on the latest branch head.
+- Add/verify any missing adversarial cases revealed by CI, especially stale lease, cross-user access, malformed diff, patch replay, and worker-supervisor expiry.
+- Run a controlled end-to-end workflow on a test repository: fail OSS Develop, request MCP fallback, claim/complete patch, pass isolated Test, approve exact digest, submit one draft PR through the audited gateway, and track CI/review.
+- Verify the live MCP tool catalogue and token-scope flow after deployment; do not claim deployment/client discovery from source-only tests.
+- The genuine upstream PR acceptance exercise remains separate and must use valid upstream issues, independent review, and explicit write authorization. No auto-merge.
+
+Do not mark the design fully complete until the CI, PostgreSQL concurrency, live MCP handshake and controlled end-to-end acceptance gates above have evidence.
