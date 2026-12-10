@@ -23,6 +23,17 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app import context_store, task_store, workflow_orchestrator
 from app.agent_profile_store import select_agent_for_stage
+from app.executor_handoff import (
+    ExecutorHandoffPatch,
+    HandoffConflictError,
+    HandoffPolicyError,
+    claim_external_executor_handoff as claim_mcp_executor_handoff,
+    complete_external_executor_handoff as complete_mcp_executor_handoff,
+    fail_external_executor_handoff as fail_mcp_executor_handoff,
+    get_external_executor_handoff as get_mcp_executor_handoff,
+    pending_external_handoff,
+    request_external_executor_fallback as request_mcp_executor_fallback,
+)
 from app.models import (
     BackgroundJob,
     ContributionPatchArtifact,
@@ -457,6 +468,7 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                             "status": run.status,
                             "attempt": run.attempt,
                             "error": _safe_text(run.error_detail),
+                            "external_handoff": pending_external_handoff(run),
                             "started_at": run.started_at.isoformat() if run.started_at else None,
                             "ended_at": run.ended_at.isoformat() if run.ended_at else None,
                         }
@@ -1050,6 +1062,142 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                 ),
             }
 
+    @server.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
+    async def get_external_executor_handoff(task_id: str) -> dict[str, Any]:
+        """Read the versioned, owner-scoped contract for a pending external Develop handoff."""
+        identity = _identity("tasks:read")
+        if "repository:read" not in identity.scopes:
+            raise PermissionError("The MCP token must include repository:read to inspect a handoff contract.")
+        with _session(parent_app) as session:
+            task = _owned_task(session, identity, task_id)
+            workflow = workflow_orchestrator.get_workflow(
+                session, task_id=task.id, owner_id=identity.user_id
+            )
+            if workflow is None:
+                raise ValueError("This task does not have a contribution workflow.")
+            try:
+                return get_mcp_executor_handoff(session, task=task, workflow=workflow)
+            except HandoffConflictError as exc:
+                raise ValueError(str(exc)) from exc
+
+    @server.tool(annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False))
+    async def request_external_executor_fallback(task_id: str) -> dict[str, Any]:
+        """After an OSS Develop/Test failure, explicitly queue one bounded MCP coding-executor fallback."""
+        identity = _identity("executor:write")
+        if "workflow:control" not in identity.scopes:
+            raise PermissionError("The MCP token must also include workflow:control to request fallback.")
+        with _session(parent_app) as session:
+            task = _owned_task(session, identity, task_id)
+            workflow = workflow_orchestrator.get_workflow(
+                session, task_id=task.id, owner_id=identity.user_id
+            )
+            if workflow is None:
+                raise ValueError("This task does not have a contribution workflow.")
+            try:
+                return request_mcp_executor_fallback(
+                    session,
+                    task=task,
+                    workflow=workflow,
+                    user_id=identity.user_id,
+                    token_id=identity.token_id,
+                )
+            except (HandoffConflictError, HandoffPolicyError, WorkflowConflictError) as exc:
+                raise ValueError(str(exc)) from exc
+
+    @server.tool(annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False))
+    async def claim_external_executor_handoff(
+        task_id: str, handoff_id: str, lease_seconds: int = 900
+    ) -> dict[str, Any]:
+        """Claim a pending handoff with a single-writer lease; requires executor:write."""
+        identity = _identity("executor:write")
+        if "repository:read" not in identity.scopes:
+            raise PermissionError("The MCP token must also include repository:read to claim a coding handoff.")
+        try:
+            parsed_handoff_id = uuid.UUID(handoff_id)
+        except ValueError as exc:
+            raise ValueError("handoff_id must be a valid UUID.") from exc
+        with _session(parent_app) as session:
+            task = _owned_task(session, identity, task_id)
+            workflow = workflow_orchestrator.get_workflow(
+                session, task_id=task.id, owner_id=identity.user_id
+            )
+            if workflow is None:
+                raise ValueError("This task does not have a contribution workflow.")
+            try:
+                return claim_mcp_executor_handoff(
+                    session,
+                    task=task,
+                    workflow=workflow,
+                    token_id=identity.token_id,
+                    handoff_id=parsed_handoff_id,
+                    lease_seconds=lease_seconds,
+                )
+            except (HandoffConflictError, HandoffPolicyError) as exc:
+                raise ValueError(str(exc)) from exc
+
+    @server.tool(annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False))
+    async def complete_external_executor_handoff(
+        task_id: str, handoff_id: str, patch_diff: str, contract_version: str = "1"
+    ) -> dict[str, Any]:
+        """Submit a scoped text diff; the existing isolated Test stage validates it before review."""
+        identity = _identity("executor:write")
+        try:
+            payload = ExecutorHandoffPatch(
+                contract_version=contract_version,
+                handoff_id=uuid.UUID(handoff_id),
+                patch_diff=patch_diff,
+            )
+        except (ValueError, TypeError) as exc:
+            raise ValueError(f"Invalid external executor patch contract: {exc}") from exc
+        with _session(parent_app) as session:
+            task = _owned_task(session, identity, task_id)
+            workflow = workflow_orchestrator.get_workflow(
+                session, task_id=task.id, owner_id=identity.user_id
+            )
+            if workflow is None:
+                raise ValueError("This task does not have a contribution workflow.")
+            try:
+                return complete_mcp_executor_handoff(
+                    session,
+                    task=task,
+                    workflow=workflow,
+                    token_id=identity.token_id,
+                    payload=payload,
+                )
+            except (HandoffConflictError, HandoffPolicyError) as exc:
+                raise ValueError(str(exc)) from exc
+
+    @server.tool(annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False))
+    async def fail_external_executor_handoff(
+        task_id: str, handoff_id: str, reason: str
+    ) -> dict[str, Any]:
+        """End a claimed external attempt with an audited reason; bounded fallback can be requested again."""
+        identity = _identity("executor:write")
+        if len(reason) > 1000:
+            raise ValueError("reason must be at most 1000 characters.")
+        try:
+            parsed_handoff_id = uuid.UUID(handoff_id)
+        except ValueError as exc:
+            raise ValueError("handoff_id must be a valid UUID.") from exc
+        with _session(parent_app) as session:
+            task = _owned_task(session, identity, task_id)
+            workflow = workflow_orchestrator.get_workflow(
+                session, task_id=task.id, owner_id=identity.user_id
+            )
+            if workflow is None:
+                raise ValueError("This task does not have a contribution workflow.")
+            try:
+                return fail_mcp_executor_handoff(
+                    session,
+                    task=task,
+                    workflow=workflow,
+                    token_id=identity.token_id,
+                    handoff_id=parsed_handoff_id,
+                    reason=reason,
+                )
+            except HandoffConflictError as exc:
+                raise ValueError(str(exc)) from exc
+
     @server.tool(annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False))
     async def add_task_discussion_comment(
         task_id: str, body: str, pull_request_number: int | None = None
@@ -1271,6 +1419,20 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
             )
             if workflow is None:
                 raise ValueError("This task does not have a contribution workflow.")
+            current_runs = workflow_orchestrator.list_stage_runs(session, workflow.id)
+            current_run = next(
+                (
+                    item
+                    for item in reversed(current_runs)
+                    if item.stage_name == workflow.current_stage and item.status == "running"
+                ),
+                None,
+            )
+            if pending_external_handoff(current_run) is not None:
+                raise ValueError(
+                    "This workflow is paused for an active external executor handoff. "
+                    "Complete or fail that handoff before resuming."
+                )
             if (
                 workflow.current_stage == "Submit PR"
                 and workflow.autonomy_policy == "review_before_submit"
