@@ -352,7 +352,7 @@ async def execute_workflow_stage(
                 session, task=task, workflow=workflow, run=run
             )
             return {
-                "_external_handoff_pending": True,
+                "_external_handoff_pending": handoff.get("status") != "cancelled",
                 "workflow_id": str(workflow.id),
                 "stage_run_id": str(run.id),
                 **handoff,
