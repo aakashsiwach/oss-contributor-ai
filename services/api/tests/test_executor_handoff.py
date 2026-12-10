@@ -265,6 +265,15 @@ def test_handoff_failure_is_audited_and_can_be_retried_within_budget(session_fac
         )
         assert failed["status"] == "failed"
         assert failed["fallback_attempts_remaining"] == 1
+        repeated_failure = fail_external_executor_handoff(
+            session,
+            task=task,
+            workflow=workflow,
+            token_id=ids["token_one"],
+            handoff_id=ids["handoff_id"],
+            reason="Executor could not produce a valid patch.",
+        )
+        assert repeated_failure["idempotent"] is True
         assert task.state == "failed"
         assert workflow.status == "failed"
         failed_handoff = get_external_executor_handoff(session, task=task, workflow=workflow)
