@@ -759,6 +759,9 @@ test("API client covers Stage 6 approval, Stage 7 draft PR/sync, Stage 8 prefs/j
           { status: 200 },
         );
       }
+      if (method === "GET" && url.endsWith("/api/v1/ai/providers/status")) {
+        return new Response(JSON.stringify({ execution_mode: "AI_MODE", enabled: true }), { status: 200 });
+      }
       if (method === "GET" && url.endsWith("/ready")) {
         return new Response(
           JSON.stringify({
@@ -811,6 +814,9 @@ test("API client covers Stage 6 approval, Stage 7 draft PR/sync, Stage 8 prefs/j
   const quota = await client.getSandboxQuota();
   assert.equal(quota.provider, "vercel");
   assert.equal(quota.used_cpu_ms, 500);
+  const aiStatus = await client.getAIExecutionStatus();
+  assert.equal(aiStatus.execution_mode, "AI_MODE");
+  assert.equal(aiStatus.enabled, true);
   const ready = await client.getReadiness();
   assert.equal(ready.status, "ready");
   assert.equal(ready.free_tier_mode, true);
@@ -885,4 +891,35 @@ test("readiness client preserves structured diagnostics from HTTP 503", async ()
   assert.equal(readiness.status, "not_ready");
   assert.equal(readiness.database.code, "DATABASE_UNREACHABLE");
   assert.equal(readiness.sandbox.code, "SANDBOX_AUTH_REJECTED");
+});
+
+
+test("AI execution status reports FREE_MODE and rejects malformed responses", async () => {
+  const freeClient = createApiClient({
+    baseUrl: "http://localhost:8000",
+    fetchImpl: async (input) => {
+      assert.ok(String(input).endsWith("/api/v1/ai/providers/status"));
+      return new Response(JSON.stringify({ execution_mode: "FREE_MODE", enabled: false }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    },
+  });
+
+  assert.deepEqual(await freeClient.getAIExecutionStatus(), {
+    execution_mode: "FREE_MODE",
+    enabled: false,
+  });
+
+  const malformedClient = createApiClient({
+    baseUrl: "http://localhost:8000",
+    fetchImpl: async () => new Response(
+      JSON.stringify({ execution_mode: "UNKNOWN", enabled: true }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    ),
+  });
+  await assert.rejects(
+    () => malformedClient.getAIExecutionStatus(),
+    (error: unknown) => error instanceof ApiClientError && /unexpected AI execution status/.test(error.message),
+  );
 });

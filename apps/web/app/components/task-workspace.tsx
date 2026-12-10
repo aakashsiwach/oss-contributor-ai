@@ -37,6 +37,7 @@ export type TaskWorkspaceProps = {
   cancellingTaskId: string | null;
   workflow?: WorkflowDetail | null;
   workflowBusy?: boolean;
+  aiExecutionEnabled?: boolean;
   error: string;
   onSelectTask: (taskId: string) => void;
   onCreateTask: (input: {
@@ -193,6 +194,7 @@ export default function TaskWorkspace({
   cancellingTaskId,
   workflow: workflowProp,
   workflowBusy = false,
+  aiExecutionEnabled = true,
   error,
   onSelectTask,
   onCreateTask,
@@ -271,6 +273,7 @@ export default function TaskWorkspace({
 
   const workflow = workflowForTask(activeTask, workflowProp ?? null);
   const runActions = activeTask ? availableRunActions(activeTask, workflow) : [];
+  const workflowUnavailableMessage = "End-to-end AI workflows are disabled because the server is in FREE_MODE. Enable AI_MODE and configure a provider before starting, resuming, or retrying this pipeline.";
   const retries = activeTask ? runRetries(activeTask, workflow) : null;
   const plan = activeTask?.execution_plan ?? null;
   const isTerminal = activeTask ? TERMINAL_TASK_STATES.has(activeTask.state) : false;
@@ -456,12 +459,15 @@ export default function TaskWorkspace({
                 <button
                   type="button"
                   className="search-button"
-                  disabled={workflowBusy || !onStartWorkflow}
+                  disabled={workflowBusy || !onStartWorkflow || !aiExecutionEnabled}
                   onClick={() => onStartWorkflow?.(activeTask.id)}
                 >
                   {workflowBusy ? "Starting workflow…" : "Start end-to-end contribution"}
                 </button>
               )}
+              {!aiExecutionEnabled ? (
+                <p className="hint" role="status">{workflowUnavailableMessage}</p>
+              ) : null}
               {workflow && (
                 <>
                   <button
@@ -476,7 +482,7 @@ export default function TaskWorkspace({
                     <button
                       type="button"
                       className="save-button"
-                      disabled={workflowBusy}
+                      disabled={workflowBusy || !aiExecutionEnabled}
                       onClick={() => onRetryWorkflow(activeTask.id)}
                     >
                       {workflowBusy ? "Retrying…" : RUN_ACTION_LABELS.retry}
@@ -486,7 +492,7 @@ export default function TaskWorkspace({
                     <button
                       type="button"
                       className="save-button"
-                      disabled={workflowBusy || !onResumeWorkflow}
+                      disabled={workflowBusy || !onResumeWorkflow || !aiExecutionEnabled}
                       onClick={() => onResumeWorkflow?.(activeTask.id)}
                     >
                       {workflowBusy ? "Resuming…" : RUN_ACTION_LABELS.resume}

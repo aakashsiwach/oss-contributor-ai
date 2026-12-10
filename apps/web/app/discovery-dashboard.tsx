@@ -105,6 +105,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
   const [activeTask, setActiveTask] = useState<TaskDetail | null>(null);
   const [activeWorkflow, setActiveWorkflow] = useState<WorkflowDetail | null>(null);
   const [workflowBusy, setWorkflowBusy] = useState<boolean>(false);
+  const [aiExecutionEnabled, setAiExecutionEnabled] = useState<boolean>(false);
   const [tasksLoading, setTasksLoading] = useState<boolean>(false);
   const [creatingTask, setCreatingTask] = useState<boolean>(false);
   const [planningTaskId, setPlanningTaskId] = useState<string | null>(null);
@@ -393,12 +394,13 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
     opsAbortRef.current = controller;
     setOpsLoading(!silent);
     try {
-      const [metricsRes, prefsRes, jobsRes, quotaRes, readyRes] = await Promise.allSettled([
+      const [metricsRes, prefsRes, jobsRes, quotaRes, readyRes, aiStatusRes] = await Promise.allSettled([
         apiClient.getMetrics(controller.signal),
         apiClient.getPreferences(controller.signal),
         apiClient.listJobs({ page: 1, perPage: 20 }, controller.signal),
         apiClient.getSandboxQuota(controller.signal),
         apiClient.getReadiness(controller.signal),
+        apiClient.getAIExecutionStatus(controller.signal),
       ]);
       if (controller.signal.aborted) return;
 
@@ -440,6 +442,15 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
         setReadiness(readyRes.value);
         successfulSources += 1;
       } else failedSources.push(sources[4][0]);
+
+      if (aiStatusRes.status === "fulfilled") {
+        setAiExecutionEnabled(aiStatusRes.value.enabled);
+        successfulSources += 1;
+      } else {
+        // Fail closed: do not assume AI_MODE when the mode endpoint is unavailable.
+        setAiExecutionEnabled(false);
+        failedSources.push("AI execution mode");
+      }
 
       if (successfulSources > 0) {
         setLastBackendSyncAt(new Date().toISOString());
@@ -1316,7 +1327,7 @@ export default function DiscoveryDashboard(props: DiscoveryDashboardProps) {
         aria-labelledby={tabId("activity")}
         hidden={section !== "activity"}
       >
-        <ActivityCenter tasks={tasks} jobs={jobs} activeTask={activeTask} workflow={activeWorkflow} syncError={taskSyncError} workflowBusy={workflowBusy} onPauseWorkflow={(id) => void handlePauseWorkflow(id)} onResumeWorkflow={(id) => void handleResumeWorkflow(id)} onRetryWorkflow={(id) => void handleRetryWorkflow(id)} onRetryTask={(id) => void handleRetryTask(id)} onCancelTask={(id) => void handleCancelTask(id)} onApproveTask={(id, input) => void handleApproveTask(id, input)} onRejectTask={(id, comment) => void handleRejectTask(id, comment)} onSelectTask={(id) => void handleSelectTask(id)} onRefresh={() => { void loadTasks(); void loadOperations(); }} currentUserLogin={authState?.user?.login ?? null} />
+        <ActivityCenter tasks={tasks} jobs={jobs} activeTask={activeTask} workflow={activeWorkflow} syncError={taskSyncError} workflowBusy={workflowBusy} aiExecutionEnabled={aiExecutionEnabled} onPauseWorkflow={(id) => void handlePauseWorkflow(id)} onResumeWorkflow={(id) => void handleResumeWorkflow(id)} onRetryWorkflow={(id) => void handleRetryWorkflow(id)} onRetryTask={(id) => void handleRetryTask(id)} onCancelTask={(id) => void handleCancelTask(id)} onApproveTask={(id, input) => void handleApproveTask(id, input)} onRejectTask={(id, comment) => void handleRejectTask(id, comment)} onSelectTask={(id) => void handleSelectTask(id)} onRefresh={() => { void loadTasks(); void loadOperations(); }} currentUserLogin={authState?.user?.login ?? null} />
       </div>
 
       <div

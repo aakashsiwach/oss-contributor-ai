@@ -1,3 +1,14 @@
+### [2026-12-10] ChatGPT → Project — AI workflow mode gating and failure visibility (IMPLEMENTED ON BRANCH; CI PENDING)
+
+- **Branch:** `fix/pipeline-ai-mode-gating`, based on current `main` commit `d23adf436bda84dbb82f7bdaf1ce208fe131b880`.
+- **Root cause verified:** production `EXECUTION_MODE=FREE_MODE` disables agent-driven workflow start/resume/retry server-side. Frontend controls previously did not read `/api/v1/ai/providers/status`, so users could repeatedly invoke actions that deterministically return HTTP 409.
+- **Changes:** added a typed API client method for the existing AI execution-status endpoint; dashboard fetches that status alongside operational state and fails closed if the check cannot be read; Start, Resume and Retry stay visible but disabled while AI workflows are unavailable; both Tasks & PRs and Activity Center show the reason. Existing pause/cancel and deterministic workspace paths remain available. No backend safety check was weakened.
+- **Regression coverage:** API client tests cover the FREE_MODE status contract and malformed responses; component tests assert disabled Start/Retry controls and the explanatory state.
+- **Verification:** CI is configured to run web typecheck, unit tests, lint, build and API test suites on this branch. Tests have not yet completed in this entry.
+- **Not done:** no production configuration, provider credentials, secret, deployment, task data or contribution PR was changed. No workflow was started automatically.
+
+---
+
 ### [2026-12-08 12:30 IST] ChatGPT → Project — PR #94 CI fixes and E2E verification (READY FOR REVIEW; VERCEL STATUS OPEN)
 
 - **Branch / PR:** `feat/freellmapi-provider-adapter`, PR #94, latest tested head `60bfd7919e2c104fe96d97f27ea7ce49ac9c3561`. PR is no longer draft and is Ready for review.

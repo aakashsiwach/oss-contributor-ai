@@ -14,6 +14,9 @@
 - **Not production verified:** live Vercel microVM create/execute/poll/cleanup, deployed worker crash/recovery against the live database, production OAuth/provider/runner credential wiring, database backup/restore drill, release/rollback drill, final threat-model/egress sign-off, and the 5–10 genuine upstream PR acceptance exercise. Do not infer these from source code or mocked tests.
 - **Owner boundary:** no production secrets/configuration, database resume, paid upgrade, deployment, external contribution, or PR merge is authorized by this status update. See [production readiness](production-readiness.md).
 
+### 10 December 2026 — AI workflow mode gating (branch `fix/pipeline-ai-mode-gating`; CI pending)
+The dashboard reads the existing `/api/v1/ai/providers/status` contract and leaves Start/Resume/Retry visible but disabled when AI_MODE is disabled or the mode status cannot be read. The backend remains authoritative and unchanged. Regression tests cover the FREE_MODE contract and disabled actions. Verification is pending the branch CI run; this does not enable AI_MODE or configure production credentials.
+
 ### Optional MCP debugging and workflow controls — 8 December 2026
 
 The authenticated Streamable HTTP MCP adapter is implemented on main at commit `d85b2f657a4f065846452398151ce452d60b5b6d`. It includes owner-scoped `debug_task` diagnostics, task/pipeline status, pinned repository context/source reads, tracked CI diagnostics, explicit plan recovery, and opt-in workflow controls. `debug_task` requires `tasks:read`, is read-only, and returns bounded plan/scope, stage, audit, queue, sandbox, model-usage, validation, approval, PR and synchronized-CI metadata without prompts, patch bodies or credentials.
