@@ -240,6 +240,16 @@ def test_handoff_completion_advances_to_isolated_test_stage(session_factory):
         assert workflow.current_stage == "Test"
         assert workflow.status == "queued"
         assert workflow.pause_requested is False
+        replay = complete_external_executor_handoff(
+            session,
+            task=task,
+            workflow=workflow,
+            token_id=ids["token_one"],
+            payload=ExecutorHandoffPatch(
+                handoff_id=ids["handoff_id"], patch_diff=diff
+            ),
+        )
+        assert replay["idempotent"] is True
 
 
 def test_handoff_failure_is_audited_and_can_be_retried_within_budget(session_factory):
@@ -292,6 +302,7 @@ def test_handoff_rejects_expired_lease(session_factory):
             token_id=ids["token_one"],
             handoff_id=ids["handoff_id"],
         )
+        assert claimed["status"] == "claimed"
         run = session.get(WorkflowStageRun, ids["run_id"])
         handoff = run.evidence["executor_handoff"]
         handoff["lease_until"] = (datetime.now(UTC) - timedelta(seconds=1)).isoformat()
