@@ -60,7 +60,9 @@ class ExecutorHandoffContract(BaseModel):
     submission_policy: Literal["review_before_submit", "autonomous_pr_submission"]
     policy_version: int = Field(ge=1)
     fallback_attempt: int = Field(ge=1, le=MAX_FALLBACK_ATTEMPTS)
-    max_fallback_attempts: int = Field(default=MAX_FALLBACK_ATTEMPTS, ge=1, le=MAX_FALLBACK_ATTEMPTS)
+    max_fallback_attempts: int = Field(
+        default=MAX_FALLBACK_ATTEMPTS, ge=1, le=MAX_FALLBACK_ATTEMPTS
+    )
     fallback_reason: str | None = Field(default=None, max_length=800)
     max_patch_bytes: int = Field(default=MAX_PATCH_BYTES, ge=1, le=MAX_PATCH_BYTES)
     issued_at: datetime
@@ -99,7 +101,9 @@ def _latest_develop_run(
     return run
 
 
-def _handoff_for_run(run: WorkflowStageRun, handoff_id: uuid.UUID | str | None = None) -> dict[str, Any]:
+def _handoff_for_run(
+    run: WorkflowStageRun, handoff_id: uuid.UUID | str | None = None
+) -> dict[str, Any]:
     handoff = (run.evidence or {}).get("executor_handoff")
     if not isinstance(handoff, dict):
         raise HandoffConflictError("No external executor handoff is pending for this task.")
@@ -406,7 +410,9 @@ def _require_active_lease(
     if str(handoff.get("handoff_id")) != str(handoff_id):
         raise HandoffConflictError("The handoff ID does not match the active Develop attempt.")
     if handoff.get("state") != "claimed":
-        raise HandoffConflictError("Claim the external executor handoff before submitting a result.")
+        raise HandoffConflictError(
+            "Claim the external executor handoff before submitting a result."
+        )
     if str(handoff.get("lease_owner_token_id")) != str(token_id):
         raise HandoffConflictError("The active handoff lease belongs to another MCP token.")
     lease_value = handoff.get("lease_until")
@@ -454,7 +460,9 @@ def complete_external_executor_handoff(
                 "auto_merge": False,
                 "idempotent": True,
             }
-        raise HandoffConflictError("The completed handoff cannot be replayed with a different patch.")
+        raise HandoffConflictError(
+            "The completed handoff cannot be replayed with a different patch."
+        )
     if run.status != "running":
         raise HandoffConflictError("The Develop stage is no longer accepting an external patch.")
     _require_active_lease(handoff, token_id=token_id, handoff_id=payload.handoff_id)
@@ -663,7 +671,10 @@ def fail_external_executor_handoff(
         "fallback_attempts_remaining": max(
             0,
             MAX_FALLBACK_ATTEMPTS
-            - int((task.scope_controls or {}).get("external_executor_fallback", {}).get("attempts") or 0),
+            - int(
+                (task.scope_controls or {}).get("external_executor_fallback", {}).get("attempts")
+                or 0
+            ),
         ),
     }
 
@@ -718,7 +729,9 @@ def request_external_executor_fallback(
             "completed": False,
             "requested_by_token_id": str(token_id),
             "requested_at": datetime.now(UTC).isoformat(),
-            "reason": redact_secrets(workflow.last_error or task.error_detail or "The OSS implementation stage failed.")[:800],
+            "reason": redact_secrets(
+                workflow.last_error or task.error_detail or "The OSS implementation stage failed."
+            )[:800],
             "max_attempts": MAX_FALLBACK_ATTEMPTS,
         }
     )
@@ -806,7 +819,9 @@ def expire_stale_external_handoffs(
         if not isinstance(handoff, dict) or handoff.get("state") not in {"pending", "claimed"}:
             continue
         created_value = handoff.get("created_at")
-        created_at = datetime.fromisoformat(created_value) if isinstance(created_value, str) else now
+        created_at = (
+            datetime.fromisoformat(created_value) if isinstance(created_value, str) else now
+        )
         if created_at.tzinfo is None:
             created_at = created_at.replace(tzinfo=UTC)
         if (now - created_at).total_seconds() < pending_timeout_seconds:
