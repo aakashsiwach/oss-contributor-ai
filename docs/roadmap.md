@@ -253,3 +253,18 @@ The follow-up branch `feature/chatgpt-mcp-oauth` addresses the custom ChatGPT MC
 The Next.js proxy forwards `/.well-known/*` and `/oauth/*` to FastAPI. Migration `0023` stores OAuth client registrations, short-lived one-use authorization code hashes, resource audience, and refresh-token hashes. Regression tests are added for discovery, registration, PKCE, consent, token exchange, refresh rotation, and login continuation.
 
 **Status:** source implementation and tests added on the feature branch; CI and live ChatGPT handshake are pending. No production deployment or environment change was performed. Do not mark ChatGPT MCP as connected/production verified until the public metadata endpoints return the expected documents and the ChatGPT client completes OAuth and MCP tool discovery.
+
+## OSS ↔ GitHub MCP collaboration integration (proposed; implementation not started)
+
+Design: [OSS and GitHub MCP collaboration architecture](architecture/oss-mcp-collaboration.md). This design reuses the existing eight-stage lifecycle, PostgreSQL-backed orchestrator, sandbox, patch artifacts, approval service and audited PR gateway. It does not add a parallel workflow engine or permit direct MCP writes around contribution policy.
+
+Implementation order:
+1. **Phase 0 — contract audit:** map existing task/workflow/stage-run/artifact/approval models and MCP scopes; trace Develop → Test → review → Submit PR; document only evidenced gaps.
+2. **Phase 1 — handoff contract:** add versioned typed inputs/outputs and idempotent handoff records only where existing persistence cannot represent them.
+3. **Phase 2 — executor adapter:** enforce one active writer lease, pinned base commit, allowed paths, bounded retries, cancellation and artifact-backed patch output.
+4. **Phase 3 — MCP integration:** expose narrowly scoped task dispatch/status operations through the existing orchestrator; GitHub MCP is not itself a coding executor.
+5. **Phase 4 — independent validation:** verify patch digest, file scope, tests, secret scanning, and review evidence.
+6. **Phase 5 — approval and submission:** bind approval to the exact patch digest and route all branch/commit/PR operations through the existing audited gateway; draft-only and no auto-merge.
+7. **Phase 6–7 — observability and pilot:** surface handoff/attempt/evidence history and run a bounded pilot with permission, rate-limit, retry, cancellation and duplicate-submission tests.
+
+**Current status:** architecture documentation and Phase 0 checklist only. No implementation capability is claimed complete. Begin with the Phase 0 audit; do not add schema, services, MCP scopes or new infrastructure until code inspection proves they are required.
