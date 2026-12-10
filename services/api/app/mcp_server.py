@@ -1040,9 +1040,14 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                 "ready": credential_ready and mcp_scope_ready,
                 "required_github_scope": "public_repo (or repo)",
                 "required_mcp_scope": "github:write",
-                "next_step": None
-                if credential_ready and mcp_scope_ready
-                else "In the OSS Contributor AI workspace, choose Grant GitHub write permission, complete GitHub authorization, then reconnect MCP with github:write enabled.",
+                "next_step": (
+                    None
+                    if credential_ready and mcp_scope_ready
+                    else (
+                        "In the OSS Contributor AI workspace, choose Grant GitHub write permission, "
+                        "complete GitHub authorization, then reconnect MCP with github:write enabled."
+                    )
+                ),
             }
 
     @server.tool(annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False))
