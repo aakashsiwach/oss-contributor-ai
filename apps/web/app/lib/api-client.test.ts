@@ -892,3 +892,34 @@ test("readiness client preserves structured diagnostics from HTTP 503", async ()
   assert.equal(readiness.database.code, "DATABASE_UNREACHABLE");
   assert.equal(readiness.sandbox.code, "SANDBOX_AUTH_REJECTED");
 });
+
+
+test("AI execution status reports FREE_MODE and rejects malformed responses", async () => {
+  const freeClient = createApiClient({
+    baseUrl: "http://localhost:8000",
+    fetchImpl: async (input) => {
+      assert.ok(String(input).endsWith("/api/v1/ai/providers/status"));
+      return new Response(JSON.stringify({ execution_mode: "FREE_MODE", enabled: false }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    },
+  });
+
+  assert.deepEqual(await freeClient.getAIExecutionStatus(), {
+    execution_mode: "FREE_MODE",
+    enabled: false,
+  });
+
+  const malformedClient = createApiClient({
+    baseUrl: "http://localhost:8000",
+    fetchImpl: async () => new Response(
+      JSON.stringify({ execution_mode: "UNKNOWN", enabled: true }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    ),
+  });
+  await assert.rejects(
+    () => malformedClient.getAIExecutionStatus(),
+    (error: unknown) => error instanceof ApiClientError && /unexpected AI execution status/.test(error.message),
+  );
+});
