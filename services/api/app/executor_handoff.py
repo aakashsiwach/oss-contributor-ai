@@ -164,6 +164,8 @@ def create_external_executor_handoff(
         "claim_attempts": 0,
         "max_claim_attempts": MAX_HANDOFF_CLAIMS,
         "lease_seconds": HANDOFF_LEASE_SECONDS,
+        "attempt": attempts + 1,
+        "fallback_reason": config.get("reason"),
         "created_at": now.isoformat(),
         "lease_owner_token_id": None,
         "lease_until": None,
@@ -661,6 +663,7 @@ def request_external_executor_fallback(
             "completed": False,
             "requested_by_token_id": str(token_id),
             "requested_at": datetime.now(UTC).isoformat(),
+            "reason": redact_secrets(workflow.last_error or task.error_detail or "The OSS implementation stage failed.")[:800],
             "max_attempts": MAX_FALLBACK_ATTEMPTS,
         }
     )
