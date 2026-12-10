@@ -316,7 +316,7 @@ def test_handoff_rejects_expired_lease(session_factory):
         )
         assert claimed["status"] == "claimed"
         run = session.get(WorkflowStageRun, ids["run_id"])
-        handoff = run.evidence["executor_handoff"]
+        handoff = dict(run.evidence["executor_handoff"])
         handoff["lease_until"] = (datetime.now(UTC) - timedelta(seconds=1)).isoformat()
         run.evidence = {**run.evidence, "executor_handoff": handoff}
         session.commit()
@@ -349,7 +349,7 @@ def test_expired_external_executor_lease_can_be_reclaimed_once_then_fails_closed
         )
         assert first["status"] == "claimed"
         run = session.get(WorkflowStageRun, ids["run_id"])
-        handoff = run.evidence["executor_handoff"]
+        handoff = dict(run.evidence["executor_handoff"])
         handoff["lease_until"] = (datetime.now(UTC) - timedelta(seconds=1)).isoformat()
         run.evidence = {**run.evidence, "executor_handoff": handoff}
         session.commit()
@@ -366,7 +366,7 @@ def test_expired_external_executor_lease_can_be_reclaimed_once_then_fails_closed
         assert second["status"] == "claimed"
         assert second["idempotent"] is False
         run = session.get(WorkflowStageRun, ids["run_id"])
-        handoff = run.evidence["executor_handoff"]
+        handoff = dict(run.evidence["executor_handoff"])
         handoff["lease_until"] = (datetime.now(UTC) - timedelta(seconds=1)).isoformat()
         run.evidence = {**run.evidence, "executor_handoff": handoff}
         session.commit()
@@ -409,7 +409,7 @@ def test_supervisor_expires_unclaimed_handoff_after_deadline(session_factory):
     ids = _seed_handoff(session_factory)
     with session_factory() as session:
         run = session.get(WorkflowStageRun, ids["run_id"])
-        handoff = run.evidence["executor_handoff"]
+        handoff = dict(run.evidence["executor_handoff"])
         handoff["created_at"] = (datetime.now(UTC) - timedelta(hours=25)).isoformat()
         run.evidence = {**run.evidence, "executor_handoff": handoff}
         session.commit()
