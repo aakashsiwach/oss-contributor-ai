@@ -1023,6 +1023,59 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                 "redaction_applied": True,
             }
 
+    @server.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
+    async def get_github_write_status() -> dict[str, Any]:
+        """Explain whether this MCP token and connected GitHub account can perform contribution writes."""
+        identity = _identity("tasks:read")
+        from app.github_permissions import has_public_repository_write_scope
+
+        with _session(parent_app) as session:
+            credential_ready = has_public_repository_write_scope(session, identity.user_id)
+            mcp_scope_ready = "github:write" in identity.scopes
+            return {
+                "github_connected": session.get(User, identity.user_id) is not None,
+                "github_public_repo_scope": credential_ready,
+                "mcp_github_write_scope": mcp_scope_ready,
+                "ready": credential_ready and mcp_scope_ready,
+                "required_github_scope": "public_repo (or repo)",
+                "required_mcp_scope": "github:write",
+                "next_step": None
+                if credential_ready and mcp_scope_ready
+                else "In the OSS Contributor AI workspace, choose Grant GitHub write permission, complete GitHub authorization, then reconnect MCP with github:write enabled.",
+            }
+
+    @server.tool(annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False))
+    async def add_task_discussion_comment(
+        task_id: str, body: str, pull_request_number: int | None = None
+    ) -> dict[str, Any]:
+        """Comment on this task's source issue or its recorded pull request; requires github:write."""
+        identity = _identity("github:write")
+        from app import github_pr_service
+        from app.auth import OpportunityOwner
+        from app.routes.contributions import _build_write_client
+
+        if len(body) > 5000 or not body.strip():
+            raise ValueError("Comment body must contain 1 to 5000 characters.")
+        with _session(parent_app) as session:
+            task = _owned_task(session, identity, task_id)
+            request = _internal_request(parent_app)
+            owner = OpportunityOwner(user_id=identity.user_id)
+            client = _build_write_client(request, session=session, owner=owner)
+            try:
+                return await github_pr_service.create_task_discussion_comment(
+                    session,
+                    task=task,
+                    owner_id=identity.user_id,
+                    body=body,
+                    client=client,
+                    pull_request_number=pull_request_number,
+                )
+            except (
+                github_pr_service.ApprovalRequiredError,
+                github_pr_service.GitHubWriteAuthError,
+            ) as exc:
+                raise PermissionError(str(exc)) from exc
+
     @server.tool(annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False))
     async def approve_task_patch(
         task_id: str, patch_sha256: str, comment: str = ""
