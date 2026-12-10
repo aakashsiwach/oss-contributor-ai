@@ -344,9 +344,7 @@ async def execute_workflow_stage(
                     },
                 )
             elif task.state != "executing":
-                raise ValueError(
-                    f"Task cannot enter external execution from state '{task.state}'."
-                )
+                raise ValueError(f"Task cannot enter external execution from state '{task.state}'.")
             session.commit()
             handoff = create_external_executor_handoff(
                 session, task=task, workflow=workflow, run=run
