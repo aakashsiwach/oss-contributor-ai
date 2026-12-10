@@ -730,6 +730,21 @@ class GitHubClient:
             json_body={"message": message, "sha": sha, "branch": branch},
         )
 
+    async def create_issue_comment(
+        self,
+        owner: str,
+        repo: str,
+        issue_number: int,
+        *,
+        body: str,
+    ) -> dict[str, Any]:
+        """Create a comment on a GitHub issue or pull request conversation."""
+        return await self._request_json(
+            "POST",
+            f"/repos/{owner}/{repo}/issues/{issue_number}/comments",
+            json_body={"body": body},
+        )
+
     async def create_pull_request(
         self,
         owner: str,

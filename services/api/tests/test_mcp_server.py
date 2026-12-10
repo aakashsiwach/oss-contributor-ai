@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from starlette.responses import JSONResponse
 
 from app.auth import SESSION_COOKIE, create_session
+from app.github_client import GitHubClient
 from app.main import app
 from app.mcp_server import (
     _MCP_IDENTITY,
@@ -303,6 +304,33 @@ def test_mcp_diagnostic_sanitizer_keeps_metadata_and_drops_sensitive_payloads():
     }
 
 
+@pytest.mark.asyncio
+async def test_github_client_posts_issue_discussion_comment(monkeypatch):
+    client = GitHubClient(token="test-token")
+    calls = []
+
+    async def fake_request_json(method, path, *, params=None, json_body=None):
+        calls.append((method, path, json_body))
+        return {
+            "id": 123,
+            "html_url": "https://github.com/example/project/issues/7#issuecomment-123",
+        }
+
+    monkeypatch.setattr(client, "_request_json", fake_request_json)
+    result = await client.create_issue_comment(
+        "example", "project", 7, body="A focused contribution update."
+    )
+
+    assert result["id"] == 123
+    assert calls == [
+        (
+            "POST",
+            "/repos/example/project/issues/7/comments",
+            {"body": "A focused contribution update."},
+        )
+    ]
+
+
 def test_mcp_tools_list_exposes_debug_task_as_read_only(api_client, session_factory):
     """The live MCP discovery contract must advertise the diagnostics tool."""
     _, cookie = _signed_in_user(session_factory)
@@ -362,8 +390,14 @@ def test_mcp_tools_list_exposes_debug_task_as_read_only(api_client, session_fact
         assert "task_id" in debug_tool["inputSchema"]["properties"]
         assert "task_id" in debug_tool["inputSchema"]["required"]
 
+        write_status = tools["get_github_write_status"]
+        comment = tools["add_task_discussion_comment"]
         approve = tools["approve_task_patch"]
         submit = tools["submit_approved_task_pr"]
+        assert write_status["annotations"]["readOnlyHint"] is True
+        assert comment["annotations"]["readOnlyHint"] is False
+        assert {"task_id", "body"}.issubset(comment["inputSchema"]["required"])
+        assert "pull_request_number" in comment["inputSchema"]["properties"]
         assert approve["annotations"]["readOnlyHint"] is False
         assert submit["annotations"]["readOnlyHint"] is False
         assert "patch_sha256" in approve["inputSchema"]["properties"]
