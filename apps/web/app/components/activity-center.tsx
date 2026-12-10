@@ -26,6 +26,7 @@ type Props = {
   onSelectTask: (id: string) => void;
   onRefresh: () => void;
   workflowBusy?: boolean;
+  aiExecutionEnabled?: boolean;
   onPauseWorkflow?: (taskId: string) => void;
   onResumeWorkflow?: (taskId: string) => void;
   onRetryWorkflow?: (taskId: string) => void;
@@ -85,7 +86,7 @@ function formatTimestamp(value: string | null | undefined) {
   return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date);
 }
 
-export default function ActivityCenter({ tasks, jobs, activeTask, workflow: workflowProp, syncError, onSelectTask, onRefresh, workflowBusy = false, onPauseWorkflow, onResumeWorkflow, onRetryWorkflow, onRetryTask, onCancelTask, onApproveTask, onRejectTask, currentUserLogin }: Props) {
+export default function ActivityCenter({ tasks, jobs, activeTask, workflow: workflowProp, syncError, onSelectTask, onRefresh, workflowBusy = false, aiExecutionEnabled = true, onPauseWorkflow, onResumeWorkflow, onRetryWorkflow, onRetryTask, onCancelTask, onApproveTask, onRejectTask, currentUserLogin }: Props) {
   // Never pair a task with another task's workflow (e.g. mid-selection or after a failed fetch).
   const workflow = workflowForTask(activeTask, workflowProp);
   const active = tasks.filter(isTaskActive);
@@ -189,7 +190,11 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow: work
   const completedStageCount = workflow ? countCompletedStages(selectedStages) : 0;
   const stages = PIPELINE_STAGES;
   const retries = activeTask ? runRetries(activeTask, workflow) : null;
-  const runActions = activeTask ? availableRunActions(activeTask, workflow) : [];
+  const runActions = activeTask
+    ? availableRunActions(activeTask, workflow).filter((action) =>
+        aiExecutionEnabled || !["resume", "retry"].includes(action),
+      )
+    : [];
   const incidents = useMemo(() => {
     const items: Incident[] = [];
     if (activeTask?.error_detail) items.push({ id: "task-" + activeTask.id, source: "Task", category: classifyFailure(activeTask.error_detail), title: "Task reported an error", detail: activeTask.error_detail, timestamp: activeTask.updated_at, severity: "critical" });
@@ -355,7 +360,7 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow: work
                     key={action}
                     type="button"
                     className={action === "cancel" ? "danger" : undefined}
-                    disabled={workflowBusy}
+                    disabled={workflowBusy || (!aiExecutionEnabled && (action === "resume" || action === "retry"))}
                     onClick={() => {
                       if (action === "pause") onPauseWorkflow?.(activeTask.id);
                       else if (action === "resume") onResumeWorkflow?.(activeTask.id);
@@ -366,7 +371,8 @@ export default function ActivityCenter({ tasks, jobs, activeTask, workflow: work
                     {RUN_ACTION_LABELS[action]}
                   </button>
                 ))}
-                {!runActions.length ? <span className="hint">No actions available for a {workflow?.status ?? activeTask.state.replaceAll("_", " ")} run.</span> : null}
+                {!aiExecutionEnabled ? <span className="hint" role="status">AI workflow actions are disabled because the server is in FREE_MODE. Enable AI_MODE and configure a provider to resume or retry.</span> : null}
+                {!runActions.length && aiExecutionEnabled ? <span className="hint">No actions available for a {workflow?.status ?? activeTask.state.replaceAll("_", " ")} run.</span> : null}
               </div>
               {activeTask.state === "awaiting_review" && activeTask.patch_metadata && onApproveTask ? <div className="neural-human-approval">
                 <strong>Human approval required</strong>
