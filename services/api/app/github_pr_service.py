@@ -671,7 +671,9 @@ async def create_task_discussion_comment(
         target_type = "pull_request"
         target_number = recorded_pr.pr_number
     if target_number is None:
-        raise ApprovalRequiredError("This task has no issue or recorded pull request to comment on.")
+        raise ApprovalRequiredError(
+            "This task has no issue or recorded pull request to comment on."
+        )
 
     owner_name, repo_name = locked_task.repository_full_name.split("/", 1)
     target = await client.get_issue(owner_name, repo_name, target_number)
