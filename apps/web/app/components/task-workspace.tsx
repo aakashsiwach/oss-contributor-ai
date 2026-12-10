@@ -86,6 +86,13 @@ function WorkflowFlow({ workflow }: { workflow: WorkflowDetail }) {
   const completed = completedStageCount(stages);
   const active = stages.find((stage) => stage.status === "running");
   const failed = stages.find((stage) => stage.status === "failed");
+  const latestDevelopRun = [...workflow.stage_runs].reverse().find((run) => run.stage_name === "Develop" && run.evidence.executor_handoff);
+  const handoff = latestDevelopRun?.evidence.executor_handoff as Record<string, unknown> | undefined;
+  const handoffState = typeof handoff?.state === "string" ? handoff.state : null;
+  const handoffAttempt = typeof handoff?.attempt === "number" ? handoff.attempt : null;
+  const handoffMaxAttempts = typeof handoff?.max_claim_attempts === "number" ? handoff.max_claim_attempts : null;
+  const handoffClaims = typeof handoff?.claim_attempts === "number" ? handoff.claim_attempts : null;
+  const handoffReason = typeof handoff?.fallback_reason === "string" ? handoff.fallback_reason : null;
   const headline = workflow.status === "running"
     ? (active ? `Running · ${active.name}` : `Running · ${workflow.current_stage}`)
     : workflow.status === "queued" ? "Queued · waiting for a worker"
@@ -129,6 +136,15 @@ function WorkflowFlow({ workflow }: { workflow: WorkflowDetail }) {
           ))}
         </div>
       </div>
+      {handoffState ? (
+        <div className="workflow-flow-footnote" role="status">
+          <strong>External MCP executor · {handoffState}</strong>
+          {handoffAttempt !== null ? <> · fallback {handoffAttempt} of 2</> : null}
+          {handoffClaims !== null && handoffMaxAttempts !== null ? <> · lease claims {handoffClaims} of {handoffMaxAttempts}</> : null}
+          {handoffReason ? <p>{handoffReason}</p> : null}
+          {typeof handoff?.lease_until === "string" ? <p>Lease until {new Date(handoff.lease_until).toLocaleString()}</p> : null}
+        </div>
+      ) : null}
       {workflow.last_error ? <p className="workflow-flow-last-error" role="alert"><ErrorMessage error={workflow.last_error} /></p> : null}
       <p className="workflow-flow-footnote">Stage status is based on recorded execution data. Queued stages are not shown as running.</p>
     </div>
