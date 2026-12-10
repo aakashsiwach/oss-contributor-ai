@@ -89,7 +89,9 @@ def _seed_handoff(session_factory, *, task_state: str = "executing"):
             input_data={"task_id": str(task_id)},
             evidence={},
         )
-        session.add_all([user, task, workflow, run])
+        session.add(user)
+        session.flush()
+        session.add_all([task, workflow, run])
         session.commit()
         handoff = create_external_executor_handoff(session, task=task, workflow=workflow, run=run)
         return {
@@ -564,7 +566,9 @@ def test_failed_test_stage_can_rewind_to_external_develop_fallback(session_facto
             evidence={},
             error_detail="Validation did not pass.",
         )
-        session.add_all([user, task, workflow, test_run])
+        session.add(user)
+        session.flush()
+        session.add_all([task, workflow, test_run])
         session.commit()
         result = request_external_executor_fallback(
             session,
