@@ -407,7 +407,7 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
             "Use debug_task(task_id) first for a complete phase-by-phase diagnostic bundle, including attempts, evidence, audit timeline, queue leases, sandbox, model usage, validation, approvals, PR state and synchronized CI. "
             "Use read tools to diagnose before any recovery action. Workflow tools may consume model and sandbox budgets. "
             "Never bypass repository scope, validation, approval, GitHub write authorization, or review-before-submit. "
-            "The platform never auto-merges pull requests."
+            "The platform never auto-merges pull requests. External executor fallback is available only after a failed Develop/Test stage and requires the explicit executor:write scope; it accepts a bounded diff only, then the existing sandbox Test stage validates it. Never treat GitHub MCP alone as a coding executor."
         ),
     )
 
@@ -1101,7 +1101,7 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                     user_id=identity.user_id,
                     token_id=identity.token_id,
                 )
-            except (HandoffConflictError, HandoffPolicyError, ValueError) as exc:
+            except ValueError as exc:
                 raise ValueError(str(exc)) from exc
 
     @server.tool(annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False))
