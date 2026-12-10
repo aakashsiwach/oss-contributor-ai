@@ -1,6 +1,6 @@
 # ADR-0012: Authenticated MCP debugging and workflow control
 
-- **Status:** Accepted for implementation
+- **Status:** Implemented in the API; deployment/client discovery verification remains
 - **Date:** 8 December 2026
 - **Decision owners:** OSS Contributor AI project owner
 - **Related:** ADR-0005 (PostgreSQL job queue), ADR-0006 (sandbox isolation), ADR-0007 (coding-agent adapter), ADR-0008 (Vercel Sandbox control plane), ADR-0009 (setup-time autonomy policy), ADR-0010 (FreeLLMAPI), ADR-0011 (agent/model selection)
@@ -23,11 +23,11 @@ External MCP clients authenticate with user-created, revocable bearer tokens:
 - Token use is bound to the owning user and requires approved workspace access. Revocation and expiry are enforced on every MCP HTTP request.
 
 The initial tools are:
-- Read: `list_my_tasks`, `get_pipeline_status`, `inspect_repository_context`, `read_scoped_source_files`, `get_recent_ci_runs`, and `get_ci_job_logs`.
+- Read: `list_my_tasks`, `get_pipeline_status`, `debug_task`, `inspect_repository_context`, `read_scoped_source_files`, `get_recent_ci_runs`, and `get_ci_job_logs`.
 - Planning: `replan_task` regenerates an owned task's plan from explicit repository-relative paths (`workflow:run`).
 - Workflow control: `start_pipeline` (`workflow:run`) and `retry_failed_pipeline`, `pause_pipeline`, and `resume_pipeline` (`workflow:control`).
 
-Source inspection is pinned to the task's inspected commit and restricted to task-approved paths. `replan_task` accepts one to 25 safe repository-relative paths, validates them against the pinned task context, refuses to alter a running workflow, and calls the existing planner; it does not write source files or start a sandbox. CI log output is bounded and redacted. Repository files, issues, CI output, and generated content remain untrusted input.
+`debug_task` is a read-only `tasks:read` tool that returns a bounded, owner-scoped diagnostic bundle including the saved plan and approved scope; it excludes prompts, patch/diff bodies, binary contents, and credentials. MCP clients discover the tool through the standard `tools/list` method. Clients that cache tool definitions must refresh/reconnect after an API release. Source inspection is pinned to the task's inspected commit and restricted to task-approved paths. `replan_task` accepts one to 25 safe repository-relative paths, validates them against the pinned task context, refuses to alter a running workflow, and calls the existing planner; it does not write source files or start a sandbox. CI log output is bounded and redacted. Repository files, issues, CI output, and generated content remain untrusted input.
 
 Workflow tools call the existing durable orchestrator. Starting or retrying work is an explicit MCP tool invocation and requires the corresponding token scope. The backend continues to enforce AI_MODE, ownership, budgets, idempotency, sandbox validation, and the selected submission policy. MCP cannot write files directly, run arbitrary shell commands, bypass patch approval, invoke GitHub write endpoints directly, or auto-merge a pull request.
 
