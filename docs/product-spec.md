@@ -115,6 +115,14 @@ Single-agent mode must support the same lifecycle contracts. The orchestrator ca
 - Treat every model response, tool result, and repository artifact as untrusted until validated.
 - Allow providers/agents to be replaced without rewriting the lifecycle engine.
 
+### External MCP executor fallback
+
+- The OSS coding executor remains the default. A user may explicitly request an external MCP coding-executor fallback only after a failed Develop or Test stage and only with the separate executor:write permission plus workflow:control.
+- The active Develop stage run persists the versioned handoff and one-writer lease; the task stores the exact patch and digest. No second workflow engine or persistence system is introduced.
+- The external client may read only pinned-commit source files inside the task's approved paths and may submit only a bounded unified text diff. It receives no arbitrary shell/file-write capability, GitHub credentials, provider keys, or sandbox secrets.
+- The existing Test stage validates the diff in the isolated sandbox. The existing review, digest-bound approval, GitHub write-scope and audited draft-PR gateway remain mandatory. The platform never auto-merges.
+- Fallback attempts, claims, lease expiry, cancellation, and audit evidence are bounded and recoverable. A GitHub MCP connection alone is not a coding executor; the connected MCP host must actually be able to generate a patch.
+
 ### Stage-based autonomous agent and model selection
 
 - The orchestrator selects one compatible, enabled, tested custom agent profile when available. For the integrated Plan and Develop stages, a built-in default agent can run without a custom profile when the authenticated user has connected a validated FreeLLMAPI gateway. Selection is registry-driven: previously untried compatible agents are explored first, then observed role-scoped model success, profile test success and latency determine the preferred agent. It does not launch parallel agents or allow an agent to change stage state.
