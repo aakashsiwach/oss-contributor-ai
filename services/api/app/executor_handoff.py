@@ -46,6 +46,8 @@ class ExecutorHandoffContract(BaseModel):
     executor: Literal["mcp_external"] = "mcp_external"
     action: Literal["implement"] = "implement"
     repository: str = Field(min_length=3, max_length=150)
+    issue_number: int | None = Field(default=None, ge=1)
+    issue_url: str = Field(min_length=1, max_length=1000)
     base_ref: str | None = Field(default=None, max_length=255)
     base_commit_sha: str = Field(min_length=40, max_length=64)
     title: str = Field(min_length=1, max_length=500)
@@ -55,6 +57,11 @@ class ExecutorHandoffContract(BaseModel):
     acceptance_criteria: list[str] = Field(default_factory=list, max_length=30)
     proposed_approach: list[str] = Field(default_factory=list, max_length=30)
     validation_commands: list[str] = Field(default_factory=list, max_length=30)
+    submission_policy: Literal["review_before_submit", "autonomous_pr_submission"]
+    policy_version: int = Field(ge=1)
+    fallback_attempt: int = Field(ge=1, le=MAX_FALLBACK_ATTEMPTS)
+    max_fallback_attempts: int = Field(default=MAX_FALLBACK_ATTEMPTS, ge=1, le=MAX_FALLBACK_ATTEMPTS)
+    fallback_reason: str | None = Field(default=None, max_length=800)
     max_patch_bytes: int = Field(default=MAX_PATCH_BYTES, ge=1, le=MAX_PATCH_BYTES)
     issued_at: datetime
 
@@ -146,6 +153,8 @@ def create_external_executor_handoff(
         handoff_id=handoff_id,
         idempotency_key=run.idempotency_key,
         repository=task.repository_full_name,
+        issue_number=task.issue_number,
+        issue_url=task.github_url,
         base_ref=scope.get("base_ref"),
         base_commit_sha=task.pinned_commit_sha,
         title=task.title,
@@ -155,6 +164,11 @@ def create_external_executor_handoff(
         acceptance_criteria=plan.get("acceptance_criteria") or [],
         proposed_approach=plan.get("proposed_approach") or [],
         validation_commands=plan.get("validation_commands") or [],
+        submission_policy=workflow.autonomy_policy,
+        policy_version=workflow.policy_version,
+        fallback_attempt=attempts + 1,
+        max_fallback_attempts=MAX_FALLBACK_ATTEMPTS,
+        fallback_reason=config.get("reason"),
         issued_at=now,
     )
     handoff = {
