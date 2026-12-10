@@ -33,7 +33,15 @@ MCP_SCOPE_VALUES = {
 class MCPTokenCreate(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     scopes: list[
-        Literal["tasks:read", "repository:read", "ci:read", "workflow:run", "workflow:control", "tasks:approve", "github:write"]
+        Literal[
+            "tasks:read",
+            "repository:read",
+            "ci:read",
+            "workflow:run",
+            "workflow:control",
+            "tasks:approve",
+            "github:write",
+        ]
     ] = Field(
         default_factory=lambda: ["tasks:read", "repository:read", "ci:read"],
         max_length=7,
