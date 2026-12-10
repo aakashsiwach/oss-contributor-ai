@@ -92,7 +92,7 @@ function WorkflowFlow({ workflow }: { workflow: WorkflowDetail }) {
   const handoffAttempt = typeof handoff?.attempt === "number" ? handoff.attempt : null;
   const handoffMaxAttempts = typeof handoff?.max_claim_attempts === "number" ? handoff.max_claim_attempts : null;
   const handoffClaims = typeof handoff?.claim_attempts === "number" ? handoff.claim_attempts : null;
-  const handoffReason = typeof handoff?.fallback_reason === "string" ? handoff.fallback_reason : null;
+  const handoffReason = typeof handoff?.failure_reason === "string" ? handoff.failure_reason : typeof handoff?.fallback_reason === "string" ? handoff.fallback_reason : null;
   const headline = workflow.status === "running"
     ? (active ? `Running · ${active.name}` : `Running · ${workflow.current_stage}`)
     : workflow.status === "queued" ? "Queued · waiting for a worker"
