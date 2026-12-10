@@ -38,3 +38,8 @@ CI data in `debug_task` is the latest synchronized snapshot, not a live GitHub q
 The API registers diagnostics as an MCP tool, not as a separate REST endpoint. After authenticating to `/mcp/`, clients should perform the MCP initialization handshake and call `tools/list`. The returned list must include `debug_task` with a required `task_id` string and a read-only annotation. Clients that cache tool definitions must refresh/reconnect after the API release; a stale client-side tool catalogue cannot be repaired by changing task permissions.
 
 The diagnostic tool requires only `tasks:read`. It is safe to call before source reads or workflow actions and does not consume model/sandbox execution budget.
+
+
+## MCP contribution write tools
+
+MCP clients may request two additional opt-in scopes: `tasks:approve` and `github:write`. `approve_task_patch(task_id, patch_sha256, comment)` calls the existing review service and creates a hash-bound approval for the authenticated user's task; it does not manufacture or skip validation. `submit_approved_task_pr(task_id, title, body, branch_name)` calls the existing audited Stage 7 gateway, which verifies task state, matching approval, current patch digest, allowed/protected paths, and the user's GitHub `public_repo`/`repo` scope before creating a fork branch, commits and a draft PR. These tools do not expose arbitrary GitHub file writes, raw tokens, direct issue/PR comments, or merge operations. No tool auto-merges.
