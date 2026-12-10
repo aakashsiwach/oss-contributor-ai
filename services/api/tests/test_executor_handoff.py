@@ -324,3 +324,52 @@ def test_handoff_rejects_expired_lease(session_factory):
                     ),
                 ),
             )
+
+
+def test_expired_external_executor_lease_can_be_reclaimed_once_then_fails_closed(session_factory):
+    ids = _seed_handoff(session_factory)
+    with session_factory() as session:
+        task, workflow = _load(session, ids)
+        first = claim_external_executor_handoff(
+            session,
+            task=task,
+            workflow=workflow,
+            token_id=ids["token_one"],
+            handoff_id=ids["handoff_id"],
+        )
+        assert first["status"] == "claimed"
+        run = session.get(WorkflowStageRun, ids["run_id"])
+        handoff = run.evidence["executor_handoff"]
+        handoff["lease_until"] = (datetime.now(UTC) - timedelta(seconds=1)).isoformat()
+        run.evidence = {**run.evidence, "executor_handoff": handoff}
+        session.commit()
+
+    with session_factory() as session:
+        task, workflow = _load(session, ids)
+        second = claim_external_executor_handoff(
+            session,
+            task=task,
+            workflow=workflow,
+            token_id=ids["token_two"],
+            handoff_id=ids["handoff_id"],
+        )
+        assert second["status"] == "claimed"
+        assert second["idempotent"] is False
+        run = session.get(WorkflowStageRun, ids["run_id"])
+        handoff = run.evidence["executor_handoff"]
+        handoff["lease_until"] = (datetime.now(UTC) - timedelta(seconds=1)).isoformat()
+        run.evidence = {**run.evidence, "executor_handoff": handoff}
+        session.commit()
+
+    with session_factory() as session:
+        task, workflow = _load(session, ids)
+        with pytest.raises(HandoffConflictError, match="bounded claim attempts"):
+            claim_external_executor_handoff(
+                session,
+                task=task,
+                workflow=workflow,
+                token_id=uuid.uuid4(),
+                handoff_id=ids["handoff_id"],
+            )
+        assert task.state == "failed"
+        assert workflow.status == "failed"
