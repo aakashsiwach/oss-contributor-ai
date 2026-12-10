@@ -759,6 +759,9 @@ test("API client covers Stage 6 approval, Stage 7 draft PR/sync, Stage 8 prefs/j
           { status: 200 },
         );
       }
+      if (method === "GET" && url.endsWith("/api/v1/ai/providers/status")) {
+        return new Response(JSON.stringify({ execution_mode: "AI_MODE", enabled: true }), { status: 200 });
+      }
       if (method === "GET" && url.endsWith("/ready")) {
         return new Response(
           JSON.stringify({
@@ -811,6 +814,9 @@ test("API client covers Stage 6 approval, Stage 7 draft PR/sync, Stage 8 prefs/j
   const quota = await client.getSandboxQuota();
   assert.equal(quota.provider, "vercel");
   assert.equal(quota.used_cpu_ms, 500);
+  const aiStatus = await client.getAIExecutionStatus();
+  assert.equal(aiStatus.execution_mode, "AI_MODE");
+  assert.equal(aiStatus.enabled, true);
   const ready = await client.getReadiness();
   assert.equal(ready.status, "ready");
   assert.equal(ready.free_tier_mode, true);
