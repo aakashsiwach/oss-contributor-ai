@@ -14,6 +14,7 @@ The goal is not to generate large numbers of low-quality PRs. The goal is to mak
 - **[Canonical Product Specification](docs/product-spec.md)** — the required GitHub connection, optional AI capabilities, contribution lifecycle, target architecture, and safety rules.
 - **[Implementation Roadmap](docs/roadmap.md)** — implementation stages, acceptance criteria, current status, and verification evidence.
 - **[Current Architecture and Alignment Plan](docs/architecture/current-architecture.md)** — verified implementation baseline and architecture gaps.
+- **[OSS ↔ GitHub MCP Collaboration Architecture](docs/architecture/oss-mcp-collaboration.md)** — task contracts, executor ownership, handoffs, independent validation, permission boundaries, and phased implementation plan.
 - **[Architecture Decision Records](docs/architecture/adr/README.md)** — durable technical decisions and trade-offs.
 
 All AI assistants must read `AGENTS.md` and `docs/product-spec.md` before implementation. The product specification is the canonical requirements source; the roadmap tracks delivery progress.
