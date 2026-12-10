@@ -415,7 +415,6 @@ def _rewind_failed_validation(session: Session, workflow: ContributionWorkflow) 
         "failed",
         "executing",
         "awaiting_execution",
-        "validating",
     }:
         return
     if (
@@ -430,11 +429,7 @@ def _rewind_failed_validation(session: Session, workflow: ContributionWorkflow) 
         "previous_retry_count": task.retry_count,
         "reason": "explicit_manual_workflow_retry",
     }
-    intermediate = {
-        "awaiting_review": "revision_requested",
-        "executing": "failed",
-        "validating": "failed",
-    }.get(task.state)
+    intermediate = {"awaiting_review": "revision_requested", "executing": "failed"}.get(task.state)
     for target in (intermediate, "awaiting_execution"):
         if target is None or task.state == target:
             continue
