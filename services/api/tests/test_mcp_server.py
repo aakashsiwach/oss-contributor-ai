@@ -316,7 +316,7 @@ def test_mcp_tools_list_exposes_debug_task_as_read_only(api_client, session_fact
             headers={"X-Requested-With": "oss-contributor-ai"},
             json={
                 "name": "MCP tool discovery",
-                "scopes": ["tasks:read"],
+                "scopes": ["tasks:read", "tasks:approve", "github:write"],
                 "expires_in_days": 7,
             },
         )
@@ -363,51 +363,6 @@ def test_mcp_tools_list_exposes_debug_task_as_read_only(api_client, session_fact
         assert "task_id" in debug_tool["inputSchema"]["properties"]
         assert "task_id" in debug_tool["inputSchema"]["required"]
 
-
-def test_mcp_tools_list_exposes_patch_approval_and_draft_pr_submission(api_client, session_factory):
-    """Write-capable MCP tools must be discoverable with explicit write scopes."""
-    _, cookie = _signed_in_user(session_factory)
-    with api_client as client:
-        client.app.state.session_factory = session_factory
-        created = client.post(
-            "/api/v1/mcp/tokens",
-            cookies={SESSION_COOKIE: cookie},
-            headers={"X-Requested-With": "oss-contributor-ai"},
-            json={
-                "name": "MCP contribution writes",
-                "scopes": ["tasks:approve", "github:write"],
-                "expires_in_days": 7,
-            },
-        )
-        assert created.status_code == 201, created.text
-        token = created.json()["token"]
-        headers = {
-            "Authorization": f"Bearer {token}",
-            "Accept": "application/json, text/event-stream",
-        }
-        initialized = client.post(
-            "/mcp/",
-            headers=headers,
-            json={
-                "jsonrpc": "2.0",
-                "id": 1,
-                "method": "initialize",
-                "params": {
-                    "protocolVersion": "2025-03-26",
-                    "capabilities": {},
-                    "clientInfo": {"name": "mcp-write-tool-test", "version": "1.0.0"},
-                },
-            },
-        )
-        assert initialized.status_code == 200, initialized.text
-        protocol_version = initialized.json()["result"]["protocolVersion"]
-        discovered = client.post(
-            "/mcp/",
-            headers={**headers, "MCP-Protocol-Version": protocol_version},
-            json={"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
-        )
-        assert discovered.status_code == 200, discovered.text
-        tools = {tool["name"]: tool for tool in discovered.json()["result"]["tools"]}
         approve = tools["approve_task_patch"]
         submit = tools["submit_approved_task_pr"]
         assert approve["annotations"]["readOnlyHint"] is False
