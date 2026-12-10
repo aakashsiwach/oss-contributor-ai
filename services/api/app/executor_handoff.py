@@ -588,6 +588,7 @@ def complete_external_executor_handoff(
         run=run,
         output_data=run.output_data or {},
         evidence={
+            **(run.evidence or {}),
             "executor": "mcp_external",
             "handoff_id": str(payload.handoff_id),
             "patch_sha256": patch_sha,
