@@ -133,7 +133,30 @@ def create_external_executor_handoff(
     if workflow.current_stage != "Develop" or workflow.status != "running":
         raise HandoffConflictError("Workflow is not at a runnable Develop checkpoint.")
     if workflow.cancel_requested:
-        raise HandoffConflictError("Workflow cancellation was requested before the handoff could be created.")
+        now = datetime.now(UTC)
+        reason = "Workflow cancellation was requested before the external handoff started."
+        transition_task_state(
+            session,
+            task,
+            "cancelled",
+            event_type="external_executor_handoff_cancelled",
+            actor="contribution-orchestrator",
+            user_id=workflow.user_id,
+            details={"workflow_id": str(workflow.id), "stage_run_id": str(run.id)},
+        )
+        run.status = "cancelled"
+        run.error_detail = reason
+        run.ended_at = now
+        workflow.status = "cancelled"
+        workflow.pause_requested = False
+        workflow.ended_at = now
+        session.commit()
+        return {
+            "task_id": str(task.id),
+            "workflow_id": str(workflow.id),
+            "stage_run_id": str(run.id),
+            "status": "cancelled",
+        }
     config = dict((task.scope_controls or {}).get("external_executor_fallback") or {})
     if config.get("enabled") is not True:
         raise HandoffConflictError("External executor fallback was not explicitly enabled.")
