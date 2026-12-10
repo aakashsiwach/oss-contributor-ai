@@ -7,6 +7,7 @@ existing policy-aware services; this module never performs GitHub writes itself.
 import logging
 import random
 import uuid
+from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -565,7 +566,7 @@ def cancel_workflow(
     else:
         # An external MCP handoff has no worker process to observe a cooperative
         # cancel flag. Retire that persisted lease and terminalize it here.
-        handoff = (active_run.evidence or {}).get("executor_handoff")
+        handoff = deepcopy((active_run.evidence or {}).get("executor_handoff"))
         if (
             workflow.status == "paused"
             and isinstance(handoff, dict)
