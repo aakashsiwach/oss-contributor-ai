@@ -16,13 +16,13 @@ from app.executor_handoff import (
     fail_external_executor_handoff,
     request_external_executor_fallback,
 )
-from app.workflow_orchestrator import WorkflowConflictError, cancel_workflow, resume_workflow
 from app.models import (
     ContributionTask,
     ContributionWorkflow,
     User,
     WorkflowStageRun,
 )
+from app.workflow_orchestrator import WorkflowConflictError, cancel_workflow, resume_workflow
 
 
 def _seed_handoff(session_factory, *, task_state: str = "executing"):
