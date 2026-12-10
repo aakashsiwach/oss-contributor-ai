@@ -91,6 +91,8 @@ export class ApiClientError extends Error {
   }
 }
 
+export type AIExecutionStatus = { execution_mode: "FREE_MODE" | "AI_MODE"; enabled: boolean };
+
 export type ApiClientOptions = {
   baseUrl?: string;
   fetchImpl?: typeof fetch;
@@ -211,6 +213,7 @@ export type ApiClient = {
   getMetrics: (signal?: AbortSignal) => Promise<MetricsSummary>;
   getSandboxQuota: (signal?: AbortSignal) => Promise<SandboxQuotaSummary>;
   getReadiness: (signal?: AbortSignal) => Promise<ReadinessSummary>;
+  getAIExecutionStatus: (signal?: AbortSignal) => Promise<AIExecutionStatus>;
 };
 
 export function resolveApiBaseUrl(configuredBase?: string): string {
@@ -1036,6 +1039,26 @@ export function createApiClient(options?: ApiClientOptions): ApiClient {
         "Sandbox quota",
       );
       return data as SandboxQuotaSummary;
+    },
+
+    async getAIExecutionStatus(signal) {
+      const data = await requestJson(
+        fetchImpl,
+        `${baseUrl}/api/v1/ai/providers/status`,
+        { method: "GET", signal },
+        "AI execution status",
+      );
+      if (
+        !data ||
+        typeof data !== "object" ||
+        !("execution_mode" in data) ||
+        !["FREE_MODE", "AI_MODE"].includes(String((data as { execution_mode?: unknown }).execution_mode)) ||
+        typeof (data as { enabled?: unknown }).enabled !== "boolean"
+      ) {
+        throw new ApiClientError("API returned an unexpected AI execution status response.");
+      }
+      const status = data as AIExecutionStatus;
+      return { execution_mode: status.execution_mode, enabled: status.enabled };
     },
 
     async getReadiness(signal) {
