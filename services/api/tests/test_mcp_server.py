@@ -303,9 +303,7 @@ def test_mcp_diagnostic_sanitizer_keeps_metadata_and_drops_sensitive_payloads():
     }
 
 
-def test_mcp_tools_list_exposes_debug_task_as_read_only(
-    api_client: TestClient, session_factory
-):
+def test_mcp_tools_list_exposes_debug_task_as_read_only(api_client: TestClient, session_factory):
     """The live MCP discovery contract must advertise the diagnostics tool."""
     _, cookie = _signed_in_user(session_factory)
     created = api_client.post(
