@@ -38,6 +38,8 @@ MCP_SCOPES = (
     "ci:read",
     "workflow:run",
     "workflow:control",
+    "tasks:approve",
+    "github:write",
 )
 DEFAULT_SCOPES = ("tasks:read", "repository:read", "ci:read")
 AUTHORIZATION_CODE_TTL_SECONDS = 300
