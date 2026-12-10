@@ -263,6 +263,8 @@ def claim_external_executor_handoff(
         raise HandoffPolicyError(
             f"lease_seconds must be between 60 and {MAX_HANDOFF_LEASE_SECONDS}."
         )
+    session.refresh(workflow, with_for_update=True)
+    session.refresh(task, with_for_update=True)
     run = _latest_develop_run(session, workflow, lock=True)
     handoff = _handoff_for_run(run, handoff_id)
     if workflow.status != "paused" or workflow.pause_requested is not True:
@@ -400,6 +402,8 @@ def complete_external_executor_handoff(
     """Validate a patch and atomically advance the paused Develop stage to Test."""
     from app.workflow_orchestrator import complete_stage
 
+    session.refresh(workflow, with_for_update=True)
+    session.refresh(task, with_for_update=True)
     run = _latest_develop_run(session, workflow, lock=True, allow_completed=True)
     handoff = _handoff_for_run(run, payload.handoff_id)
     if run.status == "succeeded" and handoff.get("state") == "completed":
@@ -580,6 +584,8 @@ def fail_external_executor_handoff(
     reason: str,
 ) -> dict[str, Any]:
     """Fail the active external attempt without silently retrying or bypassing review."""
+    session.refresh(workflow, with_for_update=True)
+    session.refresh(task, with_for_update=True)
     run = _latest_develop_run(session, workflow, lock=True)
     handoff = _handoff_for_run(run, handoff_id)
     _require_active_lease(handoff, token_id=token_id, handoff_id=handoff_id)
@@ -645,6 +651,8 @@ def request_external_executor_fallback(
     """Enable a bounded MCP coding-executor fallback after the OSS Develop/Test attempt fails."""
     from app.workflow_orchestrator import retry_failed_stage
 
+    session.refresh(workflow, with_for_update=True)
+    session.refresh(task, with_for_update=True)
     if workflow.status != "failed" or workflow.current_stage not in {"Develop", "Test"}:
         raise HandoffConflictError(
             "External executor fallback is available only after a failed Develop or Test stage."
@@ -791,6 +799,8 @@ def expire_stale_external_handoffs(
         run.error_detail = reason
         run.ended_at = now
         task = session.get(ContributionTask, workflow.task_id)
+        if task is not None:
+            session.refresh(task, with_for_update=True)
         if task is not None and task.state == "executing":
             transition_task_state(
                 session,
