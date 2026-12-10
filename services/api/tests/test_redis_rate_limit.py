@@ -467,3 +467,64 @@ def test_worker_runs_github_jobs_without_redis_while_it_is_down(monkeypatch, cap
         redis_url="redis://127.0.0.1:1/0", rate_limit=RateLimitSettings(require_redis=True)
     )
     assert isinstance(asyncio.run(worker._connect_job_redis(strict)), DeadRedis)
+
+def test_persistent_github_cooldown_key_is_repaired_with_bounded_expiry():
+    import httpx
+    import pytest
+
+    from app.github_client import GitHubClient, GitHubRateLimitError
+
+    class PersistentCooldownRedis:
+        def __init__(self):
+            self.expire_calls = []
+
+        async def get(self, key):
+            return "1"
+
+        async def ttl(self, key):
+            return -1  # Redis key exists but has no expiry.
+
+        async def expire(self, key, seconds):
+            self.expire_calls.append((key, seconds))
+            return True
+
+    redis = PersistentCooldownRedis()
+    calls = 0
+
+    def unexpected_request(request):
+        nonlocal calls
+        calls += 1
+        return httpx.Response(200, json={"full_name": "example/repo"})
+
+    async def scenario():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(unexpected_request)) as http:
+            client = GitHubClient(http_client=http, token="persistent-cooldown-token", redis_client=redis)
+            with pytest.raises(GitHubRateLimitError) as raised:
+                await client.get_repository("example", "repo")
+            assert raised.value.retry_after == 60
+            assert "no expiry" in raised.value.detail
+
+    asyncio.run(scenario())
+    assert calls == 0
+    assert len(redis.expire_calls) == 1
+    assert redis.expire_calls[0][1] == 60
+
+
+def test_parse_retry_after_accepts_http_date(monkeypatch):
+    from datetime import UTC, datetime
+    from email.utils import format_datetime
+
+    import httpx
+
+    from app.github_client import _parse_retry_after
+
+    now = 1_800_000_000
+    monkeypatch.setattr("app.github_client.time.time", lambda: now)
+    retry_at = datetime.fromtimestamp(now + 120, tz=UTC)
+    response = httpx.Response(
+        429,
+        headers={"Retry-After": format_datetime(retry_at, usegmt=True)},
+    )
+
+    assert _parse_retry_after(response) == 120
+
