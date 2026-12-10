@@ -87,9 +87,7 @@ def _seed_handoff(session_factory, *, task_state: str = "executing"):
         )
         session.add_all([user, task, workflow, run])
         session.commit()
-        handoff = create_external_executor_handoff(
-            session, task=task, workflow=workflow, run=run
-        )
+        handoff = create_external_executor_handoff(session, task=task, workflow=workflow, run=run)
         return {
             "user_id": user_id,
             "task_id": task_id,
@@ -156,21 +154,14 @@ def test_handoff_rejects_out_of_scope_patch_and_keeps_lease(session_factory):
             token_id=ids["token_one"],
             handoff_id=ids["handoff_id"],
         )
-        unsafe = (
-            "--- /dev/null\n"
-            "+++ b/README.md\n"
-            "@@ -0,0 +1 @@\n"
-            "+outside the approved source scope\n"
-        )
+        unsafe = "--- /dev/null\n+++ b/README.md\n@@ -0,0 +1 @@\n+outside the approved source scope\n"
         with pytest.raises(HandoffPolicyError, match="out-of-scope"):
             complete_external_executor_handoff(
                 session,
                 task=task,
                 workflow=workflow,
                 token_id=ids["token_one"],
-                payload=ExecutorHandoffPatch(
-                    handoff_id=ids["handoff_id"], patch_diff=unsafe
-                ),
+                payload=ExecutorHandoffPatch(handoff_id=ids["handoff_id"], patch_diff=unsafe),
             )
         assert task.state == "executing"
         assert workflow.status == "paused"
@@ -187,33 +178,20 @@ def test_handoff_rejects_secret_findings(session_factory):
             token_id=ids["token_one"],
             handoff_id=ids["handoff_id"],
         )
-        secret_diff = (
-            "--- /dev/null\n"
-            "+++ b/src/example.py\n"
-            "@@ -0,0 +1 @@\n"
-            "+token = 'ghp_abcdefghijklmnopqrstuvwxyz1234567890'\n"
-        )
+        secret_diff = "--- /dev/null\n+++ b/src/example.py\n@@ -0,0 +1 @@\n+token = 'ghp_abcdefghijklmnopqrstuvwxyz1234567890'\n"
         with pytest.raises(HandoffPolicyError, match="potential secret"):
             complete_external_executor_handoff(
                 session,
                 task=task,
                 workflow=workflow,
                 token_id=ids["token_one"],
-                payload=ExecutorHandoffPatch(
-                    handoff_id=ids["handoff_id"], patch_diff=secret_diff
-                ),
+                payload=ExecutorHandoffPatch(handoff_id=ids["handoff_id"], patch_diff=secret_diff),
             )
 
 
 def test_handoff_completion_advances_to_isolated_test_stage(session_factory):
     ids = _seed_handoff(session_factory)
-    diff = (
-        "--- /dev/null\n"
-        "+++ b/src/example.py\n"
-        "@@ -0,0 +1 @@\n"
-        "+def answer():\n"
-        "+    return 42\n"
-    )
+    diff = "--- /dev/null\n+++ b/src/example.py\n@@ -0,0 +1 @@\n+def answer():\n+    return 42\n"
     with session_factory() as session:
         task, workflow = _load(session, ids)
         claim_external_executor_handoff(
@@ -228,9 +206,7 @@ def test_handoff_completion_advances_to_isolated_test_stage(session_factory):
             task=task,
             workflow=workflow,
             token_id=ids["token_one"],
-            payload=ExecutorHandoffPatch(
-                handoff_id=ids["handoff_id"], patch_diff=diff
-            ),
+            payload=ExecutorHandoffPatch(handoff_id=ids["handoff_id"], patch_diff=diff),
         )
         assert result["status"] == "completed"
         assert result["next_stage"] == "Test"
@@ -321,9 +297,7 @@ def test_handoff_rejects_expired_lease(session_factory):
                 token_id=ids["token_one"],
                 payload=ExecutorHandoffPatch(
                     handoff_id=ids["handoff_id"],
-                    patch_diff=(
-                        "--- /dev/null\n+++ b/src/example.py\n@@ -0,0 +1 @@\n+value = 1\n"
-                    ),
+                    patch_diff="--- /dev/null\n+++ b/src/example.py\n@@ -0,0 +1 @@\n+value = 1\n",
                 ),
             )
 
@@ -407,9 +381,7 @@ def test_supervisor_expires_unclaimed_handoff_after_deadline(session_factory):
         session.commit()
 
     with session_factory() as session:
-        expired = expire_stale_external_handoffs(
-            session, pending_timeout_seconds=60
-        )
+        expired = expire_stale_external_handoffs(session, pending_timeout_seconds=60)
         assert expired == [
             {
                 "workflow_id": str(ids["workflow_id"]),
