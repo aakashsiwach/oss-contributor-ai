@@ -1024,7 +1024,9 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
             }
 
     @server.tool(annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False))
-    async def approve_task_patch(task_id: str, patch_sha256: str, comment: str = "") -> dict[str, Any]:
+    async def approve_task_patch(
+        task_id: str, patch_sha256: str, comment: str = ""
+    ) -> dict[str, Any]:
         """Record explicit human approval for the exact validated patch hash; requires tasks:approve."""
         identity = _identity("tasks:approve")
         from app.review_service import ApprovalConflictError, ApprovalPolicyError
@@ -1057,7 +1059,9 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
             }
 
     @server.tool(annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False))
-    async def submit_approved_task_pr(task_id: str, title: str, body: str = "", branch_name: str | None = None) -> dict[str, Any]:
+    async def submit_approved_task_pr(
+        task_id: str, title: str, body: str = "", branch_name: str | None = None
+    ) -> dict[str, Any]:
         """Submit an approved validated patch via the audited GitHub write gateway; always draft, never merge."""
         identity = _identity("github:write")
         from app import github_pr_service
@@ -1077,10 +1081,15 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                     session,
                     task=task,
                     owner_id=identity.user_id,
-                    payload=CreatePullRequestRequest(title=title, body=body, branch_name=branch_name),
+                    payload=CreatePullRequestRequest(
+                        title=title, body=body, branch_name=branch_name
+                    ),
                     client=client,
                 )
-            except (github_pr_service.ApprovalRequiredError, github_pr_service.GitHubWriteAuthError) as exc:
+            except (
+                github_pr_service.ApprovalRequiredError,
+                github_pr_service.GitHubWriteAuthError,
+            ) as exc:
                 raise PermissionError(str(exc)) from exc
             return {
                 "task_id": str(task.id),
