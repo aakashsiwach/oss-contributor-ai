@@ -510,3 +510,71 @@ def test_postgres_concurrent_handoff_claims_have_one_writer(session_factory):
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(claim, [ids["token_one"], ids["token_two"]]))
     assert sorted(results) == ["claimed", "conflict"]
+
+
+def test_failed_test_stage_can_rewind_to_external_develop_fallback(session_factory):
+    user_id = uuid.uuid4()
+    task_id = uuid.uuid4()
+    workflow_id = uuid.uuid4()
+    with session_factory() as session:
+        user = User(
+            id=user_id,
+            github_user_id=8_000_000 + uuid.uuid4().int % 900_000,
+            github_login=f"handoff-test-{uuid.uuid4().hex[:8]}",
+            access_status="approved",
+        )
+        task = ContributionTask(
+            id=task_id,
+            user_id=user_id,
+            repository_full_name="example/project",
+            issue_number=43,
+            github_url="https://github.com/example/project/issues/43",
+            pinned_commit_sha="b" * 40,
+            title="Repair failed validation",
+            task_description="Fix the validation failure.",
+            state="awaiting_review",
+            validation_results={"overall_status": "failed"},
+            patch_metadata={
+                "diff_text": "--- /dev/null\n+++ b/src/example.py\n@@ -0,0 +1 @@\n+bad = True\n",
+                "patch_sha256": "c" * 64,
+                "artifacts": [],
+            },
+            execution_plan={"files_likely_to_change": ["src"]},
+            scope_controls={"allowed_paths": ["src"]},
+        )
+        workflow = ContributionWorkflow(
+            id=workflow_id,
+            task_id=task_id,
+            user_id=user_id,
+            status="failed",
+            current_stage="Test",
+            autonomy_policy="review_before_submit",
+            policy_version=1,
+            correlation_id=uuid.uuid4().hex,
+            last_error="Validation did not pass after repair attempts.",
+        )
+        test_run = WorkflowStageRun(
+            id=uuid.uuid4(),
+            workflow_id=workflow_id,
+            stage_name="Test",
+            attempt=1,
+            status="failed",
+            idempotency_key=f"test-failed-test:{uuid.uuid4().hex}",
+            input_data={},
+            evidence={},
+            error_detail="Validation did not pass.",
+        )
+        session.add_all([user, task, workflow, test_run])
+        session.commit()
+        result = request_external_executor_fallback(
+            session,
+            task=task,
+            workflow=workflow,
+            user_id=user_id,
+            token_id=uuid.uuid4(),
+        )
+        assert result["status"] == "queued"
+        assert result["current_stage"] == "Develop"
+        assert task.state == "awaiting_execution"
+        assert task.patch_metadata is None
+        assert task.validation_results is None
