@@ -356,9 +356,7 @@ def test_mcp_tools_list_exposes_debug_task_as_read_only(api_client, session_fact
             },
         )
         assert discovered.status_code == 200, discovered.text
-        tools = {
-            tool["name"]: tool for tool in discovered.json()["result"]["tools"]
-        }
+        tools = {tool["name"]: tool for tool in discovered.json()["result"]["tools"]}
         debug_tool = tools["debug_task"]
         assert debug_tool["annotations"]["readOnlyHint"] is True
         assert "task_id" in debug_tool["inputSchema"]["properties"]
