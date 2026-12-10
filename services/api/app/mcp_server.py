@@ -1067,7 +1067,9 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
         """Read the versioned, owner-scoped contract for a pending external Develop handoff."""
         identity = _identity("tasks:read")
         if "repository:read" not in identity.scopes:
-            raise PermissionError("The MCP token must include repository:read to inspect a handoff contract.")
+            raise PermissionError(
+                "The MCP token must include repository:read to inspect a handoff contract."
+            )
         with _session(parent_app) as session:
             task = _owned_task(session, identity, task_id)
             workflow = workflow_orchestrator.get_workflow(
@@ -1085,7 +1087,9 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
         """After an OSS Develop/Test failure, explicitly queue one bounded MCP coding-executor fallback."""
         identity = _identity("executor:write")
         if "workflow:control" not in identity.scopes:
-            raise PermissionError("The MCP token must also include workflow:control to request fallback.")
+            raise PermissionError(
+                "The MCP token must also include workflow:control to request fallback."
+            )
         with _session(parent_app) as session:
             task = _owned_task(session, identity, task_id)
             workflow = workflow_orchestrator.get_workflow(
@@ -1111,7 +1115,9 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
         """Claim a pending handoff with a single-writer lease; requires executor:write."""
         identity = _identity("executor:write")
         if "repository:read" not in identity.scopes:
-            raise PermissionError("The MCP token must also include repository:read to claim a coding handoff.")
+            raise PermissionError(
+                "The MCP token must also include repository:read to claim a coding handoff."
+            )
         try:
             parsed_handoff_id = uuid.UUID(handoff_id)
         except ValueError as exc:
