@@ -432,3 +432,29 @@ def test_handoff_contract_is_versioned_and_pinned(session_factory):
         assert contract["allowed_paths"] == ["src"]
         assert contract["submission_policy"] == "review_before_submit"
         assert contract["max_patch_bytes"] == 256 * 1024
+
+
+def test_handoff_rejects_malformed_and_null_byte_diffs(session_factory):
+    ids = _seed_handoff(session_factory)
+    with session_factory() as session:
+        task, workflow = _load(session, ids)
+        claim_external_executor_handoff(
+            session,
+            task=task,
+            workflow=workflow,
+            token_id=ids["token_one"],
+            handoff_id=ids["handoff_id"],
+        )
+        for patch_diff in ("not a unified diff", "\x00"):
+            with pytest.raises(HandoffPolicyError):
+                complete_external_executor_handoff(
+                    session,
+                    task=task,
+                    workflow=workflow,
+                    token_id=ids["token_one"],
+                    payload=ExecutorHandoffPatch(
+                        handoff_id=ids["handoff_id"], patch_diff=patch_diff
+                    ),
+                )
+        assert task.state == "executing"
+        assert workflow.status == "paused"
