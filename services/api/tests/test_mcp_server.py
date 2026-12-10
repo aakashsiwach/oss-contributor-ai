@@ -53,7 +53,7 @@ def test_mcp_token_is_hashed_scoped_listed_and_revocable(api_client: TestClient,
         headers={"X-Requested-With": "oss-contributor-ai"},
         json={
             "name": "IDE debugging",
-            "scopes": ["tasks:read", "repository:read", "workflow:run"],
+            "scopes": ["tasks:read", "repository:read", "workflow:run", "executor:write"],
             "expires_in_days": 7,
         },
     )
@@ -61,7 +61,7 @@ def test_mcp_token_is_hashed_scoped_listed_and_revocable(api_client: TestClient,
     payload = created.json()
     raw_token = payload["token"]
     assert raw_token.startswith("ossmcp_")
-    assert payload["scopes"] == ["tasks:read", "repository:read", "workflow:run"]
+    assert payload["scopes"] == ["tasks:read", "repository:read", "workflow:run", "executor:write"]
 
     with session_factory() as session:
         row = session.get(MCPAccessToken, uuid.UUID(payload["id"]))
@@ -344,7 +344,10 @@ def test_mcp_tools_list_exposes_debug_task_as_read_only(api_client, session_fact
             headers={"X-Requested-With": "oss-contributor-ai"},
             json={
                 "name": "MCP tool discovery",
-                "scopes": ["tasks:read", "tasks:approve", "github:write"],
+                "scopes": [
+                    "tasks:read", "repository:read", "workflow:control",
+                    "tasks:approve", "github:write", "executor:write",
+                ],
                 "expires_in_days": 7,
             },
         )
@@ -402,3 +405,17 @@ def test_mcp_tools_list_exposes_debug_task_as_read_only(api_client, session_fact
         assert submit["annotations"]["readOnlyHint"] is False
         assert "patch_sha256" in approve["inputSchema"]["properties"]
         assert "task_id" in submit["inputSchema"]["required"]
+
+        get_handoff = tools["get_external_executor_handoff"]
+        request_fallback = tools["request_external_executor_fallback"]
+        claim_handoff = tools["claim_external_executor_handoff"]
+        complete_handoff = tools["complete_external_executor_handoff"]
+        fail_handoff = tools["fail_external_executor_handoff"]
+        assert get_handoff["annotations"]["readOnlyHint"] is True
+        assert request_fallback["annotations"]["readOnlyHint"] is False
+        assert claim_handoff["annotations"]["readOnlyHint"] is False
+        assert complete_handoff["annotations"]["readOnlyHint"] is False
+        assert fail_handoff["annotations"]["readOnlyHint"] is False
+        assert {"task_id", "handoff_id", "patch_diff"}.issubset(
+            complete_handoff["inputSchema"]["required"]
+        )
