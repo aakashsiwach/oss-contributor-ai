@@ -156,7 +156,9 @@ def test_handoff_rejects_out_of_scope_patch_and_keeps_lease(session_factory):
             token_id=ids["token_one"],
             handoff_id=ids["handoff_id"],
         )
-        unsafe = "--- /dev/null\n+++ b/README.md\n@@ -0,0 +1 @@\n+outside the approved source scope\n"
+        unsafe = (
+            "--- /dev/null\n+++ b/README.md\n@@ -0,0 +1 @@\n+outside the approved source scope\n"
+        )
         with pytest.raises(HandoffPolicyError, match="out-of-scope"):
             complete_external_executor_handoff(
                 session,
@@ -225,9 +227,7 @@ def test_handoff_completion_advances_to_isolated_test_stage(session_factory):
             task=task,
             workflow=workflow,
             token_id=ids["token_one"],
-            payload=ExecutorHandoffPatch(
-                handoff_id=ids["handoff_id"], patch_diff=diff
-            ),
+            payload=ExecutorHandoffPatch(handoff_id=ids["handoff_id"], patch_diff=diff),
         )
         assert replay["idempotent"] is True
         with pytest.raises(HandoffConflictError, match="different patch"):
@@ -236,9 +236,7 @@ def test_handoff_completion_advances_to_isolated_test_stage(session_factory):
                 task=task,
                 workflow=workflow,
                 token_id=ids["token_one"],
-                payload=ExecutorHandoffPatch(
-                    handoff_id=ids["handoff_id"], patch_diff=diff + "\n"
-                ),
+                payload=ExecutorHandoffPatch(handoff_id=ids["handoff_id"], patch_diff=diff + "\n"),
             )
 
 
@@ -434,5 +432,4 @@ def test_handoff_contract_is_versioned_and_pinned(session_factory):
         assert contract["allowed_paths"] == ["src"]
         assert contract["submission_policy"] == "review_before_submit"
         assert contract["max_patch_bytes"] == 256 * 1024
-
 
