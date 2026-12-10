@@ -43,3 +43,18 @@ The diagnostic tool requires only `tasks:read`. It is safe to call before source
 ## MCP contribution write tools
 
 MCP clients may request two additional opt-in scopes: `tasks:approve` and `github:write`. `approve_task_patch(task_id, patch_sha256, comment)` calls the existing review service and creates a hash-bound approval for the authenticated user's task; it does not manufacture or skip validation. `submit_approved_task_pr(task_id, title, body, branch_name)` calls the existing audited Stage 7 gateway, which verifies task state, matching approval, current patch digest, allowed/protected paths, and the user's GitHub `public_repo`/`repo` scope before creating a fork branch, commits and a draft PR. `add_task_discussion_comment(task_id, body, pull_request_number?)` posts a user-requested comment only to the task's source issue or the exact PR already recorded for that task. The body is bounded and the audit log stores its SHA-256 and length, not its contents. It requires `github:write` plus the connected account's `public_repo`/`repo` permission. The platform still does not expose arbitrary repository/issue targets, raw tokens, arbitrary file writes, or merge operations. No tool auto-merges.
+
+
+## External MCP coding-executor fallback
+
+The internal OSS coding executor remains the default. An owner may explicitly request a bounded external MCP executor fallback only after a workflow fails in **Develop** or **Test**. The client must have the executor:write and workflow:control scopes; it also needs tasks:read and repository:read to inspect the handoff contract and pinned source files.
+
+1. Call request_external_executor_fallback(task_id) after inspecting debug_task(task_id). This retries the failed checkpoint and pauses at Develop with a versioned handoff contract.
+2. Call get_external_executor_handoff(task_id) and claim_external_executor_handoff(task_id, handoff_id, lease_seconds). A single token owns the active lease; the default lease is 15 minutes, bounded to 60–1800 seconds, with at most two claims.
+3. Use read_scoped_source_files(task_id, paths) to read files at the immutable pinned commit and only inside the task's approved paths.
+4. Return a unified text diff using complete_external_executor_handoff(task_id, handoff_id, patch_diff, contract_version). The server checks the contract version, lease owner/expiry, diff size, safe paths, protected paths, and added-line secret findings. The exact patch digest is persisted on the task and in the stage evidence.
+5. The existing Test stage then runs in the configured isolated sandbox. A patch is not considered validated merely because MCP accepted its diff. Existing review/approval and Stage 7 GitHub submission policy remain mandatory.
+
+If the executor cannot produce a patch, call fail_external_executor_handoff(task_id, handoff_id, reason). The owner may request a second bounded fallback attempt; the system never loops indefinitely. A handoff cannot be resumed while its lease is active. The owner can cancel it, and the worker supervisor expires an abandoned handoff after 24 hours. Completion retries with the exact same patch are idempotent; a different patch under a completed handoff is rejected.
+
+The executor:write scope is distinct from github:write: it allows claiming and submitting a scoped patch only. It does not grant GitHub branch/commit/PR access, arbitrary shell execution, arbitrary file writes, secrets, or approval. All repository tests and validation remain in the existing sandbox, and all GitHub writes remain behind the audited submission gateway. GitHub MCP by itself is not a coding executor; the MCP host must be an actual coding-capable client explicitly granted this scope.
