@@ -345,8 +345,12 @@ def test_mcp_tools_list_exposes_debug_task_as_read_only(api_client, session_fact
             json={
                 "name": "MCP tool discovery",
                 "scopes": [
-                    "tasks:read", "repository:read", "workflow:control",
-                    "tasks:approve", "github:write", "executor:write",
+                    "tasks:read",
+                    "repository:read",
+                    "workflow:control",
+                    "tasks:approve",
+                    "github:write",
+                    "executor:write",
                 ],
                 "expires_in_days": 7,
             },
