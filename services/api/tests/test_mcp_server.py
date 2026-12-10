@@ -303,10 +303,13 @@ def test_mcp_diagnostic_sanitizer_keeps_metadata_and_drops_sensitive_payloads():
     }
 
 
-def test_mcp_tools_list_exposes_debug_task_as_read_only(session_factory):
+def test_mcp_tools_list_exposes_debug_task_as_read_only(api_client, session_factory):
     """The live MCP discovery contract must advertise the diagnostics tool."""
     _, cookie = _signed_in_user(session_factory)
-    with TestClient(app) as client:
+    with api_client as client:
+        # Lifespan startup installs the app's default DB factory; restore the
+        # migrated per-test database used by this integration test.
+        client.app.state.session_factory = session_factory
         created = client.post(
             "/api/v1/mcp/tokens",
             cookies={SESSION_COOKIE: cookie},
