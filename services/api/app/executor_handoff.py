@@ -6,6 +6,7 @@ canonical patch payload and the existing Test stage validates it in the sandbox.
 """
 
 import uuid
+from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
@@ -118,7 +119,7 @@ def _handoff_for_run(
         raise HandoffConflictError("The handoff ID does not match the active Develop attempt.")
     if handoff.get("contract_version") != HANDOFF_VERSION:
         raise HandoffConflictError("The external executor handoff contract version is unsupported.")
-    return handoff
+    return deepcopy(handoff)
 
 
 def _contract_from_handoff(handoff: dict[str, Any]) -> dict[str, Any]:
@@ -869,7 +870,7 @@ def expire_stale_external_handoffs(
         ).first()
         if run is None:
             continue
-        handoff = (run.evidence or {}).get("executor_handoff")
+        handoff = deepcopy((run.evidence or {}).get("executor_handoff"))
         if not isinstance(handoff, dict) or handoff.get("state") not in {"pending", "claimed"}:
             continue
         created_value = handoff.get("created_at")
