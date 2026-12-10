@@ -316,7 +316,7 @@ def test_mcp_tools_list_exposes_debug_task_as_read_only(api_client, session_fact
             headers={"X-Requested-With": "oss-contributor-ai"},
             json={
                 "name": "MCP tool discovery",
-                "scopes": ["tasks:read"],
+                "scopes": ["tasks:read", "tasks:approve", "github:write"],
                 "expires_in_days": 7,
             },
         )
@@ -356,9 +356,15 @@ def test_mcp_tools_list_exposes_debug_task_as_read_only(api_client, session_fact
             },
         )
         assert discovered.status_code == 200, discovered.text
-        tools = discovered.json()["result"]["tools"]
-        debug_tool = next((tool for tool in tools if tool["name"] == "debug_task"), None)
-        assert debug_tool is not None
+        tools = {tool["name"]: tool for tool in discovered.json()["result"]["tools"]}
+        debug_tool = tools["debug_task"]
         assert debug_tool["annotations"]["readOnlyHint"] is True
         assert "task_id" in debug_tool["inputSchema"]["properties"]
         assert "task_id" in debug_tool["inputSchema"]["required"]
+
+        approve = tools["approve_task_patch"]
+        submit = tools["submit_approved_task_pr"]
+        assert approve["annotations"]["readOnlyHint"] is False
+        assert submit["annotations"]["readOnlyHint"] is False
+        assert "patch_sha256" in approve["inputSchema"]["properties"]
+        assert "task_id" in submit["inputSchema"]["required"]

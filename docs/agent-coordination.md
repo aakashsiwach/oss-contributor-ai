@@ -1024,3 +1024,11 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **Queue-drain finding:** No Render `/api/v1/jobs/worker-tick` request was found between `02:30` and `04:00 UTC`. The GitHub Actions worker workflow is `active`, but its latest observed scheduled run was `2026-12-09 18:06 UTC`. The queued retry needs the scheduled worker to run; browser reload does not reset GitHub's quota or invoke the server-side worker. An owner can manually run the `Autonomous contribution worker` workflow in GitHub Actions to drain the due queue batch. This is an operational trigger, not a code-level cooldown reset.
 - **Operational note:** Do not delete active cooldown keys or bypass GitHub's quota. Wait for GitHub's reset and let the durable queue retry the stage without consuming the workflow retry budget.
 - **Validation status:** Changes are on `fix/github-cooldown-expiry`; CI and live Redis/production behavior must be verified after review/deployment. The live Redis key's TTL has not been inspected, so this is a defensive recovery fix, not a confirmed diagnosis of the task's active cooldown. No production Redis keys, environment variables, or task state were modified.
+
+
+### [2026-12-10] ChatGPT → Project — MCP contribution write tools (IMPLEMENTED ON BRANCH; TESTS PENDING)
+
+- **Branch:** `feat/mcp-github-contribution-writes`.
+- **Changes:** Added `tasks:approve` and `github:write` to MCP personal-token and OAuth scopes. Added `approve_task_patch` for patch-hash-bound review through the existing review service, and `submit_approved_task_pr` for approved-task submission through the existing audited Stage 7 gateway. Submission is fork-based, requires the authenticated user's GitHub `public_repo`/`repo` scope, validates current patch/approval/scope, and always creates a draft PR. No arbitrary file-write, discussion-comment, merge, or auto-merge MCP tool was added.
+- **Validation:** Tool-discovery regression test and API contract documentation added on this branch; tests not yet run.
+- **Not done:** No external repository branch, commit, PR, or discussion comment has been created. Review-before-submit remains the default.

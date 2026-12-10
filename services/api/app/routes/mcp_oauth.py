@@ -38,6 +38,8 @@ MCP_SCOPES = (
     "ci:read",
     "workflow:run",
     "workflow:control",
+    "tasks:approve",
+    "github:write",
 )
 DEFAULT_SCOPES = ("tasks:read", "repository:read", "ci:read")
 AUTHORIZATION_CODE_TTL_SECONDS = 300
@@ -310,6 +312,8 @@ def authorize(
         "ci:read": "Read tracked CI runs and redacted job logs",
         "workflow:run": "Start explicitly requested contribution pipelines",
         "workflow:control": "Retry, pause and resume your pipelines",
+        "tasks:approve": "Approve a validated task patch by its SHA-256 digest",
+        "github:write": "Submit an approved task patch as a draft pull request",
     }
     requested = "".join(
         f"<li>{html.escape(scope_labels[scope])}</li>" for scope in parameters["scopes"]
