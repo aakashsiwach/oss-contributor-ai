@@ -492,9 +492,9 @@ def test_postgres_concurrent_handoff_claims_have_one_writer(session_factory):
     barrier = Barrier(2)
 
     def claim(token_id):
+        barrier.wait(timeout=10)
         with session_factory() as session:
             task, workflow = _load(session, ids)
-            barrier.wait(timeout=10)
             try:
                 result = claim_external_executor_handoff(
                     session,
