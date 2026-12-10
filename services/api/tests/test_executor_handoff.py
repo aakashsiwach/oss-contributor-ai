@@ -17,6 +17,7 @@ from app.executor_handoff import (
     get_external_executor_handoff,
     request_external_executor_fallback,
 )
+from app.mcp_server import MCPIdentity, _owned_task
 from app.models import (
     ContributionTask,
     ContributionWorkflow,
@@ -24,7 +25,6 @@ from app.models import (
     WorkflowStageRun,
 )
 from app.workflow_orchestrator import WorkflowConflictError, cancel_workflow, resume_workflow
-from app.mcp_server import MCPIdentity, _owned_task
 
 
 def _seed_handoff(session_factory, *, task_state: str = "executing"):
