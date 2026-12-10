@@ -5,6 +5,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from threading import Barrier
 
+from sqlalchemy import text
+
 import pytest
 
 from app.executor_handoff import (
@@ -496,6 +498,8 @@ def test_postgres_concurrent_handoff_claims_have_one_writer(session_factory):
     def claim(token_id):
         barrier.wait(timeout=10)
         with session_factory() as session:
+            session.execute(text("SET LOCAL lock_timeout = '5s'"))
+            session.execute(text("SET LOCAL statement_timeout = '20s'"))
             task, workflow = _load(session, ids)
             try:
                 result = claim_external_executor_handoff(
