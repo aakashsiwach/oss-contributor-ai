@@ -521,6 +521,7 @@ def cancel_workflow(
     session: Session,
     workflow: ContributionWorkflow,
 ) -> ContributionWorkflow:
+    session.refresh(workflow, with_for_update=True)
     if workflow.status in {"completed", "failed", "cancelled"}:
         raise WorkflowConflictError(f"Workflow is already terminal ('{workflow.status}').")
     workflow.cancel_requested = True
