@@ -5,9 +5,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from threading import Barrier
 
-from sqlalchemy import text
-
 import pytest
+from sqlalchemy import text
 
 from app.executor_handoff import (
     ExecutorHandoffPatch,
