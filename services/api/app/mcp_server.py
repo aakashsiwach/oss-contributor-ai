@@ -30,6 +30,7 @@ from app.models import (
     ContributionSubmissionAttempt,
     ContributionTask,
     GitHubBuildRun,
+    GitHubCredential,
     MCPAccessToken,
     ModelUsageEvent,
     SandboxWorkspace,
@@ -1033,7 +1034,7 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
             credential_ready = has_public_repository_write_scope(session, identity.user_id)
             mcp_scope_ready = "github:write" in identity.scopes
             return {
-                "github_connected": session.get(User, identity.user_id) is not None,
+                "github_connected": session.get(GitHubCredential, identity.user_id) is not None,
                 "github_public_repo_scope": credential_ready,
                 "mcp_github_write_scope": mcp_scope_ready,
                 "ready": credential_ready and mcp_scope_ready,
