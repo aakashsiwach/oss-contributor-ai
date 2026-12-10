@@ -500,7 +500,7 @@ The MCP protocol endpoint is mounted at `/mcp/` and uses Streamable HTTP (JSON r
 - `POST /api/v1/mcp/tokens` — create a token; requires workspace session, CSRF header, approved access, token name, one or more scopes, and an expiry between 1 and 90 days. The raw token is returned only once.
 - `DELETE /api/v1/mcp/tokens/{token_id}` — revoke a token owned by the current user; requires workspace session and CSRF header.
 
-Allowed scopes: `tasks:read`, `repository:read`, `ci:read`, `workflow:run`, `workflow:control`. A user may hold at most five active tokens. The database stores only a SHA-256 token hash. Expired, revoked, or unapproved-user tokens are rejected on every MCP request.
+Allowed scopes: `tasks:read`, `repository:read`, `ci:read`, `workflow:run`, `workflow:control`, `tasks:approve`, `github:write`. A user may hold at most five active tokens. The database stores only a SHA-256 token hash. Expired, revoked, or unapproved-user tokens are rejected on every MCP request.
 
 ### Initial MCP tools
 
@@ -513,10 +513,10 @@ Planning and recovery tools:
 - `replan_task` (`workflow:run`) — accepts one to 25 unique, safe repository-relative paths, validates the task's pinned context, and regenerates its plan. It refuses to run while a workflow is active and does not execute code or write source files.
 
 Workflow control tools:
-- `start_pipeline` (`workflow:run`)
+- `approve_task_patch` (`tasks:approve`) — records the authenticated user's explicit approval against the exact validated patch SHA-256; validation/waiver policy remains enforced.\n- `submit_approved_task_pr` (`github:write`) — submits only an approved task's existing patch through the audited GitHub write gateway, creating a draft PR on the authenticated user's fork. It cannot accept arbitrary file contents or bypass patch integrity checks.\n- `start_pipeline` (`workflow:run`)
 - `retry_failed_pipeline`, `pause_pipeline`, `resume_pipeline` (`workflow:control`)
 
-Clients discover the current tool set through the MCP `tools/list` method after initialization; clients that cache tool schemas must refresh/reconnect after an API release. `debug_task` is a read-only diagnostic tool and requires only `tasks:read`; it does not start, retry, pause, resume, or re-plan a workflow. The workflow tools call the existing contribution orchestrator. They do not bypass AI_MODE, task ownership, retry budgets, sandbox isolation, validation, patch approvals, GitHub write authorization, or the configured submission policy. No direct file-write, arbitrary-command, or auto-merge tool is exposed.
+Clients discover the current tool set through the MCP `tools/list` method after initialization; clients that cache tool schemas must refresh/reconnect after an API release. `debug_task` is a read-only diagnostic tool and requires only `tasks:read`; it does not start, retry, pause, resume, or re-plan a workflow. The write tools call the existing review service and audited GitHub PR gateway. They require explicit MCP consent, the authenticated user's GitHub `public_repo`/`repo` scope, ownership of the task, and the approved patch hash. Commits are generated only from the validated task patch and pull requests are always drafts. The workflow tools call the existing contribution orchestrator. They do not bypass AI_MODE, task ownership, retry budgets, sandbox isolation, validation, patch approvals, GitHub write authorization, or the configured submission policy. No direct file-write, arbitrary-command, or auto-merge tool is exposed.
 
 
 ### MCP task plan recovery
