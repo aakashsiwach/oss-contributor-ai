@@ -19,17 +19,18 @@ External MCP clients authenticate with user-created, revocable bearer tokens:
 - Tokens are generated from the signed-in workspace and displayed once.
 - Only SHA-256 token hashes are persisted.
 - Tokens are user-owned, limited to five active tokens per user, and expire within at most 90 days.
-- Token scopes are explicit: `tasks:read`, `repository:read`, `ci:read`, `workflow:run`, and `workflow:control`.
+- Token scopes are explicit and opt-in: `tasks:read`, `repository:read`, `ci:read`, `workflow:run`, `workflow:control`, `tasks:approve`, `github:write`, and `executor:write`.
 - Token use is bound to the owning user and requires approved workspace access. Revocation and expiry are enforced on every MCP HTTP request.
 
 The initial tools are:
 - Read: `list_my_tasks`, `get_pipeline_status`, `debug_task`, `inspect_repository_context`, `read_scoped_source_files`, `get_recent_ci_runs`, and `get_ci_job_logs`.
 - Planning: `replan_task` regenerates an owned task's plan from explicit repository-relative paths (`workflow:run`).
 - Workflow control: `start_pipeline` (`workflow:run`) and `retry_failed_pipeline`, `pause_pipeline`, and `resume_pipeline` (`workflow:control`).
+- External executor fallback: `request_external_executor_fallback`, `get_external_executor_handoff`, `claim_external_executor_handoff`, `complete_external_executor_handoff`, and `fail_external_executor_handoff` (`executor:write`; fallback request also requires `workflow:control`).
 
 `debug_task` is a read-only `tasks:read` tool that returns a bounded, owner-scoped diagnostic bundle including the saved plan and approved scope; it excludes prompts, patch/diff bodies, binary contents, and credentials. MCP clients discover the tool through the standard `tools/list` method. Clients that cache tool definitions must refresh/reconnect after an API release. Source inspection is pinned to the task's inspected commit and restricted to task-approved paths. `replan_task` accepts one to 25 safe repository-relative paths, validates them against the pinned task context, refuses to alter a running workflow, and calls the existing planner; it does not write source files or start a sandbox. CI log output is bounded and redacted. Repository files, issues, CI output, and generated content remain untrusted input.
 
-Workflow tools call the existing durable orchestrator. Starting or retrying work is an explicit MCP tool invocation and requires the corresponding token scope. The backend continues to enforce AI_MODE, ownership, budgets, idempotency, sandbox validation, and the selected submission policy. MCP cannot write files directly, run arbitrary shell commands, bypass patch approval, invoke GitHub write endpoints directly, or auto-merge a pull request.
+Workflow tools call the existing durable orchestrator. Starting or retrying work is an explicit MCP tool invocation and requires the corresponding token scope. The backend continues to enforce AI_MODE, ownership, budgets, idempotency, sandbox validation, and the selected submission policy. MCP does not expose arbitrary filesystem writes or shell commands. The optional external executor path accepts only a bounded unified text diff after an owner-requested fallback from a failed Develop/Test stage. It validates paths, protected files, patch size, lease ownership, and added-line secrets; the existing Test stage then validates in the isolated sandbox. MCP cannot bypass patch approval, invoke GitHub write endpoints directly, or auto-merge a pull request.
 
 ## Deployment and transport
 
@@ -77,3 +78,12 @@ The public MCP resource identifier is `{MCP_PUBLIC_URL}/mcp/`. The authorization
 Users authenticate with the existing GitHub sign-in session and see a consent screen listing requested tool scopes before a one-use authorization code is issued. OAuth does not grant additional GitHub permissions or bypass the workflow approval, sandbox, or contribution submission controls.
 
 The Next.js proxy must forward `/.well-known/*` and `/oauth/*` to the same API origin as `/mcp/*`. Production must set `MCP_PUBLIC_URL` to the exact public HTTPS origin, and configure the MCP host/origin allowlists. Implementation and regression tests are on `feature/chatgpt-mcp-oauth`; do not call this production verified until CI passes and the ChatGPT connection completes an end-to-end handshake.
+
+
+## External coding-executor fallback
+
+The OSS coding executor remains the default. A user may explicitly request an external MCP executor only after a failed Develop or Test checkpoint. The fallback is gated by the separate executor:write scope and workflow:control; it does not change GitHub permissions. The active Develop WorkflowStageRun stores the versioned handoff, lease, claim attempts and evidence, while the existing task patch metadata stores the exact diff and SHA-256. No additional table, queue, or state machine is introduced.
+
+Only one MCP token may hold the 15-minute handoff lease at a time. Leases are bounded to 60–1800 seconds, may be claimed at most twice, and the fallback may be requested at most twice. A handoff can be completed only by the current lease owner. The same patch can be safely replayed after a lost response; a different patch cannot reuse the completed handoff. Expired abandoned handoffs fail closed after 24 hours and are reconciled by the existing worker supervisor. Cancellation terminalizes the handoff; resume is rejected until it is completed, failed or cancelled.
+
+The external client receives only the versioned task contract and can read source only through the existing pinned-commit, approved-path MCP read tool. It submits a text diff; no arbitrary file-write, shell, secret, or GitHub credential capability is exposed. The existing isolated Test stage, review service, patch-hash-bound approval, and audited draft-PR gateway remain the only path to an upstream PR. No auto-merge is permitted.
