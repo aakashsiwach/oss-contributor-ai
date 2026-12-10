@@ -1101,7 +1101,7 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                     user_id=identity.user_id,
                     token_id=identity.token_id,
                 )
-            except (HandoffConflictError, HandoffPolicyError, WorkflowConflictError) as exc:
+            except (HandoffConflictError, HandoffPolicyError, ValueError) as exc:
                 raise ValueError(str(exc)) from exc
 
     @server.tool(annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False))
