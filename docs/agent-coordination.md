@@ -1032,3 +1032,16 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **Changes:** Added `tasks:approve` and `github:write` to MCP personal-token and OAuth scopes. Added `approve_task_patch` for patch-hash-bound review through the existing review service, and `submit_approved_task_pr` for approved-task submission through the existing audited Stage 7 gateway. Submission is fork-based, requires the authenticated user's GitHub `public_repo`/`repo` scope, validates current patch/approval/scope, and always creates a draft PR. No arbitrary file-write, discussion-comment, merge, or auto-merge MCP tool was added.
 - **Validation:** Tool-discovery regression test and API contract documentation added on this branch; tests not yet run.
 - **Not done:** No external repository branch, commit, PR, or discussion comment has been created. Review-before-submit remains the default.
+
+---
+
+### [2026-12-10] ChatGPT → Project — OSS and GitHub MCP collaboration design (DOCUMENTATION PROPOSED)
+
+- **Owner request:** Define how the existing OSS Contributor AI system and GitHub MCP can collaborate to complete real upstream issue contributions, with reliable handoff, recovery and a PR link as the final output.
+- **Design document:** `docs/architecture/oss-mcp-collaboration.md`.
+- **Architecture boundary:** OSS remains the system of record and orchestrator. GitHub MCP is an authenticated adapter to existing services; it is not a second workflow engine or a direct bypass around contribution policy. Preserve FastAPI, PostgreSQL queue/persistence, provider adapters and sandbox isolation.
+- **Execution ownership:** one active writer lease per task attempt. OSS is the preferred implementation executor. MCP may be a fallback only when a real coding executor is configured; GitHub MCP alone is not an implementation agent. Never let two executors mutate the same workspace concurrently.
+- **Review/submission:** validate patch scope, digest and test evidence independently; approval is bound to the exact patch digest; submit only through the existing audited Stage 7 gateway; draft PR only; no auto-merge.
+- **Implementation sequence:** Phase 0 contract audit first; then versioned handoff schemas, executor adapter, MCP integration, independent validation, approval/submission checks, observability, and a bounded pilot. The Phase 0 checklist is in the design document.
+- **Status:** documentation only. No API/database/frontend changes, migrations, GitHub permissions, MCP scopes, production settings, sandbox configuration or external-repository contribution writes were changed. No tests were run for this documentation-only update.
+- **Next action:** inspect the current task/workflow/stage-run/artifact/approval models and trace the existing Develop → Test → review → Submit PR call graph. Implement only evidenced gaps, reusing existing records and services.
