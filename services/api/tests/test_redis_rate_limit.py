@@ -498,7 +498,11 @@ def test_persistent_github_cooldown_key_is_repaired_with_bounded_expiry():
 
     async def scenario():
         async with httpx.AsyncClient(transport=httpx.MockTransport(unexpected_request)) as http:
-            client = GitHubClient(http_client=http, token="persistent-cooldown-token", redis_client=redis)
+            client = GitHubClient(
+                http_client=http,
+                token="persistent-cooldown-token",
+                redis_client=redis,
+            )
             with pytest.raises(GitHubRateLimitError) as raised:
                 await client.get_repository("example", "repo")
             assert raised.value.retry_after == 60
@@ -508,6 +512,7 @@ def test_persistent_github_cooldown_key_is_repaired_with_bounded_expiry():
     assert calls == 0
     assert len(redis.expire_calls) == 1
     assert redis.expire_calls[0][1] == 60
+
 
 
 def test_parse_retry_after_accepts_http_date(monkeypatch):
