@@ -267,6 +267,8 @@ def test_handoff_failure_is_audited_and_can_be_retried_within_budget(session_fac
         assert failed["fallback_attempts_remaining"] == 1
         assert task.state == "failed"
         assert workflow.status == "failed"
+        failed_handoff = get_external_executor_handoff(session, task=task, workflow=workflow)
+        assert failed_handoff["status"] == "failed"
 
     with session_factory() as session:
         task, workflow = _load(session, ids)
@@ -281,6 +283,15 @@ def test_handoff_failure_is_audited_and_can_be_retried_within_budget(session_fac
         assert retried["current_stage"] == "Develop"
         assert retried["attempt"] == 2
         assert task.scope_controls["external_executor_fallback"]["enabled"] is True
+        duplicate = request_external_executor_fallback(
+            session,
+            task=task,
+            workflow=workflow,
+            user_id=ids["user_id"],
+            token_id=ids["token_two"],
+        )
+        assert duplicate["idempotent"] is True
+        assert duplicate["attempt"] == 2
 
 
 def test_handoff_rejects_expired_lease(session_factory):
