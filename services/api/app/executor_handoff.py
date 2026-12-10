@@ -473,6 +473,8 @@ def complete_external_executor_handoff(
     diff_text = payload.patch_diff
     if len(diff_text.encode("utf-8")) > MAX_PATCH_BYTES:
         raise HandoffPolicyError("Patch exceeds the 256 KiB handoff limit.")
+    if "\x00" in diff_text:
+        raise HandoffPolicyError("Patch contains a null byte and cannot be safely validated.")
 
     scope = task.scope_controls if isinstance(task.scope_controls, dict) else {}
     plan = task.execution_plan if isinstance(task.execution_plan, dict) else {}
@@ -485,7 +487,11 @@ def complete_external_executor_handoff(
             protected_paths=protected_paths,
         )
     except ScopeViolationError as exc:
-        raise HandoffPolicyError(str(exc)) from exc
+        raise HandoffPolicyError(redact_secrets(str(exc))[:500]) from exc
+    except (ValueError, TypeError) as exc:
+        raise HandoffPolicyError(
+            f"Patch is malformed or unsupported: {redact_secrets(str(exc))[:300]}"
+        ) from exc
     secret_findings = scan_diff_for_secrets(diff_text)
     if secret_findings:
         paths = sorted({finding.file_path for finding in secret_findings})
