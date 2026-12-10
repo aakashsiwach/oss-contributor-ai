@@ -1120,7 +1120,7 @@ test("EngineeringInsights exposes the Build Monitor, contribution feedback, and 
 
 test("MCP connection settings exposes least-privilege executor and contribution scopes", () => {
   const markup = renderToStaticMarkup(
-    <MCPConnectionPanel apiBaseUrl="http://localhost:8000" />,
+    React.createElement(MCPConnectionPanel, { apiBaseUrl: "http://localhost:8000" }),
   );
   assert.match(markup, /external coding-executor patch/);
   assert.match(markup, /Approve the exact validated patch digest/);
