@@ -1027,7 +1027,8 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
     async def approve_task_patch(task_id: str, patch_sha256: str, comment: str = "") -> dict[str, Any]:
         """Record explicit human approval for the exact validated patch hash; requires tasks:approve."""
         identity = _identity("tasks:approve")
-        from app.review_service import ApprovalConflictError, ApprovalPolicyError, approve_task_patch as approve_patch
+        from app.review_service import ApprovalConflictError, ApprovalPolicyError
+        from app.review_service import approve_task_patch as approve_patch
         from app.schemas import TaskApprovalRequest
 
         if not re.fullmatch(r"[a-fA-F0-9]{64}", patch_sha256):
