@@ -158,3 +158,8 @@ The handoff's executor field now identifies the actual stage service rather than
 ### Attempt and checkpoint provenance
 
 Each stage handoff now persists the stage attempt, derived handoff reason, pinned repository-context reference and (when present) a task-scoped coding-checkpoint reference. Worker validation compares those references with current persisted task state. Legacy v1 payloads are normalized from the durable queue attempt and current server contract when fields were omitted; conflicting or additional references are rejected.
+
+
+### MCP task creation
+
+The MCP gateway now exposes `create_task` behind the explicit `tasks:write` scope. It delegates to `task_store.create_task`, enforces owner-scoped pinned context and canonical issue URL, returns a task ID/commit, and does not dispatch or write to GitHub. The personal-token default scopes remain read-only; dispatch remains a separate `workflow:run` permission.
