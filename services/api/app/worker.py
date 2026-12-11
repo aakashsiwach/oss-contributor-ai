@@ -527,6 +527,7 @@ async def _run_contribution_workflow(
             stage=stage,
             handoff_id=stable_id,
             context=context,
+            attempt=attempt,
         )
     expected_handoff = build_stage_handoff(
         task,
@@ -534,6 +535,7 @@ async def _run_contribution_workflow(
         stage=stage,
         handoff_id=handoff.handoff_id,
         context=context,
+        attempt=attempt,
     )
     if (
         handoff.task_id != task.id
@@ -542,6 +544,7 @@ async def _run_contribution_workflow(
         or handoff.stage != stage
         or handoff.executor != "oss_agent"
         or handoff.action != "execute_stage"
+        or handoff.handoff_reason != expected_handoff.handoff_reason
         or handoff.task_contract != expected_handoff.task_contract
         or handoff.input_artifact_ids != expected_handoff.input_artifact_ids
         or handoff.allowed_paths != expected_handoff.allowed_paths
