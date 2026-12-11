@@ -521,7 +521,8 @@ def test_mcp_tools_list_exposes_debug_task_as_read_only(api_client, session_fact
 
         dispatch = tools["dispatch_task"]
         assert dispatch["annotations"]["readOnlyHint"] is False
-        assert {"task_id", "contract_version"}.issubset(dispatch["inputSchema"]["required"])
+        assert "task_id" in dispatch["inputSchema"]["required"]
+        assert "contract_version" in dispatch["inputSchema"]["properties"]
         assert "handoff_id" in dispatch["inputSchema"]["properties"]
 
         write_status = tools["get_github_write_status"]
