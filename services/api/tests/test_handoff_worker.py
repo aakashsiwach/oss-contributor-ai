@@ -97,3 +97,56 @@ async def test_worker_rejects_expired_writer_lease_before_starting_stage(db_sess
         )
 
     assert db_session.query(worker.WorkflowStageRun).filter_by(workflow_id=workflow.id).count() == 0
+
+
+
+@pytest.mark.asyncio
+async def test_worker_rejects_task_scope_changed_after_handoff_was_enqueued(db_session):
+    task = _task(db_session)
+    workflow, _ = start_workflow(
+        db_session,
+        task=task,
+        owner_id=None,
+        autonomy_policy="review_before_submit",
+        handoff_id="worker-handoff-0002",
+    )
+    job = db_session.query(BackgroundJob).one()
+    job.status = "running"
+    job.worker_id = "worker-handoff-test"
+    job.leased_until = datetime.now(UTC) + timedelta(minutes=10)
+    task.scope_controls = {"allowed_paths": ["src/changed-after-queue.py"]}
+    db_session.commit()
+
+    with pytest.raises(ValueError, match="current owned task contract"):
+        await worker._run_contribution_workflow(
+            db_session,
+            job,
+            settings=SimpleNamespace(),
+        )
+
+    assert db_session.query(WorkflowStageRun).filter_by(workflow_id=workflow.id).count() == 0
+
+
+@pytest.mark.asyncio
+async def test_worker_rejects_contribution_job_without_a_claimed_writer_lease(db_session):
+    task = _task(db_session)
+    workflow, _ = start_workflow(
+        db_session,
+        task=task,
+        owner_id=None,
+        autonomy_policy="review_before_submit",
+    )
+    job = db_session.query(BackgroundJob).one()
+    job.status = "running"
+    job.worker_id = None
+    job.leased_until = None
+    db_session.commit()
+
+    with pytest.raises(ValueError, match="active queue writer lease"):
+        await worker._run_contribution_workflow(
+            db_session,
+            job,
+            settings=SimpleNamespace(),
+        )
+
+    assert db_session.query(WorkflowStageRun).filter_by(workflow_id=workflow.id).count() == 0
