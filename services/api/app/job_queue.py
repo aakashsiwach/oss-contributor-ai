@@ -5,7 +5,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import case, func, select, update
 from sqlalchemy.orm import Session
 
 from app.auth import owned_by
@@ -245,6 +245,10 @@ def mark_job_succeeded(
         "completed_at": now,
     }
     if worker_id is not None:
+        values["status"] = case(
+            (BackgroundJob.cancel_requested.is_(True), "cancelled"),
+            else_="succeeded",
+        )
         return _fenced_job_update(session, job, worker_id=worker_id, values=values)
     for key, value in values.items():
         setattr(job, key, value)
@@ -275,6 +279,16 @@ def mark_job_failed(
         backoff_seconds = max(1, int(base_delay * random.uniform(0.8, 1.2)))
         values.update(status="queued", run_after=now + timedelta(seconds=backoff_seconds))
     if worker_id is not None:
+        terminal_status = "dead_letter" if job.attempts >= job.max_attempts else "queued"
+        values["status"] = case(
+            (BackgroundJob.cancel_requested.is_(True), "cancelled"),
+            else_=terminal_status,
+        )
+        values["completed_at"] = case(
+            (BackgroundJob.cancel_requested.is_(True), now),
+            (terminal_status == "dead_letter", now),
+            else_=None,
+        )
         return _fenced_job_update(session, job, worker_id=worker_id, values=values)
     for key, value in values.items():
         setattr(job, key, value)
@@ -306,6 +320,18 @@ def mark_job_rate_limited(
         values["attempts"] = max(0, job.attempts - 1)
         values["run_after"] = now + timedelta(seconds=delay)
     if worker_id is not None:
+        values["status"] = case(
+            (BackgroundJob.cancel_requested.is_(True), "cancelled"),
+            else_="queued",
+        )
+        values["completed_at"] = case(
+            (BackgroundJob.cancel_requested.is_(True), now),
+            else_=None,
+        )
+        values["attempts"] = case(
+            (BackgroundJob.cancel_requested.is_(True), BackgroundJob.attempts),
+            else_=max(0, job.attempts - 1),
+        )
         return _fenced_job_update(session, job, worker_id=worker_id, values=values)
     for key, value in values.items():
         setattr(job, key, value)
