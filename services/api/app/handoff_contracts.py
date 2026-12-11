@@ -47,7 +47,8 @@ def _validate_repo_path(path: str) -> str:
         or value.startswith("/")
         or "\\" in value
         or "\x00" in value
-        or any(part in {".", ".."} for part in value.split("/"))
+        or re.match(r"^[A-Za-z]:", value) is not None
+        or any(part in {"", ".", ".."} for part in value.split("/"))
         or any(ord(char) < 32 for char in value)
     ):
         raise ValueError("Repository paths must be safe, relative paths without traversal.")
