@@ -151,6 +151,7 @@ def enqueue_current_stage(
         stage=workflow.current_stage,
         handoff_id=stable_handoff_id,
         context=context,
+        attempt=attempt,
     )
     enqueue_job(
         session,
