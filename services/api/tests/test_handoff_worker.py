@@ -169,6 +169,7 @@ async def test_eight_stage_lifecycle_preserves_handoff_contract_and_completion_e
         output_data = {"stage_result": run.stage_name}
         evidence = {"validated": True}
         if run.stage_name == "Develop":
+            task_row.coding_checkpoint = {"run_id": "coding-run-1", "phase": "completed"}
             task_row.patch_metadata = {
                 "patch_sha256": "c" * 64,
                 "changed_files": ["src/feature.py", "tests/test_feature.py"],
@@ -241,6 +242,8 @@ async def test_eight_stage_lifecycle_preserves_handoff_contract_and_completion_e
         assert handoff["workflow_id"] == str(workflow.id)
         assert handoff["stage_run_id"] == str(run.id)
         assert handoff["executor"] == expected_executors[run.stage_name]
+        if run.stage_name in {"Test", "Submit PR", "Track contribution"}:
+            assert f"task-checkpoint:{task.id}" in handoff["input_artifact_ids"]
         assert handoff["handoff_reason"] == (
             "initial_dispatch" if run.stage_name == "Discover" else "next_stage"
         )
