@@ -931,6 +931,7 @@ async def run_worker_once(
                 await execution_task
             except asyncio.CancelledError:
                 pass
+        session.rollback()
         session.refresh(job)
         if job.status in {"succeeded", "cancelled", "dead_letter"}:
             return job
