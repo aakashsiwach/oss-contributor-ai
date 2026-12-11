@@ -25,7 +25,7 @@ from app.models import (
     RepoContext,
     WorkflowStageRun,
 )
-from app.handoff_contracts import build_stage_handoff
+from app.handoff_contracts import StageHandoff, build_stage_completion, build_stage_handoff
 from app.task_lifecycle import record_audit_event, transition_task_state
 
 LIFECYCLE_STAGES = (
@@ -310,7 +310,27 @@ def complete_stage(
         )
     run.status = "succeeded"
     run.output_data = output_data
-    run.evidence = evidence or {}
+    stage_evidence = evidence or {}
+    handoff_data = (run.input_data or {}).get("handoff")
+    if isinstance(handoff_data, dict):
+        handoff = StageHandoff.model_validate(handoff_data)
+        if (
+            handoff.task_id != workflow.task_id
+            or handoff.workflow_id != workflow.id
+            or handoff.stage_run_id != run.id
+            or handoff.stage != run.stage_name
+        ):
+            raise WorkflowConflictError("Stage completion does not match its persisted handoff contract.")
+        completion = build_stage_completion(
+            handoff,
+            output_data=output_data,
+            evidence=stage_evidence,
+        )
+        stage_evidence = {
+            **stage_evidence,
+            "handoff_completion": completion.model_dump(mode="json"),
+        }
+    run.evidence = stage_evidence
     run.ended_at = datetime.now(UTC)
     next_index = LIFECYCLE_STAGES.index(run.stage_name) + 1
     if workflow.cancel_requested:
@@ -639,6 +659,27 @@ def fail_stage(
     _reload(session, workflow)
     run.error_detail = error_detail[:2000]
     run.ended_at = datetime.now(UTC)
+    handoff_data = (run.input_data or {}).get("handoff")
+    if isinstance(handoff_data, dict):
+        handoff = StageHandoff.model_validate(handoff_data)
+        if (
+            handoff.task_id != workflow.task_id
+            or handoff.workflow_id != workflow.id
+            or handoff.stage_run_id != run.id
+            or handoff.stage != run.stage_name
+        ):
+            raise WorkflowConflictError("Stage failure does not match its persisted handoff contract.")
+        completion = build_stage_completion(
+            handoff,
+            output_data={},
+            evidence={},
+            status="failed",
+            failure_code="stage_execution_failed",
+        )
+        run.evidence = {
+            **(run.evidence or {}),
+            "handoff_completion": completion.model_dump(mode="json"),
+        }
     if workflow.cancel_requested:
         run.status = "cancelled"
         workflow.status = "cancelled"
