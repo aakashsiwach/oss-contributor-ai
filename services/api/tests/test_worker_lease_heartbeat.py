@@ -156,6 +156,50 @@ async def test_worker_cancels_execution_when_lease_heartbeat_is_lost(
     assert job.worker_id == "worker-b"
 
 
+async def test_worker_requeues_owned_job_after_heartbeat_failure(db_session, monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    from app import worker
+    from app.job_queue import enqueue_job
+
+    job, _ = enqueue_job(
+        db_session,
+        owner_id=None,
+        job_type="contribution_workflow",
+        payload={"workflow_id": "workflow"},
+    )
+    cancelled = asyncio.Event()
+
+    async def lost_heartbeat(*args, **kwargs):
+        await asyncio.sleep(0)
+        return False
+
+    async def long_execution(*args, **kwargs):
+        try:
+            await asyncio.sleep(30)
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+
+    monkeypatch.setattr(worker, "_job_lease_heartbeat", lost_heartbeat)
+    monkeypatch.setattr(worker, "execute_claimed_job", long_execution)
+
+    result = await worker.run_worker_once(
+        session=db_session,
+        settings=SimpleNamespace(database_url="postgresql://example/db"),
+        worker_id="worker-retry",
+    )
+
+    assert cancelled.is_set()
+    assert result is not None
+    db_session.refresh(job)
+    assert job.status == "queued"
+    assert job.worker_id is None
+    assert job.leased_until is None
+    assert job.attempts == 0
+
+
 def test_fenced_success_honors_cancel_requested_by_another_session(session_factory) -> None:
     worker_session = session_factory()
     job = BackgroundJob(
