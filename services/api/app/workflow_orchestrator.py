@@ -327,17 +327,16 @@ def complete_stage(
         task = session.get(ContributionTask, workflow.task_id)
         if task is not None:
             patch_metadata = task.patch_metadata if isinstance(task.patch_metadata, dict) else {}
-            completion_output_data.setdefault(
-                "patch_sha256", patch_metadata.get("patch_sha256")
-            )
-            completion_output_data.setdefault(
-                "changed_files", patch_metadata.get("changed_files", [])
-            )
+            if not completion_output_data.get("patch_sha256"):
+                completion_output_data["patch_sha256"] = patch_metadata.get("patch_sha256")
+            if not completion_output_data.get("changed_files"):
+                completion_output_data["changed_files"] = patch_metadata.get("changed_files", [])
             artifact_ids = list(
                 session.scalars(
                     select(ContributionPatchArtifact.id)
                     .where(ContributionPatchArtifact.task_id == task.id)
                     .order_by(ContributionPatchArtifact.created_at.asc())
+                    .limit(20)
                 )
             )
             completion_output_data.setdefault(
