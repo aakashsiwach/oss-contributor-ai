@@ -61,11 +61,7 @@ async def test_worker_persists_handoff_stage_run_and_writer_lease(db_session, mo
         settings=SimpleNamespace(),
     )
 
-    runs = list(
-        db_session.query(WorkflowStageRun)
-        .filter_by(workflow_id=workflow.id)
-        .all()
-    )
+    runs = list(db_session.query(WorkflowStageRun).filter_by(workflow_id=workflow.id).all())
     assert len(runs) == 1
     run = runs[0]
     assert run.input_data["handoff"]["contract_version"] == "1"
