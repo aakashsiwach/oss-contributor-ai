@@ -67,8 +67,8 @@ class TaskSourceContract(ContractModel):
     @field_validator("repository")
     @classmethod
     def validate_repository(cls, value: str) -> str:
-        if not _REPOSITORY_RE.fullmatch(value):
-            raise ValueError("repository must use owner/repository format.")
+        if not _REPOSITORY_RE.fullmatch(value) or value.split("/", 1)[1] in {".", ".."}:
+            raise ValueError("repository must use a valid owner/repository format.")
         return value
 
     @model_validator(mode="after")
@@ -95,8 +95,8 @@ class RepositoryContract(ContractModel):
     @field_validator("repository_full_name")
     @classmethod
     def validate_repository(cls, value: str) -> str:
-        if not _REPOSITORY_RE.fullmatch(value):
-            raise ValueError("repository_full_name must use owner/repository format.")
+        if not _REPOSITORY_RE.fullmatch(value) or value.split("/", 1)[1] in {".", ".."}:
+            raise ValueError("repository_full_name must use a valid owner/repository format.")
         return value
 
     @field_validator("base_commit_sha")
