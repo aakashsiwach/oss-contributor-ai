@@ -90,6 +90,14 @@ def test_stage_handoff_is_versioned_and_contains_bounded_execution_metadata():
         "max_retries": 2,
     }
     assert handoff.expected_output == ["patch_digest", "changed_files"]
+    task.context_id = uuid.uuid4()
+    context_handoff = build_stage_handoff(
+        task,
+        workflow,
+        stage="Understand",
+        handoff_id="handoff-context-0001",
+    )
+    assert context_handoff.input_artifact_ids == [f"repo-context:{task.context_id}"]
 
 
 def test_handoff_rejects_path_traversal_and_untrusted_executor():
@@ -128,6 +136,7 @@ def test_stage_completion_binds_output_to_exact_handoff():
         output_data={
             "patch_sha256": "b" * 64,
             "changed_files": ["src/parser.py"],
+            "patch_artifact_ids": [str(uuid.uuid4())],
         },
         evidence={"sandbox_execution": True},
     )
@@ -139,6 +148,7 @@ def test_stage_completion_binds_output_to_exact_handoff():
     assert completion.status == "succeeded"
     assert completion.patch_sha256 == "b" * 64
     assert completion.changed_files == ["src/parser.py"]
+    assert len(completion.patch_artifact_ids) == 1
 
 
 def test_task_source_rejects_noncanonical_issue_url_and_invalid_repo_name():
