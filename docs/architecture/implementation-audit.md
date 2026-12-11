@@ -153,3 +153,8 @@ The code and regression tests are on `feat/oss-mcp-handoff-implementation`. Do n
 ### Stage executor identity correction
 
 The handoff's executor field now identifies the actual stage service rather than labeling all eight stages as the coding agent. The server assigns `platform_discovery`, `platform_context`, `platform_qualification`, `plan_executor`, `oss_agent`, `platform_validator`, `github_submission_gateway`, and `platform_tracker` in lifecycle order. The task's `execution.implementation_owner` remains `oss_agent`; only Develop resolves a registered coding executor. Legacy v1 payloads that used `oss_agent` for every stage are normalized to the correct stage label before validation.
+
+
+### Attempt and checkpoint provenance
+
+Each stage handoff now persists the stage attempt, derived handoff reason, pinned repository-context reference and (when present) a task-scoped coding-checkpoint reference. Worker validation compares those references with current persisted task state. Legacy v1 payloads are normalized from the durable queue attempt and current server contract when fields were omitted; conflicting or additional references are rejected.
