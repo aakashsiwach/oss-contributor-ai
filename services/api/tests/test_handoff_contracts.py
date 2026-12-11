@@ -100,6 +100,14 @@ def test_stage_handoff_is_versioned_and_contains_bounded_execution_metadata():
         handoff_id="handoff-context-0001",
     )
     assert context_handoff.input_artifact_ids == [f"repo-context:{task.context_id}"]
+    retry_handoff = build_stage_handoff(
+        task,
+        workflow,
+        stage="Develop",
+        handoff_id="handoff-retry-0001",
+        attempt=2,
+    )
+    assert retry_handoff.handoff_reason == "retry_or_recovery"
 
 
 def test_handoff_rejects_path_traversal_and_untrusted_executor():
