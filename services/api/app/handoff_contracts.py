@@ -1,0 +1,362 @@
+"""Versioned, validated contracts for durable contribution handoffs.
+
+The database task/workflow/job/stage records remain the source of truth. These
+models define the wire format carried by the existing PostgreSQL job queue.
+"""
+
+from __future__ import annotations
+
+import re
+import uuid
+from datetime import UTC, datetime
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+CONTRACT_VERSION = "1"
+LIFECYCLE_STAGES = (
+    "Discover",
+    "Understand",
+    "Qualify",
+    "Plan",
+    "Develop",
+    "Test",
+    "Submit PR",
+    "Track contribution",
+)
+_STAGE_OUTPUTS: dict[str, list[str]] = {
+    "Discover": ["issue_snapshot"],
+    "Understand": ["repository_context"],
+    "Qualify": ["qualification_evidence"],
+    "Plan": ["implementation_plan"],
+    "Develop": ["patch_digest", "changed_files"],
+    "Test": ["validation_report"],
+    "Submit PR": ["draft_pull_request"],
+    "Track contribution": ["contribution_status"],
+}
+_REPOSITORY_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+_SHA_RE = re.compile(r"^[a-fA-F0-9]{40,64}$")
+_HANDOFF_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{8,128}$")
+
+
+def _validate_repo_path(path: str) -> str:
+    value = path.strip()
+    if (
+        not value
+        or value.startswith("/")
+        or "\\" in value
+        or "\x00" in value
+        or any(part in {".", ".."} for part in value.split("/"))
+        or any(ord(char) < 32 for char in value)
+    ):
+        raise ValueError("Repository paths must be safe, relative paths without traversal.")
+    return value
+
+
+class ContractModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+
+class TaskSourceContract(ContractModel):
+    type: Literal["github_issue"] = "github_issue"
+    repository: str
+    issue_number: int = Field(ge=1)
+    issue_url: str = Field(min_length=1, max_length=500)
+
+    @field_validator("repository")
+    @classmethod
+    def validate_repository(cls, value: str) -> str:
+        if not _REPOSITORY_RE.fullmatch(value):
+            raise ValueError("repository must use owner/repository format.")
+        return value
+
+
+class RepositoryContract(ContractModel):
+    repository_full_name: str
+    base_ref: str | None = Field(default=None, max_length=120)
+    base_commit_sha: str
+    work_branch: str | None = Field(default=None, max_length=150)
+
+    @field_validator("repository_full_name")
+    @classmethod
+    def validate_repository(cls, value: str) -> str:
+        if not _REPOSITORY_RE.fullmatch(value):
+            raise ValueError("repository_full_name must use owner/repository format.")
+        return value
+
+    @field_validator("base_commit_sha")
+    @classmethod
+    def validate_commit(cls, value: str) -> str:
+        if not _SHA_RE.fullmatch(value):
+            raise ValueError("base_commit_sha must be a full Git commit SHA.")
+        return value.lower()
+
+
+class ScopeContract(ContractModel):
+    allowed_paths: list[str] = Field(default_factory=list, max_length=25)
+    blocked_paths: list[str] = Field(default_factory=list, max_length=100)
+    network_policy_id: str = Field(default="configured-sandbox-policy", max_length=80)
+
+    @field_validator("allowed_paths", "blocked_paths")
+    @classmethod
+    def validate_paths(cls, values: list[str]) -> list[str]:
+        normalized = [_validate_repo_path(path) for path in values]
+        if len(normalized) != len(set(normalized)):
+            raise ValueError("Repository paths must be unique.")
+        return normalized
+
+
+class ExecutionContract(ContractModel):
+    implementation_owner: Literal["oss_agent"] = "oss_agent"
+    review_owner: Literal["independent_validator"] = "independent_validator"
+    # No external coding executor is configured by this implementation. The empty
+    # list is deliberate: a GitHub MCP connection is not a coding executor.
+    fallback_order: list[Literal["mcp_assisted"]] = Field(default_factory=list, max_length=1)
+    max_attempts: int = Field(default=3, ge=1, le=3)
+    timeout_seconds: int = Field(default=600, ge=30, le=3600)
+
+
+class ValidationContract(ContractModel):
+    commands: list[str] = Field(default_factory=list, max_length=10)
+    required_checks: list[Literal["tests", "diff_scope", "secret_scan"]] = Field(
+        default_factory=lambda: ["tests", "diff_scope", "secret_scan"],
+        min_length=1,
+    )
+
+    @field_validator("commands")
+    @classmethod
+    def validate_commands(cls, values: list[str]) -> list[str]:
+        normalized = [value.strip() for value in values if value.strip()]
+        if any(len(value) > 300 for value in normalized):
+            raise ValueError("Validation commands must be at most 300 characters.")
+        return normalized
+
+
+class SubmissionContract(ContractModel):
+    policy: Literal["review_before_submit", "autonomous_pr_submission"]
+    require_human_approval: bool
+    draft_only: Literal[True] = True
+    auto_merge: Literal[False] = False
+
+
+class TaskContract(ContractModel):
+    contract_version: Literal["1"] = CONTRACT_VERSION
+    task_id: uuid.UUID
+    owner_user_id: uuid.UUID | None
+    source: TaskSourceContract
+    repository: RepositoryContract
+    scope: ScopeContract
+    execution: ExecutionContract
+    validation: ValidationContract
+    submission: SubmissionContract
+
+
+class StageHandoff(ContractModel):
+    contract_version: Literal["1"] = CONTRACT_VERSION
+    task_id: uuid.UUID
+    workflow_id: uuid.UUID
+    stage_run_id: uuid.UUID | None = None
+    stage: Literal[
+        "Discover",
+        "Understand",
+        "Qualify",
+        "Plan",
+        "Develop",
+        "Test",
+        "Submit PR",
+        "Track contribution",
+    ]
+    handoff_id: str = Field(min_length=8, max_length=128)
+    executor: Literal["oss_agent"] = "oss_agent"
+    action: Literal["execute_stage"] = "execute_stage"
+    input_artifact_ids: list[str] = Field(default_factory=list, max_length=20)
+    allowed_paths: list[str] = Field(default_factory=list, max_length=25)
+    budget: dict[str, int] = Field(default_factory=dict)
+    expected_output: list[str] = Field(min_length=1, max_length=8)
+    task_contract: TaskContract
+
+    @field_validator("handoff_id")
+    @classmethod
+    def validate_handoff_id(cls, value: str) -> str:
+        if not _HANDOFF_ID_RE.fullmatch(value):
+            raise ValueError("handoff_id must be 8–128 safe identifier characters.")
+        return value
+
+    @field_validator("allowed_paths")
+    @classmethod
+    def validate_allowed_paths(cls, values: list[str]) -> list[str]:
+        normalized = [_validate_repo_path(path) for path in values]
+        if len(normalized) != len(set(normalized)):
+            raise ValueError("Allowed paths must be unique.")
+        return normalized
+
+
+class StageCompletion(ContractModel):
+    contract_version: Literal["1"] = CONTRACT_VERSION
+    task_id: uuid.UUID
+    workflow_id: uuid.UUID
+    stage_run_id: uuid.UUID
+    handoff_id: str
+    stage: Literal[
+        "Discover",
+        "Understand",
+        "Qualify",
+        "Plan",
+        "Develop",
+        "Test",
+        "Submit PR",
+        "Track contribution",
+    ]
+    status: Literal["succeeded", "failed"]
+    patch_artifact_ids: list[uuid.UUID] = Field(default_factory=list, max_length=20)
+    patch_sha256: str | None = None
+    changed_files: list[str] = Field(default_factory=list, max_length=100)
+    commands_executed: list[str] = Field(default_factory=list, max_length=20)
+    exit_codes: list[int | None] = Field(default_factory=list, max_length=20)
+    limitations: list[str] = Field(default_factory=list, max_length=20)
+    failure_code: str | None = Field(default=None, max_length=80)
+    completed_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+    @field_validator("patch_sha256")
+    @classmethod
+    def validate_patch_sha(cls, value: str | None) -> str | None:
+        if value is not None and not re.fullmatch(r"^[a-fA-F0-9]{64}$", value):
+            raise ValueError("patch_sha256 must be a 64-character SHA-256 digest.")
+        return value.lower() if value else None
+
+
+def build_task_contract(task: Any, workflow: Any, context: Any | None = None) -> TaskContract:
+    """Project the canonical persisted task/workflow/context into the versioned contract."""
+    if task.issue_number is None:
+        raise ValueError("A contribution handoff must target a specific GitHub issue.")
+    plan = task.execution_plan if isinstance(task.execution_plan, dict) else {}
+    scope_data = task.scope_controls if isinstance(task.scope_controls, dict) else {}
+    budget_data = task.budget if isinstance(task.budget, dict) else {}
+    repo_map = (
+        context.repo_map
+        if context is not None and isinstance(context.repo_map, dict)
+        else {}
+    )
+    detected_stack = (
+        context.detected_stack
+        if context is not None and isinstance(context.detected_stack, dict)
+        else {}
+    )
+    allowed_paths = scope_data.get("allowed_paths") or plan.get("files_likely_to_change") or []
+    blocked_paths = plan.get("files_must_not_change") or []
+    commands = detected_stack.get("test_commands") or []
+    if not isinstance(commands, list):
+        commands = []
+    commands = [item for item in commands if isinstance(item, str)][:10]
+    max_wall_seconds = int(budget_data.get("max_wall_seconds") or 600)
+    return TaskContract(
+        task_id=task.id,
+        owner_user_id=task.user_id,
+        source={
+            "repository": task.repository_full_name,
+            "issue_number": task.issue_number,
+            "issue_url": task.github_url,
+        },
+        repository={
+            "repository_full_name": task.repository_full_name,
+            "base_ref": repo_map.get("default_branch"),
+            "base_commit_sha": task.pinned_commit_sha,
+        },
+        scope={
+            "allowed_paths": allowed_paths,
+            "blocked_paths": blocked_paths,
+        },
+        execution={
+            "max_attempts": min(max(int(getattr(workflow, "max_retries", 2)) + 1, 1), 3),
+            "timeout_seconds": min(max(max_wall_seconds, 30), 3600),
+        },
+        validation={"commands": commands},
+        submission={
+            "policy": workflow.autonomy_policy,
+            "require_human_approval": workflow.autonomy_policy == "review_before_submit",
+            "draft_only": True,
+            "auto_merge": False,
+        },
+    )
+
+
+def build_stage_handoff(
+    task: Any,
+    workflow: Any,
+    *,
+    stage: str,
+    handoff_id: str,
+    context: Any | None = None,
+    stage_run_id: uuid.UUID | None = None,
+) -> StageHandoff:
+    if stage not in _STAGE_OUTPUTS:
+        raise ValueError("Unknown contribution lifecycle stage.")
+    contract = build_task_contract(task, workflow, context)
+    budget_data = task.budget if isinstance(task.budget, dict) else {}
+    return StageHandoff(
+        task_id=task.id,
+        workflow_id=workflow.id,
+        stage_run_id=stage_run_id,
+        stage=stage,
+        handoff_id=handoff_id,
+        input_artifact_ids=[],
+        allowed_paths=contract.scope.allowed_paths,
+        budget={
+            key: int(value)
+            for key, value in budget_data.items()
+            if key in {"max_tokens", "max_wall_seconds", "max_retries"}
+            and isinstance(value, int)
+        },
+        expected_output=_STAGE_OUTPUTS[stage],
+        task_contract=contract,
+    )
+
+
+def build_stage_completion(
+    handoff: StageHandoff,
+    *,
+    output_data: dict[str, Any],
+    evidence: dict[str, Any],
+    status: Literal["succeeded", "failed"] = "succeeded",
+    failure_code: str | None = None,
+) -> StageCompletion:
+    checks = output_data.get("checks") if isinstance(output_data, dict) else []
+    if not isinstance(checks, list):
+        checks = []
+    commands = [
+        str(item.get("command") or "")[:300]
+        for item in checks
+        if isinstance(item, dict) and item.get("command")
+    ][:20]
+    exit_codes = [
+        item.get("exit_code")
+        for item in checks
+        if isinstance(item, dict) and "exit_code" in item
+    ][:20]
+    patch_sha = (
+        output_data.get("patch_sha256")
+        or evidence.get("patch_sha256")
+        or (output_data.get("validation_results") or {}).get("patch_sha256")
+    )
+    changed_files = output_data.get("changed_files") or []
+    if not isinstance(changed_files, list):
+        changed_files = []
+    artifact_ids = output_data.get("patch_artifact_ids") or []
+    limitations = output_data.get("limitations") or []
+    return StageCompletion(
+        task_id=handoff.task_id,
+        workflow_id=handoff.workflow_id,
+        stage_run_id=handoff.stage_run_id,
+        handoff_id=handoff.handoff_id,
+        stage=handoff.stage,
+        status=status,
+        patch_artifact_ids=artifact_ids[:20] if isinstance(artifact_ids, list) else [],
+        patch_sha256=patch_sha,
+        changed_files=[str(path)[:300] for path in changed_files[:100]],
+        commands_executed=commands,
+        exit_codes=exit_codes,
+        limitations=[str(item)[:500] for item in limitations[:20]]
+        if isinstance(limitations, list)
+        else [],
+        failure_code=failure_code,
+    )
