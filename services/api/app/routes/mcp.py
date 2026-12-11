@@ -21,6 +21,7 @@ DbSession = Annotated[Session, Depends(get_db_session)]
 Owner = Annotated[User, Depends(require_user)]
 MCP_SCOPE_VALUES = {
     "tasks:read",
+    "tasks:write",
     "repository:read",
     "ci:read",
     "workflow:run",
@@ -35,6 +36,7 @@ class MCPTokenCreate(BaseModel):
     scopes: list[
         Literal[
             "tasks:read",
+            "tasks:write",
             "repository:read",
             "ci:read",
             "workflow:run",
@@ -44,7 +46,7 @@ class MCPTokenCreate(BaseModel):
         ]
     ] = Field(
         default_factory=lambda: ["tasks:read", "repository:read", "ci:read"],
-        max_length=7,
+        max_length=8,
     )
     expires_in_days: int = Field(default=30, ge=1, le=90)
 
