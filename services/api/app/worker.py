@@ -514,6 +514,12 @@ async def _run_contribution_workflow(
     if task is None or task.user_id != workflow.user_id:
         raise ValueError("Contribution task ownership does not match the workflow.")
     context = session.get(RepoContext, task.context_id) if task.context_id else None
+    if context is not None and (
+        context.user_id != workflow.user_id
+        or context.repository_full_name != task.repository_full_name
+        or context.commit_sha.lower() != task.pinned_commit_sha.lower()
+    ):
+        raise ValueError("Pinned repository context does not belong to this task owner and commit.")
     handoff_data = job.payload.get("handoff")
     if isinstance(handoff_data, dict):
         handoff = StageHandoff.model_validate(handoff_data)
