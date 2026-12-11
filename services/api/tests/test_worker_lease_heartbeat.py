@@ -119,6 +119,7 @@ async def test_worker_cancels_execution_when_lease_heartbeat_is_lost(
     cancelled = asyncio.Event()
 
     async def lost_heartbeat(*args, **kwargs):
+        await asyncio.sleep(0)
         return False
 
     async def long_execution(*args, **kwargs):
