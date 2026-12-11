@@ -361,6 +361,10 @@ def requeue_job_after_lease_loss(
             worker_id=None,
             leased_until=None,
             run_after=now + timedelta(seconds=min(max(retry_after, 1), 300)),
+            attempts=case(
+                (BackgroundJob.attempts > 0, BackgroundJob.attempts - 1),
+                else_=0,
+            ),
             error_detail="Worker lease heartbeat stopped; execution was cancelled.",
         )
     )
