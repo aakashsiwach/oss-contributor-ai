@@ -201,32 +201,31 @@ async def test_worker_requeues_owned_job_after_heartbeat_failure(db_session, mon
 
 
 def test_fenced_success_honors_cancel_requested_by_another_session(session_factory) -> None:
-    worker_session = session_factory()
-    job = BackgroundJob(
-        job_type="contribution_workflow",
-        status="running",
-        payload={},
-        worker_id="worker-current",
-        leased_until=datetime.now(UTC) + timedelta(minutes=5),
-    )
-    worker_session.add(job)
-    worker_session.commit()
-    worker_session.refresh(job)
+    with session_factory() as worker_session:
+        job = BackgroundJob(
+            job_type="contribution_workflow",
+            status="running",
+            payload={},
+            worker_id="worker-current",
+            leased_until=datetime.now(UTC) + timedelta(minutes=5),
+        )
+        worker_session.add(job)
+        worker_session.commit()
+        worker_session.refresh(job)
 
-    with session_factory() as control_session:
-        cancel_job(control_session, job_id=job.id, owner_id=None)
+        with session_factory() as control_session:
+            cancel_job(control_session, job_id=job.id, owner_id=None)
 
-    # The worker's ORM object is stale; the SQL transition must still honor the
-    # cancellation flag written by the control-plane session.
-    mark_job_succeeded(
-        worker_session,
-        job,
-        result={"status": "finished-after-cancel"},
-        worker_id="worker-current",
-    )
-    worker_session.refresh(job)
-    assert job.status == "cancelled"
-    worker_session.close()
+        # The worker's ORM object is stale; the SQL transition must still honor the
+        # cancellation flag written by the control-plane session.
+        mark_job_succeeded(
+            worker_session,
+            job,
+            result={"status": "finished-after-cancel"},
+            worker_id="worker-current",
+        )
+        worker_session.refresh(job)
+        assert job.status == "cancelled"
 
 
 async def test_execute_claimed_job_uses_original_worker_identity_after_handler_commit(
