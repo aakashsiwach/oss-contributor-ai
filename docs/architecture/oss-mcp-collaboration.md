@@ -71,6 +71,23 @@ flowchart TB
 | GitHub adapter | GitHub API calls under authorized user permissions | Decide whether a contribution is eligible |
 | Dashboard/client | Present progress, evidence, decisions and links | Enforce security solely in the UI |
 
+### Stage executor identity
+
+The handoff's `executor` identifies the component responsible for that lifecycle stage; it is not the same as the task's coding `implementation_owner`. Current server-owned stage labels are:
+
+| Lifecycle stage | Executor label |
+|---|---|
+| Discover | `platform_discovery` |
+| Understand | `platform_context` |
+| Qualify | `platform_qualification` |
+| Plan | `plan_executor` |
+| Develop | `oss_agent` |
+| Test | `platform_validator` |
+| Submit PR | `github_submission_gateway` |
+| Track contribution | `platform_tracker` |
+
+Only `oss_agent` is a registered coding executor. The other labels identify existing deterministic services or the audited GitHub gateway; they do not imply that separate agents or MCP clients execute those stages. The task contract's `execution.implementation_owner` remains `oss_agent` by default. External coding execution is only possible for Develop after an adapter and server-side selection policy are explicitly configured.
+
 ## 5. Canonical task contract
 
 Use a versioned persisted envelope. Map fields onto existing task, workflow, stage-run, context, artifact, approval, and audit models where they already exist. Add schema or migration only for fields that cannot be represented safely today.
