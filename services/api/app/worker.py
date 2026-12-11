@@ -5,6 +5,7 @@ import logging
 import os
 import socket
 import time
+import uuid
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -510,7 +511,7 @@ async def _run_contribution_workflow(
     else:
         # Backward-compatible recovery for jobs enqueued before handoff contracts
         # were introduced. The envelope is reconstructed only from persisted records.
-        stable_id = job.idempotency_key or __import__("uuid").uuid5(
+        stable_id = job.idempotency_key or uuid.uuid5(
             workflow.id, f"{stage}:{attempt}"
         ).hex
         handoff = build_stage_handoff(
