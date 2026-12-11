@@ -48,6 +48,7 @@ from app.job_queue import (
     mark_job_failed,
     mark_job_rate_limited,
     mark_job_succeeded,
+    requeue_job_after_lease_loss,
     renew_job_lease,
 )
 from app.models import (
