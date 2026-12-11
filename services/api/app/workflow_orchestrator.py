@@ -323,9 +323,29 @@ def complete_stage(
             raise WorkflowConflictError(
                 "Stage completion does not match its persisted handoff contract."
             )
+        completion_output_data = dict(output_data)
+        task = session.get(ContributionTask, workflow.task_id)
+        if task is not None:
+            patch_metadata = task.patch_metadata if isinstance(task.patch_metadata, dict) else {}
+            completion_output_data.setdefault(
+                "patch_sha256", patch_metadata.get("patch_sha256")
+            )
+            completion_output_data.setdefault(
+                "changed_files", patch_metadata.get("changed_files", [])
+            )
+            artifact_ids = list(
+                session.scalars(
+                    select(ContributionPatchArtifact.id)
+                    .where(ContributionPatchArtifact.task_id == task.id)
+                    .order_by(ContributionPatchArtifact.created_at.asc())
+                )
+            )
+            completion_output_data.setdefault(
+                "patch_artifact_ids", [str(artifact_id) for artifact_id in artifact_ids]
+            )
         completion = build_stage_completion(
             handoff,
-            output_data=output_data,
+            output_data=completion_output_data,
             evidence=stage_evidence,
         )
         stage_evidence = {
