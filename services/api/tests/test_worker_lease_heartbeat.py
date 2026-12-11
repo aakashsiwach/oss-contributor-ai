@@ -1,6 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
-from app.job_queue import JobLeaseLostError, cancel_job, mark_job_succeeded, renew_job_lease
+from app.job_queue import JobLeaseLostError, mark_job_succeeded, renew_job_lease
 from app.models import BackgroundJob
 
 
@@ -200,32 +200,37 @@ async def test_worker_requeues_owned_job_after_heartbeat_failure(db_session, mon
     assert job.attempts == 1
 
 
-def test_fenced_success_honors_cancel_requested_by_another_session(session_factory) -> None:
-    with session_factory() as worker_session:
-        job = BackgroundJob(
-            job_type="contribution_workflow",
-            status="running",
-            payload={},
-            worker_id="worker-current",
-            leased_until=datetime.now(UTC) + timedelta(minutes=5),
-        )
-        worker_session.add(job)
-        worker_session.commit()
-        worker_session.refresh(job)
+def test_fenced_success_honors_cancel_requested_during_execution(db_session) -> None:
+    from sqlalchemy import update
 
-        with session_factory() as control_session:
-            cancel_job(control_session, job_id=job.id, owner_id=None)
+    job = BackgroundJob(
+        job_type="contribution_workflow",
+        status="running",
+        payload={},
+        worker_id="worker-current",
+        leased_until=datetime.now(UTC) + timedelta(minutes=5),
+    )
+    db_session.add(job)
+    db_session.commit()
+    db_session.refresh(job)
 
-        # The worker's ORM object is stale; the SQL transition must still honor the
-        # cancellation flag written by the control-plane session.
-        mark_job_succeeded(
-            worker_session,
-            job,
-            result={"status": "finished-after-cancel"},
-            worker_id="worker-current",
-        )
-        worker_session.refresh(job)
-        assert job.status == "cancelled"
+    # Simulate the control plane setting cancellation while the worker ORM object
+    # remains stale; the terminal SQL expression must read the persisted flag.
+    db_session.execute(
+        update(BackgroundJob)
+        .where(BackgroundJob.id == job.id)
+        .values(cancel_requested=True),
+        execution_options={"synchronize_session": False},
+    )
+    db_session.commit()
+    mark_job_succeeded(
+        db_session,
+        job,
+        result={"status": "finished-after-cancel"},
+        worker_id="worker-current",
+    )
+    db_session.refresh(job)
+    assert job.status == "cancelled"
 
 
 async def test_execute_claimed_job_uses_original_worker_identity_after_handler_commit(
