@@ -23,6 +23,7 @@ def _seed_context(
     *,
     opportunity_id: str | None = None,
 ) -> str:
+    commit_sha = "deadbeef" * 5
     pkg_json = json.dumps(
         {
             "name": "demo-app",
@@ -47,8 +48,8 @@ def _seed_context(
                 },
             )
         if path == "/repos/example/demo/commits/main":
-            return httpx.Response(200, json={"sha": "deadbeef1234567890"})
-        if path == "/repos/example/demo/git/trees/deadbeef1234567890":
+            return httpx.Response(200, json={"sha": commit_sha})
+        if path == f"/repos/example/demo/git/trees/{commit_sha}":
             return httpx.Response(
                 200,
                 json={
