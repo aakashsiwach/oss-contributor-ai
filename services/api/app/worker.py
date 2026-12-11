@@ -932,8 +932,10 @@ async def run_worker_once(
         session.refresh(job)
         if job.status in {"succeeded", "cancelled", "dead_letter"}:
             return job
-        if job.cancel_requested and job.worker_id and mark_job_cancelled_if_requested(
-            session, job, worker_id=job.worker_id
+        if (
+            job.cancel_requested
+            and job.worker_id
+            and mark_job_cancelled_if_requested(session, job, worker_id=job.worker_id)
         ):
             return job
         raise JobLeaseLostError("Worker lease heartbeat stopped; execution was cancelled.")
