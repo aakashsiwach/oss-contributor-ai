@@ -1,6 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
-from app.job_queue import renew_job_lease
+from app.job_queue import JobLeaseLostError, mark_job_succeeded, renew_job_lease
 from app.models import BackgroundJob
 
 
@@ -59,3 +59,91 @@ def test_claimed_job_cannot_be_claimed_again_while_lease_is_active(db_session) -
     db_session.refresh(job)
     assert job.worker_id == "worker-a"
     assert job.attempts == 1
+
+
+
+def test_terminal_job_update_is_fenced_to_the_current_worker(db_session) -> None:
+    job = BackgroundJob(
+        job_type="contribution_workflow",
+        status="running",
+        payload={},
+        worker_id="worker-current",
+        leased_until=datetime.now(UTC) + timedelta(minutes=5),
+    )
+    db_session.add(job)
+    db_session.commit()
+    db_session.refresh(job)
+
+    try:
+        mark_job_succeeded(
+            db_session,
+            job,
+            result={"status": "stale-worker-result"},
+            worker_id="worker-stale",
+        )
+    except JobLeaseLostError:
+        pass
+    else:
+        raise AssertionError("A stale worker must not complete a job it no longer owns.")
+
+    db_session.refresh(job)
+    assert job.status == "running"
+    assert job.worker_id == "worker-current"
+
+    mark_job_succeeded(
+        db_session,
+        job,
+        result={"status": "current-worker-result"},
+        worker_id="worker-current",
+    )
+    db_session.refresh(job)
+    assert job.status == "succeeded"
+    assert job.worker_id is None
+    assert job.result == {"status": "current-worker-result"}
+
+
+async def test_worker_cancels_execution_when_lease_heartbeat_is_lost(
+    db_session, monkeypatch
+) -> None:
+    import asyncio
+    from types import SimpleNamespace
+
+    from app import worker
+    from app.job_queue import enqueue_job
+
+    job, _ = enqueue_job(
+        db_session,
+        owner_id=None,
+        job_type="contribution_workflow",
+        payload={"workflow_id": "workflow"},
+    )
+    cancelled = asyncio.Event()
+
+    async def lost_heartbeat(*args, **kwargs):
+        return False
+
+    async def long_execution(*args, **kwargs):
+        try:
+            await asyncio.sleep(30)
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+
+    monkeypatch.setattr(worker, "_job_lease_heartbeat", lost_heartbeat)
+    monkeypatch.setattr(worker, "execute_claimed_job", long_execution)
+
+    try:
+        await worker.run_worker_once(
+            session=db_session,
+            settings=SimpleNamespace(database_url="postgresql://example/db"),
+            worker_id="worker-a",
+        )
+    except JobLeaseLostError:
+        pass
+    else:
+        raise AssertionError("A worker that loses its lease must stop executing.")
+
+    assert cancelled.is_set()
+    db_session.refresh(job)
+    assert job.status == "running"
+    assert job.worker_id == "worker-a"
