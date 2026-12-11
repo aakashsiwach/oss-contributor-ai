@@ -41,8 +41,10 @@ from app.discovery_scheduler import enqueue_due_discovery_jobs
 from app.github_client import GitHubAPIError, GitHubClient, GitHubRateLimitError
 from app.handoff_contracts import StageHandoff, build_stage_handoff
 from app.job_queue import (
+    JobLeaseLostError,
     claim_next_job,
     enqueue_job,
+    mark_job_cancelled_if_requested,
     mark_job_failed,
     mark_job_rate_limited,
     mark_job_succeeded,
@@ -165,13 +167,19 @@ async def execute_claimed_job(
             job,
             error_detail=str(exc),
             retry_after=exc.retry_after,
+            worker_id=job.worker_id,
         )
     except (GitHubAPIError, ValueError) as exc:
         logger.warning("Background job %s (%s) failed: %s", job.id, job.job_type, exc)
-        return mark_job_failed(session, job, error_detail=str(exc))
+        return mark_job_failed(session, job, error_detail=str(exc), worker_id=job.worker_id)
     except Exception as exc:  # noqa: BLE001
         logger.warning("Unexpected error in background job %s: %s", job.id, type(exc).__name__)
-        return mark_job_failed(session, job, error_detail=f"{type(exc).__name__}: failed")
+        return mark_job_failed(
+            session,
+            job,
+            error_detail=f"{type(exc).__name__}: failed",
+            worker_id=job.worker_id,
+        )
     finally:
         if redis_client is not None:
             try:
@@ -179,7 +187,7 @@ async def execute_claimed_job(
             except Exception as exc:  # noqa: BLE001
                 logger.warning("Failed to close worker Redis client (%s).", type(exc).__name__)
 
-    return mark_job_succeeded(session, job, result=result)
+    return mark_job_succeeded(session, job, result=result, worker_id=job.worker_id)
 
 
 async def _run_scheduled_discovery(
@@ -853,7 +861,7 @@ async def _job_lease_heartbeat(
                     )
 
             if not await asyncio.to_thread(_renew):
-                return
+                return False
     finally:
         engine.dispose()
 
@@ -888,9 +896,33 @@ async def run_worker_once(
             )
         )
     try:
-        return await execute_claimed_job(
-            session, job, settings=settings, github_client=github_client
+        if heartbeat_task is None:
+            return await execute_claimed_job(
+                session, job, settings=settings, github_client=github_client
+            )
+        execution_task = asyncio.create_task(
+            execute_claimed_job(session, job, settings=settings, github_client=github_client)
         )
+        done, _ = await asyncio.wait(
+            {execution_task, heartbeat_task},
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+        if execution_task in done:
+            return await execution_task
+        # A heartbeat ending means the worker no longer has proof of lease ownership.
+        # Stop sandbox/API work immediately; fenced terminal updates prevent a stale
+        # worker from overwriting the new owner's queue state.
+        if not execution_task.done():
+            execution_task.cancel()
+            try:
+                await execution_task
+            except asyncio.CancelledError:
+                pass
+        if job.cancel_requested and job.worker_id and mark_job_cancelled_if_requested(
+            session, job, worker_id=job.worker_id
+        ):
+            return job
+        raise JobLeaseLostError("Worker lease heartbeat stopped; execution was cancelled.")
     finally:
         if heartbeat_task is not None:
             heartbeat_task.cancel()
