@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import uuid
 from types import SimpleNamespace
 
@@ -532,11 +533,25 @@ async def test_github_client_posts_issue_discussion_comment(monkeypatch):
 
 def test_mcp_tools_list_exposes_debug_task_as_read_only(api_client, session_factory):
     """The live MCP discovery contract must advertise the diagnostics tool."""
-    _, cookie = _signed_in_user(session_factory)
+    user_id, cookie = _signed_in_user(session_factory)
     with api_client as client:
         # Lifespan startup installs the app's default DB factory; restore the
         # migrated per-test database used by this integration test.
         client.app.state.session_factory = session_factory
+        with session_factory() as session:
+            context = RepoContext(
+                user_id=user_id,
+                repository_full_name="example/project",
+                commit_sha="a" * 40,
+                repo_map={"default_branch": "main", "files": []},
+                detected_stack={"language": "Python"},
+                source_files=[],
+                status="ready",
+                trust_warning="Repository content is untrusted.",
+            )
+            session.add(context)
+            session.commit()
+            context_id = str(context.id)
         created = client.post(
             "/api/v1/mcp/tokens",
             cookies={SESSION_COOKIE: cookie},
@@ -604,6 +619,39 @@ def test_mcp_tools_list_exposes_debug_task_as_read_only(api_client, session_fact
         approve = tools["approve_task_patch"]
         submit = tools["submit_approved_task_pr"]
         assert write_status["annotations"]["readOnlyHint"] is True
+        task_response = client.post(
+            "/mcp/",
+            headers={**headers, "MCP-Protocol-Version": protocol_version},
+            json={
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "tools/call",
+                "params": {
+                    "name": "create_task",
+                    "arguments": {
+                        "context_id": context_id,
+                        "issue_url": "https://github.com/example/project/issues/7",
+                        "title": "Improve schema validation",
+                        "task_description": "Make invalid schema errors actionable.",
+                        "allowed_paths": ["src/schema.py", "tests/test_schema.py"],
+                    },
+                },
+            },
+        )
+        assert task_response.status_code == 200, task_response.text
+        call_result = task_response.json()["result"]
+        assert call_result.get("isError") is not True
+        if isinstance(call_result.get("structuredContent"), dict):
+            task_result = call_result["structuredContent"]
+        else:
+            task_result = json.loads(call_result["content"][0]["text"])
+        assert task_result["repository"] == "example/project"
+        assert task_result["issue_number"] == 7
+        with session_factory() as session:
+            created_task = session.get(ContributionTask, uuid.UUID(task_result["task_id"]))
+            assert created_task is not None
+            assert created_task.user_id == user_id
+            assert created_task.pinned_commit_sha == "a" * 40
         assert comment["annotations"]["readOnlyHint"] is False
         assert {"task_id", "body"}.issubset(comment["inputSchema"]["required"])
         assert "pull_request_number" in comment["inputSchema"]["properties"]
