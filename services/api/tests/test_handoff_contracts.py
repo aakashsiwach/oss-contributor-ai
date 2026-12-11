@@ -82,6 +82,7 @@ def test_stage_handoff_is_versioned_and_contains_bounded_execution_metadata():
     assert handoff.workflow_id == workflow.id
     assert handoff.stage_run_id is None
     assert handoff.executor == "oss_agent"
+    assert handoff.handoff_reason == "next_stage"
     assert handoff.action == "execute_stage"
     assert handoff.allowed_paths == ["src/parser.py", "tests/test_parser.py"]
     assert handoff.budget == {
