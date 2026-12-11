@@ -286,8 +286,7 @@ def mark_job_failed(
         )
         values["completed_at"] = case(
             (BackgroundJob.cancel_requested.is_(True), now),
-            (terminal_status == "dead_letter", now),
-            else_=None,
+            else_=now if terminal_status == "dead_letter" else None,
         )
         return _fenced_job_update(session, job, worker_id=worker_id, values=values)
     for key, value in values.items():
