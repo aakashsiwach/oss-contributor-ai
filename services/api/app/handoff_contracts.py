@@ -122,13 +122,29 @@ class ScopeContract(ContractModel):
 
 
 class ExecutionContract(ContractModel):
-    implementation_owner: Literal["oss_agent"] = "oss_agent"
+    implementation_owner: str = Field(default="oss_agent", min_length=1, max_length=64)
     review_owner: Literal["independent_validator"] = "independent_validator"
-    # No external coding executor is configured by this implementation. The empty
-    # list is deliberate: a GitHub MCP connection is not a coding executor.
-    fallback_order: list[Literal["mcp_assisted"]] = Field(default_factory=list, max_length=1)
+    # No external coding executor is configured by default. The empty list is
+    # deliberate: a GitHub MCP connection is not a coding executor.
+    fallback_order: list[str] = Field(default_factory=list, max_length=2)
     max_attempts: int = Field(default=3, ge=1, le=3)
     timeout_seconds: int = Field(default=600, ge=30, le=3600)
+
+    @field_validator("implementation_owner")
+    @classmethod
+    def validate_implementation_owner(cls, value: str) -> str:
+        if not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", value):
+            raise ValueError("implementation_owner must be a safe registered executor name.")
+        return value
+
+    @field_validator("fallback_order")
+    @classmethod
+    def validate_fallback_order(cls, values: list[str]) -> list[str]:
+        if len(values) != len(set(values)) or any(
+            not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", value) for value in values
+        ):
+            raise ValueError("fallback_order must contain unique safe executor names.")
+        return values
 
 
 class ValidationContract(ContractModel):
@@ -183,13 +199,20 @@ class StageHandoff(ContractModel):
         "Track contribution",
     ]
     handoff_id: str = Field(min_length=8, max_length=128)
-    executor: Literal["oss_agent"] = "oss_agent"
+    executor: str = Field(default="oss_agent", min_length=1, max_length=64)
     action: Literal["execute_stage"] = "execute_stage"
     input_artifact_ids: list[str] = Field(default_factory=list, max_length=20)
     allowed_paths: list[str] = Field(default_factory=list, max_length=25)
     budget: dict[str, int] = Field(default_factory=dict)
     expected_output: list[str] = Field(min_length=1, max_length=8)
     task_contract: TaskContract
+
+    @field_validator("executor")
+    @classmethod
+    def validate_executor(cls, value: str) -> str:
+        if not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", value):
+            raise ValueError("executor must be a safe registered executor name.")
+        return value
 
     @field_validator("handoff_id")
     @classmethod
@@ -263,7 +286,14 @@ class StageCompletion(ContractModel):
         return value.lower() if value else None
 
 
-def build_task_contract(task: Any, workflow: Any, context: Any | None = None) -> TaskContract:
+def build_task_contract(
+    task: Any,
+    workflow: Any,
+    context: Any | None = None,
+    *,
+    executor: str = "oss_agent",
+    fallback_order: list[str] | None = None,
+) -> TaskContract:
     """Project the canonical persisted task/workflow/context into the versioned contract."""
     if task.issue_number is None:
         raise ValueError("A contribution handoff must target a specific GitHub issue.")
@@ -303,6 +333,8 @@ def build_task_contract(task: Any, workflow: Any, context: Any | None = None) ->
             "blocked_paths": blocked_paths,
         },
         execution={
+            "implementation_owner": executor,
+            "fallback_order": fallback_order or [],
             "max_attempts": min(max(int(getattr(workflow, "max_retries", 2)) + 1, 1), 3),
             "timeout_seconds": min(max(max_wall_seconds, 30), 3600),
         },
@@ -325,10 +357,14 @@ def build_stage_handoff(
     context: Any | None = None,
     stage_run_id: uuid.UUID | None = None,
     attempt: int = 1,
+    executor: str = "oss_agent",
+    fallback_order: list[str] | None = None,
 ) -> StageHandoff:
     if stage not in _STAGE_OUTPUTS:
         raise ValueError("Unknown contribution lifecycle stage.")
-    contract = build_task_contract(task, workflow, context)
+    contract = build_task_contract(
+        task, workflow, context, executor=executor, fallback_order=fallback_order
+    )
     budget_data = task.budget if isinstance(task.budget, dict) else {}
     raw_budget = {
         key: int(value)
@@ -362,6 +398,7 @@ def build_stage_handoff(
         input_artifact_ids=[f"repo-context:{task.context_id}"] if task.context_id else [],
         allowed_paths=contract.scope.allowed_paths,
         budget=bounded_budget,
+        executor=executor,
         expected_output=_STAGE_OUTPUTS[stage],
         task_contract=contract,
     )
