@@ -142,9 +142,9 @@ def enqueue_current_stage(
     context = session.get(RepoContext, task.context_id) if task.context_id else None
     # The stage key is deterministic, so replaying a queue job preserves the same
     # handoff identity. Each subsequent stage/attempt gets its own stable identifier.
-    stable_handoff_id = handoff_id or uuid.uuid5(
-        workflow.id, f"{workflow.current_stage}:{attempt}"
-    ).hex
+    stable_handoff_id = (
+        handoff_id or uuid.uuid5(workflow.id, f"{workflow.current_stage}:{attempt}").hex
+    )
     handoff = build_stage_handoff(
         task,
         workflow,
@@ -320,7 +320,9 @@ def complete_stage(
             or handoff.stage_run_id != run.id
             or handoff.stage != run.stage_name
         ):
-            raise WorkflowConflictError("Stage completion does not match its persisted handoff contract.")
+            raise WorkflowConflictError(
+                "Stage completion does not match its persisted handoff contract."
+            )
         completion = build_stage_completion(
             handoff,
             output_data=output_data,
@@ -674,7 +676,9 @@ def fail_stage(
             or handoff.stage_run_id != run.id
             or handoff.stage != run.stage_name
         ):
-            raise WorkflowConflictError("Stage failure does not match its persisted handoff contract.")
+            raise WorkflowConflictError(
+                "Stage failure does not match its persisted handoff contract."
+            )
         completion = build_stage_completion(
             handoff,
             output_data={},
