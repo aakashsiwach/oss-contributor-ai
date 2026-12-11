@@ -158,7 +158,7 @@ def _create_owned_task(
     from app.schemas import TaskCreate
 
     if not re.fullmatch(
-        r"https://github\\.com/[^/\\s]+/[^/\\s]+/issues/\\d+/?",
+        r"https://github\.com/[^/\s]+/[^/\s]+/issues/\d+/?",
         issue_url,
     ):
         return {"error": "invalid_issue_url", "detail": "Provide a canonical GitHub issue URL."}
