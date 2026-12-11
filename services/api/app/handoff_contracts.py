@@ -351,8 +351,11 @@ def build_stage_handoff(
         workflow_id=workflow.id,
         stage_run_id=stage_run_id,
         handoff_reason=(
-            "initial_dispatch" if stage == "Discover" and attempt == 1 else
-            "retry_or_recovery" if attempt > 1 else "next_stage"
+            "initial_dispatch"
+            if stage == "Discover" and attempt == 1
+            else "retry_or_recovery"
+            if attempt > 1
+            else "next_stage"
         ),
         stage=stage,
         handoff_id=handoff_id,
