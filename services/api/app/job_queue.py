@@ -38,7 +38,8 @@ def _fenced_job_update(
             BackgroundJob.leased_until.is_not(None),
             BackgroundJob.leased_until > now,
         )
-        .values(**values)
+        .values(**values),
+        execution_options={"synchronize_session": False},
     )
     if not result.rowcount:
         session.rollback()
