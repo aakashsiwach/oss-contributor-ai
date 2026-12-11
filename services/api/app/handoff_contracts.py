@@ -72,7 +72,7 @@ class TaskSourceContract(ContractModel):
         return value
 
     @model_validator(mode="after")
-    def validate_issue_url(self) -> "TaskSourceContract":
+    def validate_issue_url(self) -> TaskSourceContract:
         parsed = urlsplit(self.issue_url)
         expected_path = f"/{self.repository}/issues/{self.issue_number}"
         if (
@@ -218,7 +218,7 @@ class StageHandoff(ContractModel):
         return values
 
     @model_validator(mode="after")
-    def validate_task_binding(self) -> "StageHandoff":
+    def validate_task_binding(self) -> StageHandoff:
         if (
             self.task_id != self.task_contract.task_id
             or self.task_contract.repository.repository_full_name == ""
