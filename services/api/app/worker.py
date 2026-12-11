@@ -888,7 +888,7 @@ async def run_worker_once(
     owner_id: Any = None,
     filter_owner: bool = False,
 ) -> BackgroundJob | None:
-    wid = worker_id or f"worker-{socket.gethostname()}"
+    wid = worker_id or f"worker-{socket.gethostname()}-{os.getpid()}"
     job = claim_next_job(
         session,
         worker_id=wid,
