@@ -427,9 +427,8 @@ def build_stage_handoff(
         ),
         allowed_paths=contract.scope.allowed_paths,
         budget=bounded_budget,
-        executor=stage_executor or (
-            implementation_owner if stage == "Develop" else _STAGE_EXECUTORS[stage]
-        ),
+        executor=stage_executor
+        or (implementation_owner if stage == "Develop" else _STAGE_EXECUTORS[stage]),
         expected_output=_STAGE_OUTPUTS[stage],
         task_contract=contract,
     )
