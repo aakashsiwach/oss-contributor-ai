@@ -150,7 +150,6 @@ async def test_worker_rejects_contribution_job_without_a_claimed_writer_lease(db
     assert db_session.query(WorkflowStageRun).filter_by(workflow_id=workflow.id).count() == 0
 
 
-
 @pytest.mark.asyncio
 async def test_eight_stage_lifecycle_preserves_handoff_contract_and_completion_evidence(
     db_session, monkeypatch
