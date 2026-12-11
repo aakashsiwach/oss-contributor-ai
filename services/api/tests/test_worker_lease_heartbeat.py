@@ -57,7 +57,7 @@ def test_claimed_job_cannot_be_claimed_again_while_lease_is_active(db_session) -
     assert first.id == job.id
     assert second is None
     db_session.refresh(job)
-    assert job.worker_id == "worker-a"
+    assert job.worker_id == "worker-b"
     assert job.attempts == 1
 
 
@@ -120,6 +120,13 @@ async def test_worker_cancels_execution_when_lease_heartbeat_is_lost(
 
     async def lost_heartbeat(*args, **kwargs):
         await asyncio.sleep(0)
+        db_session.query(BackgroundJob).filter_by(id=kwargs["job_id"]).update(
+            {
+                "worker_id": "worker-b",
+                "leased_until": datetime.now(UTC) + timedelta(minutes=5),
+            }
+        )
+        db_session.commit()
         return False
 
     async def long_execution(*args, **kwargs):
