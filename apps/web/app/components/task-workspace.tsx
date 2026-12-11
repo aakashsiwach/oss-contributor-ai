@@ -119,6 +119,9 @@ function WorkflowHandoffHistory({ workflow }: { workflow: WorkflowDetail }) {
             <li key={run.id}>
               <strong>{run.stage_name}</strong> · attempt {run.attempt} · executor{" "}
               <code>{typeof handoff?.executor === "string" ? handoff.executor : "legacy"}</code>
+              {typeof handoff?.handoff_reason === "string"
+                ? <> · reason <code>{handoff.handoff_reason}</code></>
+                : null}
               {typeof handoff?.handoff_id === "string"
                 ? <> · handoff <code>{handoff.handoff_id.slice(0, 12)}</code></>
                 : null}
