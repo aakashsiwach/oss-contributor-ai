@@ -217,9 +217,7 @@ def test_fenced_success_honors_cancel_requested_during_execution(db_session) -> 
     # Simulate the control plane setting cancellation while the worker ORM object
     # remains stale; the terminal SQL expression must read the persisted flag.
     db_session.execute(
-        update(BackgroundJob)
-        .where(BackgroundJob.id == job.id)
-        .values(cancel_requested=True),
+        update(BackgroundJob).where(BackgroundJob.id == job.id).values(cancel_requested=True),
         execution_options={"synchronize_session": False},
     )
     db_session.commit()
