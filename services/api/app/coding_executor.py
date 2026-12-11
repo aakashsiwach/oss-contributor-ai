@@ -7,6 +7,7 @@ sandbox or repository-write access through this registry.
 
 from __future__ import annotations
 
+import re
 from typing import Any, Protocol
 from uuid import UUID
 
@@ -66,7 +67,7 @@ def register_coding_executor(executor: CodingExecutor) -> None:
     and reliability review before it can be registered.
     """
     name = str(getattr(executor, "name", "")).strip()
-    if not name or name == "oss_agent" or len(name) > 64:
+    if not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", name) or name == "oss_agent":
         raise ValueError("External coding executor must have a distinct valid name.")
     if name in _EXECUTORS:
         raise ValueError(f"Coding executor '{name}' is already registered.")
