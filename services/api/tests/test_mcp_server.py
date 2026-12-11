@@ -18,8 +18,9 @@ from app.mcp_server import (
     MCPIdentity,
     _replan_owned_task,
     _safe_diagnostic_value,
+    _start_owned_pipeline,
 )
-from app.models import ContributionTask, MCPAccessToken, RepoContext, User
+from app.models import BackgroundJob, ContributionTask, MCPAccessToken, RepoContext, User
 
 
 def _signed_in_user(session_factory):
@@ -243,6 +244,134 @@ async def test_mcp_replan_task_rejects_empty_or_unsafe_paths(session_factory):
         await _replan_owned_task(parent_app, identity, str(uuid.uuid4()), ["../secrets.txt"])
 
 
+def test_mcp_dispatch_task_persists_versioned_handoff_and_is_idempotent(
+    session_factory, monkeypatch
+):
+    user_id = uuid.uuid4()
+    with session_factory() as session:
+        user = User(
+            id=user_id,
+            github_user_id=9_500_000 + uuid.uuid4().int % 400_000,
+            github_login="mcp-dispatch-test",
+            access_status="approved",
+        )
+        session.add(user)
+        session.flush()
+        task = ContributionTask(
+            user_id=user.id,
+            repository_full_name="example/project",
+            issue_number=42,
+            github_url="https://github.com/example/project/issues/42",
+            pinned_commit_sha="d" * 40,
+            title="Implement a bounded handoff",
+            task_description="Dispatch the task through the existing workflow engine.",
+            state="created",
+            scope_controls={"allowed_paths": ["src/example.py", "tests/test_example.py"]},
+            budget={"max_tokens": 12000, "max_wall_seconds": 300, "max_retries": 2},
+        )
+        session.add(task)
+        session.commit()
+        task_id = str(task.id)
+
+    parent_app = SimpleNamespace(
+        state=SimpleNamespace(
+            session_factory=session_factory,
+            settings=SimpleNamespace(execution_mode="AI_MODE"),
+        )
+    )
+    monkeypatch.setattr("app.mcp_server.select_agent_for_stage", lambda *args, **kwargs: None)
+    identity = MCPIdentity(
+        user_id=user_id,
+        token_id=uuid.uuid4(),
+        scopes=frozenset({"workflow:run"}),
+    )
+
+    first = _start_owned_pipeline(
+        parent_app,
+        identity,
+        task_id,
+        contract_version="1",
+        handoff_id="mcp-dispatch-0001",
+    )
+    replay = _start_owned_pipeline(
+        parent_app,
+        identity,
+        task_id,
+        contract_version="1",
+        handoff_id="mcp-dispatch-0001",
+    )
+
+    assert first["created"] is True
+    assert replay["created"] is False
+    assert replay["workflow_id"] == first["workflow_id"]
+    assert first["contract_version"] == "1"
+    assert first["handoff"]["handoff_id"] == "mcp-dispatch-0001"
+    assert first["handoff"]["executor"] == "oss_agent"
+    assert first["handoff"]["task_contract"]["owner_user_id"] == str(user_id)
+    assert first["handoff"]["task_contract"]["repository"]["base_commit_sha"] == "d" * 40
+    assert first["handoff"]["allowed_paths"] == ["src/example.py", "tests/test_example.py"]
+    assert first["handoff"]["task_contract"]["submission"]["draft_only"] is True
+    assert first["handoff"]["task_contract"]["submission"]["auto_merge"] is False
+
+    with session_factory() as session:
+        jobs = list(session.query(BackgroundJob).filter_by(job_type="contribution_workflow").all())
+        assert len(jobs) == 1
+        assert jobs[0].payload["handoff"]["handoff_id"] == "mcp-dispatch-0001"
+
+    with pytest.raises(ValueError, match="different handoff"):
+        _start_owned_pipeline(
+            parent_app,
+            identity,
+            task_id,
+            contract_version="1",
+            handoff_id="mcp-dispatch-0002",
+        )
+
+
+def test_mcp_dispatch_task_rejects_unsupported_contract_and_unsafe_id(
+    session_factory, monkeypatch
+):
+    user_id = uuid.uuid4()
+    with session_factory() as session:
+        user = User(
+            id=user_id,
+            github_user_id=9_600_000 + uuid.uuid4().int % 300_000,
+            github_login="mcp-dispatch-invalid",
+            access_status="approved",
+        )
+        session.add(user)
+        session.flush()
+        task = ContributionTask(
+            user_id=user.id,
+            repository_full_name="example/project",
+            issue_number=43,
+            github_url="https://github.com/example/project/issues/43",
+            pinned_commit_sha="e" * 40,
+            title="Reject invalid handoff",
+            task_description="Validate the handoff version and idempotency key.",
+            state="created",
+        )
+        session.add(task)
+        session.commit()
+        task_id = str(task.id)
+    parent_app = SimpleNamespace(
+        state=SimpleNamespace(
+            session_factory=session_factory,
+            settings=SimpleNamespace(execution_mode="AI_MODE"),
+        )
+    )
+    monkeypatch.setattr("app.mcp_server.select_agent_for_stage", lambda *args, **kwargs: None)
+    identity = MCPIdentity(
+        user_id=user_id,
+        token_id=uuid.uuid4(),
+        scopes=frozenset({"workflow:run"}),
+    )
+    with pytest.raises(ValueError, match="Unsupported handoff contract"):
+        _start_owned_pipeline(parent_app, identity, task_id, contract_version="99")
+    with pytest.raises(ValueError, match="safe identifier"):
+        _start_owned_pipeline(parent_app, identity, task_id, handoff_id="../bad")
+
+
 @pytest.mark.asyncio
 async def test_mcp_bearer_middleware_scopes_identity_and_rejects_bad_tokens(
     api_client: TestClient, session_factory
@@ -389,6 +518,11 @@ def test_mcp_tools_list_exposes_debug_task_as_read_only(api_client, session_fact
         assert debug_tool["annotations"]["readOnlyHint"] is True
         assert "task_id" in debug_tool["inputSchema"]["properties"]
         assert "task_id" in debug_tool["inputSchema"]["required"]
+
+        dispatch = tools["dispatch_task"]
+        assert dispatch["annotations"]["readOnlyHint"] is False
+        assert {"task_id", "contract_version"}.issubset(dispatch["inputSchema"]["required"])
+        assert "handoff_id" in dispatch["inputSchema"]["properties"]
 
         write_status = tools["get_github_write_status"]
         comment = tools["add_task_discussion_comment"]
