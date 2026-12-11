@@ -142,7 +142,7 @@ Contract rules:
 
 ## 6. Handoff protocol
 
-All handoffs use persisted records and stable identifiers. A handoff carries contract version, task/workflow/stage-run IDs, stage, idempotency key, server-derived handoff reason, stage-specific executor, action, input context/artifact references, allowed paths, bounded budget, and expected output artifact types. The task's coding implementation owner is separately recorded in the task contract.
+All handoffs use persisted records and stable identifiers. A handoff carries contract version, task/workflow/stage-run IDs, stage and attempt, idempotency key, server-derived handoff reason, stage-specific executor, action, pinned repository-context and persisted coding-checkpoint references, allowed paths, bounded budget, and expected output artifact types. The task's coding implementation owner is separately recorded in the task contract.
 
 A completion carries task/workflow/stage-run/handoff IDs, status, optional patch SHA-256 digest, patch attachment IDs, changed paths, executed validation commands, exit codes, limitations, optional stable failure code, and completion timestamp. Large patches and logs are stored as artifacts, not copied into unbounded tool responses.
 
