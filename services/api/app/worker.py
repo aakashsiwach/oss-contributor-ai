@@ -38,6 +38,7 @@ from app.discovery_engine import (
 )
 from app.discovery_scheduler import enqueue_due_discovery_jobs
 from app.github_client import GitHubAPIError, GitHubClient, GitHubRateLimitError
+from app.handoff_contracts import StageHandoff, build_stage_handoff
 from app.job_queue import (
     claim_next_job,
     enqueue_job,
@@ -493,6 +494,42 @@ async def _run_contribution_workflow(
         # A superseded dispatch (the checkpoint already moved on). Acknowledge it as a
         # no-op instead of failing it into the dead-letter queue.
         return {"workflow_id": str(workflow.id), "stage": stage, "status": "stale"}
+    if job.worker_id and job.leased_until is not None:
+        lease_until = job.leased_until
+        if lease_until.tzinfo is None:
+            lease_until = lease_until.replace(tzinfo=UTC)
+        if lease_until <= datetime.now(UTC):
+            raise ValueError("The contribution stage writer lease expired before execution.")
+    task = session.get(ContributionTask, workflow.task_id)
+    if task is None or task.user_id != workflow.user_id:
+        raise ValueError("Contribution task ownership does not match the workflow.")
+    context = session.get(RepoContext, task.context_id) if task.context_id else None
+    handoff_data = job.payload.get("handoff")
+    if isinstance(handoff_data, dict):
+        handoff = StageHandoff.model_validate(handoff_data)
+    else:
+        # Backward-compatible recovery for jobs enqueued before handoff contracts
+        # were introduced. The envelope is reconstructed only from persisted records.
+        stable_id = job.idempotency_key or __import__("uuid").uuid5(
+            workflow.id, f"{stage}:{attempt}"
+        ).hex
+        handoff = build_stage_handoff(
+            task,
+            workflow,
+            stage=stage,
+            handoff_id=stable_id,
+            context=context,
+        )
+    if (
+        handoff.task_id != task.id
+        or handoff.workflow_id != workflow.id
+        or handoff.stage != stage
+        or handoff.executor != "oss_agent"
+        or handoff.task_contract.owner_user_id != workflow.user_id
+        or handoff.task_contract.repository.repository_full_name != task.repository_full_name
+        or handoff.task_contract.repository.base_commit_sha != task.pinned_commit_sha
+    ):
+        raise ValueError("Persisted stage handoff does not match the owned task and pinned repository.")
     try:
         run = begin_stage(
             session,
@@ -502,6 +539,12 @@ async def _run_contribution_workflow(
             input_data={
                 "task_id": str(workflow.task_id),
                 "correlation_id": workflow.correlation_id,
+                "handoff": handoff.model_dump(mode="json"),
+                "writer_lease": {
+                    "job_id": str(job.id),
+                    "worker_id": job.worker_id,
+                    "leased_until": job.leased_until.isoformat() if job.leased_until else None,
+                },
             },
         )
     except WorkflowConflictError as exc:
@@ -513,7 +556,20 @@ async def _run_contribution_workflow(
             "reason": str(exc),
         }
     if run.status == "succeeded":
-        return {"workflow_id": str(workflow.id), "stage": stage, "status": "succeeded"}
+        return {
+            "workflow_id": str(workflow.id),
+            "stage": stage,
+            "stage_run_id": str(run.id),
+            "handoff_id": handoff.handoff_id,
+            "status": "succeeded",
+            "handoff_completion": (run.evidence or {}).get("handoff_completion"),
+        }
+    handoff = handoff.model_copy(update={"stage_run_id": run.id})
+    run.input_data = {
+        **(run.input_data or {}),
+        "handoff": handoff.model_dump(mode="json"),
+    }
+    session.commit()
     try:
         async with httpx.AsyncClient(
             timeout=httpx.Timeout(3600.0), follow_redirects=False
@@ -543,9 +599,21 @@ async def _run_contribution_workflow(
             type(exc).__name__,
             redact_secrets(str(run.error_detail or ""))[:500],
         )
-        return {"workflow_id": str(workflow.id), "stage": stage, "status": "failed"}
+        return {
+            "workflow_id": str(workflow.id),
+            "stage": stage,
+            "stage_run_id": str(run.id),
+            "handoff_id": handoff.handoff_id,
+            "status": "failed",
+            "handoff_completion": (run.evidence or {}).get("handoff_completion"),
+        }
 
-    return result
+    return {
+        **result,
+        "stage_run_id": str(run.id),
+        "handoff_id": handoff.handoff_id,
+        "handoff_completion": (run.evidence or {}).get("handoff_completion"),
+    }
 
 
 async def _run_autonomous_public_discovery(
