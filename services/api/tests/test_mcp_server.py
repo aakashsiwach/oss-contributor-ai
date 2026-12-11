@@ -328,9 +328,7 @@ def test_mcp_dispatch_task_persists_versioned_handoff_and_is_idempotent(
         )
 
 
-def test_mcp_dispatch_task_rejects_unsupported_contract_and_unsafe_id(
-    session_factory, monkeypatch
-):
+def test_mcp_dispatch_task_rejects_unsupported_contract_and_unsafe_id(session_factory, monkeypatch):
     user_id = uuid.uuid4()
     with session_factory() as session:
         user = User(
