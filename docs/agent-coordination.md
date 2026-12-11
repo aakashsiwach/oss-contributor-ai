@@ -1045,3 +1045,19 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **Implementation sequence:** Phase 0 contract audit first; then versioned handoff schemas, executor adapter, MCP integration, independent validation, approval/submission checks, observability, and a bounded pilot. The Phase 0 checklist is in the design document.
 - **Status:** documentation only. No API/database/frontend changes, migrations, GitHub permissions, MCP scopes, production settings, sandbox configuration or external-repository contribution writes were changed. No tests were run for this documentation-only update.
 - **Next action:** inspect the current task/workflow/stage-run/artifact/approval models and trace the existing Develop → Test → review → Submit PR call graph. Implement only evidenced gaps, reusing existing records and services.
+
+
+---
+
+### [2026-12-11] ChatGPT → Project — OSS ↔ GitHub MCP handoff implementation (BRANCH IMPLEMENTED; CI IN PROGRESS)
+
+- **Branch:** `feat/oss-mcp-handoff-implementation`, based on the documentation branch `docs/oss-mcp-collaboration-architecture`; `main` is unchanged.
+- **Phase 0 audit:** mapped `ContributionTask`, `ContributionWorkflow`, `WorkflowStageRun`, `BackgroundJob`, `RepoContext`, `TaskApproval`, `TaskAuditEvent`, existing patch/checkpoint/attachment records and audited Stage 7 submission gateway. No new database table or migration was justified.
+- **Contracts:** added versioned Pydantic task, stage handoff and completion models. The persisted queue payload includes pinned commit, issue, path scope, validation commands, budget, policy, handoff ID/reason and expected outputs. Worker records stage-run ID and queue writer lease; stage evidence records digest-bound completion metadata.
+- **Execution:** added server-side `CodingExecutor` registry and routed Develop/self-healing through the existing sandbox-backed `oss_agent`. No external MCP coding executor is registered; fallback stays disabled until a real adapter is selected and security-reviewed.
+- **MCP:** added owner-scoped `dispatch_task` (`workflow:run`) with contract version and handoff idempotency validation. `start_pipeline` remains backward-compatible. Pipeline status exposes bounded handoff, writer lease and completion metadata.
+- **Single-writer hardening:** worker checks a live queue lease, cancels execution when its heartbeat is lost, and terminal job updates are fenced by worker ID and unexpired lease. Concurrent cancellation is honored by database-side status expressions.
+- **UI:** task workspace now shows handoff reason, executor, attempt, worker, completion status, patch digest, changed paths and validation commands/exit codes. Existing approval and PR/CI surfaces remain the source for approval and contribution outcome.
+- **Regression coverage:** added contract/path/budget/issue URL tests, MCP dispatch/idempotency/ownership tests, worker lease/tampering tests, fenced job completion tests, and an eight-stage worker integration test.
+- **Verification:** GitHub Actions is running against the latest branch head. Do not claim complete until API lint/format, SQLite/PostgreSQL, web typecheck/unit/lint/build and full-stack E2E all pass. No production deployment, secrets, external repository branch/commit/PR or auto-merge was performed.
+- **Remaining rollout gate:** controlled live pilot requires owner-configured AI provider, sandbox, GitHub write permission and a selected genuine upstream issue. GitHub MCP itself is not treated as a coding executor.
