@@ -842,7 +842,7 @@ async def _job_lease_heartbeat(
     job_id: Any,
     worker_id: str,
     lease_seconds: int = 3_900,
-) -> None:
+) -> bool:
     """Keep a live PostgreSQL job lease fresh while a long agent stage is running."""
     interval = min(max(float(os.getenv("WORKER_HEARTBEAT_INTERVAL_SECONDS", "60")), 15), 300)
     engine = create_db_engine(database_url)
@@ -885,7 +885,7 @@ async def run_worker_once(
     if job is None:
         return None
 
-    heartbeat_task: asyncio.Task[None] | None = None
+    heartbeat_task: asyncio.Task[bool] | None = None
     database_url = settings.database_url or ""
     if database_url.startswith(("postgresql://", "postgresql+")) and job.worker_id:
         heartbeat_task = asyncio.create_task(
@@ -918,6 +918,7 @@ async def run_worker_once(
                 await execution_task
             except asyncio.CancelledError:
                 pass
+        session.refresh(job)
         if job.cancel_requested and job.worker_id and mark_job_cancelled_if_requested(
             session, job, worker_id=job.worker_id
         ):
