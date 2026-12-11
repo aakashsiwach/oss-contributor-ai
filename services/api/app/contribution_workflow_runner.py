@@ -12,7 +12,6 @@ from sqlalchemy.orm import Session
 from app import context_store, github_pr_service, review_service, task_store
 from app.auth import OpportunityOwner
 from app.coding_executor import get_coding_executor
-from app.routes.tasks import execute_task  # noqa: F401 - compatibility seam for executor tests
 from app.crypto import TokenCipher
 from app.github_client import GitHubClient, GitHubRateLimitError
 from app.models import (
@@ -23,7 +22,11 @@ from app.models import (
 from app.qualifier import qualify_github_target
 from app.repo_inspector import inspect_repository
 from app.routes.contributions import create_task_pull_request
-from app.routes.tasks import plan_task, validate_task
+from app.routes.tasks import (
+    execute_task,  # noqa: F401 - compatibility seam for executor tests
+    plan_task,
+    validate_task,
+)
 from app.schemas import (
     CreatePullRequestRequest,
     TaskApprovalRequest,
