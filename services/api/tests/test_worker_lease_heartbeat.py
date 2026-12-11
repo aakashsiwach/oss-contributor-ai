@@ -57,7 +57,7 @@ def test_claimed_job_cannot_be_claimed_again_while_lease_is_active(db_session) -
     assert first.id == job.id
     assert second is None
     db_session.refresh(job)
-    assert job.worker_id == "worker-b"
+    assert job.worker_id == "worker-a"
     assert job.attempts == 1
 
 
@@ -153,7 +153,7 @@ async def test_worker_cancels_execution_when_lease_heartbeat_is_lost(
     assert cancelled.is_set()
     db_session.refresh(job)
     assert job.status == "running"
-    assert job.worker_id == "worker-a"
+    assert job.worker_id == "worker-b"
 
 
 def test_fenced_success_honors_cancel_requested_by_another_session(session_factory) -> None:
