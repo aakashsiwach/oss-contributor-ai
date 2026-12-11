@@ -548,9 +548,7 @@ async def _run_contribution_workflow(
         or handoff.budget != expected_handoff.budget
         or handoff.expected_output != expected_handoff.expected_output
     ):
-        raise ValueError(
-            "Persisted stage handoff does not match the current owned task contract."
-        )
+        raise ValueError("Persisted stage handoff does not match the current owned task contract.")
     try:
         run = begin_stage(
             session,
