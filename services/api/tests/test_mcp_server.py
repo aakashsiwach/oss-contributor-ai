@@ -306,7 +306,7 @@ def test_mcp_dispatch_task_persists_versioned_handoff_and_is_idempotent(
     assert replay["workflow_id"] == first["workflow_id"]
     assert first["contract_version"] == "1"
     assert first["handoff"]["handoff_id"] == "mcp-dispatch-0001"
-    assert first["handoff"]["executor"] == "oss_agent"
+    assert first["handoff"]["executor"] == "platform_discovery"
     assert first["handoff"]["task_contract"]["owner_user_id"] == str(user_id)
     assert first["handoff"]["task_contract"]["repository"]["base_commit_sha"] == "d" * 40
     assert first["handoff"]["allowed_paths"] == ["src/example.py", "tests/test_example.py"]
