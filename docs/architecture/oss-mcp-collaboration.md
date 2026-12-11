@@ -178,7 +178,7 @@ Do not create a second MCP write path that calls GitHub branch/commit/PR APIs di
 
 | Capability | Permission | Expected behavior |
 |---|---|---|
-| Create an issue task from pinned context | `tasks:write` | Owner-scoped, issue URL validated, duplicate-safe; does not start execution |
+| Create an issue task from an owned pinned context ID | `tasks:write` | Owner-scoped, issue URL validated, duplicate-safe; does not start execution |
 | Read own task and pipeline | `tasks:read` | Owner-scoped bounded metadata |
 | Read pinned context/scoped files | `tasks:read` | Only paths approved for that task |
 | Read CI runs and bounded logs | `tasks:read` | Repository/run ownership checked |
