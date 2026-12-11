@@ -1070,3 +1070,6 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 
 
 - **MCP task creation:** added owner-scoped `create_task` using the existing task store, requiring the new opt-in `tasks:write` scope and a pinned repository context plus canonical GitHub issue URL. It returns a task ID and pinned commit but does not start execution; `dispatch_task` remains a separate `workflow:run` action. Personal-token defaults remain read-only; OAuth scopes, frontend scope selection, API contract and tests were updated.
+
+
+- **Context reuse:** `list_my_tasks` and `inspect_repository_context` now return the owned `context_id`, allowing an MCP client to create another issue task against the same pinned repository snapshot without inventing or guessing context IDs.
