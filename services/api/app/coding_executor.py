@@ -42,8 +42,9 @@ class OSSManagedCodingExecutor:
         request: Any,
         payload: Any,
     ) -> Any:
-        # Import lazily to keep the adapter boundary independent from route imports.
-        from app.routes.tasks import execute_task
+        # Resolve the canonical task execution function lazily. The runner keeps a
+        # narrow patch seam for tests and alternate in-process execution adapters.
+        from app.contribution_workflow_runner import execute_task
 
         return await execute_task(task_id, session, owner, request, payload)
 
