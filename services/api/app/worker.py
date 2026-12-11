@@ -542,7 +542,7 @@ async def _run_contribution_workflow(
         or handoff.workflow_id != workflow.id
         or handoff.stage_run_id is not None
         or handoff.stage != stage
-        or handoff.executor != "oss_agent"
+        or handoff.executor != expected_handoff.executor
         or handoff.action != "execute_stage"
         or handoff.handoff_reason != expected_handoff.handoff_reason
         or handoff.task_contract != expected_handoff.task_contract
