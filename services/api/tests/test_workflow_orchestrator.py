@@ -70,7 +70,7 @@ def test_workflow_start_is_idempotent_and_persists_first_job(db_session) -> None
     assert jobs[0].payload["task_id"] == str(workflow.task_id)
     assert jobs[0].payload["stage"] == "Discover"
     assert jobs[0].payload["handoff"]["contract_version"] == "1"
-    assert jobs[0].payload["handoff"]["executor"] == "oss_agent"
+    assert jobs[0].payload["handoff"]["executor"] == "platform_discovery"
     assert jobs[0].payload["handoff"]["handoff_reason"] == "initial_dispatch"
     assert jobs[0].payload["handoff"]["task_id"] == str(task.id)
     assert jobs[0].payload["handoff"]["workflow_id"] == str(workflow.id)
