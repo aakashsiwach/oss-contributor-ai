@@ -543,6 +543,7 @@ async def _run_contribution_workflow(
         or handoff.executor != "oss_agent"
         or handoff.action != "execute_stage"
         or handoff.task_contract != expected_handoff.task_contract
+        or handoff.input_artifact_ids != expected_handoff.input_artifact_ids
         or handoff.allowed_paths != expected_handoff.allowed_paths
         or handoff.budget != expected_handoff.budget
         or handoff.expected_output != expected_handoff.expected_output
