@@ -245,6 +245,7 @@ class StageHandoff(ContractModel):
     def validate_task_binding(self) -> StageHandoff:
         if (
             self.task_id != self.task_contract.task_id
+            or self.executor != self.task_contract.execution.implementation_owner
             or self.task_contract.repository.repository_full_name == ""
             or self.allowed_paths != self.task_contract.scope.allowed_paths
         ):
