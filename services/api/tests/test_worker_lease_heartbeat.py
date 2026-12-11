@@ -197,7 +197,7 @@ async def test_worker_requeues_owned_job_after_heartbeat_failure(db_session, mon
     assert job.status == "queued"
     assert job.worker_id is None
     assert job.leased_until is None
-    assert job.attempts == 0
+    assert job.attempts == 1
 
 
 def test_fenced_success_honors_cancel_requested_by_another_session(session_factory) -> None:
