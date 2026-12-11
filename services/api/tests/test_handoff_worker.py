@@ -150,3 +150,105 @@ async def test_worker_rejects_contribution_job_without_a_claimed_writer_lease(db
         )
 
     assert db_session.query(WorkflowStageRun).filter_by(workflow_id=workflow.id).count() == 0
+
+
+
+@pytest.mark.asyncio
+async def test_eight_stage_lifecycle_preserves_handoff_contract_and_completion_evidence(
+    db_session, monkeypatch
+):
+    from app.models import ContributionWorkflow
+
+    task = _task(db_session)
+    workflow, _ = start_workflow(
+        db_session,
+        task=task,
+        owner_id=None,
+        autonomy_policy="review_before_submit",
+        handoff_id="eight-stage-handoff-0001",
+    )
+
+    async def execute_stage(session, *, workflow, run, settings, http_client, redis_client=None):
+        task_row = session.get(ContributionTask, workflow.task_id)
+        output_data = {"stage_result": run.stage_name}
+        evidence = {"validated": True}
+        if run.stage_name == "Develop":
+            task_row.patch_metadata = {
+                "patch_sha256": "c" * 64,
+                "changed_files": ["src/feature.py", "tests/test_feature.py"],
+            }
+            output_data.update(
+                patch_sha256="c" * 64,
+                changed_files=["src/feature.py", "tests/test_feature.py"],
+            )
+        elif run.stage_name == "Test":
+            output_data.update(
+                patch_sha256="c" * 64,
+                checks=[{"command": "pytest -q", "exit_code": 0}],
+            )
+        elif run.stage_name == "Submit PR":
+            output_data.update(
+                draft_pr_url="https://github.com/example/project/pull/71",
+                draft_only=True,
+            )
+        complete_stage(
+            session,
+            workflow=workflow,
+            run=run,
+            output_data=output_data,
+            evidence=evidence,
+        )
+        return {"status": "succeeded", "stage": run.stage_name}
+
+    monkeypatch.setattr(worker, "execute_workflow_stage", execute_stage)
+    processed = []
+    for _ in range(8):
+        job = await worker.run_worker_once(
+            session=db_session,
+            settings=SimpleNamespace(database_url="sqlite://"),
+            worker_id="eight-stage-worker",
+        )
+        assert job is not None
+        assert job.status == "succeeded"
+        processed.append(job)
+
+    db_session.refresh(workflow)
+    runs = list(
+        db_session.query(WorkflowStageRun)
+        .filter_by(workflow_id=workflow.id)
+        .order_by(WorkflowStageRun.created_at.asc())
+        .all()
+    )
+    assert workflow.status == "completed"
+    assert [run.stage_name for run in runs] == [
+        "Discover",
+        "Understand",
+        "Qualify",
+        "Plan",
+        "Develop",
+        "Test",
+        "Submit PR",
+        "Track contribution",
+    ]
+    assert len({run.input_data["handoff"]["handoff_id"] for run in runs}) == 8
+    for run in runs:
+        handoff = run.input_data["handoff"]
+        completion = run.evidence["handoff_completion"]
+        assert handoff["contract_version"] == "1"
+        assert handoff["task_id"] == str(task.id)
+        assert handoff["workflow_id"] == str(workflow.id)
+        assert handoff["stage_run_id"] == str(run.id)
+        assert handoff["executor"] == "oss_agent"
+        assert handoff["task_contract"]["submission"]["draft_only"] is True
+        assert handoff["task_contract"]["submission"]["auto_merge"] is False
+        assert completion["handoff_id"] == handoff["handoff_id"]
+        assert completion["stage_run_id"] == str(run.id)
+        assert completion["status"] == "succeeded"
+    test_completion = next(
+        run.evidence["handoff_completion"] for run in runs if run.stage_name == "Test"
+    )
+    assert test_completion["patch_sha256"] == "c" * 64
+    assert test_completion["changed_files"] == ["src/feature.py", "tests/test_feature.py"]
+    assert test_completion["commands_executed"] == ["pytest -q"]
+    assert test_completion["exit_codes"] == [0]
+    assert len(processed) == 8
