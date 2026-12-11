@@ -19,7 +19,7 @@ External MCP clients authenticate with user-created, revocable bearer tokens:
 - Tokens are generated from the signed-in workspace and displayed once.
 - Only SHA-256 token hashes are persisted.
 - Tokens are user-owned, limited to five active tokens per user, and expire within at most 90 days.
-- Token scopes are explicit: `tasks:read`, `repository:read`, `ci:read`, `workflow:run`, and `workflow:control`.
+- Token scopes are explicit and least-privilege: `tasks:read`, `tasks:write`, `repository:read`, `ci:read`, `workflow:run`, `workflow:control`, `tasks:approve`, and `github:write`. Read-only defaults remain unchanged.
 - Token use is bound to the owning user and requires approved workspace access. Revocation and expiry are enforced on every MCP HTTP request.
 
 The initial tools are:
@@ -91,3 +91,6 @@ The `dispatch_task` tool is owner-scoped and requires `workflow:run`. It rejects
 ### Handoff execution and lease fencing
 
 The implementation also records a server-derived handoff reason (`initial_dispatch`, `next_stage`, `retry_or_recovery`) and exposes it in the task workspace. The existing PostgreSQL queue lease is treated as the sole writer lease: stage execution requires a live claimed job, the heartbeat cancels execution when ownership is lost, and success/failure/rate-limit transitions are fenced by the current worker ID and unexpired lease. Database-side status expressions preserve concurrent cancellation.
+
+
+The `create_task` MCP tool requires `tasks:write`, an owner-scoped pinned repository context, and a canonical GitHub issue URL. It delegates to the existing task store, returns the new task ID and pinned commit, and does not start a workflow or perform GitHub writes. `dispatch_task` separately requires `workflow:run`.
