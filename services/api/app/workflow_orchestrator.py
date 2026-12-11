@@ -224,7 +224,7 @@ def start_workflow(
         session,
         task=task,
         event_type="workflow_handoff_dispatched",
-        actor="mcp:workflow_dispatch",
+        actor="contribution-orchestrator",
         user_id=owner_id,
         details={
             "workflow_id": str(workflow.id),
@@ -659,6 +659,12 @@ def fail_stage(
     _reload(session, workflow)
     run.error_detail = error_detail[:2000]
     run.ended_at = datetime.now(UTC)
+    if workflow.cancel_requested:
+        run.status = "cancelled"
+        workflow.status = "cancelled"
+        workflow.ended_at = datetime.now(UTC)
+        session.commit()
+        return
     handoff_data = (run.input_data or {}).get("handoff")
     if isinstance(handoff_data, dict):
         handoff = StageHandoff.model_validate(handoff_data)
@@ -680,12 +686,6 @@ def fail_stage(
             **(run.evidence or {}),
             "handoff_completion": completion.model_dump(mode="json"),
         }
-    if workflow.cancel_requested:
-        run.status = "cancelled"
-        workflow.status = "cancelled"
-        workflow.ended_at = datetime.now(UTC)
-        session.commit()
-        return
     run.status = "failed"
     workflow.last_error = error_detail[:2000]
     if retryable and (not consume_retry or workflow.retry_count < workflow.max_retries):
