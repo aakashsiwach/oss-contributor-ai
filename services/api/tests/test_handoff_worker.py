@@ -235,6 +235,9 @@ async def test_eight_stage_lifecycle_preserves_handoff_contract_and_completion_e
         assert handoff["workflow_id"] == str(workflow.id)
         assert handoff["stage_run_id"] == str(run.id)
         assert handoff["executor"] == "oss_agent"
+        assert handoff["handoff_reason"] == (
+            "initial_dispatch" if run.stage_name == "Discover" else "next_stage"
+        )
         assert handoff["task_contract"]["submission"]["draft_only"] is True
         assert handoff["task_contract"]["submission"]["auto_merge"] is False
         assert completion["handoff_id"] == handoff["handoff_id"]
