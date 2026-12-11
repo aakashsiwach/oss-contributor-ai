@@ -254,14 +254,17 @@ class StageHandoff(ContractModel):
 
     @model_validator(mode="after")
     def validate_task_binding(self) -> StageHandoff:
+        expected_executor = (
+            self.task_contract.execution.implementation_owner
+            if self.stage == "Develop"
+            else _STAGE_EXECUTORS[self.stage]
+        )
+        # Normalize legacy v1 handoffs that labeled every stage as the coding agent.
+        if self.stage != "Develop" and self.executor == "oss_agent":
+            self.executor = expected_executor
         if (
             self.task_id != self.task_contract.task_id
-            or self.executor
-            != (
-                self.task_contract.execution.implementation_owner
-                if self.stage == "Develop"
-                else _STAGE_EXECUTORS[self.stage]
-            )
+            or self.executor != expected_executor
             or self.task_contract.repository.repository_full_name == ""
             or self.allowed_paths != self.task_contract.scope.allowed_paths
         ):
