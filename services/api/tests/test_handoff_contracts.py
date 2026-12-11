@@ -207,7 +207,6 @@ def test_stage_completion_rejects_invalid_patch_digest():
         )
 
 
-
 def test_coding_executor_registry_fails_closed_for_unregistered_executor():
     assert get_coding_executor("oss_agent").name == "oss_agent"
     with pytest.raises(ValueError, match="not configured"):
