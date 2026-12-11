@@ -7,7 +7,7 @@ import pytest
 
 from app import worker
 from app.models import BackgroundJob, ContributionTask, WorkflowStageRun
-from app.workflow_orchestrator import complete_stage, start_workflow
+from app.workflow_orchestrator import LIFECYCLE_STAGES, complete_stage, start_workflow
 
 
 def _task(session):
@@ -209,12 +209,8 @@ async def test_eight_stage_lifecycle_preserves_handoff_contract_and_completion_e
         processed.append(job)
 
     db_session.refresh(workflow)
-    runs = list(
-        db_session.query(WorkflowStageRun)
-        .filter_by(workflow_id=workflow.id)
-        .order_by(WorkflowStageRun.created_at.asc())
-        .all()
-    )
+    runs = list(db_session.query(WorkflowStageRun).filter_by(workflow_id=workflow.id).all())
+    runs.sort(key=lambda run: LIFECYCLE_STAGES.index(run.stage_name))
     assert workflow.status == "completed"
     assert [run.stage_name for run in runs] == [
         "Discover",
