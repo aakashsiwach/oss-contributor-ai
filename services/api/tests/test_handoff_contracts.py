@@ -8,6 +8,7 @@ from pydantic import ValidationError
 
 from app.handoff_contracts import (
     StageHandoff,
+    TaskSourceContract,
     build_stage_completion,
     build_stage_handoff,
     build_task_contract,
@@ -138,6 +139,41 @@ def test_stage_completion_binds_output_to_exact_handoff():
     assert completion.status == "succeeded"
     assert completion.patch_sha256 == "b" * 64
     assert completion.changed_files == ["src/parser.py"]
+
+
+def test_task_source_rejects_noncanonical_issue_url_and_invalid_repo_name():
+    with pytest.raises(ValidationError, match="exact GitHub issue"):
+        TaskSourceContract(
+            repository="example/project",
+            issue_number=17,
+            issue_url="https://evil.example/example/project/issues/17",
+        )
+    with pytest.raises(ValidationError, match="valid owner/repository"):
+        TaskSourceContract(
+            repository="../project",
+            issue_number=17,
+            issue_url="https://github.com/example/project/issues/17",
+        )
+
+
+def test_stage_handoff_clamps_task_budget_to_platform_limits():
+    task = _task()
+    task.budget = {
+        "max_tokens": 999_999,
+        "max_wall_seconds": 99_999,
+        "max_retries": 99,
+    }
+    handoff = build_stage_handoff(
+        task,
+        _workflow(task),
+        stage="Develop",
+        handoff_id="handoff-budget-0001",
+    )
+    assert handoff.budget == {
+        "max_tokens": 200_000,
+        "max_wall_seconds": 3600,
+        "max_retries": 2,
+    }
 
 
 def test_stage_completion_rejects_invalid_patch_digest():
