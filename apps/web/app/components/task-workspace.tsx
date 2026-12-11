@@ -81,6 +81,86 @@ export type TaskWorkspaceProps = {
   onRefreshTasks: () => void;
 };
 
+function metadataRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null;
+}
+
+function metadataStrings(value: unknown, limit = 8): string[] {
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string").slice(0, limit)
+    : [];
+}
+
+function WorkflowHandoffHistory({ workflow }: { workflow: WorkflowDetail }) {
+  const runs = workflow.stage_runs.filter((run) =>
+    metadataRecord(run.input_data.handoff) !== null,
+  );
+  if (runs.length === 0) return null;
+
+  return (
+    <div className="context-box" aria-label="Execution handoff history">
+      <h4>Execution handoffs ({runs.length})</h4>
+      <ul>
+        {runs.map((run) => {
+          const handoff = metadataRecord(run.input_data.handoff);
+          const lease = metadataRecord(run.input_data.writer_lease);
+          const completion = metadataRecord(run.evidence.handoff_completion);
+          const allowedPaths = metadataStrings(handoff?.allowed_paths, 5);
+          const changedFiles = metadataStrings(completion?.changed_files, 8);
+          const commands = metadataStrings(completion?.commands_executed, 5);
+          const exitCodes = Array.isArray(completion?.exit_codes)
+            ? completion.exit_codes.slice(0, 5).map((code) =>
+                typeof code === "number" ? String(code) : "n/a",
+              )
+            : [];
+          return (
+            <li key={run.id}>
+              <strong>{run.stage_name}</strong> · attempt {run.attempt} · executor{" "}
+              <code>{typeof handoff?.executor === "string" ? handoff.executor : "legacy"}</code>
+              {typeof handoff?.handoff_id === "string"
+                ? <> · handoff <code>{handoff.handoff_id.slice(0, 12)}</code></>
+                : null}
+              {typeof lease?.worker_id === "string"
+                ? <> · worker <code>{lease.worker_id.slice(0, 12)}</code></>
+                : null}
+              {completion ? (
+                <div className="doc-meta">
+                  Completion: <strong>{String(completion.status ?? "recorded")}</strong>
+                  {typeof completion.patch_sha256 === "string"
+                    ? <> · patch <code>{completion.patch_sha256.slice(0, 12)}</code></>
+                    : null}
+                  {changedFiles.length > 0
+                    ? <p>Changed files: {changedFiles.join(", ")}</p>
+                    : null}
+                  {commands.length > 0
+                    ? <p>Checks: {commands.map((command, index) =>
+                        `${command} (exit ${exitCodes[index] ?? "n/a"})`,
+                      ).join(" · ")}</p>
+                    : null}
+                  {typeof completion.failure_code === "string"
+                    ? <p>Failure code: <code>{completion.failure_code}</code></p>
+                    : null}
+                  {metadataStrings(completion.limitations, 3).length > 0
+                    ? <p>Limitations: {metadataStrings(completion.limitations, 3).join(" · ")}</p>
+                    : null}
+                </div>
+              ) : (
+                <div className="doc-meta">
+                  {allowedPaths.length > 0
+                    ? <>Approved paths: {allowedPaths.join(", ")}</>
+                    : "No file scope was attached to this stage handoff."}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 function WorkflowFlow({ workflow }: { workflow: WorkflowDetail }) {
   const stages = stageViews(workflow);
   const completed = completedStageCount(stages);
@@ -131,6 +211,7 @@ function WorkflowFlow({ workflow }: { workflow: WorkflowDetail }) {
       </div>
       {workflow.last_error ? <p className="workflow-flow-last-error" role="alert"><ErrorMessage error={workflow.last_error} /></p> : null}
       <p className="workflow-flow-footnote">Stage status is based on recorded execution data. Queued stages are not shown as running.</p>
+      <WorkflowHandoffHistory workflow={workflow} />
     </div>
   );
 }
