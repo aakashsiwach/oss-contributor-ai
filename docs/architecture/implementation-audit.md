@@ -148,3 +148,8 @@ The current write path still requires a patch-hash-bound `TaskApproval` and alwa
 ### Verification gate
 
 The code and regression tests are on `feat/oss-mcp-handoff-implementation`. Do not mark this audit as complete until the latest branch-head CI passes API Ruff/format, SQLite and PostgreSQL tests, web typecheck/unit/lint/build, and full-stack E2E. Added an eight-stage worker integration test that verifies the handoff and completion contracts at every stage; this test is a controlled test harness, not a live upstream pilot. A controlled live pilot remains a separate gate requiring the owner's configured GitHub permissions, AI provider, sandbox and worker. External coding-executor fallback remains an open owner decision.
+
+
+### Stage executor identity correction
+
+The handoff's executor field now identifies the actual stage service rather than labeling all eight stages as the coding agent. The server assigns `platform_discovery`, `platform_context`, `platform_qualification`, `plan_executor`, `oss_agent`, `platform_validator`, `github_submission_gateway`, and `platform_tracker` in lifecycle order. The task's `execution.implementation_owner` remains `oss_agent`; only Develop resolves a registered coding executor. Legacy v1 payloads that used `oss_agent` for every stage are normalized to the correct stage label before validation.
