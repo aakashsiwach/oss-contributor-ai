@@ -62,4 +62,4 @@ The handoff envelope includes the stage attempt and references to the pinned rep
 
 ### Owner-scoped task creation
 
-The MCP `create_task` tool requires the explicit `tasks:write` scope. It accepts a user-owned pinned repository-context ID and a canonical GitHub issue URL, then calls the existing task-store service. It does not create a workflow or perform GitHub writes; call `dispatch_task` separately. Duplicate active tasks return the existing task ID. The default personal-token scopes remain read-only, so task creation must be explicitly granted by the user.
+The MCP `create_task` tool requires the explicit `tasks:write` scope. It accepts a user-owned pinned repository-context ID (available in `list_my_tasks` and `inspect_repository_context`) and a canonical GitHub issue URL, then calls the existing task-store service. It does not create a workflow or perform GitHub writes; call `dispatch_task` separately. Duplicate active tasks return the existing task ID. The default personal-token scopes remain read-only, so task creation must be explicitly granted by the user.
