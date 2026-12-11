@@ -270,9 +270,7 @@ def build_task_contract(task: Any, workflow: Any, context: Any | None = None) ->
     scope_data = task.scope_controls if isinstance(task.scope_controls, dict) else {}
     budget_data = task.budget if isinstance(task.budget, dict) else {}
     repo_map = (
-        context.repo_map
-        if context is not None and isinstance(context.repo_map, dict)
-        else {}
+        context.repo_map if context is not None and isinstance(context.repo_map, dict) else {}
     )
     detected_stack = (
         context.detected_stack
@@ -333,8 +331,7 @@ def build_stage_handoff(
     raw_budget = {
         key: int(value)
         for key, value in budget_data.items()
-        if key in {"max_tokens", "max_wall_seconds", "max_retries"}
-        and isinstance(value, int)
+        if key in {"max_tokens", "max_wall_seconds", "max_retries"} and isinstance(value, int)
     }
     bounded_budget = {
         "max_tokens": min(max(raw_budget["max_tokens"], 1), 200_000)
@@ -378,9 +375,7 @@ def build_stage_completion(
         if isinstance(item, dict) and item.get("command")
     ][:20]
     exit_codes = [
-        item.get("exit_code")
-        for item in checks
-        if isinstance(item, dict) and "exit_code" in item
+        item.get("exit_code") for item in checks if isinstance(item, dict) and "exit_code" in item
     ][:20]
     patch_sha = (
         output_data.get("patch_sha256")
