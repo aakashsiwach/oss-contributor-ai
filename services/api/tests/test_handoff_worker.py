@@ -250,6 +250,7 @@ async def test_eight_stage_lifecycle_preserves_handoff_contract_and_completion_e
         assert handoff["task_id"] == str(task.id)
         assert handoff["workflow_id"] == str(workflow.id)
         assert handoff["stage_run_id"] == str(run.id)
+        assert handoff["attempt"] == run.attempt
         assert handoff["executor"] == expected_executors[run.stage_name]
         if run.stage_name in {"Test", "Submit PR", "Track contribution"}:
             assert f"task-checkpoint:{task.id}" in handoff["input_artifact_ids"]
