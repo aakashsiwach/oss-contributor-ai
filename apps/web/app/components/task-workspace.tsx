@@ -128,6 +128,12 @@ function WorkflowHandoffHistory({ workflow }: { workflow: WorkflowDetail }) {
               {typeof lease?.worker_id === "string"
                 ? <> · worker <code>{lease.worker_id.slice(0, 12)}</code></>
                 : null}
+              {typeof lease?.leased_until === "string"
+                ? <> · lease until <code>{lease.leased_until.slice(0, 16)}</code></>
+                : null}
+              {allowedPaths.length > 0
+                ? <div className="doc-meta">Allowed paths: {allowedPaths.join(", ")}</div>
+                : null}
               {completion ? (
                 <div className="doc-meta">
                   Completion: <strong>{String(completion.status ?? "recorded")}</strong>
@@ -151,9 +157,9 @@ function WorkflowHandoffHistory({ workflow }: { workflow: WorkflowDetail }) {
                 </div>
               ) : (
                 <div className="doc-meta">
-                  {allowedPaths.length > 0
-                    ? <>Approved paths: {allowedPaths.join(", ")}</>
-                    : "No file scope was attached to this stage handoff."}
+                  {allowedPaths.length === 0
+                    ? "No file scope was attached to this stage handoff."
+                    : "Handoff scope recorded."}
                 </div>
               )}
             </li>
