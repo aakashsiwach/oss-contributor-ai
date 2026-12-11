@@ -157,8 +157,6 @@ async def test_worker_rejects_contribution_job_without_a_claimed_writer_lease(db
 async def test_eight_stage_lifecycle_preserves_handoff_contract_and_completion_evidence(
     db_session, monkeypatch
 ):
-    from app.models import ContributionWorkflow
-
     task = _task(db_session)
     workflow, _ = start_workflow(
         db_session,
