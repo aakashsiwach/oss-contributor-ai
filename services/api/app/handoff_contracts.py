@@ -171,6 +171,7 @@ class StageHandoff(ContractModel):
     task_id: uuid.UUID
     workflow_id: uuid.UUID
     stage_run_id: uuid.UUID | None = None
+    handoff_reason: Literal["initial_dispatch", "next_stage", "retry_or_recovery"] = "next_stage"
     stage: Literal[
         "Discover",
         "Understand",
@@ -323,6 +324,7 @@ def build_stage_handoff(
     handoff_id: str,
     context: Any | None = None,
     stage_run_id: uuid.UUID | None = None,
+    attempt: int = 1,
 ) -> StageHandoff:
     if stage not in _STAGE_OUTPUTS:
         raise ValueError("Unknown contribution lifecycle stage.")
@@ -348,6 +350,10 @@ def build_stage_handoff(
         task_id=task.id,
         workflow_id=workflow.id,
         stage_run_id=stage_run_id,
+        handoff_reason=(
+            "initial_dispatch" if stage == "Discover" and attempt == 1 else
+            "retry_or_recovery" if attempt > 1 else "next_stage"
+        ),
         stage=stage,
         handoff_id=handoff_id,
         input_artifact_ids=[f"repo-context:{task.context_id}"] if task.context_id else [],
