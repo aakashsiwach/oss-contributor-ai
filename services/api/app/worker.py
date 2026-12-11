@@ -181,7 +181,7 @@ async def execute_claimed_job(
             session,
             job,
             error_detail=f"{type(exc).__name__}: failed",
-            worker_id=job.worker_id,
+            worker_id=lease_owner,
         )
     finally:
         if redis_client is not None:
@@ -190,7 +190,7 @@ async def execute_claimed_job(
             except Exception as exc:  # noqa: BLE001
                 logger.warning("Failed to close worker Redis client (%s).", type(exc).__name__)
 
-    return mark_job_succeeded(session, job, result=result, worker_id=job.worker_id)
+    return mark_job_succeeded(session, job, result=result, worker_id=lease_owner)
 
 
 async def _run_scheduled_discovery(
@@ -914,7 +914,7 @@ async def run_worker_once(
             _job_lease_heartbeat(
                 database_url,
                 job_id=job.id,
-                worker_id=job.worker_id,
+                worker_id=wid,
             )
         )
     try:
@@ -946,7 +946,7 @@ async def run_worker_once(
             return job
         if (
             job.cancel_requested
-            and job.worker_id
+            and job.worker_id == wid
             and mark_job_cancelled_if_requested(session, job, worker_id=wid)
         ):
             return job
