@@ -178,7 +178,6 @@ def test_fenced_success_honors_cancel_requested_by_another_session(session_facto
     worker_session.close()
 
 
-
 async def test_execute_claimed_job_uses_original_worker_identity_after_handler_commit(
     db_session, monkeypatch
 ) -> None:
