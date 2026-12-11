@@ -10,8 +10,9 @@ import re
 import uuid
 from datetime import UTC, datetime
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 CONTRACT_VERSION = "1"
 LIFECYCLE_STAGES = (
@@ -69,6 +70,20 @@ class TaskSourceContract(ContractModel):
         if not _REPOSITORY_RE.fullmatch(value):
             raise ValueError("repository must use owner/repository format.")
         return value
+
+    @model_validator(mode="after")
+    def validate_issue_url(self) -> "TaskSourceContract":
+        parsed = urlsplit(self.issue_url)
+        expected_path = f"/{self.repository}/issues/{self.issue_number}"
+        if (
+            parsed.scheme != "https"
+            or parsed.netloc.lower() != "github.com"
+            or parsed.path.rstrip("/") != expected_path
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise ValueError("issue_url must identify this exact GitHub issue.")
+        return self
 
 
 class RepositoryContract(ContractModel):
@@ -190,6 +205,28 @@ class StageHandoff(ContractModel):
             raise ValueError("Allowed paths must be unique.")
         return normalized
 
+    @field_validator("budget")
+    @classmethod
+    def validate_budget(cls, values: dict[str, int]) -> dict[str, int]:
+        limits = {"max_tokens": (1, 200_000), "max_wall_seconds": (30, 3600), "max_retries": (0, 2)}
+        if set(values).difference(limits):
+            raise ValueError("Handoff budget contains an unsupported limit.")
+        for key, value in values.items():
+            minimum, maximum = limits[key]
+            if value < minimum or value > maximum:
+                raise ValueError(f"Handoff {key} is outside the permitted range.")
+        return values
+
+    @model_validator(mode="after")
+    def validate_task_binding(self) -> "StageHandoff":
+        if (
+            self.task_id != self.task_contract.task_id
+            or self.task_contract.repository.repository_full_name == ""
+            or self.allowed_paths != self.task_contract.scope.allowed_paths
+        ):
+            raise ValueError("Stage handoff fields must match the canonical task contract.")
+        return self
+
 
 class StageCompletion(ContractModel):
     contract_version: Literal["1"] = CONTRACT_VERSION
@@ -293,6 +330,23 @@ def build_stage_handoff(
         raise ValueError("Unknown contribution lifecycle stage.")
     contract = build_task_contract(task, workflow, context)
     budget_data = task.budget if isinstance(task.budget, dict) else {}
+    raw_budget = {
+        key: int(value)
+        for key, value in budget_data.items()
+        if key in {"max_tokens", "max_wall_seconds", "max_retries"}
+        and isinstance(value, int)
+    }
+    bounded_budget = {
+        "max_tokens": min(max(raw_budget["max_tokens"], 1), 200_000)
+        if "max_tokens" in raw_budget
+        else 1,
+        "max_wall_seconds": min(max(raw_budget["max_wall_seconds"], 30), 3600)
+        if "max_wall_seconds" in raw_budget
+        else 600,
+        "max_retries": min(max(raw_budget["max_retries"], 0), 2)
+        if "max_retries" in raw_budget
+        else 2,
+    }
     return StageHandoff(
         task_id=task.id,
         workflow_id=workflow.id,
@@ -301,12 +355,7 @@ def build_stage_handoff(
         handoff_id=handoff_id,
         input_artifact_ids=[],
         allowed_paths=contract.scope.allowed_paths,
-        budget={
-            key: int(value)
-            for key, value in budget_data.items()
-            if key in {"max_tokens", "max_wall_seconds", "max_retries"}
-            and isinstance(value, int)
-        },
+        budget=bounded_budget,
         expected_output=_STAGE_OUTPUTS[stage],
         task_contract=contract,
     )
