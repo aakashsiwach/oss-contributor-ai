@@ -69,6 +69,58 @@ def test_workflow_start_is_idempotent_and_persists_first_job(db_session) -> None
     # The dashboard links job rows to their task through this payload field.
     assert jobs[0].payload["task_id"] == str(workflow.task_id)
     assert jobs[0].payload["stage"] == "Discover"
+    assert jobs[0].payload["handoff"]["contract_version"] == "1"
+    assert jobs[0].payload["handoff"]["executor"] == "oss_agent"
+    assert jobs[0].payload["handoff"]["task_id"] == str(task.id)
+    assert jobs[0].payload["handoff"]["workflow_id"] == str(workflow.id)
+    assert jobs[0].payload["handoff"]["handoff_id"]
+
+
+def test_stage_completion_persists_handoff_completion_evidence(db_session) -> None:  # type: ignore[no-untyped-def]
+    from app.handoff_contracts import StageHandoff
+
+    task = _task(db_session)
+    workflow, _ = start_workflow(
+        db_session,
+        task=task,
+        owner_id=None,
+        autonomy_policy="review_before_submit",
+        handoff_id="workflow-test-0001",
+    )
+    job = db_session.query(BackgroundJob).one()
+    handoff = StageHandoff.model_validate(job.payload["handoff"])
+    run = begin_stage(
+        db_session,
+        workflow=workflow,
+        stage="Discover",
+        attempt=1,
+        input_data={
+            "task_id": str(task.id),
+            "correlation_id": workflow.correlation_id,
+            "handoff": handoff.model_dump(mode="json"),
+        },
+    )
+    handoff = handoff.model_copy(update={"stage_run_id": run.id})
+    run.input_data = {**run.input_data, "handoff": handoff.model_dump(mode="json")}
+    db_session.commit()
+
+    complete_stage(
+        db_session,
+        workflow=workflow,
+        run=run,
+        output_data={"issue_state": "open"},
+        evidence={"source_verified": True},
+    )
+
+    completion = run.evidence["handoff_completion"]
+    assert completion["contract_version"] == "1"
+    assert completion["task_id"] == str(task.id)
+    assert completion["workflow_id"] == str(workflow.id)
+    assert completion["stage_run_id"] == str(run.id)
+    assert completion["handoff_id"] == handoff.handoff_id
+    assert completion["stage"] == "Discover"
+    assert completion["status"] == "succeeded"
+    assert run.evidence["source_verified"] is True
 
 
 def test_stage_checkpoints_advance_and_pause_resume_safely(db_session) -> None:  # type: ignore[no-untyped-def]
