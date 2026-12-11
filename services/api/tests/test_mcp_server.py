@@ -371,6 +371,14 @@ def test_mcp_dispatch_task_rejects_unsupported_contract_and_unsafe_id(
     with pytest.raises(ValueError, match="safe identifier"):
         _start_owned_pipeline(parent_app, identity, task_id, handoff_id="../bad")
 
+    foreign_identity = MCPIdentity(
+        user_id=uuid.uuid4(),
+        token_id=uuid.uuid4(),
+        scopes=frozenset({"workflow:run"}),
+    )
+    with pytest.raises(ValueError, match="not found in this user's workspace"):
+        _start_owned_pipeline(parent_app, foreign_identity, task_id)
+
 
 @pytest.mark.asyncio
 async def test_mcp_bearer_middleware_scopes_identity_and_rejects_bad_tokens(
