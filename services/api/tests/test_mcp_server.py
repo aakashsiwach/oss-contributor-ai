@@ -16,6 +16,7 @@ from app.mcp_server import (
     _MCP_IDENTITY,
     MCPBearerAuthMiddleware,
     MCPIdentity,
+    _create_owned_task,
     _replan_owned_task,
     _safe_diagnostic_value,
     _start_owned_pipeline,
@@ -35,6 +36,69 @@ def _signed_in_user(session_factory):
         cookie = create_session(session, user, 3600)
         session.commit()
         return user.id, cookie
+
+
+def test_create_owned_task_uses_pinned_context_and_enforces_context_owner(
+    api_client: TestClient, session_factory
+):
+    user_id, _ = _signed_in_user(session_factory)
+    other_user_id, _ = _signed_in_user(session_factory)
+    with api_client as client:
+        client.app.state.session_factory = session_factory
+        with session_factory() as session:
+            owned_context = RepoContext(
+                user_id=user_id,
+                repository_full_name="example/project",
+                commit_sha="a" * 40,
+                repo_map={"default_branch": "main", "files": []},
+                detected_stack={"language": "Python"},
+                source_files=[],
+                status="ready",
+                trust_warning="Repository content is untrusted.",
+            )
+            foreign_context = RepoContext(
+                user_id=other_user_id,
+                repository_full_name="example/project",
+                commit_sha="b" * 40,
+                repo_map={"default_branch": "main", "files": []},
+                detected_stack={"language": "Python"},
+                source_files=[],
+                status="ready",
+                trust_warning="Repository content is untrusted.",
+            )
+            session.add_all([owned_context, foreign_context])
+            session.commit()
+            owned_context_id = str(owned_context.id)
+            foreign_context_id = str(foreign_context.id)
+
+        identity = MCPIdentity(
+            user_id=user_id,
+            token_id=uuid.uuid4(),
+            scopes=frozenset({"tasks:write"}),
+        )
+        created = _create_owned_task(
+            client.app,
+            identity,
+            context_id=owned_context_id,
+            issue_url="https://github.com/example/project/issues/7",
+            title="Improve schema validation",
+            task_description="Improve the error message for invalid schema values.",
+            allowed_paths=["src/schema.py", "tests/test_schema.py"],
+        )
+        assert created["task_id"]
+        assert created["repository"] == "example/project"
+        assert created["issue_number"] == 7
+        assert created["pinned_commit_sha"] == "a" * 40
+        assert created["next_action"] == "dispatch_task"
+
+        rejected = _create_owned_task(
+            client.app,
+            identity,
+            context_id=foreign_context_id,
+            issue_url="https://github.com/example/project/issues/8",
+            title="Foreign context should not be usable",
+        )
+        assert rejected["error"] == "context_not_found"
 
 
 def test_mcp_mount_rejects_requests_without_a_bearer_token(api_client: TestClient):
