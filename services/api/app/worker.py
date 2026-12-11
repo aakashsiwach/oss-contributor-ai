@@ -526,7 +526,9 @@ async def _run_contribution_workflow(
         raise ValueError("Pinned repository context does not belong to this task owner and commit.")
     handoff_data = job.payload.get("handoff")
     if isinstance(handoff_data, dict):
-        handoff = StageHandoff.model_validate(handoff_data)
+        handoff_payload = dict(handoff_data)
+        handoff_payload.setdefault("attempt", attempt)
+        handoff = StageHandoff.model_validate(handoff_payload)
     else:
         # Backward-compatible recovery for jobs enqueued before handoff contracts
         # were introduced. The envelope is reconstructed only from persisted records.
@@ -551,6 +553,7 @@ async def _run_contribution_workflow(
         handoff.task_id != task.id
         or handoff.workflow_id != workflow.id
         or handoff.stage_run_id is not None
+        or handoff.attempt != expected_handoff.attempt
         or handoff.stage != stage
         or handoff.executor != expected_handoff.executor
         or handoff.action != "execute_stage"
