@@ -104,3 +104,47 @@ The current write path still requires a patch-hash-bound `TaskApproval` and alwa
 - Web typecheck, component tests, lint, and production build: use the current PR's GitHub Actions results.
 - Live GitHub OAuth, model provider, sandbox, worker, and deployed E2E: not verified by this source audit.
 - Product definition of done: **not met yet**.
+
+
+---
+
+## 11 December 2026 — OSS ↔ GitHub MCP collaboration implementation audit
+
+**Scope:** `docs/architecture/oss-mcp-collaboration.md`, implementation branch `feat/oss-mcp-handoff-implementation`. This is a source-level mapping, not a production deployment certification.
+
+### Existing-record mapping (Phase 0)
+
+| Contract concept | Existing implementation reused | Finding |
+|---|---|---|
+| Canonical task / owner / source issue | `ContributionTask`, `task_store.get_task`, `owned_by` | Existing task record carries owner, repository, issue, pinned commit, scope and budget. |
+| Workflow and lifecycle | `ContributionWorkflow`, `workflow_orchestrator.py` | One canonical eight-stage workflow per task; no second state machine required. |
+| Handoff and queue idempotency | `BackgroundJob.payload`, `BackgroundJob.idempotency_key` | Queue payload is durable; per-stage job key already prevents duplicate dispatch. Versioned handoff is stored in the existing JSON payload. |
+| Stage attempt / checkpoint | `WorkflowStageRun` | Existing input/output/evidence JSON can hold handoff, writer-lease and completion envelopes without a new migration. |
+| Writer lease | `BackgroundJob.worker_id`, `leased_until`, `renew_job_lease` | Existing atomic queue claim/heartbeat is the single-writer lease. Worker checks expiry before stage execution and records lease provenance on the stage run. |
+| Repository context and provenance | `RepoContext`, `ContributionTask.pinned_commit_sha` | Pinned SHA and repository context are available; no duplicate context store. |
+| Patch / evidence | `ContributionTask.patch_metadata`, `coding_checkpoint`, `ContributionPatchArtifact`, `WorkflowStageRun.evidence` | Existing task patch/checkpoint and attachment records are reused. There is no general-purpose artifact table; this implementation does not add one. |
+| Review / approval | `TaskApproval`, `review_service.approve_task_patch` | Existing approval is bound to the exact patch SHA. |
+| Audit | `TaskAuditEvent` | Handoff dispatch and existing stage/approval/submission actions are auditable. |
+| GitHub writes | `create_task_pull_request`, `github_pr_service`, `submit_approved_task_pr` | Existing audited Stage 7 gateway remains authoritative; draft only, no auto-merge. |
+| MCP authentication and scopes | `MCPAccessToken`, `MCPBearerAuthMiddleware` | Existing per-user token, scope and owner checks are reused. |
+
+### Gaps found and implementation decisions
+
+1. The queue already had task/workflow/stage idempotency and a worker lease, but the handoff contract was implicit in queue payload fields. Added versioned Pydantic task/handoff/completion models and persisted them into the existing queue/stage JSON records; no migration or duplicate model was needed.
+2. The coding stage called the task route directly. Added a server-side executor adapter registry and routed Develop/self-healing execution through it. Only the existing `oss_agent` sandbox executor is registered. No external coding executor has been selected or configured; MCP GitHub tools are not falsely advertised as coding executors.
+3. The MCP surface could start a pipeline but did not expose the versioned handoff contract or explicit idempotency replay semantics. Added `dispatch_task` with owner scoping, contract-version validation, task-namespaced handoff IDs, conflicting replay rejection, and preserved `start_pipeline` compatibility.
+4. Worker stage input did not record a handoff ID, resolved stage-run ID or queue lease provenance. Added those fields and validates task owner, repository, pinned SHA, stage and executor before running.
+5. Stage completion/failure did not expose a contract-bound summary. Added completion metadata to stage evidence; patch digests, changed paths, validation commands/exit codes and stable failure codes are recorded without patch bodies or prompts.
+6. The task workspace already showed validation, approval and PR/CI status, but not executor ownership and handoff lineage. Added a bounded handoff history view using existing workflow stage-run records.
+
+### Deliberately not implemented
+
+- No arbitrary filesystem/shell MCP tool or direct MCP GitHub write path.
+- No external `mcp_assisted` coding executor: an actual adapter has not been selected or provisioned. Fallback remains empty/disabled.
+- No second queue, orchestration engine, database table, or migration.
+- No auto-merge or relaxed approval/write-scope gate.
+- No production configuration, credential, deployment or live upstream PR action.
+
+### Verification gate
+
+The code and regression tests are on `feat/oss-mcp-handoff-implementation`. Do not mark this audit as complete until the latest branch-head CI passes API Ruff/format, SQLite and PostgreSQL tests, web typecheck/unit/lint/build, and full-stack E2E. A controlled live pilot remains a separate gate requiring the owner's configured GitHub permissions, AI provider, sandbox and worker. External coding-executor fallback remains an open owner decision.
