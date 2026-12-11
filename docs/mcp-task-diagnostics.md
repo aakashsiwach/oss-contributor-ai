@@ -55,3 +55,6 @@ The only registered coding executor is `oss_agent`, which adapts the existing sa
 
 
 The `executor` value in a stage handoff is stage-specific (for example, `platform_discovery`, `platform_validator`, or `github_submission_gateway`). This is distinct from `task_contract.execution.implementation_owner`, which identifies the coding executor and defaults to `oss_agent`. Only Develop resolves a coding executor from the server registry; other stage labels describe existing platform services, not separately deployed agents.
+
+
+The handoff envelope includes the stage attempt and references to the pinned repository context and persisted coding checkpoint. Legacy v1 payloads can resume when optional fields were omitted; any conflicting task, scope, executor, attempt or artifact-reference value is rejected.
