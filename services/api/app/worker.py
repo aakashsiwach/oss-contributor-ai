@@ -950,6 +950,12 @@ async def run_worker_once(
             and mark_job_cancelled_if_requested(session, job, worker_id=wid)
         ):
             return job
+        if (
+            job.status == "running"
+            and job.worker_id == wid
+            and requeue_job_after_lease_loss(session, job, worker_id=wid)
+        ):
+            return job
         raise JobLeaseLostError("Worker lease heartbeat stopped; execution was cancelled.")
     finally:
         if heartbeat_task is not None:
