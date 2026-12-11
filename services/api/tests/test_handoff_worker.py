@@ -39,6 +39,12 @@ async def test_worker_persists_handoff_stage_run_and_writer_lease(db_session, mo
         handoff_id="worker-handoff-0001",
     )
     job = db_session.query(BackgroundJob).one()
+    legacy_handoff = dict(job.payload["handoff"])
+    legacy_handoff.pop("handoff_reason", None)
+    legacy_handoff.pop("attempt", None)
+    legacy_handoff.pop("input_artifact_ids", None)
+    legacy_handoff["executor"] = "oss_agent"
+    job.payload = {**job.payload, "handoff": legacy_handoff}
     job.status = "running"
     job.worker_id = "worker-handoff-test"
     job.leased_until = datetime.now(UTC) + timedelta(minutes=10)
@@ -65,6 +71,9 @@ async def test_worker_persists_handoff_stage_run_and_writer_lease(db_session, mo
     assert len(runs) == 1
     run = runs[0]
     assert run.input_data["handoff"]["contract_version"] == "1"
+    assert run.input_data["handoff"]["executor"] == "platform_discovery"
+    assert run.input_data["handoff"]["handoff_reason"] == "initial_dispatch"
+    assert run.input_data["handoff"]["attempt"] == 1
     assert run.input_data["handoff"]["stage_run_id"] == str(run.id)
     assert run.input_data["handoff"]["handoff_id"] == "worker-handoff-0001"
     assert run.input_data["writer_lease"]["job_id"] == str(job.id)
