@@ -15,6 +15,7 @@ type MCPTokenResponse = MCPToken & { token: string };
 
 const SCOPE_OPTIONS = [
   { value: "tasks:read", label: "Read task and pipeline status" },
+  { value: "tasks:write", label: "Create contribution tasks from pinned GitHub issue context" },
   { value: "repository:read", label: "Read pinned repository context and scoped source files" },
   { value: "ci:read", label: "Read synchronized CI runs and redacted job logs" },
   { value: "workflow:run", label: "Start an explicitly requested contribution pipeline" },
