@@ -33,6 +33,7 @@ from app.models import (
     GitHubCredential,
     MCPAccessToken,
     ModelUsageEvent,
+    RepoContext,
     SandboxWorkspace,
     TaskApproval,
     TaskAuditEvent,
@@ -386,6 +387,87 @@ class MCPBearerAuthMiddleware:
             _MCP_IDENTITY.reset(context_token)
 
 
+def _start_owned_pipeline(
+    parent_app: FastAPI,
+    identity: MCPIdentity,
+    task_id: str,
+    *,
+    contract_version: str = "1",
+    handoff_id: str | None = None,
+) -> dict[str, Any]:
+    """Dispatch one owned task through the existing durable workflow orchestrator."""
+    from app.handoff_contracts import CONTRACT_VERSION, StageHandoff, build_stage_handoff
+
+    if contract_version != CONTRACT_VERSION:
+        raise ValueError(f"Unsupported handoff contract version '{contract_version}'.")
+    if handoff_id is not None and not re.fullmatch(r"[A-Za-z0-9._:-]{8,128}", handoff_id):
+        raise ValueError("handoff_id must be 8–128 safe identifier characters.")
+    settings = parent_app.state.settings
+    if settings.execution_mode != "AI_MODE":
+        raise ValueError("Agent pipelines are disabled in FREE_MODE. Enable AI_MODE first.")
+
+    with _session(parent_app) as session:
+        task = _owned_task(session, identity, task_id)
+        policy = "review_before_submit"
+        selection = select_agent_for_stage(
+            session,
+            user_id=identity.user_id,
+            stage="Develop",
+            executor="coding_patch",
+            required_tools={"sandbox.write"},
+        )
+        if selection is not None and selection[1] is not None:
+            policy = selection[1].autonomy_policy
+        workflow, created = workflow_orchestrator.start_workflow(
+            session,
+            task=task,
+            owner_id=identity.user_id,
+            autonomy_policy=policy,
+            handoff_id=handoff_id,
+        )
+        first_job = session.scalars(
+            select(BackgroundJob)
+            .where(
+                BackgroundJob.job_type == "contribution_workflow",
+                BackgroundJob.payload["workflow_id"].as_string() == str(workflow.id),
+            )
+            .order_by(BackgroundJob.created_at.asc(), BackgroundJob.id.asc())
+            .limit(1)
+        ).first()
+        raw_handoff = first_job.payload.get("handoff") if first_job is not None else None
+        if isinstance(raw_handoff, dict):
+            handoff = StageHandoff.model_validate(raw_handoff)
+        else:
+            context = session.get(RepoContext, task.context_id) if task.context_id else None
+            fallback_id = (
+                first_job.idempotency_key
+                if first_job is not None and first_job.idempotency_key
+                else uuid.uuid5(workflow.id, f"{workflow.current_stage}:1").hex
+            )
+            handoff = build_stage_handoff(
+                task,
+                workflow,
+                stage=workflow.current_stage,
+                handoff_id=fallback_id,
+                context=context,
+            )
+        session.commit()
+        return {
+            "task_id": str(task.id),
+            "workflow_id": str(workflow.id),
+            "status": workflow.status,
+            "current_stage": workflow.current_stage,
+            "created": created,
+            "autonomy_policy": workflow.autonomy_policy,
+            "contract_version": CONTRACT_VERSION,
+            "handoff": handoff.model_dump(mode="json"),
+            "submission_note": (
+                "The existing server-side review and GitHub authorization policy remains in force; "
+                "pull requests are draft-only and are never auto-merged."
+            ),
+        }
+
+
 def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
     """Create a stateless Streamable HTTP MCP app mounted under /mcp."""
     server = MCPServer(
@@ -459,6 +541,9 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                             "error": _safe_text(run.error_detail),
                             "started_at": run.started_at.isoformat() if run.started_at else None,
                             "ended_at": run.ended_at.isoformat() if run.ended_at else None,
+                            "handoff": _safe_diagnostic_value((run.input_data or {}).get("handoff")),
+                            "writer_lease": _safe_diagnostic_value((run.input_data or {}).get("writer_lease")),
+                            "completion": _safe_diagnostic_value((run.evidence or {}).get("handoff_completion")),
                         }
                         for run in stage_runs
                     ],
@@ -1174,37 +1259,29 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
         )
     )
     async def start_pipeline(task_id: str) -> dict[str, Any]:
-        """Start an owned task's contribution pipeline; requires the explicit workflow:run token scope."""
+        """Start an owned task's contribution pipeline; requires workflow:run."""
         identity = _identity("workflow:run")
-        settings = parent_app.state.settings
-        if settings.execution_mode != "AI_MODE":
-            raise ValueError("Agent pipelines are disabled in FREE_MODE. Enable AI_MODE first.")
-        with _session(parent_app) as session:
-            task = _owned_task(session, identity, task_id)
-            policy = "review_before_submit"
-            selection = select_agent_for_stage(
-                session,
-                user_id=identity.user_id,
-                stage="Develop",
-                executor="coding_patch",
-                required_tools={"sandbox.write"},
-            )
-            if selection is not None and selection[1] is not None:
-                policy = selection[1].autonomy_policy
-            workflow, created = workflow_orchestrator.start_workflow(
-                session, task=task, owner_id=identity.user_id, autonomy_policy=policy
-            )
-            session.commit()
-            session.refresh(workflow)
-            return {
-                "task_id": str(task.id),
-                "workflow_id": str(workflow.id),
-                "status": workflow.status,
-                "current_stage": workflow.current_stage,
-                "created": created,
-                "autonomy_policy": workflow.autonomy_policy,
-                "submission_note": "The existing server-side review and GitHub authorization policy remains in force; pull requests are never auto-merged.",
-            }
+        return _start_owned_pipeline(parent_app, identity, task_id)
+
+    @server.tool(
+        annotations=ToolAnnotations(
+            read_only_hint=False, open_world_hint=False, idempotent_hint=True
+        )
+    )
+    async def dispatch_task(
+        task_id: str,
+        contract_version: str = "1",
+        handoff_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Dispatch an owned task using the versioned persisted handoff contract; requires workflow:run."""
+        identity = _identity("workflow:run")
+        return _start_owned_pipeline(
+            parent_app,
+            identity,
+            task_id,
+            contract_version=contract_version,
+            handoff_id=handoff_id,
+        )
 
     @server.tool(
         annotations=ToolAnnotations(
