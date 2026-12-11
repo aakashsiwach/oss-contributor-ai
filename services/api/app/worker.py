@@ -525,30 +525,33 @@ async def _run_contribution_workflow(
     ):
         raise ValueError("Pinned repository context does not belong to this task owner and commit.")
     handoff_data = job.payload.get("handoff")
-    if isinstance(handoff_data, dict):
-        handoff_payload = dict(handoff_data)
-        handoff_payload.setdefault("attempt", attempt)
-        handoff = StageHandoff.model_validate(handoff_payload)
-    else:
-        # Backward-compatible recovery for jobs enqueued before handoff contracts
-        # were introduced. The envelope is reconstructed only from persisted records.
-        stable_id = job.idempotency_key or uuid.uuid5(workflow.id, f"{stage}:{attempt}").hex
-        handoff = build_stage_handoff(
-            task,
-            workflow,
-            stage=stage,
-            handoff_id=stable_id,
-            context=context,
-            attempt=attempt,
-        )
+    stable_id = job.idempotency_key or uuid.uuid5(workflow.id, f"{stage}:{attempt}").hex
+    handoff_id = handoff_data.get("handoff_id") if isinstance(handoff_data, dict) else None
     expected_handoff = build_stage_handoff(
         task,
         workflow,
         stage=stage,
-        handoff_id=handoff.handoff_id,
+        handoff_id=handoff_id or stable_id,
         context=context,
         attempt=attempt,
     )
+    if isinstance(handoff_data, dict):
+        handoff_payload = dict(handoff_data)
+        expected_payload = expected_handoff.model_dump(mode="python")
+        for field_name, expected_value in expected_payload.items():
+            handoff_payload.setdefault(field_name, expected_value)
+        input_refs = handoff_payload.get("input_artifact_ids")
+        if (
+            isinstance(input_refs, list)
+            and all(isinstance(item, str) for item in input_refs)
+            and set(input_refs).issubset(set(expected_handoff.input_artifact_ids))
+        ):
+            handoff_payload["input_artifact_ids"] = expected_handoff.input_artifact_ids
+        handoff = StageHandoff.model_validate(handoff_payload)
+    else:
+        # Backward-compatible recovery for jobs enqueued before handoff contracts
+        # were introduced. The envelope is reconstructed only from persisted records.
+        handoff = expected_handoff
     if (
         handoff.task_id != task.id
         or handoff.workflow_id != workflow.id
