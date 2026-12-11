@@ -97,12 +97,38 @@ Use a versioned persisted envelope. Map fields onto existing task, workflow, sta
   "contract_version": "1",
   "task_id": "server-generated-uuid",
   "owner_user_id": "authenticated-user-id",
-  "source": {"type": "github_issue", "repository": "owner/repository", "issue_number": 123},
-  "repository": {"base_ref": "main", "base_commit_sha": "immutable-sha", "work_branch": "contrib/task-id"},
-  "scope": {"allowed_paths": ["src/example.py", "tests/test_example.py"], "network_policy_id": "default-restricted"},
-  "execution": {"implementation_owner": "oss_agent", "review_owner": "independent_validator", "fallback_order": ["oss_agent", "mcp_assisted"], "max_attempts": 2},
-  "validation": {"commands": ["pytest -q"], "required_checks": ["tests", "diff_scope", "secret_scan"]},
-  "submission": {"policy": "review_before_submit", "require_human_approval": true, "draft_only": true, "auto_merge": false}
+  "source": {
+    "repository": "owner/repository",
+    "issue_number": 123,
+    "issue_url": "https://github.com/owner/repository/issues/123"
+  },
+  "repository": {
+    "repository_full_name": "owner/repository",
+    "base_ref": "main",
+    "base_commit_sha": "immutable-commit-sha"
+  },
+  "scope": {
+    "allowed_paths": ["src/example.py", "tests/test_example.py"],
+    "blocked_paths": [".github/workflows/**"],
+    "network_policy_id": "configured-sandbox-policy"
+  },
+  "execution": {
+    "implementation_owner": "oss_agent",
+    "review_owner": "independent_validator",
+    "fallback_order": [],
+    "max_attempts": 2,
+    "timeout_seconds": 1800
+  },
+  "validation": {
+    "commands": ["pytest -q"],
+    "required_checks": ["tests", "diff_scope", "secret_scan"]
+  },
+  "submission": {
+    "policy": "review_before_submit",
+    "require_human_approval": true,
+    "draft_only": true,
+    "auto_merge": false
+  }
 }
 ```
 
@@ -116,9 +142,9 @@ Contract rules:
 
 ## 6. Handoff protocol
 
-All handoffs use persisted records and stable identifiers. A handoff carries contract version, task/workflow/stage-run IDs, idempotency key, executor, action, input artifact IDs, allowed paths, bounded budget, and expected output artifact types.
+All handoffs use persisted records and stable identifiers. A handoff carries contract version, task/workflow/stage-run IDs, stage, idempotency key, server-derived handoff reason, stage-specific executor, action, input context/artifact references, allowed paths, bounded budget, and expected output artifact types. The task's coding implementation owner is separately recorded in the task contract.
 
-A completion carries task and stage-run IDs, status, patch artifact ID, SHA-256 digest, changed paths, executed commands, exit codes, limitations, and timestamp. Large patches and logs are stored as artifacts, not copied into unbounded tool responses.
+A completion carries task/workflow/stage-run/handoff IDs, status, optional patch SHA-256 digest, patch attachment IDs, changed paths, executed validation commands, exit codes, limitations, optional stable failure code, and completion timestamp. Large patches and logs are stored as artifacts, not copied into unbounded tool responses.
 
 The server validates ownership, active lease, contract version, artifact provenance, path scope, digest, and expected state before accepting a completion. Duplicate handoffs with the same idempotency key return the existing result.
 
