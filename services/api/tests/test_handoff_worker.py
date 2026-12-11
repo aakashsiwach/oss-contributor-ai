@@ -96,7 +96,8 @@ async def test_worker_rejects_expired_writer_lease_before_starting_stage(db_sess
             settings=SimpleNamespace(),
         )
 
-    assert db_session.query(worker.WorkflowStageRun).filter_by(workflow_id=workflow.id).count() == 0
+    assert db_session.query(WorkflowStageRun).filter_by(workflow_id=workflow.id).count() == 0
+
 
 @pytest.mark.asyncio
 async def test_worker_rejects_task_scope_changed_after_handoff_was_enqueued(db_session):
