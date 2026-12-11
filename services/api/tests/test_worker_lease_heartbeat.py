@@ -148,7 +148,6 @@ async def test_worker_cancels_execution_when_lease_heartbeat_is_lost(
     assert job.worker_id == "worker-a"
 
 
-
 def test_fenced_success_honors_cancel_requested_by_another_session(session_factory) -> None:
     worker_session = session_factory()
     job = BackgroundJob(
