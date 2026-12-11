@@ -176,3 +176,46 @@ def test_fenced_success_honors_cancel_requested_by_another_session(session_facto
     worker_session.refresh(job)
     assert job.status == "cancelled"
     worker_session.close()
+
+
+
+async def test_execute_claimed_job_uses_original_worker_identity_after_handler_commit(
+    db_session, monkeypatch
+) -> None:
+    from types import SimpleNamespace
+
+    from app import worker
+
+    job = BackgroundJob(
+        job_type="retention_cleanup",
+        status="running",
+        payload={},
+        worker_id="worker-original",
+        leased_until=datetime.now(UTC) + timedelta(minutes=5),
+    )
+    db_session.add(job)
+    db_session.commit()
+    db_session.refresh(job)
+
+    def handler(session, claimed_job):
+        claimed_job.worker_id = "worker-new-owner"
+        session.commit()
+        return {"cleaned": 0}
+
+    monkeypatch.setattr(worker, "_run_retention_cleanup", handler)
+
+    try:
+        await worker.execute_claimed_job(
+            db_session,
+            job,
+            settings=SimpleNamespace(),
+            github_client=None,
+        )
+    except JobLeaseLostError:
+        pass
+    else:
+        raise AssertionError("A stale worker must not complete a job after ownership changes.")
+
+    db_session.refresh(job)
+    assert job.status == "running"
+    assert job.worker_id == "worker-new-owner"
