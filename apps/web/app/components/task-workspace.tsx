@@ -156,11 +156,7 @@ function WorkflowHandoffHistory({ workflow }: { workflow: WorkflowDetail }) {
                     : null}
                 </div>
               ) : (
-                <div className="doc-meta">
-                  {allowedPaths.length === 0
-                    ? "No file scope was attached to this stage handoff."
-                    : "Handoff scope recorded."}
-                </div>
+                <div className="doc-meta">Completion evidence pending.</div>
               )}
             </li>
           );
