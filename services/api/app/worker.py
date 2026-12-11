@@ -503,12 +503,13 @@ async def _run_contribution_workflow(
         # A superseded dispatch (the checkpoint already moved on). Acknowledge it as a
         # no-op instead of failing it into the dead-letter queue.
         return {"workflow_id": str(workflow.id), "stage": stage, "status": "stale"}
-    if job.worker_id and job.leased_until is not None:
-        lease_until = job.leased_until
-        if lease_until.tzinfo is None:
-            lease_until = lease_until.replace(tzinfo=UTC)
-        if lease_until <= datetime.now(UTC):
-            raise ValueError("The contribution stage writer lease expired before execution.")
+    if job.status != "running" or not job.worker_id or job.leased_until is None:
+        raise ValueError("Contribution stage execution requires an active queue writer lease.")
+    lease_until = job.leased_until
+    if lease_until.tzinfo is None:
+        lease_until = lease_until.replace(tzinfo=UTC)
+    if lease_until <= datetime.now(UTC):
+        raise ValueError("The contribution stage writer lease expired before execution.")
     task = session.get(ContributionTask, workflow.task_id)
     if task is None or task.user_id != workflow.user_id:
         raise ValueError("Contribution task ownership does not match the workflow.")
@@ -527,17 +528,27 @@ async def _run_contribution_workflow(
             handoff_id=stable_id,
             context=context,
         )
+    expected_handoff = build_stage_handoff(
+        task,
+        workflow,
+        stage=stage,
+        handoff_id=handoff.handoff_id,
+        context=context,
+    )
     if (
         handoff.task_id != task.id
         or handoff.workflow_id != workflow.id
+        or handoff.stage_run_id is not None
         or handoff.stage != stage
         or handoff.executor != "oss_agent"
-        or handoff.task_contract.owner_user_id != workflow.user_id
-        or handoff.task_contract.repository.repository_full_name != task.repository_full_name
-        or handoff.task_contract.repository.base_commit_sha != task.pinned_commit_sha
+        or handoff.action != "execute_stage"
+        or handoff.task_contract != expected_handoff.task_contract
+        or handoff.allowed_paths != expected_handoff.allowed_paths
+        or handoff.budget != expected_handoff.budget
+        or handoff.expected_output != expected_handoff.expected_output
     ):
         raise ValueError(
-            "Persisted stage handoff does not match the owned task and pinned repository."
+            "Persisted stage handoff does not match the current owned task contract."
         )
     try:
         run = begin_stage(
