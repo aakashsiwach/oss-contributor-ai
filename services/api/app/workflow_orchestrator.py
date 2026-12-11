@@ -16,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth import owned_by
+from app.handoff_contracts import StageHandoff, build_stage_completion, build_stage_handoff
 from app.job_queue import enqueue_job
 from app.models import (
     BackgroundJob,
@@ -25,7 +26,6 @@ from app.models import (
     RepoContext,
     WorkflowStageRun,
 )
-from app.handoff_contracts import StageHandoff, build_stage_completion, build_stage_handoff
 from app.task_lifecycle import record_audit_event, transition_task_state
 
 LIFECYCLE_STAGES = (
@@ -190,7 +190,7 @@ def start_workflow(
     if existing is not None:
         if handoff_id is not None:
             expected_correlation = hashlib.sha256(
-                f"{owner_id}:{task.id}:{handoff_id}".encode("utf-8")
+                f"{owner_id}:{task.id}:{handoff_id}".encode()
             ).hexdigest()
             if existing.correlation_id != expected_correlation:
                 raise WorkflowConflictError(
