@@ -1061,3 +1061,6 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **Regression coverage:** added contract/path/budget/issue URL tests, MCP dispatch/idempotency/ownership tests, worker lease/tampering tests, fenced job completion tests, and an eight-stage worker integration test.
 - **Verification:** GitHub Actions is running against the latest branch head. Do not claim complete until API lint/format, SQLite/PostgreSQL, web typecheck/unit/lint/build and full-stack E2E all pass. No production deployment, secrets, external repository branch/commit/PR or auto-merge was performed.
 - **Remaining rollout gate:** controlled live pilot requires owner-configured AI provider, sandbox, GitHub write permission and a selected genuine upstream issue. GitHub MCP itself is not treated as a coding executor.
+
+
+- **Executor-label correction:** stage handoffs now distinguish the stage service (`platform_discovery`, `platform_context`, `platform_qualification`, `plan_executor`, `oss_agent`, `platform_validator`, `github_submission_gateway`, `platform_tracker`) from the task's coding `implementation_owner`. Only Develop resolves the registered coding executor; other labels refer to existing platform services. Legacy v1 payloads are normalized safely.
