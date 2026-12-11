@@ -390,6 +390,12 @@ def build_stage_handoff(
         implementation_owner=implementation_owner,
         fallback_order=fallback_order,
     )
+    input_artifact_ids = []
+    context_id = getattr(task, "context_id", None)
+    if context_id:
+        input_artifact_ids.append(f"repo-context:{context_id}")
+    if getattr(task, "coding_checkpoint", None):
+        input_artifact_ids.append(f"task-checkpoint:{task.id}")
     budget_data = task.budget if isinstance(task.budget, dict) else {}
     raw_budget = {
         key: int(value)
@@ -420,11 +426,7 @@ def build_stage_handoff(
         ),
         stage=stage,
         handoff_id=handoff_id,
-        input_artifact_ids=(
-            [f"repo-context:{getattr(task, 'context_id', None)}"]
-            if getattr(task, "context_id", None)
-            else []
-        ),
+        input_artifact_ids=input_artifact_ids,
         allowed_paths=contract.scope.allowed_paths,
         budget=bounded_budget,
         executor=stage_executor
