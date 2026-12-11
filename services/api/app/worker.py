@@ -919,6 +919,8 @@ async def run_worker_once(
             except asyncio.CancelledError:
                 pass
         session.refresh(job)
+        if job.status in {"succeeded", "cancelled", "dead_letter"}:
+            return job
         if job.cancel_requested and job.worker_id and mark_job_cancelled_if_requested(
             session, job, worker_id=job.worker_id
         ):
@@ -926,11 +928,14 @@ async def run_worker_once(
         raise JobLeaseLostError("Worker lease heartbeat stopped; execution was cancelled.")
     finally:
         if heartbeat_task is not None:
-            heartbeat_task.cancel()
+            if not heartbeat_task.done():
+                heartbeat_task.cancel()
             try:
                 await heartbeat_task
             except asyncio.CancelledError:
                 pass
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Job lease heartbeat stopped (%s).", type(exc).__name__)
 
 
 async def worker_loop(poll_interval: float | None = None) -> None:  # pragma: no cover
