@@ -198,6 +198,7 @@ class StageHandoff(ContractModel):
     task_id: uuid.UUID
     workflow_id: uuid.UUID
     stage_run_id: uuid.UUID | None = None
+    attempt: int = Field(default=1, ge=1, le=3)
     handoff_reason: Literal["initial_dispatch", "next_stage", "retry_or_recovery"] = "next_stage"
     stage: Literal[
         "Discover",
@@ -259,12 +260,23 @@ class StageHandoff(ContractModel):
             if self.stage == "Develop"
             else _STAGE_EXECUTORS[self.stage]
         )
-        # Normalize legacy v1 handoffs that labeled every stage as the coding agent.
+        expected_reason = (
+            "initial_dispatch"
+            if self.stage == "Discover" and self.attempt == 1
+            else "retry_or_recovery"
+            if self.attempt > 1
+            else "next_stage"
+        )
+        # Normalize legacy v1 handoffs that omitted reason or labeled every stage
+        # as the coding agent.
+        if "handoff_reason" not in self.model_fields_set:
+            self.handoff_reason = expected_reason
         if self.stage != "Develop" and self.executor == "oss_agent":
             self.executor = expected_executor
         if (
             self.task_id != self.task_contract.task_id
             or self.executor != expected_executor
+            or self.handoff_reason != expected_reason
             or self.task_contract.repository.repository_full_name == ""
             or self.allowed_paths != self.task_contract.scope.allowed_paths
         ):
@@ -417,6 +429,7 @@ def build_stage_handoff(
         task_id=task.id,
         workflow_id=workflow.id,
         stage_run_id=stage_run_id,
+        attempt=attempt,
         handoff_reason=(
             "initial_dispatch"
             if stage == "Discover" and attempt == 1
