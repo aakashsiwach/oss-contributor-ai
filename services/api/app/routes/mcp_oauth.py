@@ -34,6 +34,7 @@ DbSession = Annotated[Session, Depends(get_db_session)]
 
 MCP_SCOPES = (
     "tasks:read",
+    "tasks:write",
     "repository:read",
     "ci:read",
     "workflow:run",
