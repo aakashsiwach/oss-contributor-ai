@@ -16,6 +16,38 @@ class JobStateError(Exception):
     """Raised when cancelling or running a job in an invalid state."""
 
 
+class JobLeaseLostError(RuntimeError):
+    """Raised when a worker attempts to mutate a job after losing its lease."""
+
+
+def _fenced_job_update(
+    session: Session,
+    job: BackgroundJob,
+    *,
+    worker_id: str,
+    values: dict[str, Any],
+) -> BackgroundJob:
+    """Apply a terminal transition only while this worker still owns a live lease."""
+    now = datetime.now(UTC)
+    result = session.execute(
+        update(BackgroundJob)
+        .where(
+            BackgroundJob.id == job.id,
+            BackgroundJob.status == "running",
+            BackgroundJob.worker_id == worker_id,
+            BackgroundJob.leased_until.is_not(None),
+            BackgroundJob.leased_until > now,
+        )
+        .values(**values)
+    )
+    if not result.rowcount:
+        session.rollback()
+        raise JobLeaseLostError("Worker no longer owns the live job lease.")
+    session.commit()
+    session.refresh(job)
+    return job
+
+
 def enqueue_job(
     session: Session,
     *,
@@ -201,12 +233,21 @@ def mark_job_succeeded(
     job: BackgroundJob,
     *,
     result: dict[str, Any],
+    worker_id: str | None = None,
 ) -> BackgroundJob:
-    job.status = "cancelled" if job.cancel_requested else "succeeded"
-    job.result = result
-    job.error_detail = None
-    job.leased_until = None
-    job.completed_at = datetime.now(UTC)
+    now = datetime.now(UTC)
+    values = {
+        "status": "cancelled" if job.cancel_requested else "succeeded",
+        "result": result,
+        "error_detail": None,
+        "worker_id": None,
+        "leased_until": None,
+        "completed_at": now,
+    }
+    if worker_id is not None:
+        return _fenced_job_update(session, job, worker_id=worker_id, values=values)
+    for key, value in values.items():
+        setattr(job, key, value)
     session.commit()
     session.refresh(job)
     return job
@@ -217,21 +258,26 @@ def mark_job_failed(
     job: BackgroundJob,
     *,
     error_detail: str,
+    worker_id: str | None = None,
 ) -> BackgroundJob:
     now = datetime.now(UTC)
-    job.error_detail = error_detail[:2000]
-    job.leased_until = None
+    values: dict[str, Any] = {
+        "error_detail": error_detail[:2000],
+        "worker_id": None,
+        "leased_until": None,
+    }
     if job.cancel_requested:
-        job.status = "cancelled"
-        job.completed_at = now
+        values.update(status="cancelled", completed_at=now)
     elif job.attempts >= job.max_attempts:
-        job.status = "dead_letter"
-        job.completed_at = now
+        values.update(status="dead_letter", completed_at=now)
     else:
         base_delay = min(300, 15 * (2 ** max(job.attempts - 1, 0)))
         backoff_seconds = max(1, int(base_delay * random.uniform(0.8, 1.2)))
-        job.status = "queued"
-        job.run_after = now + timedelta(seconds=backoff_seconds)
+        values.update(status="queued", run_after=now + timedelta(seconds=backoff_seconds))
+    if worker_id is not None:
+        return _fenced_job_update(session, job, worker_id=worker_id, values=values)
+    for key, value in values.items():
+        setattr(job, key, value)
     session.commit()
     session.refresh(job)
     return job
@@ -243,22 +289,58 @@ def mark_job_rate_limited(
     *,
     error_detail: str,
     retry_after: int | None,
+    worker_id: str | None = None,
 ) -> BackgroundJob:
     """Defer a job until GitHub's rate-limit window resets without burning an attempt."""
     now = datetime.now(UTC)
     delay = min(max(retry_after or 60, 1), 3600)
-    job.status = "cancelled" if job.cancel_requested else "queued"
-    job.error_detail = error_detail[:2000]
-    job.leased_until = None
-    job.worker_id = None
-    job.completed_at = now if job.cancel_requested else None
+    values: dict[str, Any] = {
+        "status": "cancelled" if job.cancel_requested else "queued",
+        "error_detail": error_detail[:2000],
+        "leased_until": None,
+        "worker_id": None,
+        "completed_at": now if job.cancel_requested else None,
+    }
     if not job.cancel_requested:
         # Rate limits are external capacity signals, not failed application attempts.
-        job.attempts = max(0, job.attempts - 1)
-        job.run_after = now + timedelta(seconds=delay)
+        values["attempts"] = max(0, job.attempts - 1)
+        values["run_after"] = now + timedelta(seconds=delay)
+    if worker_id is not None:
+        return _fenced_job_update(session, job, worker_id=worker_id, values=values)
+    for key, value in values.items():
+        setattr(job, key, value)
     session.commit()
     session.refresh(job)
     return job
+
+
+def mark_job_cancelled_if_requested(
+    session: Session,
+    job: BackgroundJob,
+    *,
+    worker_id: str,
+) -> bool:
+    """Acknowledge cancellation only if the same worker still owns the running job."""
+    result = session.execute(
+        update(BackgroundJob)
+        .where(
+            BackgroundJob.id == job.id,
+            BackgroundJob.status == "running",
+            BackgroundJob.worker_id == worker_id,
+            BackgroundJob.cancel_requested.is_(True),
+        )
+        .values(
+            status="cancelled",
+            worker_id=None,
+            leased_until=None,
+            completed_at=datetime.now(UTC),
+        )
+    )
+    session.commit()
+    if result.rowcount:
+        session.refresh(job)
+        return True
+    return False
 
 
 def cancel_job(
