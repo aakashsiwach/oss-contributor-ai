@@ -207,7 +207,7 @@ def start_workflow(
     # legacy start_pipeline calls idempotent.
     effective_handoff_id = handoff_id or uuid.uuid4().hex
     correlation_id = hashlib.sha256(
-        f"{owner_id}:{task.id}:{effective_handoff_id}".encode("utf-8")
+        f"{owner_id}:{task.id}:{effective_handoff_id}".encode()
     ).hexdigest()
     workflow = ContributionWorkflow(
         task_id=task.id,
