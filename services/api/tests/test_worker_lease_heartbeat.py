@@ -61,7 +61,6 @@ def test_claimed_job_cannot_be_claimed_again_while_lease_is_active(db_session) -
     assert job.attempts == 1
 
 
-
 def test_terminal_job_update_is_fenced_to_the_current_worker(db_session) -> None:
     job = BackgroundJob(
         job_type="contribution_workflow",
