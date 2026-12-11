@@ -111,10 +111,11 @@ def test_handoff_rejects_path_traversal_and_untrusted_executor():
         stage="Develop",
         handoff_id="handoff-0002",
     )
-    payload = handoff.model_dump(mode="python")
-    payload["allowed_paths"] = ["../secrets.env"]
-    with pytest.raises(ValidationError, match="traversal"):
-        StageHandoff.model_validate(payload)
+    for unsafe_path in ("../secrets.env", "C:/secrets.env", "src//secret.py"):
+        payload = handoff.model_dump(mode="python")
+        payload["allowed_paths"] = [unsafe_path]
+        with pytest.raises(ValidationError):
+            StageHandoff.model_validate(payload)
 
     payload = handoff.model_dump(mode="python")
     payload["executor"] = "shell"
