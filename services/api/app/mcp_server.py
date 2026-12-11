@@ -144,6 +144,62 @@ def _owned_task(session: Session, identity: MCPIdentity, task_id: str) -> Contri
     return task
 
 
+def _create_owned_task(
+    parent_app: FastAPI,
+    identity: MCPIdentity,
+    *,
+    context_id: str,
+    issue_url: str,
+    title: str,
+    task_description: str = "",
+    allowed_paths: list[str] | None = None,
+) -> dict[str, Any]:
+    """Create an issue task using the existing owner-scoped task service."""
+    from app.schemas import TaskCreate
+
+    if not re.fullmatch(
+        r"https://github\\.com/[^/\\s]+/[^/\\s]+/issues/\\d+/?",
+        issue_url,
+    ):
+        return {"error": "invalid_issue_url", "detail": "Provide a canonical GitHub issue URL."}
+    try:
+        payload = TaskCreate(
+            context_id=uuid.UUID(context_id),
+            github_url=issue_url,
+            title=title,
+            task_description=task_description,
+            allowed_paths=allowed_paths or [],
+        )
+    except (TypeError, ValueError) as exc:
+        return {"error": "invalid_request", "detail": _safe_text(exc, 500)}
+
+    with _session(parent_app) as session:
+        try:
+            task = task_store.create_task(session, payload, owner_id=identity.user_id)
+        except task_store.DuplicateTaskError as exc:
+            return {
+                "error": "duplicate_task",
+                "existing_task_id": str(exc.existing.id),
+                "detail": _safe_text(exc, 500),
+            }
+        except task_store.MissingContextError:
+            return {"error": "context_not_found", "detail": "Repository context was not found for this user."}
+        except task_store.DailyQuotaExceededError as exc:
+            return {"error": "quota_exceeded", "detail": _safe_text(exc, 500)}
+        except ValueError as exc:
+            return {"error": "invalid_request", "detail": _safe_text(exc, 500)}
+        return {
+            "task_id": str(task.id),
+            "title": task.title,
+            "repository": task.repository_full_name,
+            "issue_number": task.issue_number,
+            "issue_url": task.github_url,
+            "pinned_commit_sha": task.pinned_commit_sha,
+            "state": task.state,
+            "next_action": "dispatch_task",
+        }
+
+
 def _internal_request(app: FastAPI) -> Request:
     """Build a minimal request so existing user-scoped GitHub token refresh is reused."""
     scope: Scope = {
@@ -513,6 +569,30 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                     }
                 )
             return {"items": items}
+
+    @server.tool(annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False))
+    async def create_task(
+        context_id: str,
+        issue_url: str,
+        title: str,
+        task_description: str = "",
+        allowed_paths: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Create an owned contribution task for a GitHub issue using pinned repository context.
+
+        This creates the task only; call dispatch_task(task_id) separately to start
+        the existing eight-stage workflow. Repository writes remain separately gated.
+        """
+        identity = _identity("tasks:write")
+        return _create_owned_task(
+            parent_app,
+            identity,
+            context_id=context_id,
+            issue_url=issue_url,
+            title=title,
+            task_description=task_description,
+            allowed_paths=allowed_paths,
+        )
 
     @server.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
     async def get_pipeline_status(task_id: str) -> dict[str, Any]:
