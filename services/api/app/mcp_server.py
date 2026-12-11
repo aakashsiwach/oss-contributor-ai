@@ -450,6 +450,7 @@ def _start_owned_pipeline(
                 stage=workflow.current_stage,
                 handoff_id=fallback_id,
                 context=context,
+                attempt=int(first_job.payload.get("attempt") or 1) if first_job is not None else 1,
             )
         session.commit()
         return {
