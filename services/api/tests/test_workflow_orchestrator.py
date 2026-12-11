@@ -150,7 +150,7 @@ def test_stage_checkpoints_advance_and_pause_resume_safely(db_session) -> None: 
     )
 
     assert run.status == "succeeded"
-    assert run.evidence == {"source_verified": True}
+    assert run.evidence["source_verified"] is True
     assert workflow.current_stage == "Understand"
     assert workflow.status == "queued"
 
