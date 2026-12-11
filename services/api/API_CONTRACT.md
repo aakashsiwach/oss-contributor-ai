@@ -500,9 +500,12 @@ The MCP protocol endpoint is mounted at `/mcp/` and uses Streamable HTTP (JSON r
 - `POST /api/v1/mcp/tokens` — create a token; requires workspace session, CSRF header, approved access, token name, one or more scopes, and an expiry between 1 and 90 days. The raw token is returned only once.
 - `DELETE /api/v1/mcp/tokens/{token_id}` — revoke a token owned by the current user; requires workspace session and CSRF header.
 
-Allowed scopes: `tasks:read`, `repository:read`, `ci:read`, `workflow:run`, `workflow:control`, `tasks:approve`, `github:write`. A user may hold at most five active tokens. The database stores only a SHA-256 token hash. Expired, revoked, or unapproved-user tokens are rejected on every MCP request.
+Allowed scopes: `tasks:read`, `tasks:write`, `repository:read`, `ci:read`, `workflow:run`, `workflow:control`, `tasks:approve`, `github:write`. A user may hold at most five active tokens. The database stores only a SHA-256 token hash. Expired, revoked, or unapproved-user tokens are rejected on every MCP request.
 
 ### Initial MCP tools
+
+Task creation:
+- `create_task` (`tasks:write`) creates one owned task from a pinned repository context and a canonical GitHub issue URL. It does not start a workflow; call `dispatch_task` separately. Duplicate active tasks return the existing task ID, and context ownership is checked server-side.
 
 Read tools:
 - `list_my_tasks`, `get_pipeline_status`, `debug_task` (`tasks:read`). `debug_task(task_id)` returns an owner-scoped, bounded diagnostic snapshot of the saved plan and approved paths, phase attempts/evidence, audit events, queue leases, checkpoint metadata, sandbox lifecycle, content-free model usage, validation, approvals, PR/submission state, and latest synchronized CI. It deliberately excludes prompts, patch/diff bodies, binary contents, credentials, and authorization headers.
