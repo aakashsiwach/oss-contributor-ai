@@ -562,6 +562,7 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                 items.append(
                     {
                         "task_id": str(task.id),
+                        "context_id": str(task.context_id) if task.context_id else None,
                         "title": task.title,
                         "repository": task.repository_full_name,
                         "state": task.state,
@@ -1044,6 +1045,7 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
             if context is None:
                 raise ValueError("Repository context was not found.")
             return {
+                "context_id": str(context.id),
                 "repository": context.repository_full_name,
                 "commit_sha": context.commit_sha,
                 "status": context.status,
