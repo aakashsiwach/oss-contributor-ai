@@ -1067,3 +1067,6 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 
 
 - **Resume provenance:** stage handoffs now persist attempt number and references to the pinned repository context and task coding checkpoint. Worker recovery reconstructs omitted legacy v1 fields from the durable job/task state and rejects conflicting values.
+
+
+- **MCP task creation:** added owner-scoped `create_task` using the existing task store, requiring the new opt-in `tasks:write` scope and a pinned repository context plus canonical GitHub issue URL. It returns a task ID and pinned commit but does not start execution; `dispatch_task` remains a separate `workflow:run` action. Personal-token defaults remain read-only; OAuth scopes, frontend scope selection, API contract and tests were updated.
