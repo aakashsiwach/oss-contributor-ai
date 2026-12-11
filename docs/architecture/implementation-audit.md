@@ -120,7 +120,7 @@ The current write path still requires a patch-hash-bound `TaskApproval` and alwa
 | Workflow and lifecycle | `ContributionWorkflow`, `workflow_orchestrator.py` | One canonical eight-stage workflow per task; no second state machine required. |
 | Handoff and queue idempotency | `BackgroundJob.payload`, `BackgroundJob.idempotency_key` | Queue payload is durable; per-stage job key already prevents duplicate dispatch. Versioned handoff is stored in the existing JSON payload. |
 | Stage attempt / checkpoint | `WorkflowStageRun` | Existing input/output/evidence JSON can hold handoff, writer-lease and completion envelopes without a new migration. |
-| Writer lease | `BackgroundJob.worker_id`, `leased_until`, `renew_job_lease` | Existing atomic queue claim/heartbeat is the single-writer lease. Worker checks expiry before stage execution and records lease provenance on the stage run. |
+| Writer lease | `BackgroundJob.worker_id`, `leased_until`, `renew_job_lease` | Existing atomic queue claim/heartbeat is the single-writer lease. Worker checks expiry before stage execution, cancels execution on lost heartbeat, and fences terminal updates by worker ID plus live lease. Lease provenance is recorded on the stage run. |
 | Repository context and provenance | `RepoContext`, `ContributionTask.pinned_commit_sha` | Pinned SHA and repository context are available; no duplicate context store. |
 | Patch / evidence | `ContributionTask.patch_metadata`, `coding_checkpoint`, `ContributionPatchArtifact`, `WorkflowStageRun.evidence` | Existing task patch/checkpoint and attachment records are reused. There is no general-purpose artifact table; this implementation does not add one. |
 | Review / approval | `TaskApproval`, `review_service.approve_task_patch` | Existing approval is bound to the exact patch SHA. |
@@ -133,9 +133,9 @@ The current write path still requires a patch-hash-bound `TaskApproval` and alwa
 1. The queue already had task/workflow/stage idempotency and a worker lease, but the handoff contract was implicit in queue payload fields. Added versioned Pydantic task/handoff/completion models and persisted them into the existing queue/stage JSON records; no migration or duplicate model was needed.
 2. The coding stage called the task route directly. Added a server-side executor adapter registry and routed Develop/self-healing execution through it. Only the existing `oss_agent` sandbox executor is registered. No external coding executor has been selected or configured; MCP GitHub tools are not falsely advertised as coding executors.
 3. The MCP surface could start a pipeline but did not expose the versioned handoff contract or explicit idempotency replay semantics. Added `dispatch_task` with owner scoping, contract-version validation, task-namespaced handoff IDs, conflicting replay rejection, and preserved `start_pipeline` compatibility.
-4. Worker stage input did not record a handoff ID, resolved stage-run ID or queue lease provenance. Added those fields and validates task owner, repository, pinned SHA, stage and executor before running.
+4. Worker stage input did not record a handoff ID, resolved stage-run ID or queue lease provenance. Added those fields and validates task owner, repository, pinned SHA, current scope/budget, stage, handoff reason and executor before running. Lost-lease execution is cancelled and stale workers cannot mark a job complete/fail after another worker owns it.
 5. Stage completion/failure did not expose a contract-bound summary. Added completion metadata to stage evidence; patch digests, changed paths, validation commands/exit codes and stable failure codes are recorded without patch bodies or prompts.
-6. The task workspace already showed validation, approval and PR/CI status, but not executor ownership and handoff lineage. Added a bounded handoff history view using existing workflow stage-run records.
+6. The task workspace already showed validation, approval and PR/CI status, but not executor ownership and handoff lineage. Added a bounded handoff history view using existing workflow stage-run records, including the handoff reason.
 
 ### Deliberately not implemented
 
@@ -147,4 +147,4 @@ The current write path still requires a patch-hash-bound `TaskApproval` and alwa
 
 ### Verification gate
 
-The code and regression tests are on `feat/oss-mcp-handoff-implementation`. Do not mark this audit as complete until the latest branch-head CI passes API Ruff/format, SQLite and PostgreSQL tests, web typecheck/unit/lint/build, and full-stack E2E. A controlled live pilot remains a separate gate requiring the owner's configured GitHub permissions, AI provider, sandbox and worker. External coding-executor fallback remains an open owner decision.
+The code and regression tests are on `feat/oss-mcp-handoff-implementation`. Do not mark this audit as complete until the latest branch-head CI passes API Ruff/format, SQLite and PostgreSQL tests, web typecheck/unit/lint/build, and full-stack E2E. Added an eight-stage worker integration test that verifies the handoff and completion contracts at every stage; this test is a controlled test harness, not a live upstream pilot. A controlled live pilot remains a separate gate requiring the owner's configured GitHub permissions, AI provider, sandbox and worker. External coding-executor fallback remains an open owner decision.
