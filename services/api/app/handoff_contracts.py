@@ -397,7 +397,7 @@ def build_stage_handoff(
         ),
         stage=stage,
         handoff_id=handoff_id,
-        input_artifact_ids=[f"repo-context:{task.context_id}"] if task.context_id else [],
+        input_artifact_ids=[f"repo-context:{getattr(task, 'context_id', None)}"] if getattr(task, "context_id", None) else [],
         allowed_paths=contract.scope.allowed_paths,
         budget=bounded_budget,
         executor=executor,
