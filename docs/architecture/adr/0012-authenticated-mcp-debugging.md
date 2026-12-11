@@ -25,7 +25,7 @@ External MCP clients authenticate with user-created, revocable bearer tokens:
 The initial tools are:
 - Read: `list_my_tasks`, `get_pipeline_status`, `debug_task`, `inspect_repository_context`, `read_scoped_source_files`, `get_recent_ci_runs`, and `get_ci_job_logs`.
 - Planning: `replan_task` regenerates an owned task's plan from explicit repository-relative paths (`workflow:run`).
-- Workflow control: `start_pipeline` (`workflow:run`) and `retry_failed_pipeline`, `pause_pipeline`, and `resume_pipeline` (`workflow:control`).
+- Workflow control: `start_pipeline` (backward-compatible, `workflow:run`), versioned `dispatch_task(task_id, contract_version, handoff_id?)` (`workflow:run`), and `retry_failed_pipeline`, `pause_pipeline`, and `resume_pipeline` (`workflow:control`).
 
 `debug_task` is a read-only `tasks:read` tool that returns a bounded, owner-scoped diagnostic bundle including the saved plan and approved scope; it excludes prompts, patch/diff bodies, binary contents, and credentials. MCP clients discover the tool through the standard `tools/list` method. Clients that cache tool definitions must refresh/reconnect after an API release. Source inspection is pinned to the task's inspected commit and restricted to task-approved paths. `replan_task` accepts one to 25 safe repository-relative paths, validates them against the pinned task context, refuses to alter a running workflow, and calls the existing planner; it does not write source files or start a sandbox. CI log output is bounded and redacted. Repository files, issues, CI output, and generated content remain untrusted input.
 
@@ -77,3 +77,12 @@ The public MCP resource identifier is `{MCP_PUBLIC_URL}/mcp/`. The authorization
 Users authenticate with the existing GitHub sign-in session and see a consent screen listing requested tool scopes before a one-use authorization code is issued. OAuth does not grant additional GitHub permissions or bypass the workflow approval, sandbox, or contribution submission controls.
 
 The Next.js proxy must forward `/.well-known/*` and `/oauth/*` to the same API origin as `/mcp/*`. Production must set `MCP_PUBLIC_URL` to the exact public HTTPS origin, and configure the MCP host/origin allowlists. Implementation and regression tests are on `feature/chatgpt-mcp-oauth`; do not call this production verified until CI passes and the ChatGPT connection completes an end-to-end handshake.
+
+
+## Versioned handoff implementation
+
+The durable task handoff is a versioned Pydantic contract in `app/handoff_contracts.py`. The existing `BackgroundJob.payload` stores the stage handoff; `WorkflowStageRun.input_data` stores the resolved stage-run ID and the active queue writer lease; `WorkflowStageRun.evidence` stores a completion contract bound to task/workflow/stage-run/handoff IDs. This reuses existing persistence and does not add a parallel task table or migration.
+
+The worker resolves the server-registered coding executor through `app/coding_executor.py`. Only `oss_agent` is registered by default and it delegates to the existing sandbox-backed `execute_task` implementation. External executor registration is a server-side extension point only; no MCP client can register an executor, choose arbitrary shell tools, or gain sandbox/GitHub credentials. GitHub MCP is an integration adapter, not a coding agent.
+
+The `dispatch_task` tool is owner-scoped and requires `workflow:run`. It rejects unsupported contract versions, unsafe idempotency IDs, and conflicting handoff replays. Stage handoffs preserve the pinned repository SHA, approved path scope, bounded budgets, submission policy, and draft-only/no-auto-merge contract. Existing `tasks:approve` and `github:write` scopes and the audited Stage 7 gateway remain the only path to contribution submission.
