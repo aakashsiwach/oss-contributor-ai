@@ -25,6 +25,16 @@ LIFECYCLE_STAGES = (
     "Submit PR",
     "Track contribution",
 )
+_STAGE_EXECUTORS: dict[str, str] = {
+    "Discover": "platform_discovery",
+    "Understand": "platform_context",
+    "Qualify": "platform_qualification",
+    "Plan": "plan_executor",
+    "Develop": "oss_agent",
+    "Test": "platform_validator",
+    "Submit PR": "github_submission_gateway",
+    "Track contribution": "platform_tracker",
+}
 _STAGE_OUTPUTS: dict[str, list[str]] = {
     "Discover": ["issue_snapshot"],
     "Understand": ["repository_context"],
@@ -246,7 +256,12 @@ class StageHandoff(ContractModel):
     def validate_task_binding(self) -> StageHandoff:
         if (
             self.task_id != self.task_contract.task_id
-            or self.executor != self.task_contract.execution.implementation_owner
+            or self.executor
+            != (
+                self.task_contract.execution.implementation_owner
+                if self.stage == "Develop"
+                else _STAGE_EXECUTORS[self.stage]
+            )
             or self.task_contract.repository.repository_full_name == ""
             or self.allowed_paths != self.task_contract.scope.allowed_paths
         ):
@@ -293,7 +308,7 @@ def build_task_contract(
     workflow: Any,
     context: Any | None = None,
     *,
-    executor: str = "oss_agent",
+    implementation_owner: str = "oss_agent",
     fallback_order: list[str] | None = None,
 ) -> TaskContract:
     """Project the canonical persisted task/workflow/context into the versioned contract."""
@@ -335,7 +350,7 @@ def build_task_contract(
             "blocked_paths": blocked_paths,
         },
         execution={
-            "implementation_owner": executor,
+            "implementation_owner": implementation_owner,
             "fallback_order": fallback_order or [],
             "max_attempts": min(max(int(getattr(workflow, "max_retries", 2)) + 1, 1), 3),
             "timeout_seconds": min(max(max_wall_seconds, 30), 3600),
@@ -359,13 +374,18 @@ def build_stage_handoff(
     context: Any | None = None,
     stage_run_id: uuid.UUID | None = None,
     attempt: int = 1,
-    executor: str = "oss_agent",
+    stage_executor: str | None = None,
+    implementation_owner: str = "oss_agent",
     fallback_order: list[str] | None = None,
 ) -> StageHandoff:
     if stage not in _STAGE_OUTPUTS:
         raise ValueError("Unknown contribution lifecycle stage.")
     contract = build_task_contract(
-        task, workflow, context, executor=executor, fallback_order=fallback_order
+        task,
+        workflow,
+        context,
+        implementation_owner=implementation_owner,
+        fallback_order=fallback_order,
     )
     budget_data = task.budget if isinstance(task.budget, dict) else {}
     raw_budget = {
@@ -404,7 +424,9 @@ def build_stage_handoff(
         ),
         allowed_paths=contract.scope.allowed_paths,
         budget=bounded_budget,
-        executor=executor,
+        executor=stage_executor or (
+            implementation_owner if stage == "Develop" else _STAGE_EXECUTORS[stage]
+        ),
         expected_output=_STAGE_OUTPUTS[stage],
         task_contract=contract,
     )
