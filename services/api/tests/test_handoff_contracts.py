@@ -93,13 +93,17 @@ def test_stage_handoff_is_versioned_and_contains_bounded_execution_metadata():
     }
     assert handoff.expected_output == ["patch_digest", "changed_files"]
     task.context_id = uuid.uuid4()
+    task.coding_checkpoint = {"run_id": "coding-run-1"}
     context_handoff = build_stage_handoff(
         task,
         workflow,
         stage="Understand",
         handoff_id="handoff-context-0001",
     )
-    assert context_handoff.input_artifact_ids == [f"repo-context:{task.context_id}"]
+    assert context_handoff.input_artifact_ids == [
+        f"repo-context:{task.context_id}",
+        f"task-checkpoint:{task.id}",
+    ]
     retry_handoff = build_stage_handoff(
         task,
         workflow,
