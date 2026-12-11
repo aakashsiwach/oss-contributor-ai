@@ -268,3 +268,12 @@ Implementation order:
 7. **Phase 6–7 — observability and pilot:** surface handoff/attempt/evidence history and run a bounded pilot with permission, rate-limit, retry, cancellation and duplicate-submission tests.
 
 **Current status:** architecture documentation and Phase 0 checklist only. No implementation capability is claimed complete. Begin with the Phase 0 audit; do not add schema, services, MCP scopes or new infrastructure until code inspection proves they are required.
+
+
+## OSS ↔ GitHub MCP collaboration — implementation status (11 December 2026)
+
+Design: [OSS and GitHub MCP collaboration architecture](architecture/oss-mcp-collaboration.md).
+
+The first implementation slice reuses the existing ContributionTask / ContributionWorkflow / WorkflowStageRun / BackgroundJob records, queue leases, patch/checkpoint evidence, TaskApproval, TaskAuditEvent and audited Stage 7 gateway. Versioned Pydantic handoff contracts, an `oss_agent` executor adapter, MCP `dispatch_task`, worker lease provenance, stage completion evidence, and dashboard handoff history have been added on `feat/oss-mcp-handoff-implementation`.
+
+**Current gate:** branch-head CI and the full-stack handoff journey must pass before these changes are considered verified. The only enabled coding executor is the existing sandbox-backed OSS agent. External MCP coding fallback remains disabled because GitHub MCP alone is not a coding executor and no external coding adapter has been selected. No new queue, service, migration, direct GitHub write path, or auto-merge has been added.
