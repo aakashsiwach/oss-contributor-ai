@@ -519,9 +519,7 @@ async def _run_contribution_workflow(
     else:
         # Backward-compatible recovery for jobs enqueued before handoff contracts
         # were introduced. The envelope is reconstructed only from persisted records.
-        stable_id = job.idempotency_key or uuid.uuid5(
-            workflow.id, f"{stage}:{attempt}"
-        ).hex
+        stable_id = job.idempotency_key or uuid.uuid5(workflow.id, f"{stage}:{attempt}").hex
         handoff = build_stage_handoff(
             task,
             workflow,
@@ -538,7 +536,9 @@ async def _run_contribution_workflow(
         or handoff.task_contract.repository.repository_full_name != task.repository_full_name
         or handoff.task_contract.repository.base_commit_sha != task.pinned_commit_sha
     ):
-        raise ValueError("Persisted stage handoff does not match the owned task and pinned repository.")
+        raise ValueError(
+            "Persisted stage handoff does not match the owned task and pinned repository."
+        )
     try:
         run = begin_stage(
             session,
