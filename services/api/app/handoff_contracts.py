@@ -280,7 +280,7 @@ def build_task_contract(task: Any, workflow: Any, context: Any | None = None) ->
     )
     allowed_paths = scope_data.get("allowed_paths") or plan.get("files_likely_to_change") or []
     blocked_paths = plan.get("files_must_not_change") or []
-    commands = detected_stack.get("test_commands") or []
+    commands = plan.get("validation_commands") or detected_stack.get("test_commands") or []
     if not isinstance(commands, list):
         commands = []
     commands = [item for item in commands if isinstance(item, str)][:10]
