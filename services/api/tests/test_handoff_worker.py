@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from app import worker
-from app.models import BackgroundJob, ContributionTask
+from app.models import BackgroundJob, ContributionTask, WorkflowStageRun
 from app.workflow_orchestrator import complete_stage, start_workflow
 
 
@@ -63,7 +63,7 @@ async def test_worker_persists_handoff_stage_run_and_writer_lease(db_session, mo
     )
 
     runs = list(
-        db_session.query(worker.WorkflowStageRun)
+        db_session.query(WorkflowStageRun)
         .filter_by(workflow_id=workflow.id)
         .all()
     )
