@@ -223,6 +223,16 @@ async def test_eight_stage_lifecycle_preserves_handoff_contract_and_completion_e
         "Track contribution",
     ]
     assert len({run.input_data["handoff"]["handoff_id"] for run in runs}) == 8
+    expected_executors = {
+        "Discover": "platform_discovery",
+        "Understand": "platform_context",
+        "Qualify": "platform_qualification",
+        "Plan": "plan_executor",
+        "Develop": "oss_agent",
+        "Test": "platform_validator",
+        "Submit PR": "github_submission_gateway",
+        "Track contribution": "platform_tracker",
+    }
     for run in runs:
         handoff = run.input_data["handoff"]
         completion = run.evidence["handoff_completion"]
@@ -230,7 +240,7 @@ async def test_eight_stage_lifecycle_preserves_handoff_contract_and_completion_e
         assert handoff["task_id"] == str(task.id)
         assert handoff["workflow_id"] == str(workflow.id)
         assert handoff["stage_run_id"] == str(run.id)
-        assert handoff["executor"] == "oss_agent"
+        assert handoff["executor"] == expected_executors[run.stage_name]
         assert handoff["handoff_reason"] == (
             "initial_dispatch" if run.stage_name == "Discover" else "next_stage"
         )
