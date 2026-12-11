@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app import context_store, github_pr_service, review_service, task_store
 from app.auth import OpportunityOwner
 from app.crypto import TokenCipher
+from app.coding_executor import get_coding_executor
 from app.github_client import GitHubClient, GitHubRateLimitError
 from app.models import (
     ContributionTask,
@@ -21,7 +22,7 @@ from app.models import (
 from app.qualifier import qualify_github_target
 from app.repo_inspector import inspect_repository
 from app.routes.contributions import create_task_pull_request
-from app.routes.tasks import execute_task, plan_task, validate_task
+from app.routes.tasks import plan_task, validate_task
 from app.schemas import (
     CreatePullRequestRequest,
     TaskApprovalRequest,
@@ -447,7 +448,12 @@ async def execute_workflow_stage(
                     # PrivateAttr is internal-only: callers cannot submit a forged diff,
                     # run id, workspace name or sandbox identity as a request field.
                     execute_payload._resume_checkpoint = dict(checkpoint)
-                result = await execute_task(task.id, session, owner, request, execute_payload)
+                executor_name = str(
+                    ((run.input_data or {}).get("handoff") or {}).get("executor") or "oss_agent"
+                )
+                result = await get_coding_executor(executor_name).execute(
+                    task.id, session, owner, request, execute_payload
+                )
                 if result.state != "validating":
                     raise ValueError(
                         f"Coding stage did not produce a patch for validation (task state: '{result.state}')."
@@ -540,7 +546,10 @@ async def execute_workflow_stage(
                     "self_heal_attempts": repair_attempts,
                 }
                 session.commit()
-                await execute_task(
+                executor_name = str(
+                    ((run.input_data or {}).get("handoff") or {}).get("executor") or "oss_agent"
+                )
+                await get_coding_executor(executor_name).execute(
                     current_task.id,
                     session,
                     owner,
