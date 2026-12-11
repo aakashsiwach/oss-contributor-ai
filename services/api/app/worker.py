@@ -119,6 +119,9 @@ async def execute_claimed_job(
     github_client: GitHubClient | None,
 ) -> BackgroundJob:
     """Execute one claimed job and record structured result or backoff failure."""
+    # Capture the lease owner before any handler commits/refreshes ORM state. A stale
+    # worker must never read a newly claimed worker_id and use it as its own fence.
+    lease_owner = job.worker_id
     redis_client = await _connect_job_redis(settings)
     try:
         if (
@@ -167,11 +170,11 @@ async def execute_claimed_job(
             job,
             error_detail=str(exc),
             retry_after=exc.retry_after,
-            worker_id=job.worker_id,
+            worker_id=lease_owner,
         )
     except (GitHubAPIError, ValueError) as exc:
         logger.warning("Background job %s (%s) failed: %s", job.id, job.job_type, exc)
-        return mark_job_failed(session, job, error_detail=str(exc), worker_id=job.worker_id)
+        return mark_job_failed(session, job, error_detail=str(exc), worker_id=lease_owner)
     except Exception as exc:  # noqa: BLE001
         logger.warning("Unexpected error in background job %s: %s", job.id, type(exc).__name__)
         return mark_job_failed(
@@ -944,7 +947,7 @@ async def run_worker_once(
         if (
             job.cancel_requested
             and job.worker_id
-            and mark_job_cancelled_if_requested(session, job, worker_id=job.worker_id)
+            and mark_job_cancelled_if_requested(session, job, worker_id=wid)
         ):
             return job
         raise JobLeaseLostError("Worker lease heartbeat stopped; execution was cancelled.")
