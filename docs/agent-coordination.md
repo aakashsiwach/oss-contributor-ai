@@ -1064,3 +1064,6 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 
 
 - **Executor-label correction:** stage handoffs now distinguish the stage service (`platform_discovery`, `platform_context`, `platform_qualification`, `plan_executor`, `oss_agent`, `platform_validator`, `github_submission_gateway`, `platform_tracker`) from the task's coding `implementation_owner`. Only Develop resolves the registered coding executor; other labels refer to existing platform services. Legacy v1 payloads are normalized safely.
+
+
+- **Resume provenance:** stage handoffs now persist attempt number and references to the pinned repository context and task coding checkpoint. Worker recovery reconstructs omitted legacy v1 fields from the durable job/task state and rejects conflicting values.
