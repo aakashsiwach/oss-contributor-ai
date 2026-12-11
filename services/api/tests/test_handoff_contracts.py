@@ -1,0 +1,158 @@
+from __future__ import annotations
+
+import uuid
+from types import SimpleNamespace
+
+import pytest
+from pydantic import ValidationError
+
+from app.handoff_contracts import (
+    StageHandoff,
+    build_stage_completion,
+    build_stage_handoff,
+    build_task_contract,
+)
+
+
+def _task():
+    return SimpleNamespace(
+        id=uuid.uuid4(),
+        user_id=uuid.uuid4(),
+        issue_number=17,
+        github_url="https://github.com/example/project/issues/17",
+        repository_full_name="example/project",
+        pinned_commit_sha="a" * 40,
+        execution_plan={
+            "files_likely_to_change": ["src/parser.py"],
+            "files_must_not_change": [".github/workflows/**"],
+        },
+        scope_controls={"allowed_paths": ["src/parser.py", "tests/test_parser.py"]},
+        budget={"max_tokens": 12000, "max_wall_seconds": 300, "max_retries": 2},
+    )
+
+
+def _workflow(task):
+    return SimpleNamespace(
+        id=uuid.uuid4(),
+        task_id=task.id,
+        user_id=task.user_id,
+        autonomy_policy="review_before_submit",
+        max_retries=2,
+    )
+
+
+def test_task_contract_projects_persisted_scope_budget_and_submission_policy():
+    task = _task()
+    workflow = _workflow(task)
+    context = SimpleNamespace(
+        repo_map={"default_branch": "main"},
+        detected_stack={"test_commands": ["pytest -q"]},
+    )
+
+    contract = build_task_contract(task, workflow, context)
+
+    assert contract.contract_version == "1"
+    assert contract.task_id == task.id
+    assert contract.owner_user_id == task.user_id
+    assert contract.repository.base_ref == "main"
+    assert contract.repository.base_commit_sha == task.pinned_commit_sha
+    assert contract.scope.allowed_paths == ["src/parser.py", "tests/test_parser.py"]
+    assert contract.scope.blocked_paths == [".github/workflows/**"]
+    assert contract.execution.implementation_owner == "oss_agent"
+    assert contract.execution.fallback_order == []
+    assert contract.validation.commands == ["pytest -q"]
+    assert contract.submission.require_human_approval is True
+    assert contract.submission.draft_only is True
+    assert contract.submission.auto_merge is False
+
+
+def test_stage_handoff_is_versioned_and_contains_bounded_execution_metadata():
+    task = _task()
+    workflow = _workflow(task)
+    handoff = build_stage_handoff(
+        task,
+        workflow,
+        stage="Develop",
+        handoff_id="handoff-0001",
+    )
+
+    assert handoff.contract_version == "1"
+    assert handoff.task_id == task.id
+    assert handoff.workflow_id == workflow.id
+    assert handoff.stage_run_id is None
+    assert handoff.executor == "oss_agent"
+    assert handoff.action == "execute_stage"
+    assert handoff.allowed_paths == ["src/parser.py", "tests/test_parser.py"]
+    assert handoff.budget == {
+        "max_tokens": 12000,
+        "max_wall_seconds": 300,
+        "max_retries": 2,
+    }
+    assert handoff.expected_output == ["patch_digest", "changed_files"]
+
+
+def test_handoff_rejects_path_traversal_and_untrusted_executor():
+    task = _task()
+    workflow = _workflow(task)
+    handoff = build_stage_handoff(
+        task,
+        workflow,
+        stage="Develop",
+        handoff_id="handoff-0002",
+    )
+    payload = handoff.model_dump(mode="python")
+    payload["allowed_paths"] = ["../secrets.env"]
+    with pytest.raises(ValidationError, match="traversal"):
+        StageHandoff.model_validate(payload)
+
+    payload = handoff.model_dump(mode="python")
+    payload["executor"] = "shell"
+    with pytest.raises(ValidationError):
+        StageHandoff.model_validate(payload)
+
+
+def test_stage_completion_binds_output_to_exact_handoff():
+    task = _task()
+    workflow = _workflow(task)
+    handoff = build_stage_handoff(
+        task,
+        workflow,
+        stage="Develop",
+        handoff_id="handoff-0003",
+        stage_run_id=uuid.uuid4(),
+    )
+
+    completion = build_stage_completion(
+        handoff,
+        output_data={
+            "patch_sha256": "b" * 64,
+            "changed_files": ["src/parser.py"],
+        },
+        evidence={"sandbox_execution": True},
+    )
+
+    assert completion.task_id == task.id
+    assert completion.workflow_id == workflow.id
+    assert completion.stage_run_id == handoff.stage_run_id
+    assert completion.handoff_id == handoff.handoff_id
+    assert completion.status == "succeeded"
+    assert completion.patch_sha256 == "b" * 64
+    assert completion.changed_files == ["src/parser.py"]
+
+
+def test_stage_completion_rejects_invalid_patch_digest():
+    task = _task()
+    workflow = _workflow(task)
+    handoff = build_stage_handoff(
+        task,
+        workflow,
+        stage="Develop",
+        handoff_id="handoff-0004",
+        stage_run_id=uuid.uuid4(),
+    )
+    with pytest.raises(ValidationError, match="SHA-256"):
+        build_stage_completion(
+            handoff,
+            output_data={"patch_sha256": "not-a-digest"},
+            evidence={},
+        )
