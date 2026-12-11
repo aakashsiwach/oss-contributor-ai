@@ -4,6 +4,7 @@ The worker executes one persisted stage per job. External effects must remain be
 existing policy-aware services; this module never performs GitHub writes itself.
 """
 
+import hashlib
 import logging
 import random
 import uuid
@@ -21,8 +22,10 @@ from app.models import (
     ContributionPatchArtifact,
     ContributionTask,
     ContributionWorkflow,
+    RepoContext,
     WorkflowStageRun,
 )
+from app.handoff_contracts import build_stage_handoff
 from app.task_lifecycle import record_audit_event, transition_task_state
 
 LIFECYCLE_STAGES = (
@@ -130,8 +133,25 @@ def enqueue_current_stage(
     workflow: ContributionWorkflow,
     *,
     run_after: datetime | None = None,
+    handoff_id: str | None = None,
 ) -> None:
     attempt = _next_attempt(session, workflow.id, workflow.current_stage)
+    task = session.get(ContributionTask, workflow.task_id)
+    if task is None:
+        raise WorkflowConflictError("Contribution task was not found for the workflow handoff.")
+    context = session.get(RepoContext, task.context_id) if task.context_id else None
+    # The stage key is deterministic, so replaying a queue job preserves the same
+    # handoff identity. Each subsequent stage/attempt gets its own stable identifier.
+    stable_handoff_id = handoff_id or uuid.uuid5(
+        workflow.id, f"{workflow.current_stage}:{attempt}"
+    ).hex
+    handoff = build_stage_handoff(
+        task,
+        workflow,
+        stage=workflow.current_stage,
+        handoff_id=stable_handoff_id,
+        context=context,
+    )
     enqueue_job(
         session,
         owner_id=workflow.user_id,
@@ -142,6 +162,7 @@ def enqueue_current_stage(
             "task_id": str(workflow.task_id),
             "stage": workflow.current_stage,
             "attempt": attempt,
+            "handoff": handoff.model_dump(mode="json"),
         },
         idempotency_key=_stage_job_key(workflow.id, workflow.current_stage, attempt),
         max_attempts=workflow.max_retries + 1,
@@ -155,28 +176,65 @@ def start_workflow(
     task: ContributionTask,
     owner_id: uuid.UUID | None,
     autonomy_policy: str,
+    handoff_id: str | None = None,
 ) -> tuple[ContributionWorkflow, bool]:
     if autonomy_policy not in AUTONOMY_POLICIES:
         raise WorkflowConflictError("Unsupported contribution submission policy.")
+    if handoff_id is not None and (
+        not isinstance(handoff_id, str)
+        or not 8 <= len(handoff_id) <= 128
+        or any(not (char.isalnum() or char in "._:-") for char in handoff_id)
+    ):
+        raise WorkflowConflictError("handoff_id must be 8–128 safe identifier characters.")
     existing = get_workflow(session, task_id=task.id, owner_id=owner_id)
     if existing is not None:
+        if handoff_id is not None:
+            expected_correlation = hashlib.sha256(
+                f"{owner_id}:{task.id}:{handoff_id}".encode("utf-8")
+            ).hexdigest()
+            if existing.correlation_id != expected_correlation:
+                raise WorkflowConflictError(
+                    "This task already has a workflow created by a different handoff idempotency key."
+                )
         return existing, False
     if task.state != "created":
         raise WorkflowConflictError(
             f"Workflow can only start from a newly created task (current: '{task.state}')."
         )
 
+    # The client key is namespaced to this authenticated owner/task. When the caller
+    # omits it, the server creates one; task-level workflow uniqueness still makes
+    # legacy start_pipeline calls idempotent.
+    effective_handoff_id = handoff_id or uuid.uuid4().hex
+    correlation_id = hashlib.sha256(
+        f"{owner_id}:{task.id}:{effective_handoff_id}".encode("utf-8")
+    ).hexdigest()
     workflow = ContributionWorkflow(
         task_id=task.id,
         user_id=owner_id,
         status="queued",
         current_stage=LIFECYCLE_STAGES[0],
         autonomy_policy=autonomy_policy,
-        correlation_id=uuid.uuid4().hex,
+        correlation_id=correlation_id,
     )
     session.add(workflow)
     session.flush()
-    enqueue_current_stage(session, workflow)
+    enqueue_current_stage(session, workflow, handoff_id=effective_handoff_id)
+    record_audit_event(
+        session,
+        task=task,
+        event_type="workflow_handoff_dispatched",
+        actor="mcp:workflow_dispatch",
+        user_id=owner_id,
+        details={
+            "workflow_id": str(workflow.id),
+            "handoff_id": effective_handoff_id,
+            "contract_version": "1",
+            "executor": "oss_agent",
+            "stage": workflow.current_stage,
+        },
+    )
+    session.commit()
     session.refresh(workflow)
     return workflow, True
 
