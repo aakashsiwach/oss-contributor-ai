@@ -35,7 +35,7 @@ _STAGE_OUTPUTS: dict[str, list[str]] = {
     "Submit PR": ["draft_pull_request"],
     "Track contribution": ["contribution_status"],
 }
-_REPOSITORY_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+_REPOSITORY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
 _SHA_RE = re.compile(r"^[a-fA-F0-9]{40,64}$")
 _HANDOFF_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{8,128}$")
 
