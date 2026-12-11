@@ -541,9 +541,15 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                             "error": _safe_text(run.error_detail),
                             "started_at": run.started_at.isoformat() if run.started_at else None,
                             "ended_at": run.ended_at.isoformat() if run.ended_at else None,
-                            "handoff": _safe_diagnostic_value((run.input_data or {}).get("handoff")),
-                            "writer_lease": _safe_diagnostic_value((run.input_data or {}).get("writer_lease")),
-                            "completion": _safe_diagnostic_value((run.evidence or {}).get("handoff_completion")),
+                            "handoff": _safe_diagnostic_value(
+                                (run.input_data or {}).get("handoff")
+                            ),
+                            "writer_lease": _safe_diagnostic_value(
+                                (run.input_data or {}).get("writer_lease")
+                            ),
+                            "completion": _safe_diagnostic_value(
+                                (run.evidence or {}).get("handoff_completion")
+                            ),
                         }
                         for run in stage_runs
                     ],
