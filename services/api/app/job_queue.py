@@ -339,6 +339,39 @@ def mark_job_rate_limited(
     return job
 
 
+def requeue_job_after_lease_loss(
+    session: Session,
+    job: BackgroundJob,
+    *,
+    worker_id: str,
+    retry_after: int = 15,
+) -> bool:
+    """Release a stopped worker's job for retry only if it still owns the row."""
+    now = datetime.now(UTC)
+    result = session.execute(
+        update(BackgroundJob)
+        .where(
+            BackgroundJob.id == job.id,
+            BackgroundJob.status == "running",
+            BackgroundJob.worker_id == worker_id,
+            BackgroundJob.cancel_requested.is_(False),
+        )
+        .values(
+            status="queued",
+            worker_id=None,
+            leased_until=None,
+            run_after=now + timedelta(seconds=min(max(retry_after, 1), 300)),
+            error_detail="Worker lease heartbeat stopped; execution was cancelled.",
+        )
+    )
+    if not result.rowcount:
+        session.rollback()
+        return False
+    session.commit()
+    session.refresh(job)
+    return True
+
+
 def mark_job_cancelled_if_requested(
     session: Session,
     job: BackgroundJob,
