@@ -230,3 +230,16 @@ The integration is ready for a controlled pilot only after a real end-to-end run
 - What GitHub installation/OAuth scope is required for cross-repository fork creation? Verify live; never infer from public visibility.
 
 Resolve these using actual adapters and owner direction before adding abstractions. No PR is auto-merged.
+
+## 18. Implementation trace (11 December 2026)
+
+The Phase 0 source audit is recorded in [the implementation audit](implementation-audit.md). The first implementation branch reuses the existing models and adds:
+
+- `services/api/app/handoff_contracts.py`: versioned task, stage handoff and completion contracts with repository/issue, path, digest and budget validation.
+- `services/api/app/coding_executor.py`: server-side executor protocol/registry; the existing sandbox-backed `oss_agent` is the only enabled adapter.
+- `workflow_orchestrator.py` and `worker.py`: persist/validate stage handoffs in the PostgreSQL queue and stage-run records, enforce the queue writer lease, and persist completion evidence.
+- `mcp_server.py`: owner-scoped `dispatch_task` with contract-version and handoff-idempotency validation; `start_pipeline` remains compatible; pipeline status includes bounded handoff, lease and completion metadata.
+- `task-workspace.tsx`: shows executor, handoff ID, worker lease, completion status, patch digest, changed paths and validation commands. Existing validation, approval history and PR/CI panels continue to provide their evidence.
+- Regression coverage: `test_handoff_contracts.py`, `test_handoff_worker.py`, MCP dispatch tests, and workflow completion evidence tests.
+
+**Verification status:** source implementation and tests added; latest branch-head CI is the acceptance gate. Do not call the integration complete until API lint/format, SQLite/PostgreSQL, web, and E2E jobs pass. No external coding executor is enabled; selecting and provisioning one remains an explicit owner decision. The real upstream contribution pilot and live deployment checks remain separate rollout gates.
