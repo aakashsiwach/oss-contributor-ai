@@ -86,3 +86,8 @@ The durable task handoff is a versioned Pydantic contract in `app/handoff_contra
 The worker resolves the server-registered coding executor through `app/coding_executor.py`. Only `oss_agent` is registered by default and it delegates to the existing sandbox-backed `execute_task` implementation. External executor registration is a server-side extension point only; no MCP client can register an executor, choose arbitrary shell tools, or gain sandbox/GitHub credentials. GitHub MCP is an integration adapter, not a coding agent.
 
 The `dispatch_task` tool is owner-scoped and requires `workflow:run`. It rejects unsupported contract versions, unsafe idempotency IDs, and conflicting handoff replays. Stage handoffs preserve the pinned repository SHA, approved path scope, bounded budgets, submission policy, and draft-only/no-auto-merge contract. Existing `tasks:approve` and `github:write` scopes and the audited Stage 7 gateway remain the only path to contribution submission.
+
+
+### Handoff execution and lease fencing
+
+The implementation also records a server-derived handoff reason (`initial_dispatch`, `next_stage`, `retry_or_recovery`) and exposes it in the task workspace. The existing PostgreSQL queue lease is treated as the sole writer lease: stage execution requires a live claimed job, the heartbeat cancels execution when ownership is lost, and success/failure/rate-limit transitions are fenced by the current worker ID and unexpired lease. Database-side status expressions preserve concurrent cancellation.
