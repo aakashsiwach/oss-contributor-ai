@@ -178,6 +178,7 @@ Do not create a second MCP write path that calls GitHub branch/commit/PR APIs di
 
 | Capability | Permission | Expected behavior |
 |---|---|---|
+| Create an issue task from pinned context | `tasks:write` | Owner-scoped, issue URL validated, duplicate-safe; does not start execution |
 | Read own task and pipeline | `tasks:read` | Owner-scoped bounded metadata |
 | Read pinned context/scoped files | `tasks:read` | Only paths approved for that task |
 | Read CI runs and bounded logs | `tasks:read` | Repository/run ownership checked |
@@ -227,7 +228,7 @@ All recovery transitions are auditable and safe to replay.
 | 0. Contract audit | Map current task/workflow/stage-run/artifact/approval/MCP models | Field mapping and evidenced gaps documented; no duplicate model |
 | 1. Handoff contract | Versioned Pydantic request/response schemas and only necessary persisted attempt metadata | Validation, owner scope, path limits, idempotency and migration tests |
 | 2. Executor adapter | OSS and optional external coding-executor adapter | One writer lease, timeout/cancel, bounded retries, artifact-backed output |
-| 3. MCP integration | Extend authenticated MCP tools to dispatch/read owned tasks through existing APIs | Scope tests; no arbitrary shell/filesystem tool; backward compatibility |
+| 3. MCP integration | Extend authenticated MCP tools to create/read/dispatch owned tasks through existing APIs | `tasks:write` for creation, `tasks:read` for inspection, `workflow:run` for dispatch; no arbitrary shell/filesystem tool; backward compatibility |
 | 4. Independent validation | Review contract and normalized validation evidence | Logs/exit codes, path scope, digest, secret scan, review status persisted |
 | 5. Approval/submission | Bind exact patch digest and policy decision to existing PR gateway | Missing scope/approval/hash mismatch blocked; draft-only and idempotent |
 | 6. Observability | Dashboard handoff timeline and diagnostics | Correlated events, sanitized errors, pause/retry/cancel states |
