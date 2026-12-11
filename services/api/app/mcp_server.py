@@ -184,6 +184,8 @@ def _create_owned_task(
             }
         except task_store.MissingContextError:
             return {"error": "context_not_found", "detail": "Repository context was not found for this user."}
+        except task_store.MissingOpportunityError:
+            return {"error": "opportunity_not_found", "detail": "Saved issue opportunity was not found for this user."}
         except task_store.DailyQuotaExceededError as exc:
             return {"error": "quota_exceeded", "detail": _safe_text(exc, 500)}
         except ValueError as exc:
