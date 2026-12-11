@@ -196,7 +196,7 @@ def test_create_plan_and_cancel_task_persists_audit_events(
     task = created.json()
     task_id = task["id"]
     assert task["state"] == "created"
-    assert task["pinned_commit_sha"] == "deadbeef1234567890"
+    assert task["pinned_commit_sha"] == "deadbeef" * 5
     assert task["issue_number"] == 42
     assert task["scope_controls"]["allowed_paths"] == ["src/index.ts"]
     assert task["scope_controls"]["single_issue_only"] is True
@@ -261,10 +261,11 @@ def test_replanning_legacy_context_refreshes_recursive_path_index_at_pinned_sha(
     db_session.commit()
 
     original_handler = fake_github.handler
+    pinned_sha = "deadbeef" * 5
 
     def pinned_handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/repos/example/demo/commits/deadbeef1234567890":
-            return httpx.Response(200, json={"sha": "deadbeef1234567890"})
+        if request.url.path == f"/repos/example/demo/commits/{pinned_sha}":
+            return httpx.Response(200, json={"sha": pinned_sha})
         return original_handler(request)
 
     fake_github.handler = pinned_handler
@@ -273,7 +274,7 @@ def test_replanning_legacy_context_refreshes_recursive_path_index_at_pinned_sha(
     assert planned.status_code == 200
     assert planned.json()["state"] == "awaiting_execution"
     db_session.refresh(context)
-    assert context.commit_sha == "deadbeef1234567890"
+    assert context.commit_sha == pinned_sha
     assert context.repo_map["path_index_version"] == 1
     assert "src/index.ts" in context.repo_map["source_files"]
     assert "tests/index.test.ts" in context.repo_map["test_files"]
