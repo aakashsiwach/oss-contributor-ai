@@ -505,7 +505,7 @@ Allowed scopes: `tasks:read`, `tasks:write`, `repository:read`, `ci:read`, `work
 ### Initial MCP tools
 
 Task creation:
-- `create_task` (`tasks:write`) creates one owned task from a pinned repository context and a canonical GitHub issue URL. It does not start a workflow; call `dispatch_task` separately. Duplicate active tasks return the existing task ID, and context ownership is checked server-side.
+- `create_task` (`tasks:write`) creates one owned task from a pinned repository context and a canonical GitHub issue URL. It accepts a context ID returned by `list_my_tasks` or `inspect_repository_context` and does not start a workflow; call `dispatch_task` separately. Duplicate active tasks return the existing task ID, and context ownership is checked server-side.
 
 Read tools:
 - `list_my_tasks`, `get_pipeline_status`, `debug_task` (`tasks:read`). `debug_task(task_id)` returns an owner-scoped, bounded diagnostic snapshot of the saved plan and approved paths, phase attempts/evidence, audit events, queue leases, checkpoint metadata, sandbox lifecycle, content-free model usage, validation, approvals, PR/submission state, and latest synchronized CI. It deliberately excludes prompts, patch/diff bodies, binary contents, credentials, and authorization headers.
