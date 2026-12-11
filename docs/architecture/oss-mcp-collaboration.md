@@ -243,3 +243,19 @@ The Phase 0 source audit is recorded in [the implementation audit](implementatio
 - Regression coverage: `test_handoff_contracts.py`, `test_handoff_worker.py`, MCP dispatch tests, and workflow completion evidence tests.
 
 **Verification status:** source implementation and tests added; latest branch-head CI is the acceptance gate. Do not call the integration complete until API lint/format, SQLite/PostgreSQL, web, and E2E jobs pass. No external coding executor is enabled; selecting and provisioning one remains an explicit owner decision. The real upstream contribution pilot and live deployment checks remain separate rollout gates.
+
+
+## 19. Implementation phase status (11 December 2026)
+
+| Phase | Status | Evidence / boundary |
+|---|---|---|
+| 0. Contract audit | Complete | See [implementation audit](implementation-audit.md); existing task/workflow/queue/stage/evidence/approval records were mapped. |
+| 1. Handoff contract | Implemented; CI gate | Pydantic v1 task, stage-handoff and completion contracts are persisted in existing BackgroundJob and WorkflowStageRun JSON. |
+| 2. Executor adapter | Implemented for OSS executor; external fallback disabled | Server-side registry routes Develop/self-healing to the existing sandbox-backed `oss_agent`; no external coding executor has been selected. |
+| 3. MCP integration | Implemented; CI gate | Owner-scoped `dispatch_task`, idempotency validation, backward-compatible `start_pipeline`, and bounded pipeline status metadata. |
+| 4. Independent validation | Reuses existing Test stage; CI gate | Existing validation engine performs tests, diff/scope and secret checks; completion binds patch digest, changed paths, command/exit evidence and failure code. |
+| 5. Approval/submission | Existing gateway reused; regression coverage | Existing digest-bound approval and audited Stage 7 draft-PR tool remain the only write path. |
+| 6. Observability | Implemented; CI gate | MCP pipeline status and task workspace show handoff reason, executor, attempt, worker lease, patch digest and validation evidence. |
+| 7. Controlled pilot | Not run | Requires owner-configured provider/sandbox/GitHub write access and an explicitly selected real upstream task. No live upstream PR is created by this code change. |
+
+The implementation uses the PostgreSQL job lease as the single-writer lease. Terminal job updates are fenced by worker ID and unexpired lease; a worker cancels its execution when its lease heartbeat is lost. The live pilot is a rollout acceptance gate, not a claim that a mocked test has contacted an upstream maintainer.
