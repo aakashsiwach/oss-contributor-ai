@@ -1405,9 +1405,7 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
             return {"task_id": str(task.id), "status": workflow.status}
 
     @server.tool(
-        annotations=ToolAnnotations(
-            read_only_hint=False, open_world_hint=False, idempotent_hint=True
-        )
+        annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False)
     )
     async def cancel_pipeline(task_id: str) -> dict[str, Any]:
         """Cancel an owned task and its active contribution pipeline; requires workflow:control."""
