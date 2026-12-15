@@ -13,6 +13,7 @@ class InsightsGitHubStub:
     """In-memory GitHub REST stub for the read-only engineering insights endpoints."""
 
     def __init__(self) -> None:
+        self.token = "gho_test_token"
         self.requests: list[tuple[str, dict[str, Any] | None]] = []
 
     async def _request_json(
@@ -23,6 +24,25 @@ class InsightsGitHubStub:
         params: dict[str, Any] | None = None,
     ) -> Any:
         self.requests.append((path, params))
+        if path == "/user/repos":
+            return [
+                {
+                    "id": 1,
+                    "full_name": "octocat/demo",
+                    "name": "demo",
+                    "owner": {"login": "octocat"},
+                    "default_branch": "main",
+                    "pushed_at": "2026-12-15T10:00:00Z",
+                },
+                {
+                    "id": 2,
+                    "full_name": "octo-org/shared",
+                    "name": "shared",
+                    "owner": {"login": "octo-org"},
+                    "default_branch": "main",
+                    "pushed_at": "2026-12-15T11:00:00Z",
+                },
+            ]
         if path == "/repos/octocat/demo/actions/runs":
             return {
                 "total_count": 1,
@@ -311,6 +331,45 @@ def test_engineering_insights_endpoints_return_builds_pr_activity_and_quality(
             and item.get("evidence") == "pull_request_target:"
             for item in summary["findings"]
         )
+    finally:
+        api_client.app.dependency_overrides.clear()
+        api_client.app.dependency_overrides.update(overrides)
+
+
+def test_owned_repository_ci_scan_only_scans_personal_repositories_and_persists_runs(
+    api_client: TestClient,
+    db_session: Session,
+) -> None:
+    user = _owner_id(db_session)
+    github = InsightsGitHubStub()
+    overrides = api_client.app.dependency_overrides.copy()
+    api_client.app.dependency_overrides[insights.require_user] = lambda: user
+    api_client.app.dependency_overrides[insights.get_github_client] = lambda: github
+    try:
+        response = api_client.post(
+            "/api/v1/insights/owned-repositories/ci-health/scan",
+            params={"per_repository": 5},
+        )
+        assert response.status_code == 200
+        body = response.json()
+        assert body["account"] == "octocat"
+        assert body["repositories_scanned"] == 1
+        assert body["counts"]["failing"] == 1
+        assert body["counts"]["healthy"] == 0
+        assert body["items"][0]["repository"] == "octocat/demo"
+        assert body["items"][0]["default_branch"] == "main"
+        assert body["items"][0]["latest_run"]["id"] == 420
+        assert not any(path.endswith("/octo-org/shared/actions/runs") for path, _ in github.requests)
+        stored = (
+            db_session.query(GitHubBuildRun)
+            .filter_by(
+                user_id=user.id,
+                repository_full_name="octocat/demo",
+                workflow_run_id=420,
+            )
+            .one()
+        )
+        assert stored.conclusion == "failure"
     finally:
         api_client.app.dependency_overrides.clear()
         api_client.app.dependency_overrides.update(overrides)
