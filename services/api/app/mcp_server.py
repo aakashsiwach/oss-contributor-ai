@@ -145,7 +145,6 @@ def _owned_task(session: Session, identity: MCPIdentity, task_id: str) -> Contri
     return task
 
 
-
 async def _save_contribution_task(
     parent_app: FastAPI,
     identity: MCPIdentity,
