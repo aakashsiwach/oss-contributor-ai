@@ -9,9 +9,9 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.responses import JSONResponse
 
+from app import github_pr_service
 from app.auth import SESSION_COOKIE, create_session
 from app.github_client import GitHubClient, GitHubNotFoundError
-from app import github_pr_service
 from app.main import app
 from app.mcp_server import (
     _MCP_IDENTITY,
