@@ -54,7 +54,13 @@ def test_mcp_token_is_hashed_scoped_listed_and_revocable(api_client: TestClient,
         headers={"X-Requested-With": "oss-contributor-ai"},
         json={
             "name": "IDE debugging",
-            "scopes": ["tasks:read", "tasks:write", "repository:read", "workflow:run", "executor:write"],
+            "scopes": [
+                "tasks:read",
+                "tasks:write",
+                "repository:read",
+                "workflow:run",
+                "executor:write",
+            ],
             "expires_in_days": 7,
         },
     )
@@ -62,7 +68,13 @@ def test_mcp_token_is_hashed_scoped_listed_and_revocable(api_client: TestClient,
     payload = created.json()
     raw_token = payload["token"]
     assert raw_token.startswith("ossmcp_")
-    assert payload["scopes"] == ["tasks:read", "tasks:write", "repository:read", "workflow:run", "executor:write"]
+    assert payload["scopes"] == [
+        "tasks:read",
+        "tasks:write",
+        "repository:read",
+        "workflow:run",
+        "executor:write",
+    ]
 
     with session_factory() as session:
         row = session.get(MCPAccessToken, uuid.UUID(payload["id"]))
