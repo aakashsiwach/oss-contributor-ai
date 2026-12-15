@@ -359,7 +359,9 @@ def test_owned_repository_ci_scan_only_scans_personal_repositories_and_persists_
         assert body["items"][0]["repository"] == "octocat/demo"
         assert body["items"][0]["default_branch"] == "main"
         assert body["items"][0]["latest_run"]["id"] == 420
-        assert not any(path.endswith("/octo-org/shared/actions/runs") for path, _ in github.requests)
+        assert not any(
+            path.endswith("/octo-org/shared/actions/runs") for path, _ in github.requests
+        )
         stored = (
             db_session.query(GitHubBuildRun)
             .filter_by(
