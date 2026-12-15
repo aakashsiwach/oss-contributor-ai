@@ -59,3 +59,80 @@ def test_claimed_job_cannot_be_claimed_again_while_lease_is_active(db_session) -
     db_session.refresh(job)
     assert job.worker_id == "worker-a"
     assert job.attempts == 1
+
+def test_expired_lease_is_reclaimed_by_a_new_worker(db_session) -> None:
+    from app.job_queue import claim_next_job
+
+    job = BackgroundJob(
+        job_type="scheduled_discovery",
+        status="running",
+        payload={"query": "is:issue"},
+        attempts=1,
+        max_attempts=3,
+        worker_id="worker-crashed",
+        leased_until=datetime.now(UTC) - timedelta(seconds=1),
+    )
+    db_session.add(job)
+    db_session.commit()
+    db_session.refresh(job)
+
+    claimed = claim_next_job(db_session, worker_id="worker-recovery")
+
+    assert claimed is not None
+    assert claimed.id == job.id
+    assert claimed.status == "running"
+    assert claimed.worker_id == "worker-recovery"
+    assert claimed.attempts == 2
+    assert claimed.leased_until is not None
+
+
+def test_expired_lease_at_attempt_limit_moves_to_dead_letter(db_session) -> None:
+    from app.job_queue import claim_next_job
+
+    job = BackgroundJob(
+        job_type="scheduled_discovery",
+        status="running",
+        payload={"query": "is:issue"},
+        attempts=3,
+        max_attempts=3,
+        worker_id="worker-crashed",
+        leased_until=datetime.now(UTC) - timedelta(seconds=1),
+    )
+    db_session.add(job)
+    db_session.commit()
+    db_session.refresh(job)
+
+    assert claim_next_job(db_session, worker_id="worker-recovery") is None
+
+    db_session.refresh(job)
+    assert job.status == "dead_letter"
+    assert job.worker_id is None
+    assert job.leased_until is None
+    assert job.completed_at is not None
+    assert "lease expired" in (job.error_detail or "").lower()
+
+
+def test_cancelled_job_with_expired_lease_is_not_reclaimed(db_session) -> None:
+    from app.job_queue import claim_next_job
+
+    job = BackgroundJob(
+        job_type="scheduled_discovery",
+        status="running",
+        payload={"query": "is:issue"},
+        attempts=1,
+        max_attempts=3,
+        worker_id="worker-crashed",
+        leased_until=datetime.now(UTC) - timedelta(seconds=1),
+        cancel_requested=True,
+    )
+    db_session.add(job)
+    db_session.commit()
+    db_session.refresh(job)
+
+    assert claim_next_job(db_session, worker_id="worker-recovery") is None
+
+    db_session.refresh(job)
+    assert job.status == "cancelled"
+    assert job.worker_id is None
+    assert job.leased_until is None
+    assert job.completed_at is not None
