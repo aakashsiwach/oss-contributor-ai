@@ -1,3 +1,17 @@
+### [2026-12-16] ChatGPT → Project — MCP repository fork tool (IMPLEMENTED ON FEATURE BRANCH; CI PENDING)
+
+- **Owner request:** add a repository-fork capability to the OSS Contributor AI MCP server so external MCP clients can create forks without switching to the standard GitHub connector.
+- **Branch:** `feat/mcp-repository-fork-tool`, based on `main` at `85f4183e344a77ec31fda3a187e23f44f7a533bf`. No direct changes to `main`.
+- **Tool contract:** new `fork_repository(repository_full_name)` MCP tool, requiring the existing `github:write` MCP scope and the connected user's GitHub `public_repo` or `repo` scope. It creates or returns the user's personal fork of a public upstream repository.
+- **Implementation:** added an audited fork service in `services/api/app/github_pr_service.py`, reusing the per-user write client and existing GitHub `create_fork` API method. It validates repository identifiers, rejects private/disabled targets and conflicting same-name repositories, returns an existing matching fork idempotently, and stores metadata-only success/failure in `user_audit_events`. The MCP adapter exposes the operation without receiving or returning credentials.
+- **Tests added:** fork creation + audit, existing-fork idempotency, missing `public_repo` rejection, and MCP tool discovery/required input annotation in `services/api/tests/test_mcp_server.py`.
+- **Docs:** ADR-0012 and `docs/mcp-task-diagnostics.md` now describe the tool, scopes, idempotency, and audit behavior.
+- **Verification:** source edits and GitHub branch commits completed. Automated tests, lint, and CI have not yet been run on this branch; no pass is claimed.
+- **Safety:** only the authenticated user's personal fork is created; no upstream branch, commit, issue, PR, merge, deployment, or production configuration is changed. The existing Stage 7 approval and draft-PR gateway remains unchanged.
+- **Next:** open a focused PR, inspect GitHub Actions results, fix any failures, then reconnect/refresh MCP tool discovery after deployment. Do not mark this capability production-verified until deployed MCP discovery and a non-production fork smoke test pass.
+
+---
+
 ### [2026-12-10] ChatGPT → Project — AI workflow mode gating and failure visibility (IMPLEMENTED ON BRANCH; CI PENDING)
 
 - **Branch:** `fix/pipeline-ai-mode-gating`, based on current `main` commit `d23adf436bda84dbb82f7bdaf1ce208fe131b880`.

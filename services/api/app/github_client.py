@@ -246,7 +246,7 @@ def qualify_issue_query(query: str) -> str:
 
 
 class GitHubClient:
-    """Read-only HTTP client for public GitHub repository and issue discovery."""
+    """Authenticated GitHub API client for discovery and authorized contribution writes."""
 
     def __init__(
         self,
@@ -527,6 +527,10 @@ class GitHubClient:
 
     async def get_repository(self, owner: str, repo: str) -> dict[str, Any]:
         return await self._get_json(f"/repos/{owner}/{repo}", {})
+
+    async def get_authenticated_user(self) -> dict[str, Any]:
+        """Return the GitHub identity associated with this user's access token."""
+        return await self._get_json("/user", {})
 
     async def get_community_profile(self, owner: str, repo: str) -> dict[str, Any] | None:
         try:

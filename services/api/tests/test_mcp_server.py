@@ -9,8 +9,9 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.responses import JSONResponse
 
+from app import github_pr_service
 from app.auth import SESSION_COOKIE, create_session
-from app.github_client import GitHubClient
+from app.github_client import GitHubClient, GitHubNotFoundError
 from app.main import app
 from app.mcp_server import (
     _MCP_IDENTITY,
@@ -20,7 +21,14 @@ from app.mcp_server import (
     _safe_diagnostic_value,
     _save_contribution_task,
 )
-from app.models import ContributionTask, MCPAccessToken, RepoContext, User
+from app.models import (
+    ContributionTask,
+    GitHubCredential,
+    MCPAccessToken,
+    RepoContext,
+    User,
+    UserAuditEvent,
+)
 
 
 def _signed_in_user(session_factory):
@@ -463,6 +471,139 @@ async def test_mcp_save_task_requires_both_task_and_repository_scopes(session_fa
         await _save_contribution_task(parent_app, identity, "example/project", 1, "Title")
 
 
+@pytest.mark.asyncio
+async def test_mcp_repository_fork_creates_personal_fork_and_audits_success(session_factory):
+    user_id = uuid.uuid4()
+    with session_factory() as session:
+        user = User(
+            id=user_id,
+            github_user_id=9_700_000 + uuid.uuid4().int % 100_000,
+            github_login="fork-owner",
+            access_status="approved",
+        )
+        session.add(user)
+        session.flush()
+        session.add(
+            GitHubCredential(
+                user_id=user.id,
+                access_token_encrypted="encrypted-token",
+                scopes="read:user public_repo",
+            )
+        )
+        session.commit()
+
+        class FakeGitHub:
+            async def get_authenticated_user(self):
+                return {"id": user.github_user_id, "login": "fork-owner"}
+
+            async def get_repository(self, owner, repo):
+                if owner == "upstream":
+                    return {"full_name": "upstream/project", "private": False, "disabled": False}
+                raise GitHubNotFoundError()
+
+            async def create_fork(self, owner, repo):
+                assert (owner, repo) == ("upstream", "project")
+                return {
+                    "full_name": "fork-owner/project",
+                    "html_url": "https://github.com/fork-owner/project",
+                }
+
+        result = await github_pr_service.create_repository_fork(
+            session,
+            owner_id=user_id,
+            repository_full_name="upstream/project",
+            client=FakeGitHub(),
+        )
+
+        assert result == {
+            "repository": "upstream/project",
+            "fork": "fork-owner/project",
+            "url": "https://github.com/fork-owner/project",
+            "created": True,
+            "status": "created",
+        }
+        audit = session.query(UserAuditEvent).filter_by(user_id=user_id).one()
+        assert audit.action == "repository_fork"
+        assert audit.outcome == "success"
+        assert audit.target == "upstream/project"
+        assert audit.details["created"] is True
+
+
+@pytest.mark.asyncio
+async def test_mcp_repository_fork_is_idempotent_for_existing_fork(session_factory):
+    user_id = uuid.uuid4()
+    with session_factory() as session:
+        user = User(
+            id=user_id,
+            github_user_id=9_800_000 + uuid.uuid4().int % 100_000,
+            github_login="fork-owner",
+            access_status="approved",
+        )
+        session.add(user)
+        session.flush()
+        session.add(
+            GitHubCredential(
+                user_id=user.id,
+                access_token_encrypted="encrypted-token",
+                scopes="public_repo",
+            )
+        )
+        session.commit()
+
+        class FakeGitHub:
+            async def get_authenticated_user(self):
+                return {"id": user.github_user_id, "login": "fork-owner"}
+
+            async def get_repository(self, owner, repo):
+                if owner == "upstream":
+                    return {"full_name": "upstream/project", "private": False}
+                return {
+                    "full_name": "fork-owner/project",
+                    "html_url": "https://github.com/fork-owner/project",
+                    "fork": True,
+                    "parent": {"full_name": "upstream/project"},
+                }
+
+            async def create_fork(self, owner, repo):
+                raise AssertionError("An existing fork must not be created again.")
+
+        result = await github_pr_service.create_repository_fork(
+            session,
+            owner_id=user_id,
+            repository_full_name="upstream/project",
+            client=FakeGitHub(),
+        )
+        assert result["created"] is False
+        assert result["status"] == "already_exists"
+        assert result["fork"] == "fork-owner/project"
+
+
+@pytest.mark.asyncio
+async def test_mcp_repository_fork_requires_public_repo_scope(session_factory):
+    user_id = uuid.uuid4()
+    with session_factory() as session:
+        user = User(
+            id=user_id,
+            github_user_id=9_900_000 + uuid.uuid4().int % 90_000,
+            github_login="read-only-user",
+            access_status="approved",
+        )
+        session.add(user)
+        session.commit()
+
+        class FakeGitHub:
+            async def get_repository(self, owner, repo):
+                raise AssertionError("GitHub must not be called without write authorization.")
+
+        with pytest.raises(github_pr_service.GitHubWriteAuthError):
+            await github_pr_service.create_repository_fork(
+                session,
+                owner_id=user_id,
+                repository_full_name="upstream/project",
+                client=FakeGitHub(),
+            )
+
+
 def test_mcp_tools_list_exposes_debug_task_as_read_only(api_client, session_factory):
     """The live MCP discovery contract must advertise the diagnostics tool."""
     _, cookie = _signed_in_user(session_factory)
@@ -542,6 +683,10 @@ def test_mcp_tools_list_exposes_debug_task_as_read_only(api_client, session_fact
         cancel = tools["cancel_pipeline"]
         assert cancel["annotations"]["readOnlyHint"] is False
         assert "task_id" in cancel["inputSchema"]["required"]
+
+        fork = tools["fork_repository"]
+        assert fork["annotations"]["readOnlyHint"] is False
+        assert "repository_full_name" in fork["inputSchema"]["required"]
 
         write_status = tools["get_github_write_status"]
         comment = tools["add_task_discussion_comment"]
