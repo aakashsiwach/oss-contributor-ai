@@ -60,6 +60,7 @@ def test_claimed_job_cannot_be_claimed_again_while_lease_is_active(db_session) -
     assert job.worker_id == "worker-a"
     assert job.attempts == 1
 
+
 def test_expired_lease_is_reclaimed_by_a_new_worker(db_session) -> None:
     from app.job_queue import claim_next_job
 
