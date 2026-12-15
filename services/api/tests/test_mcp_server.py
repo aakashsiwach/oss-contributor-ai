@@ -471,7 +471,6 @@ async def test_mcp_save_task_requires_both_task_and_repository_scopes(session_fa
         await _save_contribution_task(parent_app, identity, "example/project", 1, "Title")
 
 
-
 @pytest.mark.asyncio
 async def test_mcp_repository_fork_creates_personal_fork_and_audits_success(session_factory):
     user_id = uuid.uuid4()
