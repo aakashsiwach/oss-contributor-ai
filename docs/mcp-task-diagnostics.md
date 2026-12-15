@@ -44,6 +44,16 @@ The diagnostic tool requires only `tasks:read`. It is safe to call before source
 
 MCP clients may request two additional opt-in scopes: `tasks:approve` and `github:write`. `approve_task_patch(task_id, patch_sha256, comment)` calls the existing review service and creates a hash-bound approval for the authenticated user's task; it does not manufacture or skip validation. `submit_approved_task_pr(task_id, title, body, branch_name)` calls the existing audited Stage 7 gateway, which verifies task state, matching approval, current patch digest, allowed/protected paths, and the user's GitHub `public_repo`/`repo` scope before creating a fork branch, commits and a draft PR. `add_task_discussion_comment(task_id, body, pull_request_number?)` posts a user-requested comment only to the task's source issue or the exact PR already recorded for that task. The body is bounded and the audit log stores its SHA-256 and length, not its contents. It requires `github:write` plus the connected account's `public_repo`/`repo` permission. The platform still does not expose arbitrary repository/issue targets, raw tokens, arbitrary file writes, or merge operations. No tool auto-merges.
 
+## MCP task creation and tracking
+
+MCP clients can create a saved contribution task with `create_contribution_task` when the token has both `tasks:write` and `repository:read`.
+
+Required arguments are `repository_full_name` (owner/name), `issue_number`, and `title`. Optional arguments are `task_description`, `allowed_paths` (up to 25 unique safe repository-relative paths), and `ref`. The server checks the issue using the authenticated user's GitHub credential, rejects pull requests and closed issues, and inspects the repository without executing repository code. It persists a repository context at the inspected commit and creates the task through the existing task store. Existing owner isolation, duplicate active issue protection, and daily task quotas remain in force.
+
+Creating a task does not create a branch, commit, issue comment, or pull request, and does not start an agent workflow. The response includes the new `task_id` and `context_id`; call `replan_task` with explicit safe paths and then `start_pipeline` as separate, explicit workflow actions when appropriate. GitHub contribution writes still require the separate approval and GitHub authorization gates.
+
+`list_my_tasks` requires `tasks:read` and supports optional `state` and `repository_full_name` filters plus bounded `page` and `limit` pagination. Its response includes total count, task state, workflow stage/status, and creation/update timestamps.
+
 
 ## External MCP coding-executor fallback
 
