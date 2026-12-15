@@ -294,8 +294,21 @@ def list_connected_repositories(
 ) -> dict[str, Any]:
     token = _access_token(request, user, session)
     if token.startswith(GITHUB_APP_USER_TOKEN_PREFIX):
+        owner_login = None
+        if affiliation == "owner":
+            identity = _identity(token, request)
+            owner_login = identity.get("login")
+            if not isinstance(owner_login, str) or not owner_login:
+                raise HTTPException(status_code=502, detail="GitHub did not return the connected account.")
         return _list_app_installation_repositories(
-            request, token, page=page, per_page=per_page, visibility=visibility, sort=sort
+            request,
+            token,
+            page=page,
+            per_page=per_page,
+            visibility=visibility,
+            sort=sort,
+            affiliation=affiliation,
+            owner_login=owner_login,
         )
     repositories = _github_request(
         request,
@@ -319,7 +332,15 @@ def list_connected_repositories(
 
 
 def _list_app_installation_repositories(
-    request: Request, token: str, *, page: int, per_page: int, visibility: str, sort: str
+    request: Request,
+    token: str,
+    *,
+    page: int,
+    per_page: int,
+    visibility: str,
+    sort: str,
+    affiliation: str = "all",
+    owner_login: str | None = None,
 ) -> dict[str, Any]:
     settings: Settings = auth_core.get_settings(request)
     installations, repositories = _installation_repositories(request, token)
@@ -335,6 +356,15 @@ def _list_app_installation_repositories(
     if visibility != "all":
         want_private = visibility == "private"
         repositories = [item for item in repositories if bool(item.get("private")) == want_private]
+    # Installation scope can include organization/collaborator repositories. For
+    # affiliation=owner, use GitHub's authenticated identity as the source of truth.
+    if affiliation == "owner" and owner_login:
+        repositories = [
+            item
+            for item in repositories
+            if str((item.get("owner") or {}).get("login") or "").casefold()
+            == owner_login.casefold()
+        ]
     repositories.sort(key=_SORT_KEYS[sort], reverse=sort != "full_name")
     start = (page - 1) * per_page
     result: dict[str, Any] = {
