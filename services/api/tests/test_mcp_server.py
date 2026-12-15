@@ -468,12 +468,6 @@ def test_mcp_tools_list_exposes_debug_task_as_read_only(api_client, session_fact
                     "tasks:read",
                     "tasks:write",
                     "repository:read",
-                    "tasks:approve",
-                    "github:write",
-                ],
-                "scopes": [
-                    "tasks:read",
-                    "repository:read",
                     "workflow:control",
                     "tasks:approve",
                     "github:write",
