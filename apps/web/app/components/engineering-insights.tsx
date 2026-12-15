@@ -400,7 +400,7 @@ export default function EngineeringInsights({ apiBaseUrl }: Props) {
             <h3>My repositories · CI health</h3>
             <p>
               Scans only repositories owned by your connected GitHub account and checks recent
-              GitHub Actions runs on each repository's default branch.
+              GitHub Actions runs on each repository&apos;s default branch.
             </p>
           </div>
           <button
