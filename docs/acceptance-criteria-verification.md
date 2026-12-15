@@ -1,5 +1,8 @@
 # Acceptance Criteria Verification
 
+> **Current verification refresh — 15 December 2026:** The detailed baseline below is a historical snapshot from 3 December 2026. Its statement that main CI is red because of migration 0013 is no longer current. On main commit `2b2af06d039900baf865af944e4618a3b2f72d13`, GitHub Actions run [#2268](https://github.com/aakashsiwach/oss-contributor-ai/actions/runs/49585802315) completed successfully: API tests (SQLite and PostgreSQL 16), web typecheck/unit/lint/build/dependency gate, and full-stack Chromium E2E all passed. The subsequent commit adds explicit expired-worker-lease recovery tests; run [#2269](https://github.com/aakashsiwach/oss-contributor-ai/actions/runs/49587333642) was queued when this refresh was prepared, so those new tests are not yet marked verified. Passing CI does not establish live Vercel microVM execution, live production OAuth, a Neon backup/restore drill, deployed worker recovery, or 5–10 independently reviewed upstream contributions. Those remain separate owner-approved acceptance gates.
+
+
 **Baseline:** `main` at `970a9876787ddb5d5b71046b5bed949591baa1a4`  
 **Verification date:** 3 December 2026  
 **Scope:** Source and CI evidence for the ten product acceptance criteria. This report distinguishes code presence, automated verification, live deployment verification, and external acceptance evidence.
