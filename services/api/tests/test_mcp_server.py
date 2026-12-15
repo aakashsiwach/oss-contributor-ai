@@ -494,6 +494,9 @@ async def test_mcp_repository_fork_creates_personal_fork_and_audits_success(sess
         session.commit()
 
         class FakeGitHub:
+            async def get_authenticated_user(self):
+                return {"id": user.github_user_id, "login": "fork-owner"}
+
             async def get_repository(self, owner, repo):
                 if owner == "upstream":
                     return {"full_name": "upstream/project", "private": False, "disabled": False}
@@ -549,6 +552,9 @@ async def test_mcp_repository_fork_is_idempotent_for_existing_fork(session_facto
         session.commit()
 
         class FakeGitHub:
+            async def get_authenticated_user(self):
+                return {"id": user.github_user_id, "login": "fork-owner"}
+
             async def get_repository(self, owner, repo):
                 if owner == "upstream":
                     return {"full_name": "upstream/project", "private": False}
