@@ -346,7 +346,7 @@ def test_owned_repository_ci_scan_only_scans_personal_repositories_and_persists_
     api_client.app.dependency_overrides[insights.require_user] = lambda: user
     api_client.app.dependency_overrides[insights.get_github_client] = lambda: github
     try:
-        response = api_client.post(
+        response = api_client.get(
             "/api/v1/insights/owned-repositories/ci-health/scan",
             params={"per_repository": 5},
         )
