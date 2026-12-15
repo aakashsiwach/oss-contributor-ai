@@ -44,6 +44,10 @@ The diagnostic tool requires only `tasks:read`. It is safe to call before source
 
 MCP clients may request two additional opt-in scopes: `tasks:approve` and `github:write`. `approve_task_patch(task_id, patch_sha256, comment)` calls the existing review service and creates a hash-bound approval for the authenticated user's task; it does not manufacture or skip validation. `submit_approved_task_pr(task_id, title, body, branch_name)` calls the existing audited Stage 7 gateway, which verifies task state, matching approval, current patch digest, allowed/protected paths, and the user's GitHub `public_repo`/`repo` scope before creating a fork branch, commits and a draft PR. `add_task_discussion_comment(task_id, body, pull_request_number?)` posts a user-requested comment only to the task's source issue or the exact PR already recorded for that task. The body is bounded and the audit log stores its SHA-256 and length, not its contents. It requires `github:write` plus the connected account's `public_repo`/`repo` permission. The platform still does not expose arbitrary repository/issue targets, raw tokens, arbitrary file writes, or merge operations. No tool auto-merges.
 
+## MCP repository forking
+
+`fork_repository(repository_full_name)` creates or returns the authenticated user's fork of a public upstream repository. It requires the MCP `github:write` scope and the connected GitHub credential's `public_repo` (or broader `repo`) scope. The tool validates the exact `owner/repository` identifier, rejects private or disabled repositories, creates the fork under the signed-in user's personal account, and returns the fork URL. Repeating the call for the same upstream is safe: an existing fork with the matching parent is returned without creating another. A conflicting same-name repository is rejected. The action records metadata-only success/failure in the user audit log; tokens and request bodies are never recorded.
+
 ## MCP task creation and tracking
 
 MCP clients can create a saved contribution task with `create_contribution_task` when the token has both `tasks:write` and `repository:read`.
