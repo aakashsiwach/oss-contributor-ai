@@ -55,7 +55,7 @@ async def _owned_repositories(client: GitHubClient) -> list[dict[str, Any]]:
         raise HTTPException(status_code=401, detail="Reconnect GitHub to identify your account.")
 
     repositories: dict[int, dict[str, Any]] = {}
-    if str(getattr(client, "token", "")).startswith("ghu_"):
+    if str(getattr(client, "_token", getattr(client, "token", ""))).startswith("ghu_"):
         installations_payload = await _github(
             client, "/user/installations", params={"per_page": 100}
         )
