@@ -52,7 +52,7 @@ Existing task approval and contribution routes remain the guarded path for creat
 
 The sign-in credential is a **GitHub App user-to-server token** (`ghu_…`, 8-hour expiry with a refresh token). GitHub returns only repositories where the App is **installed** for these tokens, whatever the user's own access is. The endpoint therefore:
 
-- For `ghu_` tokens, lists `GET /user/installations`, then aggregates `GET /user/installations/{id}/repositories` (de-duplicated, capped at 1,000 repositories). It applies `visibility`, `sort` and `page`/`per_page` server-side. `affiliation` is ignored because installations already scope the result.
+- For `ghu_` tokens, lists `GET /user/installations`, then aggregates `GET /user/installations/{id}/repositories` (de-duplicated, capped at 1,000 repositories). It applies `visibility`, `sort` and `page`/`per_page` server-side. When `affiliation=owner`, it also resolves the authenticated GitHub identity and filters repositories by the repository owner's login (case-insensitive); installation scope alone can include organization and collaborator repositories and is not proof of personal ownership. Other affiliation values retain the installation-visible result because GitHub App installation responses do not expose OAuth's full affiliation semantics.
 - For OAuth App tokens (`gho_…`), keeps the original `GET /user/repos` listing.
 
 Additive response fields (older clients can ignore them):
