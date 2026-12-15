@@ -176,8 +176,10 @@ async def _save_contribution_task(
     ):
         raise ValueError("ref must be a safe Git reference of at most 120 characters.")
     paths = allowed_paths or []
-    if not isinstance(paths, list) or len(paths) > 25 or not all(
-        isinstance(path, str) for path in paths
+    if (
+        not isinstance(paths, list)
+        or len(paths) > 25
+        or not all(isinstance(path, str) for path in paths)
     ):
         raise ValueError("allowed_paths must contain at most 25 repository-relative paths.")
     from app.task_planner import sanitize_repo_paths
