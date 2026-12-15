@@ -1212,6 +1212,28 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                 ),
             }
 
+    @server.tool(annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False))
+    async def fork_repository(repository_full_name: str) -> dict[str, Any]:
+        """Create or return this user's fork of a public upstream repository; requires github:write."""
+        identity = _identity("github:write")
+        from app import github_pr_service
+        from app.auth import OpportunityOwner
+        from app.routes.contributions import _build_write_client
+
+        with _session(parent_app) as session:
+            request = _internal_request(parent_app)
+            owner = OpportunityOwner(user_id=identity.user_id)
+            client = _build_write_client(request, session=session, owner=owner)
+            try:
+                return await github_pr_service.create_repository_fork(
+                    session,
+                    owner_id=identity.user_id,
+                    repository_full_name=repository_full_name,
+                    client=client,
+                )
+            except github_pr_service.GitHubWriteAuthError as exc:
+                raise PermissionError(str(exc)) from exc
+
     @server.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
     async def get_external_executor_handoff(task_id: str) -> dict[str, Any]:
         """Read the versioned, owner-scoped contract for a pending external Develop handoff."""
