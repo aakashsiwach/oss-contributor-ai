@@ -194,6 +194,9 @@ async def create_repository_fork(
             ):
                 raise
             fork_data = concurrent_fork
+            fork_created = False
+
+        fork_full_name = str(fork_data.get("full_name") or "")
         fork_owner = fork_full_name.split("/", 1)[0] if "/" in fork_full_name else ""
         if not fork_full_name or fork_owner.casefold() != github_login.casefold():
             raise RuntimeError("GitHub did not confirm a fork owned by the authenticated account.")
