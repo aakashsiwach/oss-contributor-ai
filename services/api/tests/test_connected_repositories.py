@@ -148,6 +148,46 @@ def test_app_installed_with_no_granted_repositories_points_to_installation_setti
     assert body["install_url"] == "https://github.com/settings/installations/11"
 
 
+def test_app_token_owner_affiliation_excludes_organization_repositories(
+    build_client: Callable[..., TestClient],  # noqa: F811
+    github: FakeGitHubOAuth,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = build_client()
+    sign_in(client, github)
+    calls = _fake_github(
+        monkeypatch,
+        "ghu_user_token",
+        {
+            "/user": {"login": "octocat"},
+            "/user/installations": {"installations": [{"id": 11}]},
+            "/user/installations/11/repositories": {
+                "total_count": 2,
+                "repositories": [
+                    _repo(1, "personal", "2026-12-01T00:00:00Z"),
+                    {
+                        **_repo(2, "organization-project", "2026-12-02T00:00:00Z"),
+                        "owner": {"login": "octo-org"},
+                        "full_name": "octo-org/organization-project",
+                    },
+                ],
+            },
+        },
+    )
+
+    response = client.get(URL, params={"affiliation": "owner", "per_page": 100})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert [item["full_name"] for item in body["items"]] == ["octocat/personal"]
+    assert body["total_count"] == 1
+    assert [path for path, _ in calls] == [
+        "/user",
+        "/user/installations",
+        "/user/installations/11/repositories",
+    ]
+
+
 def test_oauth_app_token_keeps_user_repos_listing(
     build_client: Callable[..., TestClient],  # noqa: F811
     github: FakeGitHubOAuth,  # noqa: F811
