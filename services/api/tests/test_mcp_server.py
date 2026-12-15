@@ -449,9 +449,7 @@ async def test_mcp_save_task_requires_both_task_and_repository_scopes(session_fa
     )
     parent_app = SimpleNamespace(state=SimpleNamespace(session_factory=session_factory))
     with pytest.raises(PermissionError, match="repository:read"):
-        await _save_contribution_task(
-            parent_app, identity, "example/project", 1, "Title"
-        )
+        await _save_contribution_task(parent_app, identity, "example/project", 1, "Title")
 
 def test_mcp_tools_list_exposes_debug_task_as_read_only(api_client, session_factory):
     """The live MCP discovery contract must advertise the diagnostics tool."""
@@ -466,7 +464,13 @@ def test_mcp_tools_list_exposes_debug_task_as_read_only(api_client, session_fact
             headers={"X-Requested-With": "oss-contributor-ai"},
             json={
                 "name": "MCP tool discovery",
-                "scopes": ["tasks:read", "tasks:write", "repository:read", "tasks:approve", "github:write"],
+                "scopes": [
+                    "tasks:read",
+                    "tasks:write",
+                    "repository:read",
+                    "tasks:approve",
+                    "github:write",
+                ],
                 "expires_in_days": 7,
             },
         )
@@ -515,9 +519,7 @@ def test_mcp_tools_list_exposes_debug_task_as_read_only(api_client, session_fact
         assert "tasks:write" in created.json()["scopes"]
         list_tool = tools["list_my_tasks"]
         assert list_tool["annotations"]["readOnlyHint"] is True
-        assert {"page", "repository_full_name"}.issubset(
-            list_tool["inputSchema"]["properties"]
-        )
+        assert {"page", "repository_full_name"}.issubset(list_tool["inputSchema"]["properties"])
         debug_tool = tools["debug_task"]
         assert debug_tool["annotations"]["readOnlyHint"] is True
         assert "task_id" in debug_tool["inputSchema"]["properties"]
