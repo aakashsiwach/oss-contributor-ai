@@ -189,6 +189,9 @@ def renew_job_lease(
             BackgroundJob.status == "running",
             BackgroundJob.worker_id == worker_id,
             BackgroundJob.cancel_requested.is_(False),
+            # An expired lease belongs to the recovery path, not the old worker.
+            BackgroundJob.leased_until.is_not(None),
+            BackgroundJob.leased_until > datetime.now(UTC),
         )
         .values(leased_until=datetime.now(UTC) + timedelta(seconds=lease_seconds))
     )
