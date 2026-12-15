@@ -1,13 +1,16 @@
-### [2026-12-16] ChatGPT → Project — owned-repository CI inventory foundation (PR #118; CI RUNNING)
+### [2026-12-16] ChatGPT → Project — owned-repository CI health implementation (PR #118; CI PENDING)
 
-- **Owner request:** begin implementing OSSI's own-repository CI health maintenance capability. Scope is only repositories owned by the signed-in GitHub user; public/third-party repositories and external contribution workflows are out of scope for this feature.
-- **Branch / PR:** `feat/owned-repository-ci-health`, based on main `985d35144acda7b9f6b307d6056bb829d5cc0d3c`; [PR #118](https://github.com/aakashsiwach/oss-contributor-ai/pull/118), draft.
-- **Verified defect:** GitHub App user-token repository listings are installation-scoped and may include organization repositories or collaborator repositories. The existing `affiliation=owner` query was ignored for GitHub App tokens, so OSSI could incorrectly classify non-owned repositories as personally owned.
-- **Changes:** when `affiliation=owner` is requested for a GitHub App token, resolve `GET /user` and filter installation-visible repositories by the authenticated account's owner login (case-insensitive). OAuth token behavior remains unchanged. Added regression coverage for a mixed personal/organization installation response and clarified the behavior in `docs/github-connected-app.md`.
-- **Files:** `services/api/app/routes/connected_github.py`, `services/api/tests/test_connected_repositories.py`, `docs/github-connected-app.md`.
-- **Verification:** GitHub Actions CI run #2351 (run ID `49619809526`) is in progress. At last inspection, web TypeScript typecheck passed; web unit tests and API container initialization were still running. No test-suite, lint, build, security-audit or CI pass is claimed yet.
-- **Feature boundary / next:** this is the inventory prerequisite only. Next implement a bounded owner-only CI health sweep using the existing PostgreSQL job queue, report coverage and per-workflow status, then add controlled diagnosis/fix proposals. Do not create paid infrastructure or expose tokens. Never auto-merge; the canonical product/AGENTS policy requires the configured approval and GitHub write gates.
-- **No production deployment or merge** has been performed for this PR.
+- **Owner request:** implement OSSI's owned-repository CI health monitoring in the existing PR. Scope is strictly repositories whose GitHub repository owner login matches the authenticated account; organization, collaborator and third-party repositories must be excluded.
+- **Branch / PR:** `feat/owned-repository-ci-health`, [PR #118](https://github.com/aakashsiwach/oss-contributor-ai/pull/118), same PR throughout implementation.
+- **Ownership fix:** GitHub App user-token repository listings are installation-scoped and may include organization/collaborator repositories. The connected repository endpoint now resolves `GET /user` for `affiliation=owner` and filters by owner login. OAuth listing behavior remains unchanged.
+- **CI health API:** added `GET /api/v1/insights/owned-repositories/ci-health/scan`. It enumerates owned repositories using the correct token-specific GitHub API path, checks the latest five Actions runs on each default branch, caps one scan at 100 repositories and limits concurrency to four GitHub run-list requests. It reports healthy/failing/in-progress/no-workflows/unavailable states and aggregate counts.
+- **Persistence and drill-down:** run snapshots are upserted into the existing owner-scoped `github_build_runs` table. Existing build history, job/step and bounded-log endpoints remain the drill-down path; no new table or migration is introduced.
+- **Frontend:** Engineering Intelligence now has a “Scan my repositories” dashboard, summary counts, per-repository default-branch status, latest-run links and history drill-down.
+- **Regression tests:** connected GitHub App owner-affiliation filtering; OAuth owned-repository CI scan excludes organization repos and persists run metadata; GitHub App installation scan excludes organization repos. Existing build/PR/quality tests remain.
+- **Docs:** `docs/github-connected-app.md` documents the scan contract, limits, token handling and user-triggered semantics.
+- **Important boundary:** scan is currently user-triggered, not a scheduled daily worker. It is read-only against GitHub and does not create fixes, branches, commits, PRs or merges. No new paid infrastructure or production config was introduced. Do not claim automated repair or daily scheduling is implemented.
+- **Verification:** CI must be run against the latest PR head after this implementation update. Earlier CI attempts included a Ruff format failure, which was corrected; their results do not verify the final head.
+- **No production deployment or merge** has been performed. Keep PR #118 draft until current-head CI and review are complete.
 
 ---
 
