@@ -1,9 +1,13 @@
 """Single audited GitHub write gateway for Stage 7 draft pull requests.
 
 Threat Model (§5.2 & T14) invariants:
-- ALL GitHub writes live inside this module and require an explicit server-side
+- Task-bound contribution writes require an explicit server-side
   ``TaskApproval(decision='approved')`` bound to the exact ``patch_sha256``
   verified immediately before every write call.
+- Standalone repository forks require an explicit MCP ``github:write`` invocation
+  and the authenticated user's ``public_repo`` (or broader ``repo``) scope.
+- GitHub write operations are centralized here and user-initiated fork actions are
+  recorded in the metadata-only user audit log.
 - Zero subprocess execution: unified diffs are parsed and applied in-memory.
 - Never auto-merges and always creates pull requests with ``draft=True``.
 """
@@ -160,8 +164,20 @@ async def create_repository_fork(
                 "it is not a fork of the requested upstream repository."
             )
 
-        fork_data = await client.create_fork(upstream_owner, repo_name)
-        fork_full_name = str(fork_data.get("full_name") or "")
+        try:
+            fork_data = await client.create_fork(upstream_owner, repo_name)
+        except Exception:
+            # A concurrent request may have created the same fork after our
+            # existence check. Re-read it before reporting a failed operation.
+            concurrent_fork = await client.get_repository(user.github_login, repo_name)
+            parent = concurrent_fork.get("parent")
+            parent_name = parent.get("full_name") if isinstance(parent, dict) else None
+            if not (
+                concurrent_fork.get("fork")
+                and str(parent_name or "").casefold() == canonical_upstream.casefold()
+            ):
+                raise
+            fork_data = concurrent_fork
         fork_owner = fork_full_name.split("/", 1)[0] if "/" in fork_full_name else ""
         if not fork_full_name or fork_owner.casefold() != user.github_login.casefold():
             raise RuntimeError("GitHub did not confirm a fork owned by the authenticated account.")
