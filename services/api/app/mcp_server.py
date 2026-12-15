@@ -23,8 +23,6 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app import context_store, task_store, workflow_orchestrator
 from app.agent_profile_store import select_agent_for_stage
-from app.repo_inspector import inspect_repository
-from app.schemas import TaskCreate, parse_opportunity_url
 from app.models import (
     BackgroundJob,
     ContributionPatchArtifact,
@@ -40,6 +38,8 @@ from app.models import (
     TaskAuditEvent,
     User,
 )
+from app.repo_inspector import inspect_repository
+from app.schemas import TaskCreate, parse_opportunity_url
 from app.source_context import collect_source_context
 from app.user_github_client import get_user_github_client
 
