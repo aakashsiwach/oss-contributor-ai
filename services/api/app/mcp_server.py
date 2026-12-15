@@ -1409,6 +1409,40 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
             read_only_hint=False, open_world_hint=False, idempotent_hint=True
         )
     )
+    async def cancel_pipeline(task_id: str) -> dict[str, Any]:
+        """Cancel an owned task and its active contribution pipeline; requires workflow:control."""
+        identity = _identity("workflow:control")
+        from app.auth import OpportunityOwner
+        from app.routes.tasks import cancel_task as cancel_owned_task
+
+        try:
+            parsed_task_id = uuid.UUID(task_id)
+        except ValueError as exc:
+            raise ValueError("task_id must be a valid UUID.") from exc
+        with _session(parent_app) as session:
+            request = _internal_request(parent_app)
+            result = await cancel_owned_task(
+                parsed_task_id,
+                session,
+                OpportunityOwner(user_id=identity.user_id),
+                request,
+            )
+            workflow = workflow_orchestrator.get_workflow(
+                session, task_id=parsed_task_id, owner_id=identity.user_id
+            )
+            return {
+                "task_id": str(parsed_task_id),
+                "task_state": result.state,
+                "workflow_status": workflow.status if workflow is not None else None,
+                "cancelled": result.state == "cancelled",
+                "message": "Cancellation was applied through the existing task and workflow lifecycle service.",
+            }
+
+    @server.tool(
+        annotations=ToolAnnotations(
+            read_only_hint=False, open_world_hint=False, idempotent_hint=True
+        )
+    )
     async def resume_pipeline(task_id: str) -> dict[str, Any]:
         """Resume a paused owned pipeline; existing patch approval is still required before Submit PR."""
         identity = _identity("workflow:control")
