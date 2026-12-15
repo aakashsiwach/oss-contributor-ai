@@ -1,3 +1,16 @@
+### [2026-12-16] ChatGPT → Project — owned-repository CI inventory foundation (PR #118; CI RUNNING)
+
+- **Owner request:** begin implementing OSSI's own-repository CI health maintenance capability. Scope is only repositories owned by the signed-in GitHub user; public/third-party repositories and external contribution workflows are out of scope for this feature.
+- **Branch / PR:** `feat/owned-repository-ci-health`, based on main `985d35144acda7b9f6b307d6056bb829d5cc0d3c`; [PR #118](https://github.com/aakashsiwach/oss-contributor-ai/pull/118), draft.
+- **Verified defect:** GitHub App user-token repository listings are installation-scoped and may include organization repositories or collaborator repositories. The existing `affiliation=owner` query was ignored for GitHub App tokens, so OSSI could incorrectly classify non-owned repositories as personally owned.
+- **Changes:** when `affiliation=owner` is requested for a GitHub App token, resolve `GET /user` and filter installation-visible repositories by the authenticated account's owner login (case-insensitive). OAuth token behavior remains unchanged. Added regression coverage for a mixed personal/organization installation response and clarified the behavior in `docs/github-connected-app.md`.
+- **Files:** `services/api/app/routes/connected_github.py`, `services/api/tests/test_connected_repositories.py`, `docs/github-connected-app.md`.
+- **Verification:** GitHub Actions CI run #2351 (run ID `49619809526`) is in progress. At last inspection, web TypeScript typecheck passed; web unit tests and API container initialization were still running. No test-suite, lint, build, security-audit or CI pass is claimed yet.
+- **Feature boundary / next:** this is the inventory prerequisite only. Next implement a bounded owner-only CI health sweep using the existing PostgreSQL job queue, report coverage and per-workflow status, then add controlled diagnosis/fix proposals. Do not create paid infrastructure or expose tokens. Never auto-merge; the canonical product/AGENTS policy requires the configured approval and GitHub write gates.
+- **No production deployment or merge** has been performed for this PR.
+
+---
+
 ### [2026-12-16] ChatGPT → Project — MCP repository fork tool (IMPLEMENTED ON FEATURE BRANCH; CI PENDING)
 
 - **Owner request:** add a repository-fork capability to the OSS Contributor AI MCP server so external MCP clients can create forks without switching to the standard GitHub connector.
