@@ -184,7 +184,7 @@
 - **Branch:** `feature/mcp-debugging-tool-layer`, created from the latest debug-chat branch head `844838e2362d35839394b128a431d6db405fa1d2`; no direct changes to `main`.
 - **Architecture:** official Python MCP SDK v2 with stateless Streamable HTTP mounted into the existing FastAPI service at `/mcp/`. No second service, queue, or orchestrator.
 - **Auth:** per-user, hashed, revocable MCP bearer tokens; one-time display; max five active tokens; expiry 1–90 days; explicit scopes `tasks:read`, `repository:read`, `ci:read`, `workflow:run`, `workflow:control`. Each MCP request revalidates token hash, expiry, revocation, user approval, and scope.
-- **Tools:** task list/status, pinned repository context, task-approved source file reads, tracked CI runs and bounded/redacted job logs, plus scoped pipeline start/retry/pause/resume tools. Workflow tools call the existing orchestrator and continue to enforce AI_MODE, budgets, sandbox validation, PR authorization, and review policy.
+- **Tools:** task list/status, pinned repository context, task-approved source file reads, tracked CI runs and bounded/redacted job logs, plus scoped pipeline start/retry/pause/resume/cancel tools. Workflow tools call the existing orchestrator and continue to enforce AI_MODE, budgets, sandbox validation, PR authorization, and review policy.
 - **Frontend:** MCP token creation/revocation and client configuration UI is mounted under AI Agents & Models; Next.js proxies `/mcp/` to the configured API target.
 - **Docs:** ADR-0012 and README/API contract updates record deployment allowlists and the tool/security contract.
 - **Owner/deployment action still required:** set `MCP_ALLOWED_HOSTS` and `MCP_ALLOWED_ORIGINS` on the API deployment for the public MCP URL/Origin. No production environment values or secrets were read or changed.
@@ -1032,6 +1032,18 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **Changes:** Added `tasks:approve` and `github:write` to MCP personal-token and OAuth scopes. Added `approve_task_patch` for patch-hash-bound review through the existing review service, and `submit_approved_task_pr` for approved-task submission through the existing audited Stage 7 gateway. Submission is fork-based, requires the authenticated user's GitHub `public_repo`/`repo` scope, validates current patch/approval/scope, and always creates a draft PR. No arbitrary file-write, discussion-comment, merge, or auto-merge MCP tool was added.
 - **Validation:** Tool-discovery regression test and API contract documentation added on this branch; tests not yet run.
 - **Not done:** No external repository branch, commit, PR, or discussion comment has been created. Review-before-submit remains the default.
+
+### [2026-12-15] ChatGPT → Project — MCP task management create/list tools (IMPLEMENTED ON FEATURE BRANCH; CI REQUIRED)
+
+- **Owner direction:** extend the OSS Contributor AI MCP adapter with the missing services needed to save contribution tasks and track their state.
+- **Branch:** `feat/mcp-task-management-crud`, created from `main`; no direct changes to `main`.
+- **Implementation:** added `create_contribution_task` to the existing Streamable HTTP MCP server. It requires both `tasks:write` and `repository:read`, validates an open GitHub issue (rejecting PR URLs), uses the authenticated user's GitHub credential, performs zero-execution repository inspection, persists a commit-pinned `RepoContext`, and creates an owner-scoped `ContributionTask` via `task_store.create_task`. Duplicate active tasks and daily quotas remain enforced; an unused context is removed when task creation is rejected.
+- **Tracking:** `list_my_tasks` now delegates to `task_store.list_tasks` and supports bounded pagination plus state/repository filters. It returns creation/update timestamps and workflow stage/status.
+- **Authorization:** introduced a distinct `tasks:write` MCP scope in personal-token issuance and OAuth discovery/consent. Task creation does not grant GitHub write permission, create a branch/commit/PR, or start a pipeline. The caller must explicitly re-plan and start the workflow; existing approval and no-auto-merge controls remain in force.
+- **Tests/docs:** added service tests for open-issue validation path, pinned commit, owner-scoped task persistence, duplicate rejection, scope enforcement, tool discovery, token scope, and OAuth scope. Updated API contract, ADR-0012 and roadmap.
+- **Verification:** tests and CI have not yet been run on this branch. No production config, Render/Vercel deployment, external repository write, PR merge, or production workflow execution was performed.
+- **Next step:** run API pytest, Ruff, and GitHub Actions on this branch; fix any failures and keep the feature isolated until CI passes and review is complete.
+
 
 ---
 
