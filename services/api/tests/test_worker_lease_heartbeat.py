@@ -137,3 +137,30 @@ def test_cancelled_job_with_expired_lease_is_not_reclaimed(db_session) -> None:
     assert job.worker_id is None
     assert job.leased_until is None
     assert job.completed_at is not None
+
+def test_expired_lease_cannot_be_resurrected_by_the_previous_worker(db_session) -> None:
+    job = BackgroundJob(
+        job_type="contribution_workflow",
+        status="running",
+        payload={},
+        worker_id="worker-old",
+        leased_until=datetime.now(UTC) - timedelta(seconds=1),
+    )
+    db_session.add(job)
+    db_session.commit()
+    db_session.refresh(job)
+
+    assert not renew_job_lease(
+        db_session,
+        job_id=job.id,
+        worker_id="worker-old",
+        lease_seconds=3900,
+    )
+    db_session.refresh(job)
+    lease_until = (
+        job.leased_until
+        if job.leased_until.tzinfo is not None
+        else job.leased_until.replace(tzinfo=UTC)
+    )
+    assert lease_until < datetime.now(UTC)
+
