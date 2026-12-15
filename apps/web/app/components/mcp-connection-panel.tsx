@@ -19,7 +19,7 @@ const SCOPE_OPTIONS = [
   { value: "repository:read", label: "Read pinned repository context and scoped source files" },
   { value: "ci:read", label: "Read synchronized CI runs and redacted job logs" },
   { value: "workflow:run", label: "Start an explicitly requested contribution pipeline" },
-  { value: "workflow:control", label: "Retry failed stages, pause, and resume pipelines" },
+  { value: "workflow:control", label: "Retry, pause, resume, and cancel pipelines" },
 ];
 
 function csrfHeaders(): Record<string, string> {
