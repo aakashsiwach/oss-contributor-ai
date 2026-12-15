@@ -8,6 +8,10 @@ The goal is not to generate large numbers of low-quality PRs. The goal is to mak
 
 **Project status (8 December 2026):** The eight-stage contribution workflow, free-first workspace, durable PostgreSQL orchestration, scheduled discovery, GitHub build/PR tracking, deterministic repository quality evidence, Vercel Sandbox control-plane adapter, per-user AI provider configuration, FreeLLMAPI routing, and model-usage ledger are present in the current implementation. [PR #94](https://github.com/aakashsiwach/oss-contributor-ai/pull/94) is now **Ready for review**. GitHub Actions run [#1452](https://github.com/aakashsiwach/oss-contributor-ai/actions/runs/48009592561) passed web, API (SQLite and PostgreSQL 16), and full-stack Chromium E2E on the latest head. The separate Vercel preview status remains rate-limited by the Hobby build quota (retry in 24 hours); do not treat that external deployment status as a failing GitHub Actions test. PR #84 (free-first workspace) is merged; PRs #48 and #49 (sandbox source pinning and main-only deployment) are merged; PR #83 was closed unmerged. This is **not a production-readiness claim**: live microVM execution, deployed worker/database recovery, production credential verification, backup/restore, threat-model sign-off, and the 5–10 genuine upstream contribution acceptance exercise remain outstanding. No contribution PR is auto-merged.
 
+## Production-readiness status
+
+Implementation progress, CI evidence, live-service observations and owner-only actions are tracked separately. Start with [Implementation handoff](docs/IMPLEMENTATION-HANDOFF.md) and [Production readiness evidence ledger](docs/production-readiness.md). A passing CI run or a configured sandbox adapter does not prove a live microVM deployment, production recovery, or security sign-off. Do not provision paid infrastructure, access secret values, resume databases, or submit external contribution writes without explicit owner authorization.
+
 ## Project specification and AI contributor instructions
 
 - **[AGENTS.md](AGENTS.md)** — mandatory first-read instructions for ChatGPT, Claude, Gemini, and every contributor.
