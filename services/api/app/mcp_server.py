@@ -23,6 +23,8 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app import context_store, task_store, workflow_orchestrator
 from app.agent_profile_store import select_agent_for_stage
+from app.repo_inspector import inspect_repository
+from app.schemas import TaskCreate, parse_opportunity_url
 from app.models import (
     BackgroundJob,
     ContributionPatchArtifact,
@@ -141,6 +143,106 @@ def _owned_task(session: Session, identity: MCPIdentity, task_id: str) -> Contri
     if task is None:
         raise ValueError("Task was not found in this user's workspace.")
     return task
+
+
+
+async def _save_contribution_task(
+    parent_app: FastAPI,
+    identity: MCPIdentity,
+    repository_full_name: str,
+    issue_number: int,
+    title: str,
+    task_description: str = "",
+    allowed_paths: list[str] | None = None,
+    ref: str | None = None,
+) -> dict[str, Any]:
+    """Inspect an open GitHub issue's repository and persist an owner-scoped task."""
+    if "tasks:write" not in identity.scopes:
+        raise PermissionError("This MCP token does not include the tasks:write permission.")
+    if "repository:read" not in identity.scopes:
+        raise PermissionError("This MCP token does not include the repository:read permission.")
+    if isinstance(issue_number, bool) or not isinstance(issue_number, int) or issue_number < 1:
+        raise ValueError("issue_number must be a positive integer.")
+    if not isinstance(title, str) or not title.strip() or len(title.strip()) > 500:
+        raise ValueError("title must contain between 1 and 500 characters.")
+    if not isinstance(task_description, str) or len(task_description) > 8000:
+        raise ValueError("task_description must be a string of at most 8000 characters.")
+    if ref is not None and (
+        not isinstance(ref, str)
+        or not ref
+        or len(ref) > 120
+        or any(ord(char) < 32 for char in ref)
+        or any(part == ".." for part in ref.split("/"))
+    ):
+        raise ValueError("ref must be a safe Git reference of at most 120 characters.")
+    paths = allowed_paths or []
+    if not isinstance(paths, list) or len(paths) > 25 or not all(
+        isinstance(path, str) for path in paths
+    ):
+        raise ValueError("allowed_paths must contain at most 25 repository-relative paths.")
+    from app.task_planner import sanitize_repo_paths
+
+    safe_paths = sanitize_repo_paths(paths)
+    if safe_paths != paths or len(set(paths)) != len(paths):
+        raise ValueError("allowed_paths must be unique, safe repository-relative paths.")
+
+    issue_url = f"https://github.com/{repository_full_name}/issues/{issue_number}"
+    parsed = parse_opportunity_url("issue", issue_url)
+    owner_name, repo_name = parsed.repository_full_name.split("/", 1)
+
+    with _session(parent_app) as session:
+        request = _internal_request(parent_app)
+        client = get_user_github_client(request, session, identity.user_id)
+        issue = await client.get_issue(owner_name, repo_name, issue_number)
+        if issue.get("pull_request"):
+            raise ValueError("The selected URL is a pull request, not an issue.")
+        if str(issue.get("state", "")).lower() != "open":
+            raise ValueError("Only open GitHub issues can be saved as new contribution tasks.")
+
+        inspected = await inspect_repository(owner_name, repo_name, client, ref=ref)
+        context = context_store.create_repo_context(
+            session,
+            opportunity_id=None,
+            inspected=inspected,
+            owner_id=identity.user_id,
+        )
+        try:
+            task = task_store.create_task(
+                session,
+                TaskCreate(
+                    context_id=context.id,
+                    github_url=parsed.canonical_url,
+                    title=title.strip(),
+                    task_description=task_description,
+                    allowed_paths=paths,
+                ),
+                owner_id=identity.user_id,
+            )
+        except task_store.DuplicateTaskError as exc:
+            context_store.delete_repo_context(session, context.id, owner_id=identity.user_id)
+            raise ValueError(
+                f"An active task already exists for {parsed.repository_full_name}#{issue_number}; "
+                f"existing task id: {exc.existing.id}."
+            ) from exc
+        except task_store.DailyQuotaExceededError as exc:
+            context_store.delete_repo_context(session, context.id, owner_id=identity.user_id)
+            raise ValueError(str(exc)) from exc
+        except ValueError:
+            context_store.delete_repo_context(session, context.id, owner_id=identity.user_id)
+            raise
+
+        return {
+            "task_id": str(task.id),
+            "context_id": str(context.id),
+            "repository": task.repository_full_name,
+            "issue_number": task.issue_number,
+            "title": task.title,
+            "state": task.state,
+            "pinned_commit_sha": task.pinned_commit_sha,
+            "allowed_paths": list(task.scope_controls.get("allowed_paths") or []),
+            "next_step": "Call replan_task with explicit allowed_paths, then start_pipeline after planning succeeds.",
+            "auto_merge": False,
+        }
 
 
 def _internal_request(app: FastAPI) -> Request:
@@ -400,18 +502,57 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
         ),
     )
 
+    @server.tool(annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False))
+    async def create_contribution_task(
+        repository_full_name: str,
+        issue_number: int,
+        title: str,
+        task_description: str = "",
+        allowed_paths: list[str] | None = None,
+        ref: str | None = None,
+    ) -> dict[str, Any]:
+        """Inspect an open GitHub issue and save it as a contribution task.
+
+        Requires tasks:write and repository:read. The repository is inspected without
+        executing code, and the resulting task is pinned to the inspected commit.
+        """
+        identity = _identity("tasks:write")
+        return await _save_contribution_task(
+            parent_app,
+            identity,
+            repository_full_name,
+            issue_number,
+            title,
+            task_description,
+            allowed_paths,
+            ref,
+        )
+
     @server.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
-    async def list_my_tasks(state: str | None = None, limit: int = 10) -> dict[str, Any]:
-        """List this user's recent contribution tasks and their current execution state."""
+    async def list_my_tasks(
+        state: str | None = None,
+        repository_full_name: str | None = None,
+        page: int = 1,
+        limit: int = 10,
+    ) -> dict[str, Any]:
+        """List this user's contribution tasks with optional state and repository filters."""
         identity = _identity("tasks:read")
-        if limit < 1 or limit > 20:
-            raise ValueError("limit must be between 1 and 20.")
+        if limit < 1 or limit > 50:
+            raise ValueError("limit must be between 1 and 50.")
+        if page < 1 or page > 1000:
+            raise ValueError("page must be between 1 and 1000.")
+        if repository_full_name is not None and (
+            not isinstance(repository_full_name, str) or len(repository_full_name) > 150
+        ):
+            raise ValueError("repository_full_name must be at most 150 characters.")
         with _session(parent_app) as session:
-            query = select(ContributionTask).where(ContributionTask.user_id == identity.user_id)
-            if state:
-                query = query.where(ContributionTask.state == state)
-            tasks = list(
-                session.scalars(query.order_by(ContributionTask.updated_at.desc()).limit(limit))
+            total, tasks = task_store.list_tasks(
+                session,
+                owner_id=identity.user_id,
+                state=state,
+                repository_full_name=repository_full_name,
+                page=page,
+                per_page=limit,
             )
             items = []
             for task in tasks:
@@ -423,13 +564,21 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                         "task_id": str(task.id),
                         "title": task.title,
                         "repository": task.repository_full_name,
+                        "issue_number": task.issue_number,
                         "state": task.state,
                         "workflow_stage": workflow.current_stage if workflow else None,
+                        "workflow_status": workflow.status if workflow else None,
                         "error": _safe_text(task.error_detail),
+                        "created_at": task.created_at.isoformat(),
                         "updated_at": task.updated_at.isoformat(),
                     }
                 )
-            return {"items": items}
+            return {
+                "total_count": total,
+                "page": page,
+                "limit": limit,
+                "items": items,
+            }
 
     @server.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
     async def get_pipeline_status(task_id: str) -> dict[str, Any]:
