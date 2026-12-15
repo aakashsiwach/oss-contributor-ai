@@ -171,7 +171,7 @@ def _persist_build_run(
             setattr(record, key, value)
 
 
-@router.post("/owned-repositories/ci-health/scan", responses=COMMON)
+@router.get("/owned-repositories/ci-health/scan", responses=COMMON)
 async def scan_owned_repository_ci(
     client: Annotated[GitHubClient, Depends(get_github_client)],
     owner: Owner,
