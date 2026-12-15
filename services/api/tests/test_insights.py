@@ -375,6 +375,83 @@ def test_owned_repository_ci_scan_only_scans_personal_repositories_and_persists_
         api_client.app.dependency_overrides.update(overrides)
 
 
+def test_owned_repository_ci_scan_filters_github_app_installations_by_personal_owner(
+    api_client: TestClient,
+    db_session: Session,
+) -> None:
+    user = _owner_id(db_session)
+
+    class AppTokenStub(InsightsGitHubStub):
+        def __init__(self) -> None:
+            super().__init__()
+            self.token = "ghu_app_token"
+
+        async def _request_json(
+            self,
+            method: str,
+            path: str,
+            *,
+            params: dict[str, Any] | None = None,
+        ) -> Any:
+            self.requests.append((path, params))
+            if path == "/user":
+                return {"login": "octocat"}
+            if path == "/user/installations":
+                return {"installations": [{"id": 44}]}
+            if path == "/user/installations/44/repositories":
+                return {
+                    "total_count": 2,
+                    "repositories": [
+                        {
+                            "id": 1,
+                            "full_name": "octocat/personal",
+                            "owner": {"login": "octocat"},
+                            "default_branch": "main",
+                        },
+                        {
+                            "id": 2,
+                            "full_name": "octo-org/shared",
+                            "owner": {"login": "octo-org"},
+                            "default_branch": "main",
+                        },
+                    ],
+                }
+            if path == "/repos/octocat/personal/actions/runs":
+                return {
+                    "total_count": 1,
+                    "workflow_runs": [
+                        {
+                            "id": 501,
+                            "name": "CI",
+                            "head_branch": "main",
+                            "head_sha": "d" * 40,
+                            "status": "completed",
+                            "conclusion": "success",
+                            "html_url": "https://github.com/octocat/personal/actions/runs/501",
+                            "created_at": "2026-12-15T10:00:00Z",
+                            "updated_at": "2026-12-15T10:05:00Z",
+                        }
+                    ],
+                }
+            raise AssertionError(f"Unexpected GitHub API request: {method} {path}")
+
+    github = AppTokenStub()
+    overrides = api_client.app.dependency_overrides.copy()
+    api_client.app.dependency_overrides[insights.require_user] = lambda: user
+    api_client.app.dependency_overrides[insights.get_github_client] = lambda: github
+    try:
+        response = api_client.get("/api/v1/insights/owned-repositories/ci-health/scan")
+        assert response.status_code == 200
+        body = response.json()
+        assert body["repositories_scanned"] == 1
+        assert body["counts"]["healthy"] == 1
+        assert body["items"][0]["repository"] == "octocat/personal"
+        assert not any("octo-org/shared" in path for path, _ in github.requests)
+    finally:
+        api_client.app.dependency_overrides.clear()
+        api_client.app.dependency_overrides.update(overrides)
+
+
 def test_engineering_insights_require_sign_in_even_when_legacy_routes_are_public(
     api_client: TestClient,
 ) -> None:
