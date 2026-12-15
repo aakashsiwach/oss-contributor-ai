@@ -31,7 +31,7 @@ from app.coding_agent import (
 )
 from app.config import Settings
 from app.crypto import DecryptionError, TokenCipher
-from app.github_client import GitHubClient, GitHubNotFoundError
+from app.github_client import GitHubAPIError, GitHubClient, GitHubNotFoundError
 from app.github_permissions import has_public_repository_write_scope
 from app.models import (
     ContributionPatchArtifact,
@@ -178,9 +178,11 @@ async def create_repository_fork(
         fork_created = True
         try:
             fork_data = await client.create_fork(upstream_owner, repo_name)
-        except Exception:
-            # A concurrent request may have created the same fork after our
-            # existence check. Re-read it before reporting a failed operation.
+        except GitHubAPIError as exc:
+            if exc.status_code != 422:
+                raise
+            # GitHub may reject a duplicate fork when a concurrent request
+            # created it after our existence check. Re-read that exact fork.
             concurrent_fork = await client.get_repository(github_login, repo_name)
             parent = concurrent_fork.get("parent")
             parent_name = parent.get("full_name") if isinstance(parent, dict) else None
