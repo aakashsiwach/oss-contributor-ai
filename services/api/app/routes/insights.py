@@ -257,7 +257,7 @@ async def scan_owned_repository_ci(
         for state in ("healthy", "failing", "in_progress", "no_workflows", "unavailable")
     }
     return {
-        "account": str((await _github(client, "/user")).get("login") or owner.github_login),
+        "account": owner.github_login,
         "repositories_scanned": len(results),
         "repository_limit": MAX_OWNED_CI_REPOSITORIES,
         "truncated": len(repositories) >= MAX_OWNED_CI_REPOSITORIES,
