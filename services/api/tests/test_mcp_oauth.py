@@ -163,7 +163,10 @@ def test_oauth_dynamic_registration_authorize_consent_exchange_and_refresh(
         access_token = token_payload["access_token"]
         refresh_token = token_payload["refresh_token"]
         assert token_payload["token_type"] == "Bearer"
-        assert token_payload["scope"] == "tasks:read tasks:write repository:read ci:read executor:write"
+        assert (
+            token_payload["scope"]
+            == "tasks:read tasks:write repository:read ci:read executor:write"
+        )
 
         with session_factory() as session:
             row = session.query(MCPAccessToken).filter_by(user_id=user_id).one()
