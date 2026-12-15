@@ -525,6 +525,10 @@ def test_mcp_tools_list_exposes_debug_task_as_read_only(api_client, session_fact
         assert "task_id" in debug_tool["inputSchema"]["properties"]
         assert "task_id" in debug_tool["inputSchema"]["required"]
 
+        cancel = tools["cancel_pipeline"]
+        assert cancel["annotations"]["readOnlyHint"] is False
+        assert "task_id" in cancel["inputSchema"]["required"]
+
         write_status = tools["get_github_write_status"]
         comment = tools["add_task_discussion_comment"]
         approve = tools["approve_task_patch"]
