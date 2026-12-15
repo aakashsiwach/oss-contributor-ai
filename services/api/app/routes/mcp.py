@@ -28,6 +28,7 @@ MCP_SCOPE_VALUES = {
     "workflow:control",
     "tasks:approve",
     "github:write",
+    "executor:write",
 }
 
 
@@ -43,10 +44,11 @@ class MCPTokenCreate(BaseModel):
             "workflow:control",
             "tasks:approve",
             "github:write",
+            "executor:write",
         ]
     ] = Field(
         default_factory=lambda: ["tasks:read", "repository:read", "ci:read"],
-        max_length=8,
+        max_length=9,
     )
     expires_in_days: int = Field(default=30, ge=1, le=90)
 
