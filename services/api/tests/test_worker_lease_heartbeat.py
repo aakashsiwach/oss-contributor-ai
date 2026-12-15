@@ -138,6 +138,7 @@ def test_cancelled_job_with_expired_lease_is_not_reclaimed(db_session) -> None:
     assert job.leased_until is None
     assert job.completed_at is not None
 
+
 def test_expired_lease_cannot_be_resurrected_by_the_previous_worker(db_session) -> None:
     job = BackgroundJob(
         job_type="contribution_workflow",
@@ -163,4 +164,3 @@ def test_expired_lease_cannot_be_resurrected_by_the_previous_worker(db_session) 
         else job.leased_until.replace(tzinfo=UTC)
     )
     assert lease_until < datetime.now(UTC)
-
