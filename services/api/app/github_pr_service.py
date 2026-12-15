@@ -164,6 +164,7 @@ async def create_repository_fork(
                 "it is not a fork of the requested upstream repository."
             )
 
+        fork_created = True
         try:
             fork_data = await client.create_fork(upstream_owner, repo_name)
         except Exception:
@@ -184,14 +185,14 @@ async def create_repository_fork(
         fork_url = str(fork_data.get("html_url") or f"https://github.com/{fork_full_name}")
         record_audit(
             "success",
-            {"fork_full_name": fork_full_name, "fork_url": fork_url, "created": True},
+            {"fork_full_name": fork_full_name, "fork_url": fork_url, "created": fork_created},
         )
         return {
             "repository": canonical_upstream,
             "fork": fork_full_name,
             "url": fork_url,
-            "created": True,
-            "status": "created",
+            "created": fork_created,
+            "status": "created" if fork_created else "already_exists",
         }
     except Exception as exc:
         session.rollback()
