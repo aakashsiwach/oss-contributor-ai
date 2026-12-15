@@ -23,6 +23,12 @@ The authenticated Streamable HTTP MCP adapter is implemented on main at commit `
 
 **Current follow-up:** add a wire-level `tools/list` regression test and align the API contract/diagnostics docs so MCP clients reliably discover `debug_task`. Deployment and client-side catalogue refresh remain separate verification steps; no production environment values or deployment are changed by this code update. See [ADR-0012](architecture/adr/0012-authenticated-mcp-debugging.md).
 
+### MCP task management — 15 December 2026 (branch `feat/mcp-task-management-crud`)
+
+The MCP adapter now exposes `create_contribution_task` with the separate `tasks:write` and `repository:read` scopes. It verifies an open, non-PR issue with the authenticated user's GitHub identity, inspects the repository without executing code, persists a commit-pinned repository context, and creates the owner-scoped task through the existing task store. Duplicate active issue tasks and per-user daily quotas remain enforced. `list_my_tasks` now uses the shared task-store query with bounded pagination and optional state/repository filters, and reports workflow stage/status.
+
+Regression coverage was added for task creation, user ownership, commit pinning, duplicate rejection, scope enforcement, MCP `tools/list` discovery, token scope issuance and OAuth scope discovery/consent. The branch is not yet CI-verified. No upstream repository writes, contribution workflow execution, deployment, or merge occurred.
+
 ### Evidence-based stage status (supersedes the older unchecked milestone boxes below)
 
 | Delivery area | Implementation / CI evidence | Remaining exit evidence |
