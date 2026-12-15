@@ -15,6 +15,29 @@ type Build = {
   run_number?: number;
   run_attempt?: number;
 };
+type OwnedCIRepository = {
+  repository: string;
+  default_branch?: string | null;
+  state: "healthy" | "failing" | "in_progress" | "no_workflows" | "unavailable";
+  reason?: string | null;
+  latest_run?: {
+    id: number;
+    name?: string;
+    status?: string;
+    conclusion?: string | null;
+    html_url?: string;
+    created_at?: string;
+    updated_at?: string;
+  } | null;
+};
+type OwnedCIScan = {
+  account: string;
+  repositories_scanned: number;
+  repository_limit: number;
+  truncated: boolean;
+  counts: Record<OwnedCIRepository["state"], number>;
+  items: OwnedCIRepository[];
+};
 type Job = {
   id: number;
   name: string;
@@ -208,6 +231,9 @@ function userLogin(user?: PRUser | null): string {
 
 export default function EngineeringInsights({ apiBaseUrl }: Props) {
   const [repository, setRepository] = useState("");
+  const [ownedCi, setOwnedCi] = useState<OwnedCIScan | null>(null);
+  const [ownedCiLoading, setOwnedCiLoading] = useState(false);
+
   const [builds, setBuilds] = useState<Build[]>([]);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [selectedRun, setSelectedRun] = useState<number | null>(null);
@@ -242,6 +268,22 @@ export default function EngineeringInsights({ apiBaseUrl }: Props) {
       setLoading(false);
     }
   }, [apiBaseUrl]);
+
+  const scanOwnedRepositories = async () => {
+    setOwnedCiLoading(true);
+    setError("");
+    try {
+      const result = await get<OwnedCIScan>(
+        apiBaseUrl,
+        "/api/v1/insights/owned-repositories/ci-health/scan?per_repository=5",
+      );
+      setOwnedCi(result);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not scan owned repository CI health.");
+    } finally {
+      setOwnedCiLoading(false);
+    }
+  };
 
   const loadBuilds = async () => {
     const repositoryName = repository.trim();
@@ -351,6 +393,92 @@ export default function EngineeringInsights({ apiBaseUrl }: Props) {
           {error}
         </p>
       ) : null}
+
+      <section className="insight-card">
+        <div className="section-heading">
+          <div>
+            <h3>My repositories · CI health</h3>
+            <p>
+              Scans only repositories owned by your connected GitHub account and checks recent
+              GitHub Actions runs on each repository's default branch.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="primary"
+            onClick={() => void scanOwnedRepositories()}
+            disabled={ownedCiLoading}
+          >
+            {ownedCiLoading ? "Scanning repositories…" : "Scan my repositories"}
+          </button>
+        </div>
+        {ownedCi ? (
+          <>
+            <p className="insight-meta">
+              @{ownedCi.account} · {ownedCi.repositories_scanned} repositories scanned
+              {ownedCi.truncated ? ` · capped at ${ownedCi.repository_limit}; run another scan after narrowing repository access` : ""}
+            </p>
+            <div className="insight-grid">
+              {(["failing", "in_progress", "healthy", "no_workflows", "unavailable"] as const).map((state) => (
+                <article className="insight-pr-summary" key={state}>
+                  <strong>{ownedCi.counts[state] ?? 0}</strong>
+                  <p>{state.replace("_", " ")}</p>
+                </article>
+              ))}
+            </div>
+            {ownedCi.items.length ? (
+              <div className="insight-list">
+                {ownedCi.items.map((item) => (
+                  <article key={item.repository}>
+                    <div className="insight-item-copy">
+                      <strong>{item.repository}</strong>
+                      <p>
+                        {item.default_branch ?? "default branch unavailable"} · {item.state.replace("_", " ")}
+                        {item.latest_run?.conclusion ? ` · ${item.latest_run.conclusion}` : ""}
+                      </p>
+                      <p className="insight-meta">
+                        {item.latest_run?.name ?? item.reason ?? "No workflow runs found"}
+                        {item.latest_run?.updated_at ? ` · ${formatTimestamp(item.latest_run.updated_at)}` : ""}
+                      </p>
+                    </div>
+                    <div className="insight-actions">
+                      {item.latest_run?.html_url ? (
+                        <a href={externalHttpUrl(item.latest_run.html_url) ?? undefined} target="_blank" rel="noreferrer">
+                          Open latest run
+                        </a>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={() => {
+                          setRepository(item.repository);
+                          void get<{ items: Build[] }>(
+                            apiBaseUrl,
+                            `/api/v1/insights/builds?repository=${encodeURIComponent(item.repository)}&per_page=30`,
+                          ).then((result) => {
+                            setBuilds(result.items);
+                            setSelectedRun(null);
+                            setJobs([]);
+                            setLogs("");
+                          }).catch((error: unknown) => {
+                            setError(error instanceof Error ? error.message : "Could not load repository builds.");
+                          });
+                        }}
+                      >
+                        View history
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <p className="hint">No personally owned repositories were returned for this GitHub connection.</p>
+            )}
+          </>
+        ) : (
+          <p className="hint">Run a scan to see default-branch CI status across your owned repositories.</p>
+        )}
+      </section>
 
       <section className="insight-card">
         <h3>GitHub Actions Build Monitor</h3>
