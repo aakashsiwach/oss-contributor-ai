@@ -18,6 +18,7 @@ from app.mcp_server import (
     MCPIdentity,
     _replan_owned_task,
     _safe_diagnostic_value,
+    _save_contribution_task,
 )
 from app.models import ContributionTask, MCPAccessToken, RepoContext, User
 
@@ -53,7 +54,7 @@ def test_mcp_token_is_hashed_scoped_listed_and_revocable(api_client: TestClient,
         headers={"X-Requested-With": "oss-contributor-ai"},
         json={
             "name": "IDE debugging",
-            "scopes": ["tasks:read", "repository:read", "workflow:run", "executor:write"],
+            "scopes": ["tasks:read", "tasks:write", "repository:read", "workflow:run", "executor:write"],
             "expires_in_days": 7,
         },
     )
@@ -61,7 +62,7 @@ def test_mcp_token_is_hashed_scoped_listed_and_revocable(api_client: TestClient,
     payload = created.json()
     raw_token = payload["token"]
     assert raw_token.startswith("ossmcp_")
-    assert payload["scopes"] == ["tasks:read", "repository:read", "workflow:run", "executor:write"]
+    assert payload["scopes"] == ["tasks:read", "tasks:write", "repository:read", "workflow:run", "executor:write"]
 
     with session_factory() as session:
         row = session.get(MCPAccessToken, uuid.UUID(payload["id"]))
@@ -331,6 +332,125 @@ async def test_github_client_posts_issue_discussion_comment(monkeypatch):
     ]
 
 
+@pytest.mark.asyncio
+async def test_mcp_save_contribution_task_inspects_and_pins_open_issue(
+    session_factory, monkeypatch
+):
+    user_id = uuid.uuid4()
+    with session_factory() as session:
+        user = User(
+            id=user_id,
+            github_user_id=9_400_000 + uuid.uuid4().int % 500_000,
+            github_login="mcp-save-task-test",
+            access_status="approved",
+        )
+        session.add(user)
+        session.commit()
+
+    class FakeGitHub:
+        async def get_issue(self, owner, repo, number):
+            assert (owner, repo, number) == ("example", "project", 41)
+            return {"state": "open", "title": "Fix the issue"}
+
+    fake_github = FakeGitHub()
+    monkeypatch.setattr(
+        "app.mcp_server.get_user_github_client",
+        lambda request, session, owner_id: fake_github,
+    )
+
+    def model_value(value):
+        return SimpleNamespace(model_dump=lambda mode="json": value)
+
+    async def fake_inspect(owner, repo, client, *, ref=None):
+        assert (owner, repo, client) == ("example", "project", fake_github)
+        assert ref == "main"
+        return {
+            "repository_full_name": "example/project",
+            "github_url": "https://github.com/example/project",
+            "ref_requested": "main",
+            "commit_sha": "a" * 40,
+            "status": "ready",
+            "trust_warning": "External repository content is untrusted.",
+            "osv_status": "completed",
+            "detected_stack": model_value({"languages": ["Python"]}),
+            "repo_map": model_value(
+                {"default_branch": "main", "total_files": 1, "directories": []}
+            ),
+            "project_docs": [],
+            "dependencies": [],
+            "vulnerabilities": [],
+            "analysis_findings": [],
+        }
+
+    monkeypatch.setattr("app.mcp_server.inspect_repository", fake_inspect)
+    parent_app = SimpleNamespace(
+        state=SimpleNamespace(
+            session_factory=session_factory,
+            settings=SimpleNamespace(),
+            http_client=None,
+        )
+    )
+    identity = MCPIdentity(
+        user_id=user_id,
+        token_id=uuid.uuid4(),
+        scopes=frozenset({"tasks:write", "repository:read"}),
+    )
+
+    result = await _save_contribution_task(
+        parent_app,
+        identity,
+        "example/project",
+        41,
+        "Fix parser regression",
+        "Correct parsing and add a regression test.",
+        ["src/parser.py", "tests/test_parser.py"],
+        "main",
+    )
+    assert result["repository"] == "example/project"
+    assert result["issue_number"] == 41
+    assert result["state"] == "created"
+    assert result["pinned_commit_sha"] == "a" * 40
+    assert result["allowed_paths"] == ["src/parser.py", "tests/test_parser.py"]
+
+    with session_factory() as session:
+        task = session.get(ContributionTask, uuid.UUID(result["task_id"]))
+        assert task is not None
+        assert task.user_id == user_id
+        assert task.context_id == uuid.UUID(result["context_id"])
+        assert task.github_url == "https://github.com/example/project/issues/41"
+        assert task.pinned_commit_sha == "a" * 40
+
+    with pytest.raises(ValueError, match="active task already exists"):
+        await _save_contribution_task(
+            parent_app,
+            identity,
+            "example/project",
+            41,
+            "Duplicate task",
+            "This should be rejected.",
+            [],
+            "main",
+        )
+
+    with session_factory() as session:
+        owned_tasks = list(
+            session.query(ContributionTask).filter(ContributionTask.user_id == user_id)
+        )
+        assert len(owned_tasks) == 1
+
+
+@pytest.mark.asyncio
+async def test_mcp_save_task_requires_both_task_and_repository_scopes(session_factory):
+    identity = MCPIdentity(
+        user_id=uuid.uuid4(),
+        token_id=uuid.uuid4(),
+        scopes=frozenset({"tasks:write"}),
+    )
+    parent_app = SimpleNamespace(state=SimpleNamespace(session_factory=session_factory))
+    with pytest.raises(PermissionError, match="repository:read"):
+        await _save_contribution_task(parent_app, identity, "example/project", 1, "Title")
+
+
 def test_mcp_tools_list_exposes_debug_task_as_read_only(api_client, session_factory):
     """The live MCP discovery contract must advertise the diagnostics tool."""
     _, cookie = _signed_in_user(session_factory)
@@ -344,6 +464,13 @@ def test_mcp_tools_list_exposes_debug_task_as_read_only(api_client, session_fact
             headers={"X-Requested-With": "oss-contributor-ai"},
             json={
                 "name": "MCP tool discovery",
+                "scopes": [
+                    "tasks:read",
+                    "tasks:write",
+                    "repository:read",
+                    "tasks:approve",
+                    "github:write",
+                ],
                 "scopes": [
                     "tasks:read",
                     "repository:read",
@@ -392,10 +519,23 @@ def test_mcp_tools_list_exposes_debug_task_as_read_only(api_client, session_fact
         )
         assert discovered.status_code == 200, discovered.text
         tools = {tool["name"]: tool for tool in discovered.json()["result"]["tools"]}
+        create_task_tool = tools["create_contribution_task"]
+        assert create_task_tool["annotations"]["readOnlyHint"] is False
+        assert {"repository_full_name", "issue_number", "title"}.issubset(
+            create_task_tool["inputSchema"]["required"]
+        )
+        assert "tasks:write" in created.json()["scopes"]
+        list_tool = tools["list_my_tasks"]
+        assert list_tool["annotations"]["readOnlyHint"] is True
+        assert {"page", "repository_full_name"}.issubset(list_tool["inputSchema"]["properties"])
         debug_tool = tools["debug_task"]
         assert debug_tool["annotations"]["readOnlyHint"] is True
         assert "task_id" in debug_tool["inputSchema"]["properties"]
         assert "task_id" in debug_tool["inputSchema"]["required"]
+
+        cancel = tools["cancel_pipeline"]
+        assert cancel["annotations"]["readOnlyHint"] is False
+        assert "task_id" in cancel["inputSchema"]["required"]
 
         write_status = tools["get_github_write_status"]
         comment = tools["add_task_discussion_comment"]
