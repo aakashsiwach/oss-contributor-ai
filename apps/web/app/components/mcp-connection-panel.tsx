@@ -15,10 +15,11 @@ type MCPTokenResponse = MCPToken & { token: string };
 
 const SCOPE_OPTIONS = [
   { value: "tasks:read", label: "Read task and pipeline status" },
+  { value: "tasks:write", label: "Create contribution tasks from open GitHub issues after repository inspection" },
   { value: "repository:read", label: "Read pinned repository context and scoped source files" },
   { value: "ci:read", label: "Read synchronized CI runs and redacted job logs" },
   { value: "workflow:run", label: "Start an explicitly requested contribution pipeline" },
-  { value: "workflow:control", label: "Retry failed stages, pause, and resume pipelines" },
+  { value: "workflow:control", label: "Retry, pause, resume, and cancel pipelines" },
 ];
 
 function csrfHeaders(): Record<string, string> {

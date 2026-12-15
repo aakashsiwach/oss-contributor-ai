@@ -34,6 +34,7 @@ DbSession = Annotated[Session, Depends(get_db_session)]
 
 MCP_SCOPES = (
     "tasks:read",
+    "tasks:write",
     "repository:read",
     "ci:read",
     "workflow:run",
@@ -308,6 +309,7 @@ def authorize(
     )
     scope_labels = {
         "tasks:read": "Read your tasks and pipeline status",
+        "tasks:write": "Save a contribution task from an open issue after repository inspection",
         "repository:read": "Read pinned repository context and approved source files",
         "ci:read": "Read tracked CI runs and redacted job logs",
         "workflow:run": "Start explicitly requested contribution pipelines",

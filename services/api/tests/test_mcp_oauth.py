@@ -95,6 +95,7 @@ def test_oauth_discovery_documents_are_exposed(api_client: TestClient, session_f
         assert resource.status_code == 200
         assert resource.json()["resource"] == RESOURCE
         assert resource.json()["authorization_servers"] == [FRONTEND]
+        assert "tasks:write" in resource.json()["scopes_supported"]
 
         server = api_client.get("/.well-known/oauth-authorization-server")
         assert server.status_code == 200
@@ -124,7 +125,7 @@ def test_oauth_dynamic_registration_authorize_consent_exchange_and_refresh(
                 "state": "chatgpt-state-123",
                 "code_challenge": _pkce_s256(VERIFIER),
                 "code_challenge_method": "S256",
-                "scope": "tasks:read repository:read ci:read",
+                "scope": "tasks:read tasks:write repository:read ci:read",
                 "resource": RESOURCE,
             },
             cookies={SESSION_COOKIE: cookie},
@@ -162,7 +163,7 @@ def test_oauth_dynamic_registration_authorize_consent_exchange_and_refresh(
         access_token = token_payload["access_token"]
         refresh_token = token_payload["refresh_token"]
         assert token_payload["token_type"] == "Bearer"
-        assert token_payload["scope"] == "tasks:read repository:read ci:read"
+        assert token_payload["scope"] == "tasks:read tasks:write repository:read ci:read"
 
         with session_factory() as session:
             row = session.query(MCPAccessToken).filter_by(user_id=user_id).one()

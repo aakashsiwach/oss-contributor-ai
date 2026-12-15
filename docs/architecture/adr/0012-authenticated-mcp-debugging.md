@@ -19,15 +19,18 @@ External MCP clients authenticate with user-created, revocable bearer tokens:
 - Tokens are generated from the signed-in workspace and displayed once.
 - Only SHA-256 token hashes are persisted.
 - Tokens are user-owned, limited to five active tokens per user, and expire within at most 90 days.
-- Token scopes are explicit: `tasks:read`, `repository:read`, `ci:read`, `workflow:run`, and `workflow:control`.
+- Token scopes are explicit: `tasks:read`, `tasks:write`, `repository:read`, `ci:read`, `workflow:run`, `workflow:control`, `tasks:approve`, and `github:write`.
 - Token use is bound to the owning user and requires approved workspace access. Revocation and expiry are enforced on every MCP HTTP request.
 
-The initial tools are:
-- Read: `list_my_tasks`, `get_pipeline_status`, `debug_task`, `inspect_repository_context`, `read_scoped_source_files`, `get_recent_ci_runs`, and `get_ci_job_logs`.
+The MCP tool set includes:
+- Task management: `create_contribution_task` (`tasks:write` + `repository:read`) verifies an open issue, performs zero-execution repository inspection, persists a commit-pinned context and creates a task through the existing task store. `list_my_tasks` (`tasks:read`) supports state/repository filters and bounded pagination.
+- Read: `get_pipeline_status`, `debug_task`, `inspect_repository_context`, `read_scoped_source_files`, `get_recent_ci_runs`, and `get_ci_job_logs`.
 - Planning: `replan_task` regenerates an owned task's plan from explicit repository-relative paths (`workflow:run`).
 - Workflow control: `start_pipeline` (`workflow:run`) and `retry_failed_pipeline`, `pause_pipeline`, and `resume_pipeline` (`workflow:control`).
 
 `debug_task` is a read-only `tasks:read` tool that returns a bounded, owner-scoped diagnostic bundle including the saved plan and approved scope; it excludes prompts, patch/diff bodies, binary contents, and credentials. MCP clients discover the tool through the standard `tools/list` method. Clients that cache tool definitions must refresh/reconnect after an API release. Source inspection is pinned to the task's inspected commit and restricted to task-approved paths. `replan_task` accepts one to 25 safe repository-relative paths, validates them against the pinned task context, refuses to alter a running workflow, and calls the existing planner; it does not write source files or start a sandbox. CI log output is bounded and redacted. Repository files, issues, CI output, and generated content remain untrusted input.
+
+Task creation is a persistence action, not a contribution write: it does not create a GitHub branch, commit, issue comment, pull request, or workflow run. It requires both `tasks:write` and `repository:read`, rejects closed issues and pull-request URLs, uses the authenticated user's GitHub credential, and stores a repository context pinned to the inspected commit. Existing task duplicate detection and daily quotas remain in force. Agent execution still requires an explicit `workflow:run` invocation.
 
 Workflow tools call the existing durable orchestrator. Starting or retrying work is an explicit MCP tool invocation and requires the corresponding token scope. The backend continues to enforce AI_MODE, ownership, budgets, idempotency, sandbox validation, and the selected submission policy. MCP cannot write files directly, run arbitrary shell commands, bypass patch approval, invoke GitHub write endpoints directly, or auto-merge a pull request.
 
