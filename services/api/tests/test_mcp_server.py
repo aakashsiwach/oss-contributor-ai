@@ -332,7 +332,6 @@ async def test_github_client_posts_issue_discussion_comment(monkeypatch):
     ]
 
 
-
 @pytest.mark.asyncio
 async def test_mcp_save_contribution_task_inspects_and_pins_open_issue(
     session_factory, monkeypatch
@@ -450,6 +449,7 @@ async def test_mcp_save_task_requires_both_task_and_repository_scopes(session_fa
     parent_app = SimpleNamespace(state=SimpleNamespace(session_factory=session_factory))
     with pytest.raises(PermissionError, match="repository:read"):
         await _save_contribution_task(parent_app, identity, "example/project", 1, "Title")
+
 
 def test_mcp_tools_list_exposes_debug_task_as_read_only(api_client, session_factory):
     """The live MCP discovery contract must advertise the diagnostics tool."""
