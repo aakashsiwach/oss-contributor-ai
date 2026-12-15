@@ -194,6 +194,7 @@ def renew_job_lease(
             BackgroundJob.leased_until > datetime.now(UTC),
         )
         .values(leased_until=datetime.now(UTC) + timedelta(seconds=lease_seconds))
+        .execution_options(synchronize_session=False)
     )
     session.commit()
     return bool(result.rowcount)
