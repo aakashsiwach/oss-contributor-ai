@@ -299,7 +299,9 @@ def list_connected_repositories(
             identity = _identity(token, request)
             owner_login = identity.get("login")
             if not isinstance(owner_login, str) or not owner_login:
-                raise HTTPException(status_code=502, detail="GitHub did not return the connected account.")
+                raise HTTPException(
+                    status_code=502, detail="GitHub did not return the connected account."
+                )
         return _list_app_installation_repositories(
             request,
             token,
