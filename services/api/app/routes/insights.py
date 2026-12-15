@@ -83,7 +83,10 @@ async def _owned_repositories(client: GitHubClient) -> list[dict[str, Any]]:
                     ):
                         repositories[int(repo_id)] = item
                 total = int(payload.get("total_count") or 0)
-                if len(batch) < OWNED_REPOSITORY_PAGE_SIZE or page * OWNED_REPOSITORY_PAGE_SIZE >= total:
+                if (
+                    len(batch) < OWNED_REPOSITORY_PAGE_SIZE
+                    or page * OWNED_REPOSITORY_PAGE_SIZE >= total
+                ):
                     break
                 if len(repositories) >= MAX_OWNED_CI_REPOSITORIES:
                     break
