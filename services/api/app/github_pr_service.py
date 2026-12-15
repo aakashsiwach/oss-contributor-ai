@@ -27,7 +27,7 @@ from app.coding_agent import (
 )
 from app.config import Settings
 from app.crypto import DecryptionError, TokenCipher
-from app.github_client import GitHubClient
+from app.github_client import GitHubClient, GitHubNotFoundError
 from app.github_permissions import has_public_repository_write_scope
 from app.models import (
     ContributionPatchArtifact,
@@ -35,6 +35,8 @@ from app.models import (
     ContributionSubmissionAttempt,
     ContributionTask,
     GitHubCredential,
+    User,
+    UserAuditEvent,
 )
 from app.patch_rebase import split_lines
 from app.review_service import get_latest_approval
@@ -73,6 +75,112 @@ def get_pull_request_for_task(
             owned_by(ContributionPullRequest, owner_id),
         )
     ).one_or_none()
+
+
+async def create_repository_fork(
+    session: Session,
+    *,
+    owner_id: uuid.UUID | None,
+    repository_full_name: str,
+    client: GitHubClient,
+) -> dict[str, Any]:
+    """Create or return the authenticated user's fork of a public repository.
+
+    This is an explicit user-initiated GitHub write. It is idempotent for an
+    existing fork of the same upstream repository and records metadata-only
+    success/failure events in the user audit log.
+    """
+    if owner_id is None or not has_public_repository_write_scope(session, owner_id):
+        raise GitHubWriteAuthError(
+            "Reconnect GitHub and grant public_repo permission before creating repository forks."
+        )
+
+    if not isinstance(repository_full_name, str) or len(repository_full_name) > 150:
+        raise ValueError("repository_full_name must be in owner/repository format.")
+    parts = repository_full_name.strip().split("/")
+    if (
+        len(parts) != 2
+        or any(
+            not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", part)
+            or part in {".", ".."}
+            for part in parts
+        )
+    ):
+        raise ValueError("repository_full_name must be a valid owner/repository name.")
+
+    upstream_owner, repo_name = parts
+    canonical_upstream = f"{upstream_owner}/{repo_name}"
+    user = session.get(User, owner_id)
+    if user is None or not user.github_login:
+        raise GitHubWriteAuthError("Reconnect GitHub to confirm the account that will own the fork.")
+
+    def record_audit(outcome: str, details: dict[str, Any]) -> None:
+        session.add(
+            UserAuditEvent(
+                user_id=owner_id,
+                action="repository_fork",
+                outcome=outcome,
+                target=canonical_upstream,
+                details=details,
+            )
+        )
+        session.commit()
+
+    try:
+        upstream = await client.get_repository(upstream_owner, repo_name)
+        if upstream.get("private"):
+            raise ValueError("Only public repositories can be forked through this contribution workflow.")
+        if upstream.get("disabled"):
+            raise ValueError("Disabled repositories cannot be forked.")
+
+        try:
+            existing = await client.get_repository(user.github_login, repo_name)
+        except GitHubNotFoundError:
+            existing = None
+
+        if existing is not None:
+            parent = existing.get("parent")
+            parent_name = parent.get("full_name") if isinstance(parent, dict) else None
+            if existing.get("fork") and str(parent_name or "").casefold() == canonical_upstream.casefold():
+                fork_full_name = str(existing.get("full_name") or f"{user.github_login}/{repo_name}")
+                fork_url = str(existing.get("html_url") or f"https://github.com/{fork_full_name}")
+                record_audit(
+                    "success",
+                    {"fork_full_name": fork_full_name, "fork_url": fork_url, "created": False},
+                )
+                return {
+                    "repository": canonical_upstream,
+                    "fork": fork_full_name,
+                    "url": fork_url,
+                    "created": False,
+                    "status": "already_exists",
+                }
+            raise ValueError(
+                f"A repository named {repo_name} already exists in @{user.github_login}; "
+                "it is not a fork of the requested upstream repository."
+            )
+
+        fork_data = await client.create_fork(upstream_owner, repo_name)
+        fork_full_name = str(fork_data.get("full_name") or "")
+        fork_owner = fork_full_name.split("/", 1)[0] if "/" in fork_full_name else ""
+        if not fork_full_name or fork_owner.casefold() != user.github_login.casefold():
+            raise RuntimeError("GitHub did not confirm a fork owned by the authenticated account.")
+        fork_url = str(fork_data.get("html_url") or f"https://github.com/{fork_full_name}")
+        record_audit(
+            "success",
+            {"fork_full_name": fork_full_name, "fork_url": fork_url, "created": True},
+        )
+        return {
+            "repository": canonical_upstream,
+            "fork": fork_full_name,
+            "url": fork_url,
+            "created": True,
+            "status": "created",
+        }
+    except Exception as exc:
+        session.rollback()
+        record_audit("failed", {"error_type": type(exc).__name__})
+        raise
 
 
 class SubmissionInProgressError(Exception):
