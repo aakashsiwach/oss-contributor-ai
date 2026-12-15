@@ -102,13 +102,8 @@ async def create_repository_fork(
     if not isinstance(repository_full_name, str) or len(repository_full_name) > 150:
         raise ValueError("repository_full_name must be in owner/repository format.")
     parts = repository_full_name.strip().split("/")
-    if (
-        len(parts) != 2
-        or any(
-            not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", part)
-            or part in {".", ".."}
-            for part in parts
-        )
+    if len(parts) != 2 or any(
+        not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", part) or part in {".", ".."} for part in parts
     ):
         raise ValueError("repository_full_name must be a valid owner/repository name.")
 
@@ -116,7 +111,9 @@ async def create_repository_fork(
     canonical_upstream = f"{upstream_owner}/{repo_name}"
     user = session.get(User, owner_id)
     if user is None:
-        raise GitHubWriteAuthError("Reconnect GitHub to confirm the account that will own the fork.")
+        raise GitHubWriteAuthError(
+            "Reconnect GitHub to confirm the account that will own the fork."
+        )
 
     def record_audit(outcome: str, details: dict[str, Any]) -> None:
         session.add(
@@ -144,7 +141,9 @@ async def create_repository_fork(
 
         upstream = await client.get_repository(upstream_owner, repo_name)
         if upstream.get("private"):
-            raise ValueError("Only public repositories can be forked through this contribution workflow.")
+            raise ValueError(
+                "Only public repositories can be forked through this contribution workflow."
+            )
         if upstream.get("disabled"):
             raise ValueError("Disabled repositories cannot be forked.")
 
@@ -156,7 +155,10 @@ async def create_repository_fork(
         if existing is not None:
             parent = existing.get("parent")
             parent_name = parent.get("full_name") if isinstance(parent, dict) else None
-            if existing.get("fork") and str(parent_name or "").casefold() == canonical_upstream.casefold():
+            if (
+                existing.get("fork")
+                and str(parent_name or "").casefold() == canonical_upstream.casefold()
+            ):
                 fork_full_name = str(existing.get("full_name") or f"{github_login}/{repo_name}")
                 fork_url = str(existing.get("html_url") or f"https://github.com/{fork_full_name}")
                 record_audit(
