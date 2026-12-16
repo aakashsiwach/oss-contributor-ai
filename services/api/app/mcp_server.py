@@ -1174,19 +1174,21 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                             "conclusion": job.get("conclusion"),
                             "failed_steps": failed_steps[:20],
                         })
-                run_items.append({
-                    "id": run_id,
-                    "name": _safe_text(run.get("name") or run.get("display_title"), 200),
-                    "branch": _safe_text(run.get("head_branch"), 160),
-                    "event": run.get("event"),
-                    "status": run.get("status"),
-                    "conclusion": run.get("conclusion"),
-                    "html_url": run.get("html_url"),
-                    "created_at": run.get("created_at"),
-                    "updated_at": run.get("updated_at"),
-                    "jobs": job_summaries[:50],
-                    "failed_jobs": failed_jobs,
-                })
+                run_items.append(
+                    {
+                        "id": run_id,
+                        "name": _safe_text(run.get("name") or run.get("display_title"), 200),
+                        "branch": _safe_text(run.get("head_branch"), 160),
+                        "event": run.get("event"),
+                        "status": run.get("status"),
+                        "conclusion": run.get("conclusion"),
+                        "html_url": run.get("html_url"),
+                        "created_at": run.get("created_at"),
+                        "updated_at": run.get("updated_at"),
+                        "jobs": job_summaries[:50],
+                        "failed_jobs": failed_jobs,
+                    }
+                )
 
             latest_commit = str(metadata.get("default_branch") or "")
             branch_payload = await client._request_json(
@@ -1196,7 +1198,8 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
             check_runs: list[dict[str, Any]] = []
             if commit_sha:
                 checks_payload = await client._request_json(
-                    "GET", f"/repos/{repository}/commits/{commit_sha}/check-runs",
+                    "GET",
+                    f"/repos/{repository}/commits/{commit_sha}/check-runs",
                     params={"per_page": 100},
                 )
                 check_runs = [
@@ -1211,14 +1214,21 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                     if isinstance(item, dict)
                 ]
 
-            active_runs = [item for item in run_items if item["status"] in {"queued", "in_progress", "waiting", "requested"}]
+            active_runs = [
+                item
+                for item in run_items
+                if item["status"] in {"queued", "in_progress", "waiting", "requested"}
+            ]
             failing_runs = [item for item in run_items if item["conclusion"] == "failure"]
             failing_checks = [item for item in check_runs if item["conclusion"] == "failure"]
             failed_job_count = sum(len(item["failed_jobs"]) for item in run_items)
             state = (
-                "failing" if failing_runs or failing_checks or failed_job_count
-                else "in_progress" if active_runs or any(item["status"] != "completed" for item in check_runs)
-                else "healthy" if run_items or check_runs
+                "failing"
+                if failing_runs or failing_checks or failed_job_count
+                else "in_progress"
+                if active_runs or any(item["status"] != "completed" for item in check_runs)
+                else "healthy"
+                if run_items or check_runs
                 else "no_checks"
             )
             return {
