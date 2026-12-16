@@ -574,4 +574,5 @@ def test_stalled_primary_always_leaves_time_for_a_fallback(
 ) -> None:
     limit, per_call = _model_time_limits(task_seconds, profile_seconds)
     assert limit == total
+    assert per_call == total / 3
     assert limit - per_call >= 10
