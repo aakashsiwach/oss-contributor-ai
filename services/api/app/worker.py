@@ -36,8 +36,8 @@ from app.discovery_engine import (
     run_discovery_scan,
     run_public_repository_discovery,
 )
-from app.discovery_scheduler import enqueue_due_discovery_jobs
 from app.ci_health_scheduler import enqueue_due_ci_health_jobs
+from app.discovery_scheduler import enqueue_due_discovery_jobs
 from app.github_client import GitHubAPIError, GitHubClient, GitHubRateLimitError
 from app.job_queue import (
     claim_next_job,
