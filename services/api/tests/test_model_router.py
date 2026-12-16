@@ -54,10 +54,15 @@ def test_transient_primary_failure_uses_fallback():
             fallbacks=[ModelTarget("ollama", "model-b", fallback)],
             system_prompt="system",
             user_payload={},
+            # Coding execution must move to the fallback instead of spending its
+            # shared wall-clock budget retrying the same stalled primary.
+            max_attempts=1,
         )
     )
     assert result.provider == "ollama"
     assert result.fallback_used is True
+    assert primary.calls == 1
+    assert fallback.calls == 1
 
 
 def test_auth_failure_does_not_fallback():
