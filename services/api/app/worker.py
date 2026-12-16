@@ -147,7 +147,9 @@ async def execute_claimed_job(
         elif job.job_type == "pr_status_sync":
             result = await _run_pr_status_sync(session, job, github_client=github_client)
         elif job.job_type == "ci_health_scan":
-            result = await _run_ci_health_scan(session, job, github_client=github_client)
+            result = await _run_ci_health_scan(
+                session, job, settings=settings, github_client=github_client
+            )
         elif job.job_type == "retention_cleanup":
             result = _run_retention_cleanup(session, job)
         elif job.job_type == "contribution_workflow":
@@ -445,6 +447,7 @@ async def _run_ci_health_scan(
     session: Session,
     job: BackgroundJob,
     *,
+    settings: Settings,
     github_client: GitHubClient,
 ) -> dict[str, Any]:
     """Refresh bounded default-branch CI health for one opted-in GitHub owner."""
