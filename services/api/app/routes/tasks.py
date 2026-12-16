@@ -111,11 +111,12 @@ def _require_agent_workflows(request: Request) -> None:
 
 
 def _model_time_limits(task_seconds: float, profile_seconds: float) -> tuple[float, float]:
-    """Return the total and per-call model time for one coding run, in seconds."""
+    """Return the total and per-target model time for one coding run, in seconds."""
     # Leave time for the sandbox check, which counts against the same budget.
     total = max(10.0, min(90.0, task_seconds - 10, profile_seconds - 10))
-    # Always below the total, so a stalled primary leaves time for a fallback.
-    return total, total * 2 / 3
+    # The router can use at most three targets (primary plus two fallbacks). Give
+    # each target a bounded share so a slow primary cannot starve later fallbacks.
+    return total, total / 3
 
 
 async def _load_source_context(
