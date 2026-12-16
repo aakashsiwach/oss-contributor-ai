@@ -586,3 +586,12 @@ Response (`200 OK`):
 The state is one of `healthy`, `failing`, `in_progress`, `no_workflows`, or `unavailable`. A repository with no recent default-branch Actions runs is reported as `no_workflows`, not healthy. Run snapshots are upserted into the authenticated user's existing `github_build_runs` history. Existing `/api/v1/insights/builds`, `/jobs`, and `/jobs/{job_id}/logs` endpoints provide drill-down.
 
 The scan is user-triggered and read-only with respect to GitHub. It does not create branches, commits, pull requests, code fixes, or merges, and it does not run on a recurring schedule. GitHub API rate-limit errors are returned with the upstream retry timing where available.
+
+
+## Self-repository CI monitor
+
+- `GET /api/v1/preferences` and `PUT /api/v1/preferences` include `ci_monitor_enabled`, `ci_monitor_cron` (UTC), and `ci_repair_enabled`. Both monitor and repair are disabled by default; monitoring is an explicit opt-in.
+- The durable worker enqueues owner-scoped `ci_health_scan` jobs on the opted-in cron schedule. The scan uses the same owned-repository filtering and `github_build_runs` persistence as the existing owned-repository CI scan.
+- `get_ci_monitor_status()` (MCP `ci:read`) reports settings and recent bounded scan summaries. `trigger_ci_health_scan()` (MCP `workflow:run`) queues an immediate scan when enabled.
+- Actionable code/test and dependency failures can create a pinned repair workflow only when repair is opted in, `AI_MODE` is active and the sandbox runner is configured. It reuses the canonical contribution workflow and always uses `review_before_submit`; patch approval is required before the audited draft-PR gateway. Never auto-merge.
+- See [Self-repository CI monitoring and bounded repair](../docs/self-healing-ci.md) for limits, failure categories and operations.
