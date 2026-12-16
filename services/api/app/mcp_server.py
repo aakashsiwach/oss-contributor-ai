@@ -1112,11 +1112,17 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
             or ".." in repository
         ):
             raise ValueError("repository must be a valid owner/repository name.")
-        if isinstance(run_limit, bool) or not isinstance(run_limit, int) or not 1 <= run_limit <= 20:
+        if (
+            isinstance(run_limit, bool)
+            or not isinstance(run_limit, int)
+            or not 1 <= run_limit <= 20
+        ):
             raise ValueError("run_limit must be between 1 and 20.")
 
         with _session(parent_app) as session:
-            client = get_user_github_client(_internal_request(parent_app), session, identity.user_id)
+            client = get_user_github_client(
+                _internal_request(parent_app), session, identity.user_id
+            )
             metadata = await client._request_json("GET", f"/repos/{repository}")
             default_branch = str(metadata.get("default_branch") or "")
             if not default_branch:
@@ -1128,7 +1134,8 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                 params={"branch": default_branch, "per_page": run_limit, "page": 1},
             )
             raw_runs = [
-                item for item in runs_payload.get("workflow_runs", [])
+                item
+                for item in runs_payload.get("workflow_runs", [])
                 if isinstance(item, dict) and item.get("id")
             ]
             run_items: list[dict[str, Any]] = []
@@ -1154,12 +1161,14 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                         for step in job.get("steps", [])
                         if isinstance(step, dict)
                     ]
-                    job_summaries.append({
-                        "name": _safe_text(job.get("name"), 160),
-                        "status": job.get("status"),
-                        "conclusion": job.get("conclusion"),
-                        "steps": steps[:30],
-                    })
+                    job_summaries.append(
+                        {
+                            "name": _safe_text(job.get("name"), 160),
+                            "status": job.get("status"),
+                            "conclusion": job.get("conclusion"),
+                            "steps": steps[:30],
+                        }
+                    )
                     failed_steps = [
                         {
                             "name": _safe_text(step.get("name"), 160),
@@ -1169,11 +1178,13 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                         if isinstance(step, dict) and step.get("conclusion") == "failure"
                     ]
                     if job.get("conclusion") == "failure" or failed_steps:
-                        failed_jobs.append({
-                            "name": _safe_text(job.get("name"), 160),
-                            "conclusion": job.get("conclusion"),
-                            "failed_steps": failed_steps[:20],
-                        })
+                        failed_jobs.append(
+                            {
+                                "name": _safe_text(job.get("name"), 160),
+                                "conclusion": job.get("conclusion"),
+                                "failed_steps": failed_steps[:20],
+                            }
+                        )
                 run_items.append(
                     {
                         "id": run_id,
