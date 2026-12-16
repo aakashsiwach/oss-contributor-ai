@@ -231,13 +231,17 @@ async def execute_workflow_stage(
             run = await client._request_json(
                 "GET", f"/repos/{owner_name}/{repo_name}/actions/runs/{run_id}"
             )
+            current_commit = await client.get_commit(
+                owner_name, repo_name, str(ci_repair.get("default_branch") or "")
+            )
             if (
                 run.get("status") != "completed"
                 or run.get("conclusion") != "failure"
                 or run.get("head_sha") != task.pinned_commit_sha
                 or run.get("head_branch") != ci_repair.get("default_branch")
+                or current_commit.get("sha") != task.pinned_commit_sha
             ):
-                raise ValueError("The source CI failure is no longer current or does not match the pinned default-branch commit.")
+                raise ValueError("The source CI failure is no longer current or does not match the latest pinned default-branch commit.")
             output = {
                 "repository_full_name": task.repository_full_name,
                 "run_id": run_id,
