@@ -11,7 +11,6 @@ import hmac
 import json
 import os
 import re
-import uuid
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, status
@@ -20,7 +19,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import job_queue
-from app.db import get_db_session
 from app.models import (
     GitHubRepositoryAutomation,
     GitHubWebhookDelivery,
