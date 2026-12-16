@@ -48,11 +48,19 @@ def _issue_requires_manual_triage(issue: dict[str, Any]) -> bool:
     labels = issue.get("labels") if isinstance(issue.get("labels"), list) else []
     label_names = {
         str(label.get("name") or "").strip().casefold()
-        for label in labels if isinstance(label, dict)
+        for label in labels
+        if isinstance(label, dict)
     }
     manual_labels = {
-        "question", "questions", "duplicate", "security", "vulnerability",
-        "cve", "bug bounty", "support", "needs-triage",
+        "question",
+        "questions",
+        "duplicate",
+        "security",
+        "vulnerability",
+        "cve",
+        "bug bounty",
+        "support",
+        "needs-triage",
     }
     if label_names & manual_labels:
         return True
@@ -164,9 +172,7 @@ async def receive_github_webhook(request: Request) -> dict[str, Any]:
 
     with session_factory() as session:
         existing = session.scalars(
-            select(GitHubWebhookDelivery).where(
-                GitHubWebhookDelivery.delivery_id == delivery_id
-            )
+            select(GitHubWebhookDelivery).where(GitHubWebhookDelivery.delivery_id == delivery_id)
         ).one_or_none()
         if existing is not None:
             return {
