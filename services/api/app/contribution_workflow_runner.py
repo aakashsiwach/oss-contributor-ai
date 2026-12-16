@@ -705,11 +705,11 @@ async def execute_workflow_stage(
 
             title = task.title[:200]
             ci_repair = (task.scope_controls or {}).get("ci_repair")
-            related_context = (
-                f"CI failure: {ci_repair.get('run_url') or f'run #{ci_repair.get("run_id")}' }"
-                if ci_repair
-                else f"Closes #{task.issue_number}"
-            )
+            if ci_repair:
+                ci_run_reference = ci_repair.get("run_url") or f"run #{ci_repair.get('run_id')}"
+                related_context = f"CI failure: {ci_run_reference}"
+            else:
+                related_context = f"Closes #{task.issue_number}"
             body = (
                 f"## Summary\n\n{task.title}\n\n"
                 f"## Related context\n\n{related_context}\n\n"
