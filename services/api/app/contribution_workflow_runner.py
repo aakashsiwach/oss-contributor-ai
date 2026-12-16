@@ -241,7 +241,9 @@ async def execute_workflow_stage(
                 or run.get("head_branch") != ci_repair.get("default_branch")
                 or current_commit.get("sha") != task.pinned_commit_sha
             ):
-                raise ValueError("The source CI failure is no longer current or does not match the latest pinned default-branch commit.")
+                raise ValueError(
+                    "The source CI failure is no longer current or does not match the latest pinned default-branch commit."
+                )
             output = {
                 "repository_full_name": task.repository_full_name,
                 "run_id": run_id,
@@ -253,7 +255,9 @@ async def execute_workflow_stage(
         else:
             if task.issue_number is None:
                 raise ValueError("Contribution workflows must target a specific GitHub issue.")
-            issue = await client.get_issue(*task.repository_full_name.split("/", 1), task.issue_number)
+            issue = await client.get_issue(
+                *task.repository_full_name.split("/", 1), task.issue_number
+            )
             if issue.get("state") != "open" or issue.get("pull_request"):
                 raise ValueError("The selected issue is not an open, actionable GitHub issue.")
             output = {
@@ -314,14 +318,19 @@ async def execute_workflow_stage(
         if ci_repair:
             categories = set(ci_repair.get("failure_categories") or [])
             if not categories or not categories <= {"code_or_test", "dependency"}:
-                raise ValueError("CI repair is blocked for non-actionable or uncertain failure categories.")
+                raise ValueError(
+                    "CI repair is blocked for non-actionable or uncertain failure categories."
+                )
             output = {
                 "eligible": True,
                 "source": "owned_repository_ci_monitor",
                 "failure_categories": sorted(categories),
                 "review_required": True,
             }
-            evidence = {"deterministic_failure_classification": True, "human_review_before_submit": True}
+            evidence = {
+                "deterministic_failure_classification": True,
+                "human_review_before_submit": True,
+            }
         else:
             if client is None:
                 raise ValueError("GitHub authentication is required for issue qualification.")
