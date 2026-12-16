@@ -503,19 +503,21 @@ async def _run_ci_health_scan(
             if run.get("status") != "completed" or run.get("conclusion") != "failure":
                 continue
             run_id = int(run["id"])
-            jobs_payload = await github_client._request_json(
-                "GET", f"/repos/{full_name}/actions/runs/{run_id}/jobs",
-                params={"per_page": 100},
-            )
+            async with semaphore:
+                jobs_payload = await github_client._request_json(
+                    "GET", f"/repos/{full_name}/actions/runs/{run_id}/jobs",
+                    params={"per_page": 100},
+                )
             failed_jobs = []
             for action_job in jobs_payload.get("jobs", []):
                 if not isinstance(action_job, dict) or action_job.get("conclusion") != "failure":
                     continue
                 job_id = int(action_job["id"])
                 try:
-                    log_text = await github_client.download_job_logs(
-                        *full_name.split("/", 1), job_id
-                    )
+                    async with semaphore:
+                        log_text = await github_client.download_job_logs(
+                            *full_name.split("/", 1), job_id
+                        )
                 except GitHubAPIError as exc:
                     log_text = f"Could not retrieve the failed job log: {type(exc).__name__}."
                 safe_log = redact_secrets(log_text)[:20_000]
