@@ -8,7 +8,7 @@ import os
 import re
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import FastAPI
@@ -1320,6 +1320,25 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
             pref = preferences_store.get_or_create_preferences(session, owner_id=identity.user_id)
             if not pref.ci_monitor_enabled:
                 raise ValueError("Enable CI monitoring in Preferences before triggering a scan.")
+            cutoff = datetime.now(UTC) - timedelta(minutes=15)
+            recent = session.scalars(
+                select(BackgroundJob)
+                .where(
+                    BackgroundJob.user_id == identity.user_id,
+                    BackgroundJob.job_type == "ci_health_scan",
+                    BackgroundJob.created_at >= cutoff,
+                    BackgroundJob.status.in_(("queued", "running", "succeeded")),
+                )
+                .order_by(BackgroundJob.created_at.desc())
+                .limit(1)
+            ).one_or_none()
+            if recent is not None:
+                return {
+                    "job_id": str(recent.id),
+                    "status": recent.status,
+                    "created": False,
+                    "message": "A CI health scan was already queued or completed within the last 15 minutes.",
+                }
             slot = datetime.now(UTC).strftime("%Y%m%d%H%M%S")
             job, created = job_queue.enqueue_job(
                 session,
