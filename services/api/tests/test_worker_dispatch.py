@@ -184,6 +184,7 @@ def test_worker_tick_returns_idle_when_queue_is_empty(api_client, monkeypatch):
         "batch_limit": 5,
         "scheduled_jobs_enqueued": 0,
         "tracking_jobs_enqueued": 0,
+        "ci_health_jobs_enqueued": 0,
         "recovered_workflows": 0,
         "jobs": [],
         "job": None,
