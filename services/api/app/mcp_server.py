@@ -48,7 +48,6 @@ from app.models import (
     TaskApproval,
     TaskAuditEvent,
     User,
-    UserPreference,
 )
 from app.repo_inspector import inspect_repository
 from app.schemas import TaskCreate, parse_opportunity_url
@@ -1307,7 +1306,7 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                 ],
             }
 
-    @server.tool(annotations=ToolAnnotations(open_world_hint=False))
+    @server.tool(annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False))
     async def trigger_ci_health_scan() -> dict[str, Any]:
         """Queue one immediate owner-only CI health scan; requires workflow:run."""
         identity = _identity("workflow:run")
