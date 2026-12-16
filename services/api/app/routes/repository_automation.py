@@ -47,9 +47,7 @@ def _item(policy: GitHubRepositoryAutomation) -> dict:
 
 
 @router.get("/repositories")
-def list_repository_automation(
-    user: CurrentUser, session: DbSession
-) -> dict[str, list[dict]]:
+def list_repository_automation(user: CurrentUser, session: DbSession) -> dict[str, list[dict]]:
     policies = session.scalars(
         select(GitHubRepositoryAutomation)
         .where(GitHubRepositoryAutomation.user_id == user.id)
