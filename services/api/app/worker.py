@@ -37,6 +37,7 @@ from app.discovery_engine import (
     run_public_repository_discovery,
 )
 from app.discovery_scheduler import enqueue_due_discovery_jobs
+from app.ci_health_scheduler import enqueue_due_ci_health_jobs
 from app.github_client import GitHubAPIError, GitHubClient, GitHubRateLimitError
 from app.job_queue import (
     claim_next_job,
@@ -53,6 +54,7 @@ from app.models import (
     ContributionWorkflow,
     RepoContext,
     TaskApproval,
+    User,
 )
 from app.pr_tracking_scheduler import enqueue_due_pr_status_sync_jobs
 from app.rate_limit import build_redis_client, mark_redis_unavailable
@@ -118,7 +120,7 @@ async def execute_claimed_job(
     redis_client = await _connect_job_redis(settings)
     try:
         if (
-            job.job_type in {"scheduled_discovery", "autonomous_discovery", "pr_status_sync"}
+            job.job_type in {"scheduled_discovery", "autonomous_discovery", "pr_status_sync", "ci_health_scan"}
             and github_client is None
         ):
             if job.user_id is None:
@@ -143,6 +145,8 @@ async def execute_claimed_job(
             )
         elif job.job_type == "pr_status_sync":
             result = await _run_pr_status_sync(session, job, github_client=github_client)
+        elif job.job_type == "ci_health_scan":
+            result = await _run_ci_health_scan(session, job, github_client=github_client)
         elif job.job_type == "retention_cleanup":
             result = _run_retention_cleanup(session, job)
         elif job.job_type == "contribution_workflow":
@@ -433,6 +437,128 @@ async def _run_scheduled_discovery(
         "skipped": skipped,
         "checked_at": scan.checked_at.isoformat(),
         "auto_merge": False,
+    }
+
+
+async def _run_ci_health_scan(
+    session: Session,
+    job: BackgroundJob,
+    *,
+    github_client: GitHubClient,
+) -> dict[str, Any]:
+    """Refresh bounded default-branch CI health for one opted-in GitHub owner."""
+    from app.routes.insights import (
+        MAX_OWNED_CI_REPOSITORIES,
+        _owned_repositories,
+        _persist_build_run,
+    )
+
+    if job.user_id is None:
+        raise ValueError("CI health scans must belong to a signed-in owner.")
+    owner = session.get(User, job.user_id)
+    pref = preferences_store.get_or_create_preferences(session, owner_id=job.user_id)
+    if owner is None or not pref.ci_monitor_enabled:
+        return {"status": "disabled", "repositories_scanned": 0}
+
+    repositories = await _owned_repositories(github_client)
+    semaphore = asyncio.Semaphore(4)
+    failures: list[dict[str, Any]] = []
+
+    async def inspect(item: dict[str, Any]) -> dict[str, Any]:
+        full_name = str(item.get("full_name") or "")
+        branch = str(item.get("default_branch") or "")
+        if not full_name or not branch:
+            return {"repository": full_name, "state": "unavailable"}
+        async with semaphore:
+            payload = await github_client._request_json(
+                "GET",
+                f"/repos/{full_name}/actions/runs",
+                params={"branch": branch, "per_page": 5, "page": 1},
+            )
+        runs = [
+            run for run in payload.get("workflow_runs", [])
+            if isinstance(run, dict) and run.get("id")
+        ]
+        for run in runs:
+            _persist_build_run(session, owner, full_name, run)
+        repo_result: dict[str, Any] = {
+            "repository": full_name,
+            "default_branch": branch,
+            "runs_checked": len(runs),
+            "state": "no_workflows" if not runs else "healthy",
+        }
+        for run in runs:
+            if run.get("status") != "completed" or run.get("conclusion") != "failure":
+                continue
+            run_id = int(run["id"])
+            jobs_payload = await github_client._request_json(
+                "GET", f"/repos/{full_name}/actions/runs/{run_id}/jobs",
+                params={"per_page": 100},
+            )
+            failed_jobs = []
+            for action_job in jobs_payload.get("jobs", []):
+                if not isinstance(action_job, dict) or action_job.get("conclusion") != "failure":
+                    continue
+                job_id = int(action_job["id"])
+                log_text = await github_client.download_job_logs(
+                    *full_name.split("/", 1), job_id
+                )
+                safe_log = redact_secrets(log_text)[:20_000]
+                lowered = safe_log.lower()
+                if any(token in lowered for token in (
+                    "assertionerror", "tests failed", "test failed", "ruff", "eslint",
+                    "tsc --noemit", "type error", "compilation failed", "build failed",
+                )):
+                    category = "code_or_test"
+                elif any(token in lowered for token in (
+                    "could not resolve", "dependency conflict", "lockfile",
+                    "npm err!", "pip resolutionimpossible", "package not found",
+                )):
+                    category = "dependency"
+                elif any(token in lowered for token in (
+                    "runner lost", "connection reset", "timed out", "service unavailable",
+                    "502 bad gateway", "503 service unavailable",
+                )):
+                    category = "transient_infrastructure"
+                elif any(token in lowered for token in (
+                    "permission denied", "resource not accessible", "403",
+                    "workflow is not valid", "yaml syntax",
+                )):
+                    category = "permissions_or_workflow"
+                else:
+                    category = "unknown"
+                failed_jobs.append({
+                    "job_id": job_id,
+                    "name": str(action_job.get("name") or "Failed job")[:160],
+                    "category": category,
+                    "log_excerpt": safe_log[-8_000:],
+                })
+            if failed_jobs:
+                repo_result["state"] = "failing"
+                failure = {
+                    "repository": full_name,
+                    "run_id": run_id,
+                    "run_url": run.get("html_url"),
+                    "head_sha": run.get("head_sha"),
+                    "workflow": run.get("name"),
+                    "failed_jobs": failed_jobs[:10],
+                }
+                failures.append(failure)
+                repo_result.setdefault("failures", []).append(failure)
+        return repo_result
+
+    results = await asyncio.gather(*(inspect(item) for item in repositories[:MAX_OWNED_CI_REPOSITORIES]))
+    session.commit()
+    return {
+        "status": "completed",
+        "repositories_scanned": len(results),
+        "failing_repositories": sum(item.get("state") == "failing" for item in results),
+        "failure_count": len(failures),
+        "repair_enabled": bool(pref.ci_repair_enabled),
+        "repair_status": "pending_implementation" if pref.ci_repair_enabled and failures else "not_requested",
+        "items": results,
+        "failures": failures[:50],
+        "checked_at": datetime.now(UTC).isoformat(),
     }
 
 
@@ -853,6 +979,7 @@ async def worker_loop(poll_interval: float | None = None) -> None:  # pragma: no
                         next_supervision = loop.time() + SUPERVISOR_INTERVAL_SECONDS
                     enqueue_due_discovery_jobs(session)
                     enqueue_due_pr_status_sync_jobs(session)
+                    enqueue_due_ci_health_jobs(session)
                     ran = await run_worker_once(
                         session=session, settings=settings, github_client=None
                     )
