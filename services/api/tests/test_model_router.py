@@ -237,7 +237,7 @@ def test_disabled_fallback_does_not_load_or_append_free_gateway_models(monkeypat
             return gateway
 
         def scalars(self, _statement):
-            return SimpleNamespace(all=lambda: [])
+            return SimpleNamespace(all=list)
 
     class Cipher:
         def decrypt(self, _value):
