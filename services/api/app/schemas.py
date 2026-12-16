@@ -840,6 +840,9 @@ class UserPreferenceUpdate(BaseModel):
     schedule_enabled: bool = True
     autonomous_workflow_enabled: bool = True
     schedule_cron: str = Field(default="0 9 * * *", min_length=5, max_length=64)
+    ci_monitor_enabled: bool = False
+    ci_repair_enabled: bool = False
+    ci_monitor_cron: str = Field(default="0 17 * * *", min_length=5, max_length=64)
     retention_days: int = Field(default=90, ge=7, le=365)
 
     @field_validator("schedule_cron", mode="after")
@@ -870,6 +873,9 @@ class UserPreferenceResponse(BaseModel):
     schedule_enabled: bool
     autonomous_workflow_enabled: bool
     schedule_cron: str
+    ci_monitor_enabled: bool
+    ci_repair_enabled: bool
+    ci_monitor_cron: str
     retention_days: int
     created_at: datetime
     updated_at: datetime
