@@ -43,6 +43,24 @@ def _repository_name(payload: dict[str, Any]) -> str | None:
     return full_name
 
 
+def _issue_requires_manual_triage(issue: dict[str, Any]) -> bool:
+    """Keep questions, duplicates and security disclosures out of autonomous coding."""
+    labels = issue.get("labels") if isinstance(issue.get("labels"), list) else []
+    label_names = {
+        str(label.get("name") or "").strip().casefold()
+        for label in labels if isinstance(label, dict)
+    }
+    manual_labels = {
+        "question", "questions", "duplicate", "security", "vulnerability",
+        "cve", "bug bounty", "support", "needs-triage",
+    }
+    if label_names & manual_labels:
+        return True
+    title = str(issue.get("title") or "").casefold()
+    sensitive_terms = ("security vulnerability", "responsible disclosure", "cve-", "exploit report")
+    return any(term in title for term in sensitive_terms)
+
+
 def _queue_delivery_jobs(
     session: Session,
     *,
@@ -93,6 +111,7 @@ def _queue_delivery_jobs(
                 or not isinstance(issue, dict)
                 or issue.get("pull_request")
                 or issue.get("state") != "open"
+                or _issue_requires_manual_triage(issue)
                 or not isinstance(issue.get("number"), int)
                 or not isinstance(issue.get("html_url"), str)
             ):
