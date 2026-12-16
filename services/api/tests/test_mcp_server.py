@@ -720,3 +720,65 @@ def test_mcp_tools_list_exposes_debug_task_as_read_only(api_client, session_fact
         assert {"task_id", "handoff_id", "patch_diff"}.issubset(
             complete_handoff["inputSchema"]["required"]
         )
+
+
+
+def test_mcp_executor_write_scope_is_enforced_over_streamable_http(
+    api_client, session_factory
+):
+    """A read-only token cannot invoke an executor write tool over the real MCP transport."""
+    _, cookie = _signed_in_user(session_factory)
+    with api_client as client:
+        client.app.state.session_factory = session_factory
+        created = client.post(
+            "/api/v1/mcp/tokens",
+            cookies={SESSION_COOKIE: cookie},
+            headers={"X-Requested-With": "oss-contributor-ai"},
+            json={
+                "name": "MCP read-only scope regression",
+                "scopes": ["tasks:read", "repository:read", "ci:read"],
+                "expires_in_days": 7,
+            },
+        )
+        assert created.status_code == 201, created.text
+        headers = {
+            "Authorization": f"Bearer {created.json()['token']}",
+            "Accept": "application/json, text/event-stream",
+        }
+        initialized = client.post(
+            "/mcp/",
+            headers=headers,
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2025-03-26",
+                    "capabilities": {},
+                    "clientInfo": {"name": "scope-enforcement-test", "version": "1.0"},
+                },
+            },
+        )
+        assert initialized.status_code == 200, initialized.text
+        protocol_version = initialized.json()["result"]["protocolVersion"]
+        denied = client.post(
+            "/mcp/",
+            headers={**headers, "MCP-Protocol-Version": protocol_version},
+            json={
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": {
+                    "name": "request_external_executor_fallback",
+                    "arguments": {"task_id": "00000000-0000-0000-0000-000000000000"},
+                },
+            },
+        )
+        assert denied.status_code == 200, denied.text
+        result = denied.json()["result"]
+        assert result["isError"] is True
+        error_text = " ".join(
+            item.get("text", "") for item in result.get("content", [])
+            if isinstance(item, dict)
+        )
+        assert "executor:write" in error_text
