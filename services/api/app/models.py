@@ -900,11 +900,6 @@ class GitHubRepositoryAutomation(Base):
     __tablename__ = "github_repository_automations"
     __table_args__ = (
         UniqueConstraint("user_id", "repository_full_name", name="uq_github_repo_automation_owner"),
-        CheckConstraint(
-            "ci_failure_enabled IN (0, 1) AND issue_automation_enabled IN (0, 1) "
-            "AND auto_merge_enabled IN (0, 1) AND require_human_review IN (0, 1)",
-            name="github_repo_automation_boolean_flags",
-        ),
         Index(None, "user_id", "updated_at"),
     )
 
