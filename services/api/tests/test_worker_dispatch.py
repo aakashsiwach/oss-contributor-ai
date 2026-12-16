@@ -136,6 +136,7 @@ def test_worker_tick_drains_bounded_batch_of_jobs(api_client, monkeypatch):
         "batch_limit": 5,
         "scheduled_jobs_enqueued": 1,
         "tracking_jobs_enqueued": 0,
+        "ci_health_jobs_enqueued": 0,
         "recovered_workflows": 0,
         "jobs": [
             {
