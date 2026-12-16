@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from app import worker
-from app.models import User, UserPreference, ContributionTask, BackgroundJob
+from app.models import BackgroundJob, ContributionTask, User, UserPreference
 
 
 @pytest.mark.asyncio
