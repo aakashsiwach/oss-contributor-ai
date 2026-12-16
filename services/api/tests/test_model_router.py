@@ -12,7 +12,11 @@ from app.model_router import (
     prioritize_agent_model_targets,
     rank_free_model_catalog,
 )
-from app.provider_adapters import ProviderHTTPError, ProviderInvalidResponseError
+from app.provider_adapters import (
+    ProviderConnectionError,
+    ProviderHTTPError,
+    ProviderInvalidResponseError,
+)
 
 
 class StubProvider:
@@ -59,6 +63,27 @@ def test_transient_primary_failure_uses_fallback():
             max_attempts=1,
         )
     )
+    assert result.provider == "ollama"
+    assert result.fallback_used is True
+    assert primary.calls == 1
+    assert fallback.calls == 1
+
+
+def test_primary_timeout_uses_fallback_without_repeating_primary():
+    primary = StubProvider(
+        "primary", error=ProviderConnectionError("openrouter", timed_out=True)
+    )
+    fallback = StubProvider("fallback")
+    result = asyncio.run(
+        generate_with_fallback(
+            primary=ModelTarget("openrouter", "model-a", primary),
+            fallbacks=[ModelTarget("ollama", "model-b", fallback)],
+            system_prompt="system",
+            user_payload={},
+            max_attempts=1,
+        )
+    )
+
     assert result.provider == "ollama"
     assert result.fallback_used is True
     assert primary.calls == 1
