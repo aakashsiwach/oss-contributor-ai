@@ -26,7 +26,7 @@ def upgrade() -> None:
             "ci_monitor_cron",
             sa.String(length=64),
             nullable=False,
-            server_default="0 17 * * *",
+            server_default="30 17 * * *",
         ),
     )
 
