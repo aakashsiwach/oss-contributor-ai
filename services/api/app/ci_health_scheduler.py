@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import job_queue
-from app.models import UserPreference
+from app.models import BackgroundJob, UserPreference
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -43,6 +43,17 @@ def enqueue_due_ci_health_jobs(
             continue
         scheduled_for = _as_utc(scheduled_for)
         if scheduled_for > current or scheduled_for < _as_utc(pref.updated_at):
+            continue
+        active_job = session.scalars(
+            select(BackgroundJob)
+            .where(
+                BackgroundJob.user_id == pref.user_id,
+                BackgroundJob.job_type == "ci_health_scan",
+                BackgroundJob.status.in_(("queued", "running")),
+            )
+            .limit(1)
+        ).one_or_none()
+        if active_job is not None:
             continue
         slot = scheduled_for.strftime("%Y%m%d%H%M")
         key = f"ci-health-scan:{pref.user_id}:{slot}"
