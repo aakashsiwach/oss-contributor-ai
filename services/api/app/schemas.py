@@ -849,7 +849,9 @@ class UserPreferenceUpdate(BaseModel):
     @classmethod
     def _validate_ci_monitor_cron(cls, value: str) -> str:
         if len(value.split()) != 5 or not croniter.is_valid(value):
-            raise ValueError("CI monitor schedule must be a valid five-field cron expression (UTC).")
+            raise ValueError(
+                "CI monitor schedule must be a valid five-field cron expression (UTC)."
+            )
         iterator = croniter(value, datetime(2026, 1, 1, tzinfo=UTC))
         occurrences = [iterator.get_next(datetime) for _ in range(8)]
         if any(
