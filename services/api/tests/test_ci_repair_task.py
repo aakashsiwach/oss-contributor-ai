@@ -53,12 +53,14 @@ async def test_actionable_ci_failure_creates_one_pinned_review_gated_workflow(
         "head_sha": "a" * 40,
         "default_branch": "main",
         "workflow": "CI",
-        "failed_jobs": [{
-            "job_id": 88123,
-            "name": "API tests",
-            "category": "code_or_test",
-            "log_excerpt": "AssertionError: expected 2 but received 1",
-        }],
+        "failed_jobs": [
+            {
+                "job_id": 88123,
+                "name": "API tests",
+                "category": "code_or_test",
+                "log_excerpt": "AssertionError: expected 2 but received 1",
+            }
+        ],
     }
 
     created = await worker._create_ci_repair_task(
@@ -74,9 +76,11 @@ async def test_actionable_ci_failure_creates_one_pinned_review_gated_workflow(
     assert task.issue_number is None
     assert task.pinned_commit_sha == "a" * 40
     assert task.scope_controls["ci_repair"]["run_id"] == 77123
-    workflow_jobs = db_session.query(BackgroundJob).filter_by(
-        user_id=owner.id, job_type="contribution_workflow"
-    ).all()
+    workflow_jobs = (
+        db_session.query(BackgroundJob)
+        .filter_by(user_id=owner.id, job_type="contribution_workflow")
+        .all()
+    )
     assert len(workflow_jobs) == 1
     assert created["status"] == "queued"
 
