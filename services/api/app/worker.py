@@ -717,6 +717,7 @@ async def _create_ci_repair_task(
     )
     task.scope_controls = {
         **(task.scope_controls or {}),
+        "single_issue_only": False,
         "ci_repair": {
             **failure_context,
             "source": "owned_repository_ci_monitor",
