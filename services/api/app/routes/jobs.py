@@ -14,8 +14,8 @@ from sqlalchemy.orm import Session
 from app import job_queue, preferences_store, worker, workflow_orchestrator
 from app.agent_profile_store import get_ready_agent_profile
 from app.auth import OpportunityOwner, auth_common_responses, get_opportunity_owner, get_settings
-from app.db import get_db_session
 from app.ci_health_scheduler import enqueue_due_ci_health_jobs
+from app.db import get_db_session
 from app.discovery_scheduler import enqueue_due_discovery_jobs
 from app.github_actions_oidc import (
     GitHubActionsOIDCError,
