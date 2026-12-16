@@ -4,8 +4,8 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.orm import Session
 
-from app.models import BackgroundJob, User, UserPreference
 from app.ci_health_scheduler import enqueue_due_ci_health_jobs
+from app.models import BackgroundJob, User, UserPreference
 
 
 def test_ci_monitor_scheduler_only_enqueues_opted_in_owners(db_session: Session) -> None:
