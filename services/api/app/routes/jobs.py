@@ -16,6 +16,7 @@ from app.agent_profile_store import get_ready_agent_profile
 from app.auth import OpportunityOwner, auth_common_responses, get_opportunity_owner, get_settings
 from app.db import get_db_session
 from app.discovery_scheduler import enqueue_due_discovery_jobs
+from app.ci_health_scheduler import enqueue_due_ci_health_jobs
 from app.github_actions_oidc import (
     GitHubActionsOIDCError,
     verify_github_actions_oidc_token,
@@ -174,6 +175,7 @@ async def run_worker_tick(
         recovered = []
     scheduled = enqueue_due_discovery_jobs(session)
     tracked = enqueue_due_pr_status_sync_jobs(session)
+    ci_health = enqueue_due_ci_health_jobs(session)
     try:
         batch_limit = int(os.getenv("WORKER_TICK_MAX_JOBS", "5"))
     except ValueError:
@@ -205,6 +207,7 @@ async def run_worker_tick(
         "batch_limit": batch_limit,
         "scheduled_jobs_enqueued": len(scheduled),
         "tracking_jobs_enqueued": len(tracked),
+        "ci_health_jobs_enqueued": len(ci_health),
         "recovered_workflows": len(recovered),
         "jobs": processed,
         # Keep the former single-job field during the API transition.
@@ -312,6 +315,7 @@ async def run_next_job(
     # not depend on a separate always-on worker being available.
     if owner.user_id is not None:
         enqueue_due_discovery_jobs(session, owner_id=owner.user_id)
+        enqueue_due_ci_health_jobs(session, owner_id=owner.user_id)
     ran = await worker.run_worker_once(
         session=session,
         settings=settings,
