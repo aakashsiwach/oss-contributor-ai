@@ -474,11 +474,19 @@ async def _run_ci_health_scan(
         if not full_name or not branch:
             return {"repository": full_name, "state": "unavailable"}
         async with semaphore:
-            payload = await github_client._request_json(
-                "GET",
-                f"/repos/{full_name}/actions/runs",
-                params={"branch": branch, "per_page": 5, "page": 1},
-            )
+            try:
+                payload = await github_client._request_json(
+                    "GET",
+                    f"/repos/{full_name}/actions/runs",
+                    params={"branch": branch, "per_page": 5, "page": 1},
+                )
+            except GitHubAPIError as exc:
+                return {
+                    "repository": full_name,
+                    "default_branch": branch,
+                    "state": "unavailable",
+                    "reason": redact_secrets(str(exc))[:500],
+                }
         runs = [
             run for run in payload.get("workflow_runs", [])
             if isinstance(run, dict) and run.get("id")
@@ -504,9 +512,12 @@ async def _run_ci_health_scan(
                 if not isinstance(action_job, dict) or action_job.get("conclusion") != "failure":
                     continue
                 job_id = int(action_job["id"])
-                log_text = await github_client.download_job_logs(
-                    *full_name.split("/", 1), job_id
-                )
+                try:
+                    log_text = await github_client.download_job_logs(
+                        *full_name.split("/", 1), job_id
+                    )
+                except GitHubAPIError as exc:
+                    log_text = f"Could not retrieve the failed job log: {type(exc).__name__}."
                 safe_log = redact_secrets(log_text)[:20_000]
                 lowered = safe_log.lower()
                 if any(token in lowered for token in (
@@ -554,6 +565,13 @@ async def _run_ci_health_scan(
 
     results = await asyncio.gather(*(inspect(item) for item in repositories[:MAX_OWNED_CI_REPOSITORIES]))
     repair_tasks: list[dict[str, Any]] = []
+    repair_block_reason = None
+    if not pref.ci_repair_enabled:
+        repair_block_reason = "disabled_by_preference"
+    elif settings.execution_mode != "AI_MODE":
+        repair_block_reason = "AI execution is disabled; read-only monitoring remains active."
+    elif not settings.sandbox.configured:
+        repair_block_reason = "A disposable sandbox runner is not configured."
     if pref.ci_repair_enabled and settings.execution_mode == "AI_MODE" and settings.sandbox.configured:
         for failure in failures[:10]:
             try:
@@ -574,7 +592,8 @@ async def _run_ci_health_scan(
         "failing_repositories": sum(item.get("state") == "failing" for item in results),
         "failure_count": len(failures),
         "repair_enabled": bool(pref.ci_repair_enabled),
-        "repair_status": "queued" if repair_tasks else "blocked_or_not_requested" if pref.ci_repair_enabled and failures else "not_requested",
+        "repair_status": "queued" if repair_tasks else "blocked" if pref.ci_repair_enabled and failures else "not_requested",
+        "repair_block_reason": repair_block_reason,
         "repair_tasks": repair_tasks,
         "items": results,
         "failures": failures[:50],
@@ -612,7 +631,7 @@ async def _create_ci_repair_task(
     )
     for task in existing:
         repair_meta = (task.scope_controls or {}).get("ci_repair") or {}
-        if str(repair_meta.get("run_id")) == str(run_id) and task.state not in TERMINAL_STATES:
+        if str(repair_meta.get("run_id")) == str(run_id):
             workflow = workflow_orchestrator.get_workflow(
                 session, task_id=task.id, owner_id=owner.id
             )
