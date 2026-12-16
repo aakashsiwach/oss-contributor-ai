@@ -1293,7 +1293,14 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                         "status": job.status,
                         "created_at": job.created_at.isoformat(),
                         "completed_at": job.completed_at.isoformat() if job.completed_at else None,
-                        "result": _safe_diagnostic_value(job.result),
+                        "result": {
+                            key: job.result.get(key)
+                            for key in (
+                                "status", "repositories_scanned", "failing_repositories",
+                                "failure_count", "repair_status", "repair_tasks", "checked_at"
+                            )
+                            if isinstance(job.result, dict) and key in job.result
+                        },
                         "error": _safe_text(job.error_detail, 500),
                     }
                     for job in jobs
