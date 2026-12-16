@@ -32,6 +32,7 @@ from app.routes.connected_github import router as connected_github_router
 from app.routes.contexts import router as contexts_router
 from app.routes.contributions import router as contributions_router
 from app.routes.github import router as github_router
+from app.routes.github_webhooks import router as github_webhooks_router
 from app.routes.insights import router as insights_router
 from app.routes.jobs import router as jobs_router
 from app.routes.mcp import router as mcp_router
@@ -39,6 +40,7 @@ from app.routes.mcp_oauth import router as mcp_oauth_router
 from app.routes.metrics import router as metrics_router
 from app.routes.opportunities import router as opportunities_router
 from app.routes.preferences import router as preferences_router
+from app.routes.repository_automation import router as repository_automation_router
 from app.routes.reviews import router as reviews_router
 from app.routes.sandbox import router as sandbox_router
 from app.routes.tasks import router as tasks_router
@@ -259,6 +261,7 @@ def create_app() -> FastAPI:
     application.include_router(ai_agents_router)
     application.include_router(admin_access_router)
     application.include_router(github_router)
+    application.include_router(github_webhooks_router)
     application.include_router(connected_github_router)
     application.include_router(opportunities_router)
     application.include_router(contexts_router)
@@ -266,6 +269,7 @@ def create_app() -> FastAPI:
     application.include_router(reviews_router)
     application.include_router(contributions_router)
     application.include_router(preferences_router)
+    application.include_router(repository_automation_router)
     application.include_router(jobs_router)
     application.include_router(insights_router)
     application.include_router(metrics_router)

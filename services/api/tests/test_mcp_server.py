@@ -723,9 +723,7 @@ def test_mcp_tools_list_exposes_debug_task_as_read_only(api_client, session_fact
 
 
 
-def test_mcp_executor_write_scope_is_enforced_over_streamable_http(
-    api_client, session_factory
-):
+def test_mcp_executor_write_scope_is_enforced_over_streamable_http(api_client, session_factory):
     """A read-only token cannot invoke an executor write tool over the real MCP transport."""
     _, cookie = _signed_in_user(session_factory)
     with api_client as client:
@@ -778,7 +776,6 @@ def test_mcp_executor_write_scope_is_enforced_over_streamable_http(
         result = denied.json()["result"]
         assert result["isError"] is True
         error_text = " ".join(
-            item.get("text", "") for item in result.get("content", [])
-            if isinstance(item, dict)
+            item.get("text", "") for item in result.get("content", []) if isinstance(item, dict)
         )
         assert "executor:write" in error_text

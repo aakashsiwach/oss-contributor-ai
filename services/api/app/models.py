@@ -889,3 +889,62 @@ class ModelUsageEvent(Base):
     attempt_count: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = _created_at()
+
+
+class GitHubRepositoryAutomation(Base):
+    """Owner-scoped automation policy for one GitHub repository.
+
+    Automatic merge is deliberately opt-in and requires every configured gate to pass.
+    """
+
+    __tablename__ = "github_repository_automations"
+    __table_args__ = (
+        UniqueConstraint("user_id", "repository_full_name", name="uq_github_repo_automation_owner"),
+        Index(None, "user_id", "updated_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    repository_full_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    default_branch: Mapped[str] = mapped_column(String(250), default="main", server_default="main")
+    ci_failure_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    issue_automation_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false()
+    )
+    auto_merge_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    require_human_review: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    required_checks: Mapped[list] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), default=list, server_default=text("'[]'")
+    )
+    created_at: Mapped[datetime] = _created_at()
+    updated_at: Mapped[datetime] = _updated_at()
+
+
+class GitHubWebhookDelivery(Base):
+    """Minimal, idempotent receipt for a signed GitHub webhook delivery."""
+
+    __tablename__ = "github_webhook_deliveries"
+    __table_args__ = (
+        CheckConstraint(
+            "processing_status IN ('accepted', 'ignored', 'failed')",
+            name="github_webhook_processing_status",
+        ),
+        Index(None, "repository_full_name", "received_at"),
+        Index(None, "event_name", "received_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    delivery_id: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
+    event_name: Mapped[str] = mapped_column(String(80), nullable=False)
+    action: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    repository_full_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    installation_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    processing_status: Mapped[str] = mapped_column(
+        String(16), default="accepted", server_default="accepted"
+    )
+    queued_jobs: Mapped[list] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), default=list, server_default=text("'[]'")
+    )
+    received_at: Mapped[datetime] = _created_at()
