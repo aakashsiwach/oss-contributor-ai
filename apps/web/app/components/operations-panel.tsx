@@ -499,6 +499,11 @@ export default function OperationsPanel({
                         {String(job.result.failure_count ?? 0)} failed workflow runs · repair{" "}
                         {String(job.result.repair_status ?? "not requested")}
                       </p>
+                      {job.result.repair_block_reason ? (
+                        <p className="field-hint">
+                          Repair not started: {String(job.result.repair_block_reason)}
+                        </p>
+                      ) : null}
                       {Array.isArray(job.result.repair_tasks) ? job.result.repair_tasks.slice(0, 5).map((rawRepair, index) => {
                         const repair = rawRepair as Record<string, unknown>;
                         const taskId = typeof repair.task_id === "string" ? repair.task_id : null;
