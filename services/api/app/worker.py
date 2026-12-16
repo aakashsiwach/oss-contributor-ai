@@ -560,7 +560,19 @@ async def _run_ci_health_scan(
                     "failed_jobs": failed_jobs[:10],
                 }
                 failures.append(failure)
-                repo_result.setdefault("failures", []).append(failure)
+                repo_result.setdefault("failures", []).append({
+                    "run_id": run_id,
+                    "run_url": run.get("html_url"),
+                    "workflow": run.get("name"),
+                    "failed_jobs": [
+                        {
+                            "job_id": item["job_id"],
+                            "name": item["name"],
+                            "category": item["category"],
+                        }
+                        for item in failed_jobs[:10]
+                    ],
+                })
         return repo_result
 
     results = await asyncio.gather(*(inspect(item) for item in repositories[:MAX_OWNED_CI_REPOSITORIES]))
@@ -596,7 +608,24 @@ async def _run_ci_health_scan(
         "repair_block_reason": repair_block_reason,
         "repair_tasks": repair_tasks,
         "items": results,
-        "failures": failures[:50],
+        "failures": [
+            {
+                "repository": item["repository"],
+                "run_id": item["run_id"],
+                "run_url": item.get("run_url"),
+                "head_sha": item.get("head_sha"),
+                "workflow": item.get("workflow"),
+                "failed_jobs": [
+                    {
+                        "job_id": job_item["job_id"],
+                        "name": job_item["name"],
+                        "category": job_item["category"],
+                    }
+                    for job_item in item.get("failed_jobs", [])[:10]
+                ],
+            }
+            for item in failures[:50]
+        ],
         "checked_at": datetime.now(UTC).isoformat(),
     }
 
