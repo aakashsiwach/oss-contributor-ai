@@ -284,3 +284,16 @@ Design: [OSS and GitHub MCP collaboration architecture](architecture/oss-mcp-col
 - [ ] Keep the broader genuine upstream contribution acceptance exercise separate; never create duplicate/low-quality PRs to satisfy a count.
 
 **Current status:** source implementation and regression tests are committed on the feature branch. CI, PostgreSQL concurrency verification, live MCP discovery, deployed behavior, and the controlled draft-PR pilot are not yet verified. Do not mark the integration complete until those gates have evidence. No deployment, production secret/configuration change, merge, or auto-merge was performed.
+
+
+### 16 December 2026 — self-repository CI monitoring and bounded repair (branch `feat/self-healing-ci-monitoring`; IMPLEMENTATION IN PROGRESS)
+
+- PR #118 (owned-repository CI health scan) and PR #119 (live MCP repository diagnostics) are merged on `main` and form the monitoring baseline.
+- New opt-in preference contract and migration `0027` add CI monitoring, repair enablement and a bounded UTC cron schedule (default `30 17 * * *`, 11:00 PM IST). Both flags default off.
+- The existing PostgreSQL worker and GitHub Actions worker-tick now dispatch idempotent owner-scoped CI scan jobs. The scan checks up to 100 personally owned repositories, five recent default-branch runs each, and uses bounded concurrency. It reuses `github_build_runs` persistence.
+- Failed jobs are classified from redacted, bounded logs. Only code/test and dependency failures are eligible for repair; transient, permission/workflow and unknown failures remain diagnostic-only.
+- Opted-in repair creates a pinned repository-level task and starts the existing contribution workflow. Discover revalidates the failed run and latest default-branch commit; Qualify rejects non-actionable categories. Existing sandbox, provider, patch validation, approval and audited draft-PR gateway remain in force. CI-generated repairs use `review_before_submit`; no auto-merge or direct GitHub write path.
+- Operations Preferences exposes monitor/repair opt-ins and schedule; job results show scan counts and repair task links. MCP adds `get_ci_monitor_status` (`ci:read`) and `trigger_ci_health_scan` (`workflow:run`).
+- Regression tests added for cron dispatch/idempotency, owner-scoped worker dispatch, repair-task creation/idempotency and MCP tool discovery. Documentation and ADR-0013 added.
+- **Not yet verified:** no tests, Ruff, web typecheck/lint/build, E2E or GitHub Actions have been run on this branch yet. Run the complete suite only after implementation freeze, then fix all failures on this same branch before creating the single review PR.
+- **Not done:** no PR opened, merge, deployment, production configuration/secret changes, or live repair execution.
