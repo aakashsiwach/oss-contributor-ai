@@ -94,11 +94,14 @@ def test_github_issue_webhook_is_idempotent_and_queues_only_opted_in_owner(
     with session_factory() as session:
         jobs = list(
             session.query(BackgroundJob).filter_by(
-                user_id=owner_id, job_type="scheduled_discovery"
+                user_id=owner_id,
+                job_type="scheduled_discovery",
             )
         )
         receipts = list(
-            session.query(GitHubWebhookDelivery).filter_by(delivery_id=delivery_id)
+            session.query(GitHubWebhookDelivery).filter_by(
+                delivery_id=delivery_id
+            )
         )
         assert len(jobs) == 1
         assert jobs[0].payload["repository"] == "sample-org/sample-repo"
