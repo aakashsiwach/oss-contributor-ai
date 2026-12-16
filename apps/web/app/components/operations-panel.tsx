@@ -491,6 +491,30 @@ export default function OperationsPanel({
                         })}
                     </>
                   )}
+                  {job.job_type === "ci_health_scan" && job.result ? (
+                    <>
+                      <p className="field-hint">
+                        Scanned {String(job.result.repositories_scanned ?? 0)} repositories ·{" "}
+                        {String(job.result.failing_repositories ?? 0)} failing ·{" "}
+                        {String(job.result.failure_count ?? 0)} failed workflow runs · repair{" "}
+                        {String(job.result.repair_status ?? "not requested")}
+                      </p>
+                      {Array.isArray(job.result.repair_tasks) ? job.result.repair_tasks.slice(0, 5).map((rawRepair, index) => {
+                        const repair = rawRepair as Record<string, unknown>;
+                        const taskId = typeof repair.task_id === "string" ? repair.task_id : null;
+                        return taskId && onOpenTask ? (
+                          <button
+                            type="button"
+                            className="link-button"
+                            key={taskId}
+                            onClick={() => onOpenTask(taskId)}
+                          >
+                            Open CI repair task {index + 1} →
+                          </button>
+                        ) : null;
+                      }) : null}
+                    </>
+                  ) : null}
                   {(job.status === "queued" || job.status === "running") && !job.cancel_requested && (
                     <button
                       type="button"
