@@ -385,6 +385,7 @@ def test_vercel_coding_agent_resumes_persisted_diff_without_model_call() -> None
     checkpoints = []
     agent = VercelSandboxCodingAgent.__new__(VercelSandboxCodingAgent)
     agent.name = "mini-swe-agent"
+    agent._results = {}
     # A persisted diff must bypass inference entirely.
     agent._model_provider = None
     agent._provider = Provider()
