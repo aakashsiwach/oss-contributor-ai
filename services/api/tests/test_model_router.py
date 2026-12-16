@@ -70,9 +70,7 @@ def test_transient_primary_failure_uses_fallback():
 
 
 def test_primary_timeout_uses_fallback_without_repeating_primary():
-    primary = StubProvider(
-        "primary", error=ProviderConnectionError("openrouter", timed_out=True)
-    )
+    primary = StubProvider("primary", error=ProviderConnectionError("openrouter", timed_out=True))
     fallback = StubProvider("fallback")
     result = asyncio.run(
         generate_with_fallback(
