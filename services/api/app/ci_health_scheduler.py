@@ -17,18 +17,20 @@ def _as_utc(value: datetime) -> datetime:
 
 
 def enqueue_due_ci_health_jobs(
-    session: Session, *, now: datetime | None = None
+    session: Session,
+    *,
+    now: datetime | None = None,
+    owner_id: uuid.UUID | None = None,
 ) -> list[str]:
     """Enqueue one scan per opted-in owner and due five-field cron slot."""
     current = _as_utc(now or datetime.now(UTC))
-    preferences = list(
-        session.scalars(
-            select(UserPreference).where(
-                UserPreference.user_id.is_not(None),
-                UserPreference.ci_monitor_enabled.is_(True),
-            )
-        )
-    )
+    filters = [
+        UserPreference.user_id.is_not(None),
+        UserPreference.ci_monitor_enabled.is_(True),
+    ]
+    if owner_id is not None:
+        filters.append(UserPreference.user_id == owner_id)
+    preferences = list(session.scalars(select(UserPreference).where(*filters)))
     enqueued: list[str] = []
     for pref in preferences:
         if pref.user_id is None or not croniter.is_valid(pref.ci_monitor_cron):
