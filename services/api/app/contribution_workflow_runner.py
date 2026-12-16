@@ -704,9 +704,15 @@ async def execute_workflow_stage(
                 raise ValueError("A validated and approved patch is required before submission.")
 
             title = task.title[:200]
+            ci_repair = (task.scope_controls or {}).get("ci_repair")
+            related_context = (
+                f"CI failure: {ci_repair.get('run_url') or f'run #{ci_repair.get("run_id")}' }"
+                if ci_repair
+                else f"Closes #{task.issue_number}"
+            )
             body = (
                 f"## Summary\n\n{task.title}\n\n"
-                f"## Related issue\n\nCloses #{task.issue_number}\n\n"
+                f"## Related context\n\n{related_context}\n\n"
                 f"## Validation\n\n"
                 f"- Validation status: {(task.validation_results or {}).get('overall_status', 'unknown')}\n"
                 f"- Patch SHA-256: {patch_sha}\n"
