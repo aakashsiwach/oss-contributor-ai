@@ -71,3 +71,20 @@ CI evidence. Stop if the quality gate fails.
 
 Update this table only with captured evidence. CI success does not change the live
 acceptance status.
+
+
+## 16 December 2026 — implementation follow-up
+
+- The API OAuth implementation already has an end-to-end regression for dynamic client
+  registration, signed-in consent, authorization-code exchange, PKCE validation,
+  refresh-token rotation and refresh-token replay rejection. See
+  `services/api/tests/test_mcp_oauth.py`.
+- Added a Streamable HTTP regression that creates a read-only MCP token, initializes
+  the real mounted MCP transport, and attempts the executor fallback tool. The call
+  must fail with the missing `executor:write` scope before task lookup or mutation.
+  See `services/api/tests/test_mcp_server.py`.
+- The live ChatGPT browser consent/callback, deployed MCP discovery, external executor
+  pilot, worker-kill/sandbox-restart drill, production GitHub scope check and actual
+  database restore/deployment rollback remain operator-run acceptance tests. See
+  `docs/runbooks/live-mcp-executor-security-acceptance.md`.
+- Do not promote any of those live statuses based solely on the new automated test.

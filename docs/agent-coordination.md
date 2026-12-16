@@ -1139,3 +1139,30 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **Vercel:** the PR preview status was rate-limited by the Vercel build quota. This is not a GitHub Actions failure; preview/deployment success remains unverified.
 - **Docs reconciled in follow-up branch:** README migration revision and project status; roadmap PR #94/#118/#119/#120 state and CI evidence; production-readiness evidence; acceptance verification; implementation handoff; ADR-0013 status. This follow-up is documentation-only and does not change runtime code.
 - **Remaining owner/production gates:** live sandbox create/execute/poll/cleanup, deployed worker/lease recovery, OAuth and GitHub write-scope verification, backup/restore and release/rollback drills, threat-model/egress sign-off, ChatGPT MCP live OAuth handshake, OSS↔GitHub MCP executor controlled pilot, and 5–10 genuine upstream contribution acceptance proof. These cannot be represented as completed from repository CI alone.
+
+
+---
+
+### [2026-12-16] ChatGPT → Project — live MCP and operational acceptance follow-up
+
+- **Branch:** `feat/complete-live-mcp-ops-acceptance`, based on the current `main`.
+- **Automated change:** added a wire-level Streamable HTTP regression in
+  `services/api/tests/test_mcp_server.py`. It creates a read-only token, performs MCP
+  initialize, then attempts the executor fallback write tool; the request must fail
+  specifically for missing `executor:write` before task lookup/mutation.
+- **Existing coverage verified by source inspection:** OAuth tests already exercise
+  dynamic client registration, consent, PKCE authorization-code exchange, refresh
+  rotation and replay rejection. Executor tests cover one-writer claims, lease expiry,
+  bounded reclaim, secret/path rejection and isolated Test-stage handoff. Worker tests
+  cover expired job lease recovery, dead-letter limits and cancellation. Sandbox tests
+  cover cleanup and deny-by-default egress/metadata-IP blocking.
+- **Operator procedure:** added
+  `docs/runbooks/live-mcp-executor-security-acceptance.md` to coordinate live ChatGPT
+  OAuth, MCP discovery, controlled executor pilot, worker/sandbox failure injection,
+  GitHub scope/security checks, and actual backup/restore/rollback evidence.
+- **Boundary:** no live ChatGPT consent, production token/scope, external executor write,
+  worker termination, production sandbox, database backup/restore, or deployment
+  rollback was performed. These require the owner's authenticated staging/production
+  environment and explicit operational approval.
+- **Verification:** run targeted API tests and the full CI on this branch before merge.
+  Do not update live acceptance statuses until evidence has been captured.
