@@ -642,16 +642,32 @@ async def _run_ci_health_scan(
     )
     repair_tasks: list[dict[str, Any]] = []
     repair_block_reason = None
+    repair_profile = None
     if not pref.ci_repair_enabled:
         repair_block_reason = "disabled_by_preference"
     elif settings.execution_mode != "AI_MODE":
         repair_block_reason = "AI execution is disabled; read-only monitoring remains active."
     elif not settings.sandbox.configured:
         repair_block_reason = "A disposable sandbox runner is not configured."
+    else:
+        repair_profile = get_ready_agent_profile(session, user_id=owner.id, role="coding")
+        if repair_profile is None:
+            repair_block_reason = "A validated Coding agent profile is required for CI repair."
+        else:
+            missing_tools = {"repository.read", "sandbox.write"}.difference(
+                repair_profile.allowed_tools
+            )
+            if missing_tools:
+                repair_block_reason = (
+                    "The Coding agent profile is missing required tools: "
+                    + ", ".join(sorted(missing_tools))
+                )
     if (
         pref.ci_repair_enabled
         and settings.execution_mode == "AI_MODE"
         and settings.sandbox.configured
+        and repair_profile is not None
+        and not repair_block_reason
     ):
         for failure in failures[:10]:
             try:
