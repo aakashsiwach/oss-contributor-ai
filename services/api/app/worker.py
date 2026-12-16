@@ -475,7 +475,11 @@ async def _run_ci_health_scan(
             )
         ).one_or_none()
         if policy is None:
-            return {"status": "disabled", "reason": "repository_policy_disabled", "repositories_scanned": 0}
+            return {
+                "status": "disabled",
+                "reason": "repository_policy_disabled",
+                "repositories_scanned": 0,
+            }
     elif not pref.ci_monitor_enabled:
         return {"status": "disabled", "repositories_scanned": 0}
 
