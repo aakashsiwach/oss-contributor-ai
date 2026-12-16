@@ -341,6 +341,9 @@ def test_owned_repository_ci_scan_only_scans_personal_repositories_and_persists_
     db_session: Session,
 ) -> None:
     user = _owner_id(db_session)
+    # The endpoint uses a separate request-scoped session and writes CI snapshots.
+    # Commit the fixture user first so SQLite does not hold a competing write lock.
+    db_session.commit()
     github = InsightsGitHubStub()
     overrides = api_client.app.dependency_overrides.copy()
     api_client.app.dependency_overrides[insights.require_user] = lambda: user
@@ -382,6 +385,8 @@ def test_owned_repository_ci_scan_filters_github_app_installations_by_personal_o
     db_session: Session,
 ) -> None:
     user = _owner_id(db_session)
+    # Release the fixture session's SQLite write lock before the API persists runs.
+    db_session.commit()
 
     class AppTokenStub(InsightsGitHubStub):
         def __init__(self) -> None:
