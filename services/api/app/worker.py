@@ -528,25 +528,25 @@ async def _run_ci_health_scan(
                 safe_log = redact_secrets(log_text)[:20_000]
                 lowered = safe_log.lower()
                 if any(token in lowered for token in (
-                    "assertionerror", "tests failed", "test failed", "ruff", "eslint",
-                    "tsc --noemit", "type error", "compilation failed", "build failed",
+                    "permission denied", "resource not accessible", "403",
+                    "workflow is not valid", "yaml syntax",
                 )):
-                    category = "code_or_test"
-                elif any(token in lowered for token in (
-                    "could not resolve", "dependency conflict", "lockfile",
-                    "npm err!", "pip resolutionimpossible", "package not found",
-                )):
-                    category = "dependency"
+                    category = "permissions_or_workflow"
                 elif any(token in lowered for token in (
                     "runner lost", "connection reset", "timed out", "service unavailable",
                     "502 bad gateway", "503 service unavailable",
                 )):
                     category = "transient_infrastructure"
                 elif any(token in lowered for token in (
-                    "permission denied", "resource not accessible", "403",
-                    "workflow is not valid", "yaml syntax",
+                    "could not resolve", "dependency conflict", "lockfile",
+                    "npm err!", "pip resolutionimpossible", "package not found",
                 )):
-                    category = "permissions_or_workflow"
+                    category = "dependency"
+                elif any(token in lowered for token in (
+                    "assertionerror", "tests failed", "test failed", "ruff", "eslint",
+                    "tsc --noemit", "type error", "compilation failed", "build failed",
+                )):
+                    category = "code_or_test"
                 else:
                     category = "unknown"
                 failed_jobs.append({
