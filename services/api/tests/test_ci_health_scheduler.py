@@ -1,6 +1,5 @@
 """Opt-in self-repository CI monitor scheduler tests."""
 
-import uuid
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.orm import Session
