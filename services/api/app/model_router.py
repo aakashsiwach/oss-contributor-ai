@@ -477,10 +477,19 @@ def prioritize_agent_model_targets(
     targets: list[ModelTarget],
     *,
     primary_provider: str,
+    primary_model: str | None = None,
     fallback_enabled: bool,
 ) -> list[ModelTarget]:
-    """Put the profile-selected provider first and honor its fallback policy."""
-    primary = next((target for target in targets if target.provider == primary_provider), None)
+    """Put the exact profile-selected model first and honor its fallback policy."""
+    primary = next(
+        (
+            target
+            for target in targets
+            if target.provider == primary_provider
+            and (primary_model is None or target.model == primary_model)
+        ),
+        None,
+    )
     if primary is None:
         return []
     if not fallback_enabled:
@@ -544,6 +553,7 @@ async def load_agent_model_targets(
         prioritize_agent_model_targets(
             configured,
             primary_provider=primary_provider,
+            primary_model=primary_model,
             fallback_enabled=fallback_enabled,
         )
         if primary_provider
@@ -575,7 +585,8 @@ async def load_agent_model_targets(
         )
     )
     if (
-        gateway is not None
+        fallback_enabled
+        and gateway is not None
         and cipher is not None
         and gateway.encrypted_api_key
         and gateway.base_url
