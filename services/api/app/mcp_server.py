@@ -1285,7 +1285,6 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                 "enabled": bool(pref.ci_monitor_enabled),
                 "repair_enabled": bool(pref.ci_repair_enabled),
                 "schedule_cron_utc": pref.ci_monitor_cron,
-                "default_schedule_ist": "11:00 PM",
                 "recent_scans": [
                     {
                         "job_id": str(job.id),
