@@ -160,3 +160,113 @@ def test_github_issue_webhook_does_not_queue_when_repo_policy_is_disabled(
             .count()
             == 0
         )
+
+
+def test_failed_default_branch_workflow_queues_targeted_ci_job(
+    api_client, session_factory, monkeypatch
+):
+    monkeypatch.setenv("GITHUB_WEBHOOK_SECRET", "test-github-webhook-secret")
+    owner_id = uuid.uuid4()
+    with session_factory() as session:
+        user = User(
+            id=owner_id,
+            github_user_id=10_000_000 + uuid.uuid4().int % 900_000,
+            github_login="ci-owner",
+            access_status="approved",
+        )
+        session.add(user)
+        session.add(
+            GitHubRepositoryAutomation(
+                user_id=owner_id,
+                repository_full_name="sample-org/ci-repo",
+                default_branch="main",
+                ci_failure_enabled=True,
+                issue_automation_enabled=False,
+            )
+        )
+        session.commit()
+
+    delivery_id = str(uuid.uuid4())
+    body = json.dumps(
+        {
+            "action": "completed",
+            "repository": {"full_name": "sample-org/ci-repo"},
+            "workflow_run": {
+                "id": 99123,
+                "head_branch": "main",
+                "head_sha": "a" * 40,
+                "conclusion": "failure",
+            },
+        }
+    ).encode()
+    with api_client as client:
+        client.app.state.session_factory = session_factory
+        response = client.post(
+            "/api/v1/webhooks/github",
+            content=body,
+            headers=_signed_headers(body, delivery_id, event="workflow_run"),
+        )
+    assert response.status_code == 202, response.text
+    assert response.json()["status"] == "accepted"
+    with session_factory() as session:
+        job = (
+            session.query(BackgroundJob)
+            .filter_by(user_id=owner_id, job_type="ci_health_scan")
+            .one()
+        )
+        assert job.payload["repository_full_name"] == "sample-org/ci-repo"
+        assert job.payload["workflow_run_id"] == 99123
+
+
+def test_security_issue_webhook_is_held_for_manual_triage(
+    api_client, session_factory, monkeypatch
+):
+    monkeypatch.setenv("GITHUB_WEBHOOK_SECRET", "test-github-webhook-secret")
+    owner_id = uuid.uuid4()
+    with session_factory() as session:
+        user = User(
+            id=owner_id,
+            github_user_id=11_000_000 + uuid.uuid4().int % 900_000,
+            github_login="security-owner",
+            access_status="approved",
+        )
+        session.add(user)
+        session.add(
+            GitHubRepositoryAutomation(
+                user_id=owner_id,
+                repository_full_name="sample-org/secure-repo",
+                issue_automation_enabled=True,
+            )
+        )
+        session.commit()
+
+    delivery_id = str(uuid.uuid4())
+    body = json.dumps(
+        {
+            "action": "opened",
+            "repository": {"full_name": "sample-org/secure-repo"},
+            "issue": {
+                "number": 99,
+                "title": "Security vulnerability disclosure",
+                "state": "open",
+                "html_url": "https://github.com/sample-org/secure-repo/issues/99",
+                "labels": [{"name": "security"}],
+            },
+        }
+    ).encode()
+    with api_client as client:
+        client.app.state.session_factory = session_factory
+        response = client.post(
+            "/api/v1/webhooks/github",
+            content=body,
+            headers=_signed_headers(body, delivery_id),
+        )
+    assert response.status_code == 202
+    assert response.json()["status"] == "ignored"
+    with session_factory() as session:
+        assert (
+            session.query(BackgroundJob)
+            .filter_by(user_id=owner_id, job_type="scheduled_discovery")
+            .count()
+            == 0
+        )
