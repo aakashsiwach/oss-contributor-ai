@@ -90,6 +90,9 @@ export default function OperationsPanel({
   const [scheduleEnabled, setScheduleEnabled] = useState(true);
   const [autonomousWorkflowEnabled, setAutonomousWorkflowEnabled] = useState(true);
   const [scheduleCron, setScheduleCron] = useState("0 9 * * *");
+  const [ciMonitorEnabled, setCiMonitorEnabled] = useState(false);
+  const [ciRepairEnabled, setCiRepairEnabled] = useState(false);
+  const [ciMonitorCron, setCiMonitorCron] = useState("30 17 * * *");
   const [retentionDays, setRetentionDays] = useState(90);
 
   useEffect(() => {
@@ -105,6 +108,9 @@ export default function OperationsPanel({
     setScheduleEnabled(preferences.schedule_enabled);
     setAutonomousWorkflowEnabled(preferences.autonomous_workflow_enabled);
     setScheduleCron(preferences.schedule_cron);
+    setCiMonitorEnabled(preferences.ci_monitor_enabled);
+    setCiRepairEnabled(preferences.ci_repair_enabled);
+    setCiMonitorCron(preferences.ci_monitor_cron);
     setRetentionDays(preferences.retention_days);
   }, [preferences]);
 
@@ -125,6 +131,9 @@ export default function OperationsPanel({
       schedule_enabled: scheduleEnabled,
       autonomous_workflow_enabled: autonomousWorkflowEnabled,
       schedule_cron: scheduleCron.trim() || "0 9 * * *",
+      ci_monitor_enabled: ciMonitorEnabled,
+      ci_repair_enabled: ciRepairEnabled && ciMonitorEnabled,
+      ci_monitor_cron: ciMonitorCron.trim() || "30 17 * * *",
       retention_days: retentionDays,
     });
   }
@@ -327,6 +336,39 @@ export default function OperationsPanel({
               Automatically start one workflow for the best qualified issue
               <span className="field-hint">
                 Separate opt-in, disabled by default. PR submission still follows your Coding-agent policy.
+              </span>
+            </label>
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={ciMonitorEnabled}
+                onChange={(e) => setCiMonitorEnabled(e.target.checked)}
+              />{" "}
+              Enable scheduled CI monitoring for my owned repositories
+              <span className="field-hint">
+                Read-only scans of repositories owned by your connected GitHub account. Default schedule: 11:00 PM IST (cron is UTC).
+              </span>
+            </label>
+            <label className="task-field">
+              CI monitor schedule (five-field UTC cron)
+              <input
+                type="text"
+                value={ciMonitorCron}
+                onChange={(e) => setCiMonitorCron(e.target.value)}
+                disabled={!ciMonitorEnabled}
+                placeholder="30 17 * * *"
+              />
+            </label>
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={ciRepairEnabled}
+                onChange={(e) => setCiRepairEnabled(e.target.checked)}
+                disabled={!ciMonitorEnabled}
+              />{" "}
+              Allow AI-assisted repair workflows for actionable CI failures
+              <span className="field-hint">
+                Requires AI_MODE and a configured sandbox. Repairs run through validation and remain in review-before-submit; no automatic merge.
               </span>
             </label>
             <button type="submit" className="save-button" disabled={savingPrefs}>
