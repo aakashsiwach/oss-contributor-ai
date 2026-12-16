@@ -19,12 +19,22 @@ def upgrade() -> None:
         sa.Column("repository_full_name", sa.String(length=200), nullable=False),
         sa.Column("default_branch", sa.String(length=250), server_default="main", nullable=False),
         sa.Column("ci_failure_enabled", sa.Boolean(), server_default=sa.false(), nullable=False),
-        sa.Column("issue_automation_enabled", sa.Boolean(), server_default=sa.false(), nullable=False),
-        sa.Column("auto_merge_enabled", sa.Boolean(), server_default=sa.false(), nullable=False),
-        sa.Column("require_human_review", sa.Boolean(), server_default=sa.true(), nullable=False),
+        sa.Column(
+            "issue_automation_enabled", sa.Boolean(), server_default=sa.false(), nullable=False
+        ),
+        sa.Column(
+            "auto_merge_enabled", sa.Boolean(), server_default=sa.false(), nullable=False
+        ),
+        sa.Column(
+            "require_human_review", sa.Boolean(), server_default=sa.true(), nullable=False
+        ),
         sa.Column("required_checks", sa.JSON(), server_default=sa.text("'[]'"), nullable=False),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+        sa.Column(
+            "created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+        ),
+        sa.Column(
+            "updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+        ),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("user_id", "repository_full_name", name="uq_github_repo_automation_owner"),
@@ -65,8 +75,17 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_index("ix_github_webhook_deliveries_event_name_received_at", table_name="github_webhook_deliveries")
-    op.drop_index("ix_github_webhook_deliveries_repository_full_name_received_at", table_name="github_webhook_deliveries")
+    op.drop_index(
+        "ix_github_webhook_deliveries_event_name_received_at",
+        table_name="github_webhook_deliveries",
+    )
+    op.drop_index(
+        "ix_github_webhook_deliveries_repository_full_name_received_at",
+        table_name="github_webhook_deliveries",
+    )
     op.drop_table("github_webhook_deliveries")
-    op.drop_index("ix_github_repository_automations_user_id_updated_at", table_name="github_repository_automations")
+    op.drop_index(
+        "ix_github_repository_automations_user_id_updated_at",
+        table_name="github_repository_automations",
+    )
     op.drop_table("github_repository_automations")
