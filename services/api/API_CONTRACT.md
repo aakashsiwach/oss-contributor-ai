@@ -594,4 +594,4 @@ The scan is user-triggered and read-only with respect to GitHub. It does not cre
 - The durable worker enqueues owner-scoped `ci_health_scan` jobs on the opted-in cron schedule. The scan uses the same owned-repository filtering and `github_build_runs` persistence as the existing owned-repository CI scan.
 - `get_ci_monitor_status()` (MCP `ci:read`) reports settings and recent bounded scan summaries. `trigger_ci_health_scan()` (MCP `workflow:run`) queues an immediate scan when enabled.
 - Actionable code/test and dependency failures can create a pinned repair workflow only when repair is opted in, `AI_MODE` is active and the sandbox runner is configured. It reuses the canonical contribution workflow and always uses `review_before_submit`; patch approval is required before the audited draft-PR gateway. Never auto-merge.
-- See [Self-repository CI monitoring and bounded repair](../docs/self-healing-ci.md) for limits, failure categories and operations.
+- See [Self-repository CI monitoring and bounded repair](../../docs/self-healing-ci.md) for limits, failure categories and operations.
