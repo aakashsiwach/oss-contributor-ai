@@ -1141,9 +1141,25 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                 )
                 jobs = jobs_payload.get("jobs", []) if isinstance(jobs_payload, dict) else []
                 failed_jobs = []
+                job_summaries = []
                 for job in jobs:
                     if not isinstance(job, dict):
                         continue
+                    steps = [
+                        {
+                            "name": _safe_text(step.get("name"), 160),
+                            "status": step.get("status"),
+                            "conclusion": step.get("conclusion"),
+                        }
+                        for step in job.get("steps", [])
+                        if isinstance(step, dict)
+                    ]
+                    job_summaries.append({
+                        "name": _safe_text(job.get("name"), 160),
+                        "status": job.get("status"),
+                        "conclusion": job.get("conclusion"),
+                        "steps": steps[:30],
+                    })
                     failed_steps = [
                         {
                             "name": _safe_text(step.get("name"), 160),
@@ -1168,6 +1184,7 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                     "html_url": run.get("html_url"),
                     "created_at": run.get("created_at"),
                     "updated_at": run.get("updated_at"),
+                    "jobs": job_summaries[:50],
                     "failed_jobs": failed_jobs,
                 })
 
