@@ -597,6 +597,11 @@ class UserPreference(Base):
         Integer, default=600, server_default="600"
     )
     schedule_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    ci_monitor_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    ci_repair_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    ci_monitor_cron: Mapped[str] = mapped_column(
+        String(64), default="0 17 * * *", server_default="0 17 * * *"
+    )
     autonomous_workflow_enabled: Mapped[bool] = mapped_column(
         Boolean, default=True, server_default=true()
     )
