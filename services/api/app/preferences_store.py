@@ -63,6 +63,9 @@ def update_preferences(
     pref.schedule_enabled = payload.schedule_enabled
     pref.autonomous_workflow_enabled = payload.autonomous_workflow_enabled
     pref.schedule_cron = payload.schedule_cron
+    pref.ci_monitor_enabled = payload.ci_monitor_enabled
+    pref.ci_repair_enabled = payload.ci_repair_enabled and payload.ci_monitor_enabled
+    pref.ci_monitor_cron = payload.ci_monitor_cron
     pref.retention_days = payload.retention_days
     session.commit()
     session.refresh(pref)
