@@ -63,6 +63,7 @@ GitHub Actions is configured to run the FastAPI tests and frontend lint/build ch
 
 The authenticated **Builds & Quality** workspace tab exposes:
 
+- An owner-only CI health sweep across up to 100 personally owned repositories, checking recent GitHub Actions runs on each default branch and summarizing healthy, failing, in-progress, no-workflow and unavailable states. GitHub App installation visibility is filtered against the authenticated account; organization and collaborator repositories are excluded.
 - Recent GitHub Actions workflow runs for a selected repository, including job/step status and bounded job logs.
 - Pull requests authored by the connected GitHub identity, including review decisions and bodies, discussion comments, merge/draft state, commit history, and head check-runs.
 - Persisted repository dependency-advisory and static-analysis findings, including severity, confidence, affected file and line, evidence, remediation guidance, fixed versions, and upstream advisory links when available.

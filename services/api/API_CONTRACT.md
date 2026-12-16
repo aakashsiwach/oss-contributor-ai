@@ -528,3 +528,60 @@ Clients discover the current tool set through the MCP `tools/list` method after 
 ### MCP task plan recovery
 
 The `replan_task` tool requires `workflow:run`, validates one to 25 unique repository-relative paths against the task's pinned repository context, and regenerates the plan without starting a sandbox or writing source files. It refuses to mutate a task while a workflow stage is running.
+## Owned-repository CI health
+
+### GET /api/v1/insights/owned-repositories/ci-health/scan
+
+Refreshes recent GitHub Actions status for repositories personally owned by the authenticated GitHub account.
+
+Optional query parameter:
+
+| Parameter | Type | Default | Constraints | Description |
+| --- | --- | --- | --- | --- |
+| `per_repository` | integer | `5` | 1–10 | Maximum recent workflow runs inspected per repository. |
+
+Ownership and limits:
+- Resolves the authenticated GitHub login from `GET /user`.
+- OAuth credentials use `GET /user/repos?affiliation=owner`; the result is filtered again by the authenticated owner login.
+- GitHub App user-to-server credentials enumerate accessible installation repositories and filter by the authenticated owner login. Organization and collaborator repositories are excluded.
+- Scans at most 100 owned repositories per request and uses at most four concurrent Actions-run requests.
+- Checks the repository default branch only. It does not infer that a repository is healthy if GitHub Actions is unavailable or access is denied.
+
+Response (`200 OK`):
+
+```json
+{
+  "account": "octocat",
+  "repositories_scanned": 1,
+  "repository_limit": 100,
+  "truncated": false,
+  "counts": {
+    "healthy": 1,
+    "failing": 0,
+    "in_progress": 0,
+    "no_workflows": 0,
+    "unavailable": 0
+  },
+  "items": [
+    {
+      "repository": "octocat/example",
+      "default_branch": "main",
+      "state": "healthy",
+      "reason": null,
+      "latest_run": {
+        "id": 123,
+        "name": "CI",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/octocat/example/actions/runs/123",
+        "created_at": "2026-12-15T10:00:00Z",
+        "updated_at": "2026-12-15T10:05:00Z"
+      }
+    }
+  ]
+}
+```
+
+The state is one of `healthy`, `failing`, `in_progress`, `no_workflows`, or `unavailable`. A repository with no recent default-branch Actions runs is reported as `no_workflows`, not healthy. Run snapshots are upserted into the authenticated user's existing `github_build_runs` history. Existing `/api/v1/insights/builds`, `/jobs`, and `/jobs/{job_id}/logs` endpoints provide drill-down.
+
+The scan is user-triggered and read-only with respect to GitHub. It does not create branches, commits, pull requests, code fixes, or merges, and it does not run on a recurring schedule. GitHub API rate-limit errors are returned with the upstream retry timing where available.

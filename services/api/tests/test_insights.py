@@ -13,6 +13,7 @@ class InsightsGitHubStub:
     """In-memory GitHub REST stub for the read-only engineering insights endpoints."""
 
     def __init__(self) -> None:
+        self.token = "gho_test_token"
         self.requests: list[tuple[str, dict[str, Any] | None]] = []
 
     async def _request_json(
@@ -23,6 +24,25 @@ class InsightsGitHubStub:
         params: dict[str, Any] | None = None,
     ) -> Any:
         self.requests.append((path, params))
+        if path == "/user/repos":
+            return [
+                {
+                    "id": 1,
+                    "full_name": "octocat/demo",
+                    "name": "demo",
+                    "owner": {"login": "octocat"},
+                    "default_branch": "main",
+                    "pushed_at": "2026-12-15T10:00:00Z",
+                },
+                {
+                    "id": 2,
+                    "full_name": "octo-org/shared",
+                    "name": "shared",
+                    "owner": {"login": "octo-org"},
+                    "default_branch": "main",
+                    "pushed_at": "2026-12-15T11:00:00Z",
+                },
+            ]
         if path == "/repos/octocat/demo/actions/runs":
             return {
                 "total_count": 1,
@@ -311,6 +331,129 @@ def test_engineering_insights_endpoints_return_builds_pr_activity_and_quality(
             and item.get("evidence") == "pull_request_target:"
             for item in summary["findings"]
         )
+    finally:
+        api_client.app.dependency_overrides.clear()
+        api_client.app.dependency_overrides.update(overrides)
+
+
+def test_owned_repository_ci_scan_only_scans_personal_repositories_and_persists_runs(
+    api_client: TestClient,
+    db_session: Session,
+) -> None:
+    user = _owner_id(db_session)
+    # The endpoint uses a separate request-scoped session and writes CI snapshots.
+    # Commit the fixture user first so SQLite does not hold a competing write lock.
+    db_session.commit()
+    github = InsightsGitHubStub()
+    overrides = api_client.app.dependency_overrides.copy()
+    api_client.app.dependency_overrides[insights.require_user] = lambda: user
+    api_client.app.dependency_overrides[insights.get_github_client] = lambda: github
+    try:
+        response = api_client.get(
+            "/api/v1/insights/owned-repositories/ci-health/scan",
+            params={"per_repository": 5},
+        )
+        assert response.status_code == 200
+        body = response.json()
+        assert body["account"] == "octocat"
+        assert body["repositories_scanned"] == 1
+        assert body["counts"]["failing"] == 1
+        assert body["counts"]["healthy"] == 0
+        assert body["items"][0]["repository"] == "octocat/demo"
+        assert body["items"][0]["default_branch"] == "main"
+        assert body["items"][0]["latest_run"]["id"] == 420
+        assert not any(
+            path.endswith("/octo-org/shared/actions/runs") for path, _ in github.requests
+        )
+        stored = (
+            db_session.query(GitHubBuildRun)
+            .filter_by(
+                user_id=user.id,
+                repository_full_name="octocat/demo",
+                workflow_run_id=420,
+            )
+            .one()
+        )
+        assert stored.conclusion == "failure"
+    finally:
+        api_client.app.dependency_overrides.clear()
+        api_client.app.dependency_overrides.update(overrides)
+
+
+def test_owned_repository_ci_scan_filters_github_app_installations_by_personal_owner(
+    api_client: TestClient,
+    db_session: Session,
+) -> None:
+    user = _owner_id(db_session)
+    # Release the fixture session's SQLite write lock before the API persists runs.
+    db_session.commit()
+
+    class AppTokenStub(InsightsGitHubStub):
+        def __init__(self) -> None:
+            super().__init__()
+            self.token = "ghu_app_token"
+
+        async def _request_json(
+            self,
+            method: str,
+            path: str,
+            *,
+            params: dict[str, Any] | None = None,
+        ) -> Any:
+            self.requests.append((path, params))
+            if path == "/user":
+                return {"login": "octocat"}
+            if path == "/user/installations":
+                return {"installations": [{"id": 44}]}
+            if path == "/user/installations/44/repositories":
+                return {
+                    "total_count": 2,
+                    "repositories": [
+                        {
+                            "id": 1,
+                            "full_name": "octocat/personal",
+                            "owner": {"login": "octocat"},
+                            "default_branch": "main",
+                        },
+                        {
+                            "id": 2,
+                            "full_name": "octo-org/shared",
+                            "owner": {"login": "octo-org"},
+                            "default_branch": "main",
+                        },
+                    ],
+                }
+            if path == "/repos/octocat/personal/actions/runs":
+                return {
+                    "total_count": 1,
+                    "workflow_runs": [
+                        {
+                            "id": 501,
+                            "name": "CI",
+                            "head_branch": "main",
+                            "head_sha": "d" * 40,
+                            "status": "completed",
+                            "conclusion": "success",
+                            "html_url": "https://github.com/octocat/personal/actions/runs/501",
+                            "created_at": "2026-12-15T10:00:00Z",
+                            "updated_at": "2026-12-15T10:05:00Z",
+                        }
+                    ],
+                }
+            raise AssertionError(f"Unexpected GitHub API request: {method} {path}")
+
+    github = AppTokenStub()
+    overrides = api_client.app.dependency_overrides.copy()
+    api_client.app.dependency_overrides[insights.require_user] = lambda: user
+    api_client.app.dependency_overrides[insights.get_github_client] = lambda: github
+    try:
+        response = api_client.get("/api/v1/insights/owned-repositories/ci-health/scan")
+        assert response.status_code == 200
+        body = response.json()
+        assert body["repositories_scanned"] == 1
+        assert body["counts"]["healthy"] == 1
+        assert body["items"][0]["repository"] == "octocat/personal"
+        assert not any("octo-org/shared" in path for path, _ in github.requests)
     finally:
         api_client.app.dependency_overrides.clear()
         api_client.app.dependency_overrides.update(overrides)

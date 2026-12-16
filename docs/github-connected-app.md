@@ -41,6 +41,7 @@ All routes below require a valid application session created by `/api/v1/auth/gi
 | GET | `/repositories/{owner}/{repo}/issues` | Repository issues |
 | GET | `/repositories/{owner}/{repo}/pulls` | Pull requests |
 | GET | `/repositories/{owner}/{repo}/branches` | Branches |
+| GET | `/api/v1/insights/owned-repositories/ci-health/scan` | Refresh recent GitHub Actions status for up to 100 personally owned repositories |
 | GET | `/repositories/{owner}/{repo}/commits` | Commit history |
 | GET | `/search/code?q=...&repository=owner/name` | Search code in accessible repositories |
 | GET | `/search/issues?q=...` | Search issues and PRs in accessible repositories |
@@ -48,11 +49,17 @@ All routes below require a valid application session created by `/api/v1/auth/gi
 
 Existing task approval and contribution routes remain the guarded path for creating contribution branches and draft pull requests. Do not add direct push/merge actions to agent tools without an explicit approval record.
 
+### Owned-repository CI health scan
+
+The authenticated Engineering Intelligence workspace exposes `GET /api/v1/insights/owned-repositories/ci-health/scan`. It resolves the connected GitHub login, enumerates only repositories whose owner login matches that account, and checks the latest five Actions runs on each repository's default branch (maximum 100 repositories per request, four concurrent run-list requests). GitHub App user tokens are enumerated through the user's installations and filtered by repository owner; OAuth tokens use `/user/repos?affiliation=owner` and are filtered again against the authenticated login. Organization and collaborator repositories are excluded even when an installation grants access.
+
+The response reports per-repository state (`healthy`, `failing`, `in_progress`, `no_workflows`, or `unavailable`), latest run metadata, counts, and whether the 100-repository cap was reached. Recent run snapshots are upserted into the existing owner-scoped `github_build_runs` table, so the existing build history, job/step and bounded-log views can be used for drill-down. The scan is user-triggered; it does not create a new background schedule, change GitHub state, fix code, or merge PRs. A GitHub rate-limit response is surfaced by the API and should be retried after the supplied `Retry-After` value.
+
 ### `GET /repositories` and GitHub App installations
 
 The sign-in credential is a **GitHub App user-to-server token** (`ghu_…`, 8-hour expiry with a refresh token). GitHub returns only repositories where the App is **installed** for these tokens, whatever the user's own access is. The endpoint therefore:
 
-- For `ghu_` tokens, lists `GET /user/installations`, then aggregates `GET /user/installations/{id}/repositories` (de-duplicated, capped at 1,000 repositories). It applies `visibility`, `sort` and `page`/`per_page` server-side. `affiliation` is ignored because installations already scope the result.
+- For `ghu_` tokens, lists `GET /user/installations`, then aggregates `GET /user/installations/{id}/repositories` (de-duplicated, capped at 1,000 repositories). It applies `visibility`, `sort` and `page`/`per_page` server-side. When `affiliation=owner`, it also resolves the authenticated GitHub identity and filters repositories by the repository owner's login (case-insensitive); installation scope alone can include organization and collaborator repositories and is not proof of personal ownership. Other affiliation values retain the installation-visible result because GitHub App installation responses do not expose OAuth's full affiliation semantics.
 - For OAuth App tokens (`gho_…`), keeps the original `GET /user/repos` listing.
 
 Additive response fields (older clients can ignore them):

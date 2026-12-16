@@ -1,3 +1,19 @@
+### [2026-12-16] ChatGPT → Project — owned-repository CI health implementation (PR #118; CI PENDING)
+
+- **Owner request:** implement OSSI's owned-repository CI health monitoring in the existing PR. Scope is strictly repositories whose GitHub repository owner login matches the authenticated account; organization, collaborator and third-party repositories must be excluded.
+- **Branch / PR:** `feat/owned-repository-ci-health`, [PR #118](https://github.com/aakashsiwach/oss-contributor-ai/pull/118), same PR throughout implementation.
+- **Ownership fix:** GitHub App user-token repository listings are installation-scoped and may include organization/collaborator repositories. The connected repository endpoint now resolves `GET /user` for `affiliation=owner` and filters by owner login. OAuth listing behavior remains unchanged.
+- **CI health API:** added `GET /api/v1/insights/owned-repositories/ci-health/scan`. It enumerates owned repositories using the correct token-specific GitHub API path, checks the latest five Actions runs on each default branch, caps one scan at 100 repositories and limits concurrency to four GitHub run-list requests. It reports healthy/failing/in-progress/no-workflows/unavailable states and aggregate counts.
+- **Persistence and drill-down:** run snapshots are upserted into the existing owner-scoped `github_build_runs` table. Existing build history, job/step and bounded-log endpoints remain the drill-down path; no new table or migration is introduced.
+- **Frontend:** Engineering Intelligence now has a “Scan my repositories” dashboard, summary counts, per-repository default-branch status, latest-run links and history drill-down.
+- **Regression tests:** connected GitHub App owner-affiliation filtering; OAuth owned-repository CI scan excludes organization repos and persists run metadata; GitHub App installation scan excludes organization repos. Existing build/PR/quality tests remain.
+- **Docs:** `docs/github-connected-app.md` documents the scan contract, limits, token handling and user-triggered semantics.
+- **Important boundary:** scan is currently user-triggered, not a scheduled daily worker. It is read-only against GitHub and does not create fixes, branches, commits, PRs or merges. No new paid infrastructure or production config was introduced. Do not claim automated repair or daily scheduling is implemented.
+- **Verification:** CI must be run against the latest PR head after this implementation update. Earlier CI attempts included a Ruff format failure, which was corrected; their results do not verify the final head.
+- **No production deployment or merge** has been performed. Keep PR #118 draft until current-head CI and review are complete.
+
+---
+
 ### [2026-12-16] ChatGPT → Project — MCP repository fork tool (IMPLEMENTED ON FEATURE BRANCH; CI PENDING)
 
 - **Owner request:** add a repository-fork capability to the OSS Contributor AI MCP server so external MCP clients can create forks without switching to the standard GitHub connector.

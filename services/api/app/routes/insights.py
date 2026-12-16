@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 from datetime import datetime
 from typing import Annotated, Any
@@ -40,6 +41,232 @@ async def _github(client: GitHubClient, path: str, *, params: dict[str, Any] | N
             detail=exc.detail,
             headers={"Retry-After": str(exc.retry_after)} if exc.retry_after else None,
         ) from exc
+
+
+MAX_OWNED_CI_REPOSITORIES = 100
+OWNED_REPOSITORY_PAGE_SIZE = 100
+
+
+async def _owned_repositories(client: GitHubClient) -> list[dict[str, Any]]:
+    """List only repositories owned by the authenticated account, never org/collaborator repos."""
+    identity = await _github(client, "/user")
+    login = identity.get("login")
+    if not isinstance(login, str) or not login:
+        raise HTTPException(status_code=401, detail="Reconnect GitHub to identify your account.")
+
+    repositories: dict[int, dict[str, Any]] = {}
+    if str(getattr(client, "_token", getattr(client, "token", ""))).startswith("ghu_"):
+        installations_payload = await _github(
+            client, "/user/installations", params={"per_page": 100}
+        )
+        installations = installations_payload.get("installations", [])
+        for installation in installations:
+            if not isinstance(installation, dict) or not installation.get("id"):
+                continue
+            installation_id = int(installation["id"])
+            for page in range(1, 11):
+                payload = await _github(
+                    client,
+                    f"/user/installations/{installation_id}/repositories",
+                    params={"per_page": OWNED_REPOSITORY_PAGE_SIZE, "page": page},
+                )
+                batch = payload.get("repositories", []) if isinstance(payload, dict) else []
+                for item in batch:
+                    if not isinstance(item, dict):
+                        continue
+                    repo_owner = (item.get("owner") or {}).get("login")
+                    repo_id = item.get("id")
+                    if (
+                        repo_id is not None
+                        and isinstance(repo_owner, str)
+                        and repo_owner.casefold() == login.casefold()
+                    ):
+                        repositories[int(repo_id)] = item
+                total = int(payload.get("total_count") or 0)
+                if (
+                    len(batch) < OWNED_REPOSITORY_PAGE_SIZE
+                    or page * OWNED_REPOSITORY_PAGE_SIZE >= total
+                ):
+                    break
+                if len(repositories) >= MAX_OWNED_CI_REPOSITORIES:
+                    break
+            if len(repositories) >= MAX_OWNED_CI_REPOSITORIES:
+                break
+    else:
+        for page in range(1, 11):
+            batch = await _github(
+                client,
+                "/user/repos",
+                params={
+                    "affiliation": "owner",
+                    "visibility": "all",
+                    "sort": "pushed",
+                    "direction": "desc",
+                    "per_page": OWNED_REPOSITORY_PAGE_SIZE,
+                    "page": page,
+                },
+            )
+            if not isinstance(batch, list):
+                break
+            for item in batch:
+                if not isinstance(item, dict):
+                    continue
+                repo_owner = (item.get("owner") or {}).get("login")
+                repo_id = item.get("id")
+                if (
+                    repo_id is not None
+                    and isinstance(repo_owner, str)
+                    and repo_owner.casefold() == login.casefold()
+                ):
+                    repositories[int(repo_id)] = item
+            if len(batch) < OWNED_REPOSITORY_PAGE_SIZE:
+                break
+            if len(repositories) >= MAX_OWNED_CI_REPOSITORIES:
+                break
+
+    return sorted(
+        repositories.values(),
+        key=lambda item: str(item.get("pushed_at") or item.get("updated_at") or ""),
+        reverse=True,
+    )[:MAX_OWNED_CI_REPOSITORIES]
+
+
+def _persist_build_run(
+    session: Session, owner: User, repository: str, item: dict[str, Any]
+) -> None:
+    run_id = int(item["id"])
+    record = session.scalars(
+        select(GitHubBuildRun).where(
+            GitHubBuildRun.user_id == owner.id,
+            GitHubBuildRun.repository_full_name == repository,
+            GitHubBuildRun.workflow_run_id == run_id,
+        )
+    ).one_or_none()
+    values = {
+        "workflow_name": str(item.get("name") or item.get("display_title") or "Workflow")[:250],
+        "branch_name": item.get("head_branch"),
+        "head_sha": item.get("head_sha"),
+        "event": item.get("event"),
+        "status": str(item.get("status") or "unknown"),
+        "conclusion": item.get("conclusion"),
+        "html_url": str(item.get("html_url") or ""),
+        "run_number": item.get("run_number"),
+        "run_attempt": item.get("run_attempt"),
+        "snapshot": item,
+        "upstream_created_at": datetime.fromisoformat(item["created_at"])
+        if item.get("created_at")
+        else None,
+        "upstream_updated_at": datetime.fromisoformat(item["updated_at"])
+        if item.get("updated_at")
+        else None,
+    }
+    if record is None:
+        session.add(
+            GitHubBuildRun(
+                user_id=owner.id,
+                repository_full_name=repository,
+                workflow_run_id=run_id,
+                **values,
+            )
+        )
+    else:
+        for key, value in values.items():
+            setattr(record, key, value)
+
+
+@router.get("/owned-repositories/ci-health/scan", responses=COMMON)
+async def scan_owned_repository_ci(
+    client: Annotated[GitHubClient, Depends(get_github_client)],
+    owner: Owner,
+    session: DbSession,
+    per_repository: Annotated[int, Query(ge=1, le=10)] = 5,
+) -> dict[str, Any]:
+    """Refresh recent default-branch Actions health for up to 100 personally owned repos."""
+    repositories = await _owned_repositories(client)
+    semaphore = asyncio.Semaphore(4)
+
+    async def inspect(item: dict[str, Any]) -> dict[str, Any]:
+        full_name = str(item.get("full_name") or "")
+        default_branch = str(item.get("default_branch") or "")
+        if not full_name or not default_branch:
+            return {
+                "repository": full_name,
+                "default_branch": default_branch or None,
+                "state": "unavailable",
+                "reason": "Repository metadata did not include a default branch.",
+                "runs": [],
+            }
+        async with semaphore:
+            try:
+                payload = await _github(
+                    client,
+                    f"/repos/{full_name}/actions/runs",
+                    params={"branch": default_branch, "per_page": per_repository, "page": 1},
+                )
+                runs = [
+                    run
+                    for run in payload.get("workflow_runs", [])
+                    if isinstance(run, dict) and run.get("id")
+                ]
+                return {
+                    "repository": full_name,
+                    "default_branch": default_branch,
+                    "state": "no_workflows" if not runs else "healthy",
+                    "reason": None,
+                    "runs": runs,
+                    "total_count": int(payload.get("total_count") or 0),
+                }
+            except HTTPException as exc:
+                return {
+                    "repository": full_name,
+                    "default_branch": default_branch,
+                    "state": "unavailable",
+                    "reason": str(exc.detail),
+                    "runs": [],
+                }
+
+    results = await asyncio.gather(*(inspect(item) for item in repositories))
+    for result in results:
+        if result["state"] == "unavailable":
+            continue
+        for run in result["runs"]:
+            _persist_build_run(session, owner, result["repository"], run)
+        latest = result["runs"][0] if result["runs"] else None
+        if latest:
+            result["state"] = (
+                "in_progress"
+                if latest.get("status") == "in_progress"
+                else "failing"
+                if latest.get("conclusion") not in (None, "success", "neutral", "skipped")
+                else "healthy"
+            )
+        result["latest_run"] = (
+            {
+                "id": latest.get("id"),
+                "name": latest.get("name") or latest.get("display_title"),
+                "status": latest.get("status"),
+                "conclusion": latest.get("conclusion"),
+                "html_url": latest.get("html_url"),
+                "created_at": latest.get("created_at"),
+                "updated_at": latest.get("updated_at"),
+            }
+            if latest
+            else None
+        )
+        result.pop("runs", None)
+    session.commit()
+    counts = {
+        state: sum(1 for item in results if item["state"] == state)
+        for state in ("healthy", "failing", "in_progress", "no_workflows", "unavailable")
+    }
+    return {
+        "account": owner.github_login,
+        "repositories_scanned": len(results),
+        "repository_limit": MAX_OWNED_CI_REPOSITORIES,
+        "truncated": len(repositories) >= MAX_OWNED_CI_REPOSITORIES,
+        "counts": counts,
+        "items": results,
+    }
 
 
 @router.get("/builds", responses=COMMON)
