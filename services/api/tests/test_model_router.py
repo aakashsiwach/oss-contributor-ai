@@ -9,6 +9,7 @@ from app.model_router import (
     describe_model_failure,
     generate_with_fallback,
     is_retryable_provider_error,
+    load_agent_model_targets,
     prioritize_agent_model_targets,
     rank_free_model_catalog,
 )
@@ -181,6 +182,68 @@ def test_agent_fallback_order_keeps_same_provider_free_router():
         primary_provider="openrouter",
         fallback_enabled=False,
     ) == [primary]
+
+
+def test_agent_fallback_order_matches_selected_provider_and_model():
+    other_model = ModelTarget("openrouter", "other-model", StubProvider("other"))
+    selected = ModelTarget("openrouter", "selected-model", StubProvider("selected"))
+    backup = ModelTarget("groq", "backup-model", StubProvider("backup"))
+
+    assert prioritize_agent_model_targets(
+        [other_model, selected, backup],
+        primary_provider="openrouter",
+        primary_model="selected-model",
+        fallback_enabled=True,
+    ) == [selected, other_model, backup]
+
+
+def test_disabled_fallback_does_not_load_or_append_free_gateway_models(monkeypatch):
+    from types import SimpleNamespace
+
+    from app import model_router
+
+    primary = ModelTarget("openrouter", "selected-model", StubProvider("primary"))
+    gateway = SimpleNamespace(
+        encrypted_api_key="encrypted-key",
+        base_url="https://gateway.test/v1",
+    )
+
+    class Session:
+        def scalar(self, _statement):
+            return gateway
+
+        def scalars(self, _statement):
+            return SimpleNamespace(all=lambda: [])
+
+    class Cipher:
+        def decrypt(self, _value):
+            return "decrypted-key"
+
+    monkeypatch.setattr(model_router, "load_user_model_targets", lambda *args, **kwargs: [primary])
+    monkeypatch.setattr(
+        model_router,
+        "validate_public_https_base_url",
+        lambda *args, **kwargs: "https://gateway.test/v1",
+    )
+
+    async def unexpected_catalog_call(*args, **kwargs):
+        raise AssertionError("Fallback-disabled profiles must not load fallback catalogs.")
+
+    monkeypatch.setattr(model_router, "fetch_model_catalog", unexpected_catalog_call)
+
+    targets = asyncio.run(
+        load_agent_model_targets(
+            Session(),
+            user_id="user-1",
+            cipher=Cipher(),
+            agent_role="coding",
+            primary_provider="openrouter",
+            primary_model="selected-model",
+            fallback_enabled=False,
+        )
+    )
+
+    assert targets == [primary]
 
 
 def test_openrouter_billing_failure_uses_zero_cost_fallback():
