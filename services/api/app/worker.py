@@ -52,6 +52,7 @@ from app.models import (
     ContributionPullRequest,
     ContributionTask,
     ContributionWorkflow,
+    GitHubRepositoryAutomation,
     RepoContext,
     TaskApproval,
     User,
@@ -462,10 +463,30 @@ async def _run_ci_health_scan(
         raise ValueError("CI health scans must belong to a signed-in owner.")
     owner = session.get(User, job.user_id)
     pref = preferences_store.get_or_create_preferences(session, owner_id=job.user_id)
-    if owner is None or not pref.ci_monitor_enabled:
+    target_repository = str(job.payload.get("repository_full_name") or "").strip()
+    if owner is None:
+        return {"status": "disabled", "repositories_scanned": 0}
+    if target_repository:
+        policy = session.scalars(
+            select(GitHubRepositoryAutomation).where(
+                GitHubRepositoryAutomation.user_id == job.user_id,
+                GitHubRepositoryAutomation.repository_full_name == target_repository,
+                GitHubRepositoryAutomation.ci_failure_enabled.is_(True),
+            )
+        ).one_or_none()
+        if policy is None:
+            return {"status": "disabled", "reason": "repository_policy_disabled", "repositories_scanned": 0}
+    elif not pref.ci_monitor_enabled:
         return {"status": "disabled", "repositories_scanned": 0}
 
     repositories = await _owned_repositories(github_client)
+    if target_repository:
+        repositories = [
+            item for item in repositories
+            if str(item.get("full_name") or "").casefold() == target_repository.casefold()
+        ]
+        if not repositories:
+            return {"status": "unavailable", "reason": "repository_not_accessible", "repositories_scanned": 0}
     semaphore = asyncio.Semaphore(4)
     log_budget = {"remaining": 40}
     failures: list[dict[str, Any]] = []
