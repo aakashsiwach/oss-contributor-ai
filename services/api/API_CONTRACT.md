@@ -512,6 +512,7 @@ Read tools:
 - `get_pipeline_status`, `debug_task` (`tasks:read`). `debug_task(task_id)` returns an owner-scoped, bounded diagnostic snapshot of the saved plan and approved paths, phase attempts/evidence, audit events, queue leases, checkpoint metadata, sandbox lifecycle, content-free model usage, validation, approvals, PR/submission state, and latest synchronized CI. It deliberately excludes prompts, patch/diff bodies, binary contents, credentials, and authorization headers.
 - `inspect_repository_context`, `read_scoped_source_files` (`repository:read`); source files are pinned to the task's commit and limited to approved task paths.
 - `get_recent_ci_runs`, `get_ci_job_logs` (`ci:read`); logs are available only for repositories in the user's task history and are bounded/redacted.
+- `get_repository_health` (`ci:read`) — reads live GitHub Actions workflow runs, active jobs/steps, recent failures and default-branch commit check-runs for any repository the connected GitHub account can access; does not require a saved task or prior dashboard sync. Returns bounded status metadata only, not log contents.
 
 Task creation never writes to the upstream repository or starts an agent workflow. It creates a saved task and pinned repository context only; the caller must explicitly re-plan and start the pipeline. The tool requires both MCP scopes, uses the authenticated user's GitHub credential for read-only checks, and returns no issue body or repository file contents. The existing duplicate-task, owner-isolation and daily-quota rules remain authoritative.
 
