@@ -650,7 +650,7 @@ async def _create_ci_repair_task(
     )
     log_context = "\n\n".join(
         str(item.get("log_excerpt") or "")[-8_000:] for item in actionable[:3]
-    )[:16_000]
+    )[:4_000]
     failure_context = {
         "run_id": run_id,
         "run_url": failure.get("run_url"),
