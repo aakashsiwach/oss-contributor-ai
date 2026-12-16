@@ -683,6 +683,8 @@ async def _run_ci_health_scan(
                     failure.get("run_id"),
                     type(exc).__name__,
                 )
+    if not failures:
+        repair_block_reason = None
     session.commit()
     return {
         "status": "completed",
