@@ -55,6 +55,7 @@ from app.models import (
     RepoContext,
     TaskApproval,
     User,
+    UserPreference,
 )
 from app.pr_tracking_scheduler import enqueue_due_pr_status_sync_jobs
 from app.rate_limit import build_redis_client, mark_redis_unavailable
@@ -540,6 +541,7 @@ async def _run_ci_health_scan(
                     "run_id": run_id,
                     "run_url": run.get("html_url"),
                     "head_sha": run.get("head_sha"),
+                    "default_branch": branch,
                     "workflow": run.get("name"),
                     "failed_jobs": failed_jobs[:10],
                 }
@@ -631,7 +633,7 @@ async def _create_ci_repair_task(
         "run_id": run_id,
         "run_url": failure.get("run_url"),
         "workflow": failure.get("workflow"),
-        "default_branch": inspected.get("ref_requested") or "main",
+        "default_branch": str(failure.get("default_branch") or "main"),
         "failure_categories": sorted({str(item.get("category")) for item in actionable}),
         "failed_jobs": [
             {"job_id": item.get("job_id"), "name": item.get("name"), "category": item.get("category")}
