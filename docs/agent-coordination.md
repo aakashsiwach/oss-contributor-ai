@@ -1127,3 +1127,15 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **Safety:** monitor and repair default off; only personally owned repositories are scanned; max 100 repos × 5 runs, four concurrent list requests, 100 jobs per failed run, ten repair candidates per scan; only code/test and dependency classes can start a repair; task is pinned to current default-branch head; existing sandbox and approval gateway are reused; draft PR only; no auto-merge.
 - **Tests added:** scheduler opt-in/cron idempotency; worker job dispatch; pinned repair task and duplicate suppression; MCP discovery contract. Test execution is deliberately deferred until implementation freeze as requested.
 - **Next:** complete code review for worker and workflow edge cases, reconcile API contract/roadmap, then run full API SQLite/PostgreSQL, Ruff, web typecheck/unit/lint/build and browser E2E. Fix failures on this branch and open exactly one draft PR after the implementation is assembled. No deployment or merge.
+
+
+---
+
+### [2026-12-16] ChatGPT → Project — PR #120 merged; implementation status reconciled
+
+- **Merged PR:** [#120](https://github.com/aakashsiwach/oss-contributor-ai/pull/120), merge commit `b89c92d40b72e08f8335d916007bb09ec6d5fd57`.
+- **Current-main CI:** [run #49730738991](https://github.com/aakashsiwach/oss-contributor-ai/actions/runs/49730738991) passed web, API SQLite/PostgreSQL 16, and full-stack Chromium E2E. [Queue-drain run #49735716370](https://github.com/aakashsiwach/oss-contributor-ai/actions/runs/49735716370) passed.
+- **PR-head CI:** [run #49729230132](https://github.com/aakashsiwach/oss-contributor-ai/actions/runs/49729230132) passed web, API and E2E; matching push run #49729223578 passed.
+- **Vercel:** the PR preview status was rate-limited by the Vercel build quota. This is not a GitHub Actions failure; preview/deployment success remains unverified.
+- **Docs reconciled in follow-up branch:** README migration revision and project status; roadmap PR #94/#118/#119/#120 state and CI evidence; production-readiness evidence; acceptance verification; implementation handoff; ADR-0013 status. This follow-up is documentation-only and does not change runtime code.
+- **Remaining owner/production gates:** live sandbox create/execute/poll/cleanup, deployed worker/lease recovery, OAuth and GitHub write-scope verification, backup/restore and release/rollback drills, threat-model/egress sign-off, ChatGPT MCP live OAuth handshake, OSS↔GitHub MCP executor controlled pilot, and 5–10 genuine upstream contribution acceptance proof. These cannot be represented as completed from repository CI alone.

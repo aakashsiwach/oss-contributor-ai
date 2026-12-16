@@ -1,6 +1,6 @@
 # ADR-0013: Self-repository CI monitoring and bounded repair
 
-- **Status:** Proposed for review with the implementation PR
+- **Status:** Accepted — implemented and merged in PR #120
 - **Date:** 2026-12-16
 - **Decision owners:** Repository owner / maintainers
 
@@ -39,11 +39,12 @@ The workflow is:
 
 The implementation adds only the minimum persistence/configuration needed for explicit monitor preferences and repair evidence. Existing run snapshots and job infrastructure remain the source of truth for CI monitoring. AI repair remains optional; read-only health reporting does not depend on it. Production scheduling still requires an always-on worker host; the repository must report this deployment dependency honestly.
 
-## Verification required before merge
+## Verification evidence and remaining production validation
 
 - Owner-isolation, opt-in, schedule idempotency, scan bounds and queue recovery tests.
 - Failure classification tests for transient, code/test, dependency, permission and unknown failures.
 - Sandbox isolation, pinned-commit, path-scope, secret-scan, patch-digest and failed-validation tests.
 - Authorization tests proving no write without required scope/approval and no merge operation exists.
-- API SQLite and PostgreSQL suites, Ruff lint/format, web typecheck/unit/lint/build, and end-to-end browser coverage.
-- A controlled non-production smoke test after deployment; no live production repair or deployment is part of this PR.
+- PR-head GitHub Actions run [#49729230132](https://github.com/aakashsiwach/oss-contributor-ai/actions/runs/49729230132) passed web, API SQLite/PostgreSQL 16, and full-stack Chromium E2E; matching push run #49729223578 passed.
+- Main-branch run [#49730738991](https://github.com/aakashsiwach/oss-contributor-ai/actions/runs/49730738991) passed the same three jobs. Queue-drain run #49735716370 passed.
+- A controlled non-production/live sandbox repair pilot remains outstanding and requires an owner-approved environment. CI success is not production verification.

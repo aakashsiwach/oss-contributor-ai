@@ -1,9 +1,12 @@
 # Production-readiness implementation handoff
 
-**Updated:** 2026-12-15  
+**Updated:** 2026-12-16  
 **Purpose:** Keep implementation, CI evidence, external service state and owner-only actions distinct.
 
 ## Current known baseline
+
+Main commit `b89c92d40b72e08f8335d916007bb09ec6d5fd57` includes merged PR #120 (opt-in self-repository CI monitoring and bounded repair). GitHub Actions run [#49730738991](https://github.com/aakashsiwach/oss-contributor-ai/actions/runs/49730738991) passed web, API SQLite/PostgreSQL 16, and Chromium E2E; queue-drain run [#49735716370](https://github.com/aakashsiwach/oss-contributor-ai/actions/runs/49735716370) passed. The Vercel preview status was rate-limited; deployment is not verified.
+
 
 The repository README and existing production-readiness ledger describe an extensive implementation and test suite. They also explicitly state that live microVM execution, production credential verification, deployed worker/database recovery and genuine upstream contribution acceptance are not yet proven. The 8 December ledger update is historical; it must not be silently presented as a fresh live infrastructure inspection.
 
