@@ -1302,7 +1302,7 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                                 "repair_status",
                                 "repair_block_reason",
                                 "repair_tasks",
-                                "checked_at"
+                                "checked_at",
                             )
                             if isinstance(job.result, dict) and key in job.result
                         },
