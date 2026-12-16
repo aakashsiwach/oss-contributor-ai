@@ -121,7 +121,8 @@ async def execute_claimed_job(
     redis_client = await _connect_job_redis(settings)
     try:
         if (
-            job.job_type in {"scheduled_discovery", "autonomous_discovery", "pr_status_sync", "ci_health_scan"}
+            job.job_type
+            in {"scheduled_discovery", "autonomous_discovery", "pr_status_sync", "ci_health_scan"}
             and github_client is None
         ):
             if job.user_id is None:
@@ -489,7 +490,8 @@ async def _run_ci_health_scan(
                     "reason": redact_secrets(str(exc))[:500],
                 }
         runs = [
-            run for run in payload.get("workflow_runs", [])
+            run
+            for run in payload.get("workflow_runs", [])
             if isinstance(run, dict) and run.get("id")
         ]
         for run in runs:
@@ -506,7 +508,8 @@ async def _run_ci_health_scan(
             run_id = int(run["id"])
             async with semaphore:
                 jobs_payload = await github_client._request_json(
-                    "GET", f"/repos/{full_name}/actions/runs/{run_id}/jobs",
+                    "GET",
+                    f"/repos/{full_name}/actions/runs/{run_id}/jobs",
                     params={"per_page": 100},
                 )
             failed_jobs = []
@@ -527,34 +530,66 @@ async def _run_ci_health_scan(
                     log_text = f"Could not retrieve the failed job log: {type(exc).__name__}."
                 safe_log = redact_secrets(log_text)[:20_000]
                 lowered = safe_log.lower()
-                if any(token in lowered for token in (
-                    "permission denied", "resource not accessible", "403",
-                    "workflow is not valid", "yaml syntax",
-                )):
+                if any(
+                    token in lowered
+                    for token in (
+                        "permission denied",
+                        "resource not accessible",
+                        "403",
+                        "workflow is not valid",
+                        "yaml syntax",
+                    )
+                ):
                     category = "permissions_or_workflow"
-                elif any(token in lowered for token in (
-                    "runner lost", "connection reset", "timed out", "service unavailable",
-                    "502 bad gateway", "503 service unavailable",
-                )):
+                elif any(
+                    token in lowered
+                    for token in (
+                        "runner lost",
+                        "connection reset",
+                        "timed out",
+                        "service unavailable",
+                        "502 bad gateway",
+                        "503 service unavailable",
+                    )
+                ):
                     category = "transient_infrastructure"
-                elif any(token in lowered for token in (
-                    "could not resolve", "dependency conflict", "lockfile",
-                    "npm err!", "pip resolutionimpossible", "package not found",
-                )):
+                elif any(
+                    token in lowered
+                    for token in (
+                        "could not resolve",
+                        "dependency conflict",
+                        "lockfile",
+                        "npm err!",
+                        "pip resolutionimpossible",
+                        "package not found",
+                    )
+                ):
                     category = "dependency"
-                elif any(token in lowered for token in (
-                    "assertionerror", "tests failed", "test failed", "ruff", "eslint",
-                    "tsc --noemit", "type error", "compilation failed", "build failed",
-                )):
+                elif any(
+                    token in lowered
+                    for token in (
+                        "assertionerror",
+                        "tests failed",
+                        "test failed",
+                        "ruff",
+                        "eslint",
+                        "tsc --noemit",
+                        "type error",
+                        "compilation failed",
+                        "build failed",
+                    )
+                ):
                     category = "code_or_test"
                 else:
                     category = "unknown"
-                failed_jobs.append({
-                    "job_id": job_id,
-                    "name": str(action_job.get("name") or "Failed job")[:160],
-                    "category": category,
-                    "log_excerpt": safe_log[-8_000:],
-                })
+                failed_jobs.append(
+                    {
+                        "job_id": job_id,
+                        "name": str(action_job.get("name") or "Failed job")[:160],
+                        "category": category,
+                        "log_excerpt": safe_log[-8_000:],
+                    }
+                )
             if failed_jobs:
                 repo_result["state"] = "failing"
                 failure = {
@@ -567,22 +602,26 @@ async def _run_ci_health_scan(
                     "failed_jobs": failed_jobs[:10],
                 }
                 failures.append(failure)
-                repo_result.setdefault("failures", []).append({
-                    "run_id": run_id,
-                    "run_url": run.get("html_url"),
-                    "workflow": run.get("name"),
-                    "failed_jobs": [
-                        {
-                            "job_id": item["job_id"],
-                            "name": item["name"],
-                            "category": item["category"],
-                        }
-                        for item in failed_jobs[:10]
-                    ],
-                })
+                repo_result.setdefault("failures", []).append(
+                    {
+                        "run_id": run_id,
+                        "run_url": run.get("html_url"),
+                        "workflow": run.get("name"),
+                        "failed_jobs": [
+                            {
+                                "job_id": item["job_id"],
+                                "name": item["name"],
+                                "category": item["category"],
+                            }
+                            for item in failed_jobs[:10]
+                        ],
+                    }
+                )
         return repo_result
 
-    results = await asyncio.gather(*(inspect(item) for item in repositories[:MAX_OWNED_CI_REPOSITORIES]))
+    results = await asyncio.gather(
+        *(inspect(item) for item in repositories[:MAX_OWNED_CI_REPOSITORIES])
+    )
     repair_tasks: list[dict[str, Any]] = []
     repair_block_reason = None
     if not pref.ci_repair_enabled:
@@ -591,7 +630,11 @@ async def _run_ci_health_scan(
         repair_block_reason = "AI execution is disabled; read-only monitoring remains active."
     elif not settings.sandbox.configured:
         repair_block_reason = "A disposable sandbox runner is not configured."
-    if pref.ci_repair_enabled and settings.execution_mode == "AI_MODE" and settings.sandbox.configured:
+    if (
+        pref.ci_repair_enabled
+        and settings.execution_mode == "AI_MODE"
+        and settings.sandbox.configured
+    ):
         for failure in failures[:10]:
             try:
                 repair = await _create_ci_repair_task(
@@ -602,7 +645,9 @@ async def _run_ci_health_scan(
             except Exception as exc:  # noqa: BLE001
                 logger.warning(
                     "CI repair task could not be queued for %s run %s (%s)",
-                    failure.get("repository"), failure.get("run_id"), type(exc).__name__,
+                    failure.get("repository"),
+                    failure.get("run_id"),
+                    type(exc).__name__,
                 )
     session.commit()
     return {
@@ -611,7 +656,11 @@ async def _run_ci_health_scan(
         "failing_repositories": sum(item.get("state") == "failing" for item in results),
         "failure_count": len(failures),
         "repair_enabled": bool(pref.ci_repair_enabled),
-        "repair_status": "queued" if repair_tasks else "blocked" if pref.ci_repair_enabled and failures else "not_requested",
+        "repair_status": "queued"
+        if repair_tasks
+        else "blocked"
+        if pref.ci_repair_enabled and failures
+        else "not_requested",
         "repair_block_reason": repair_block_reason,
         "repair_tasks": repair_tasks,
         "items": results,
@@ -650,7 +699,9 @@ async def _create_ci_repair_task(
     run_id = int(failure.get("run_id") or 0)
     head_sha = str(failure.get("head_sha") or "")
     failed_jobs = failure.get("failed_jobs") or []
-    actionable = [item for item in failed_jobs if item.get("category") in {"code_or_test", "dependency"}]
+    actionable = [
+        item for item in failed_jobs if item.get("category") in {"code_or_test", "dependency"}
+    ]
     if not repository or not run_id or not head_sha or not actionable:
         return None
 
@@ -694,7 +745,11 @@ async def _create_ci_repair_task(
         "default_branch": str(failure.get("default_branch") or "main"),
         "failure_categories": sorted({str(item.get("category")) for item in actionable}),
         "failed_jobs": [
-            {"job_id": item.get("job_id"), "name": item.get("name"), "category": item.get("category")}
+            {
+                "job_id": item.get("job_id"),
+                "name": item.get("name"),
+                "category": item.get("category"),
+            }
             for item in actionable[:10]
         ],
     }
