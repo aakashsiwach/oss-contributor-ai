@@ -840,7 +840,26 @@ class UserPreferenceUpdate(BaseModel):
     schedule_enabled: bool = True
     autonomous_workflow_enabled: bool = True
     schedule_cron: str = Field(default="0 9 * * *", min_length=5, max_length=64)
+    ci_monitor_enabled: bool = False
+    ci_repair_enabled: bool = False
+    ci_monitor_cron: str = Field(default="30 17 * * *", min_length=5, max_length=64)
     retention_days: int = Field(default=90, ge=7, le=365)
+
+    @field_validator("ci_monitor_cron", mode="after")
+    @classmethod
+    def _validate_ci_monitor_cron(cls, value: str) -> str:
+        if len(value.split()) != 5 or not croniter.is_valid(value):
+            raise ValueError(
+                "CI monitor schedule must be a valid five-field cron expression (UTC)."
+            )
+        iterator = croniter(value, datetime(2026, 1, 1, tzinfo=UTC))
+        occurrences = [iterator.get_next(datetime) for _ in range(8)]
+        if any(
+            (later - earlier) < timedelta(hours=6)
+            for earlier, later in itertools.pairwise(occurrences)
+        ):
+            raise ValueError("CI monitoring can run at most once every six hours.")
+        return value
 
     @field_validator("schedule_cron", mode="after")
     @classmethod
@@ -870,6 +889,9 @@ class UserPreferenceResponse(BaseModel):
     schedule_enabled: bool
     autonomous_workflow_enabled: bool
     schedule_cron: str
+    ci_monitor_enabled: bool
+    ci_repair_enabled: bool
+    ci_monitor_cron: str
     retention_days: int
     created_at: datetime
     updated_at: datetime

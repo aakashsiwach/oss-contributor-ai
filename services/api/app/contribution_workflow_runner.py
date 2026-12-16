@@ -222,21 +222,65 @@ async def execute_workflow_stage(
         client = get_user_github_client(request, session, workflow.user_id)
 
     if stage == "Discover":
-        if task.issue_number is None:
-            raise ValueError("Contribution workflows must target a specific GitHub issue.")
+        ci_repair = (task.scope_controls or {}).get("ci_repair")
         if client is None:
             raise ValueError("Sign in with GitHub before starting a contribution workflow.")
-        issue = await client.get_issue(*task.repository_full_name.split("/", 1), task.issue_number)
-        if issue.get("state") != "open" or issue.get("pull_request"):
-            raise ValueError("The selected issue is not an open, actionable GitHub issue.")
-        output = {
-            "repository_full_name": task.repository_full_name,
-            "issue_number": task.issue_number,
-            "issue_url": task.github_url,
-            "issue_state": issue.get("state"),
-            "issue_updated_at": issue.get("updated_at"),
-        }
-        evidence = {"source": "GitHub Issues API", "verified": True}
+        if ci_repair:
+            owner_name, repo_name = task.repository_full_name.split("/", 1)
+            run_id = int(ci_repair.get("run_id") or 0)
+            run = await client._request_json(
+                "GET", f"/repos/{owner_name}/{repo_name}/actions/runs/{run_id}"
+            )
+            default_branch = str(ci_repair.get("default_branch") or "")
+            current_commit = await client.get_commit(owner_name, repo_name, default_branch)
+            recent_runs = await client._request_json(
+                "GET",
+                f"/repos/{owner_name}/{repo_name}/actions/runs",
+                params={"branch": default_branch, "per_page": 20},
+            )
+            superseded_by_success = any(
+                candidate.get("id") != run_id
+                and candidate.get("workflow_id") == run.get("workflow_id")
+                and candidate.get("head_sha") == task.pinned_commit_sha
+                and candidate.get("conclusion") == "success"
+                and str(candidate.get("created_at") or "") >= str(run.get("created_at") or "")
+                for candidate in recent_runs.get("workflow_runs", [])
+            )
+            if (
+                run.get("status") != "completed"
+                or run.get("conclusion") != "failure"
+                or run.get("head_sha") != task.pinned_commit_sha
+                or run.get("head_branch") != default_branch
+                or current_commit.get("sha") != task.pinned_commit_sha
+                or superseded_by_success
+            ):
+                raise ValueError(
+                    "The source CI failure is no longer current or does not match the latest pinned default-branch commit."
+                )
+            output = {
+                "repository_full_name": task.repository_full_name,
+                "run_id": run_id,
+                "run_url": run.get("html_url"),
+                "head_sha": run.get("head_sha"),
+                "failure_revalidated": True,
+            }
+            evidence = {"source": "GitHub Actions API", "pinned_commit_verified": True}
+        else:
+            if task.issue_number is None:
+                raise ValueError("Contribution workflows must target a specific GitHub issue.")
+            issue = await client.get_issue(
+                *task.repository_full_name.split("/", 1), task.issue_number
+            )
+            if issue.get("state") != "open" or issue.get("pull_request"):
+                raise ValueError("The selected issue is not an open, actionable GitHub issue.")
+            output = {
+                "repository_full_name": task.repository_full_name,
+                "issue_number": task.issue_number,
+                "issue_url": task.github_url,
+                "issue_state": issue.get("state"),
+                "issue_updated_at": issue.get("updated_at"),
+            }
+            evidence = {"source": "GitHub Issues API", "verified": True}
 
     elif stage == "Understand":
         context = (
@@ -283,18 +327,36 @@ async def execute_workflow_stage(
         }
 
     elif stage == "Qualify":
-        if client is None:
-            raise ValueError("GitHub authentication is required for issue qualification.")
-        qualification = await qualify_github_target(task.github_url, client)
-        if qualification.readiness_tier == "avoid":
-            raise ValueError("Issue qualification rejected this contribution opportunity.")
-        output = qualification.model_dump(mode="json")
-        evidence = {
-            "readiness_tier": qualification.readiness_tier,
-            "score": qualification.score,
-            "competing_pr_count": len(qualification.competing_prs),
-            "checked_at": qualification.checked_at.isoformat(),
-        }
+        ci_repair = (task.scope_controls or {}).get("ci_repair")
+        if ci_repair:
+            categories = set(ci_repair.get("failure_categories") or [])
+            if not categories or not categories <= {"code_or_test", "dependency"}:
+                raise ValueError(
+                    "CI repair is blocked for non-actionable or uncertain failure categories."
+                )
+            output = {
+                "eligible": True,
+                "source": "owned_repository_ci_monitor",
+                "failure_categories": sorted(categories),
+                "review_required": True,
+            }
+            evidence = {
+                "deterministic_failure_classification": True,
+                "human_review_before_submit": True,
+            }
+        else:
+            if client is None:
+                raise ValueError("GitHub authentication is required for issue qualification.")
+            qualification = await qualify_github_target(task.github_url, client)
+            if qualification.readiness_tier == "avoid":
+                raise ValueError("Issue qualification rejected this contribution opportunity.")
+            output = qualification.model_dump(mode="json")
+            evidence = {
+                "readiness_tier": qualification.readiness_tier,
+                "score": qualification.score,
+                "competing_pr_count": len(qualification.competing_prs),
+                "checked_at": qualification.checked_at.isoformat(),
+            }
 
     elif stage == "Plan":
         if client is None:
@@ -664,9 +726,15 @@ async def execute_workflow_stage(
                 raise ValueError("A validated and approved patch is required before submission.")
 
             title = task.title[:200]
+            ci_repair = (task.scope_controls or {}).get("ci_repair")
+            if ci_repair:
+                ci_run_reference = ci_repair.get("run_url") or f"run #{ci_repair.get('run_id')}"
+                related_context = f"CI failure: {ci_run_reference}"
+            else:
+                related_context = f"Closes #{task.issue_number}"
             body = (
                 f"## Summary\n\n{task.title}\n\n"
-                f"## Related issue\n\nCloses #{task.issue_number}\n\n"
+                f"## Related context\n\n{related_context}\n\n"
                 f"## Validation\n\n"
                 f"- Validation status: {(task.validation_results or {}).get('overall_status', 'unknown')}\n"
                 f"- Patch SHA-256: {patch_sha}\n"

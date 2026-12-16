@@ -8,7 +8,7 @@ import os
 import re
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import FastAPI
@@ -21,7 +21,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from app import context_store, task_store, workflow_orchestrator
+from app import context_store, job_queue, preferences_store, task_store, workflow_orchestrator
 from app.agent_profile_store import select_agent_for_stage
 from app.executor_handoff import (
     ExecutorHandoffPatch,
@@ -1262,6 +1262,107 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
                 "checked_at": datetime.now(UTC).isoformat(),
                 "read_only": True,
                 "note": "Live GitHub snapshot for the default branch; no source code or logs were changed or returned.",
+            }
+
+    @server.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
+    async def get_ci_monitor_status() -> dict[str, Any]:
+        """Read this account's opt-in CI monitor settings and recent scan-job outcomes."""
+        identity = _identity("ci:read")
+        with _session(parent_app) as session:
+            pref = preferences_store.get_or_create_preferences(session, owner_id=identity.user_id)
+            jobs = list(
+                session.scalars(
+                    select(BackgroundJob)
+                    .where(
+                        BackgroundJob.user_id == identity.user_id,
+                        BackgroundJob.job_type == "ci_health_scan",
+                    )
+                    .order_by(BackgroundJob.created_at.desc())
+                    .limit(10)
+                )
+            )
+            return {
+                "enabled": bool(pref.ci_monitor_enabled),
+                "repair_enabled": bool(pref.ci_repair_enabled),
+                "schedule_cron_utc": pref.ci_monitor_cron,
+                "recent_scans": [
+                    {
+                        "job_id": str(job.id),
+                        "status": job.status,
+                        "created_at": job.created_at.isoformat(),
+                        "completed_at": job.completed_at.isoformat() if job.completed_at else None,
+                        "result": {
+                            key: job.result.get(key)
+                            for key in (
+                                "status",
+                                "repositories_scanned",
+                                "failing_repositories",
+                                "failure_count",
+                                "repair_status",
+                                "repair_block_reason",
+                                "repair_tasks",
+                                "checked_at",
+                            )
+                            if isinstance(job.result, dict) and key in job.result
+                        },
+                        "error": _safe_text(job.error_detail, 500),
+                    }
+                    for job in jobs
+                ],
+            }
+
+    @server.tool(annotations=ToolAnnotations(read_only_hint=False, open_world_hint=False))
+    async def trigger_ci_health_scan() -> dict[str, Any]:
+        """Queue one immediate owner-only CI health scan; requires workflow:run."""
+        identity = _identity("workflow:run")
+        with _session(parent_app) as session:
+            pref = preferences_store.get_or_create_preferences(session, owner_id=identity.user_id)
+            if not pref.ci_monitor_enabled:
+                raise ValueError("Enable CI monitoring in Preferences before triggering a scan.")
+            cutoff = datetime.now(UTC) - timedelta(minutes=15)
+            active = session.scalars(
+                select(BackgroundJob)
+                .where(
+                    BackgroundJob.user_id == identity.user_id,
+                    BackgroundJob.job_type == "ci_health_scan",
+                    BackgroundJob.status.in_(("queued", "running")),
+                )
+                .order_by(BackgroundJob.created_at.desc())
+                .limit(1)
+            ).one_or_none()
+            recent_success = session.scalars(
+                select(BackgroundJob)
+                .where(
+                    BackgroundJob.user_id == identity.user_id,
+                    BackgroundJob.job_type == "ci_health_scan",
+                    BackgroundJob.status == "succeeded",
+                    BackgroundJob.created_at >= cutoff,
+                )
+                .order_by(BackgroundJob.created_at.desc())
+                .limit(1)
+            ).one_or_none()
+            recent = active or recent_success
+            if recent is not None:
+                return {
+                    "job_id": str(recent.id),
+                    "status": recent.status,
+                    "created": False,
+                    "message": "A CI health scan is already active or completed within the last 15 minutes.",
+                }
+            slot = datetime.now(UTC).strftime("%Y%m%d%H%M%S")
+            job, created = job_queue.enqueue_job(
+                session,
+                owner_id=identity.user_id,
+                job_type="ci_health_scan",
+                payload={"trigger": "mcp", "requested_at": datetime.now(UTC).isoformat()},
+                idempotency_key=f"ci-health-manual:{identity.user_id}:{slot}",
+                max_attempts=3,
+            )
+            return {
+                "job_id": str(job.id),
+                "status": job.status,
+                "created": created,
+                "message": "CI health scan queued. It will inspect only repositories owned by your connected GitHub account.",
             }
 
     @server.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))

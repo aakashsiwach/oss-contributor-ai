@@ -672,6 +672,9 @@ test("API client covers Stage 6 approval, Stage 7 draft PR/sync, Stage 8 prefs/j
     schedule_enabled: true,
     autonomous_workflow_enabled: true,
     schedule_cron: "0 9 * * *",
+    ci_monitor_enabled: false,
+    ci_repair_enabled: false,
+    ci_monitor_cron: "30 17 * * *",
     retention_days: 90,
     created_at: "2026-12-02T00:00:00Z",
     updated_at: "2026-12-02T00:00:00Z",
@@ -800,6 +803,9 @@ test("API client covers Stage 6 approval, Stage 7 draft PR/sync, Stage 8 prefs/j
     schedule_enabled: false,
     autonomous_workflow_enabled: false,
     schedule_cron: "0 9 * * *",
+    ci_monitor_enabled: false,
+    ci_repair_enabled: false,
+    ci_monitor_cron: "30 17 * * *",
     retention_days: 90,
   });
   assert.equal(pref.daily_task_limit, 5);

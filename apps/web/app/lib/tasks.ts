@@ -184,6 +184,9 @@ export type UserPreferences = {
   schedule_enabled: boolean;
   autonomous_workflow_enabled: boolean;
   schedule_cron: string;
+  ci_monitor_enabled: boolean;
+  ci_repair_enabled: boolean;
+  ci_monitor_cron: string;
   retention_days: number;
   created_at: string;
   updated_at: string;
@@ -234,7 +237,7 @@ export type WorkflowDetail = ContributionWorkflow & {
 
 export type BackgroundJob = {
   id: string;
-  job_type: "scheduled_discovery" | "autonomous_discovery" | "pr_status_sync" | "retention_cleanup" | "contribution_workflow";
+  job_type: "scheduled_discovery" | "autonomous_discovery" | "pr_status_sync" | "retention_cleanup" | "contribution_workflow" | "ci_health_scan";
   idempotency_key: string | null;
   status: "queued" | "running" | "succeeded" | "failed" | "cancelled" | "dead_letter";
   payload: Record<string, unknown>;

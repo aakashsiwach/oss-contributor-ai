@@ -624,6 +624,7 @@ def test_mcp_tools_list_exposes_debug_task_as_read_only(api_client, session_fact
                     "workflow:control",
                     "tasks:approve",
                     "github:write",
+                    "ci:read",
                     "executor:write",
                 ],
                 "expires_in_days": 7,
@@ -679,6 +680,11 @@ def test_mcp_tools_list_exposes_debug_task_as_read_only(api_client, session_fact
         assert debug_tool["annotations"]["readOnlyHint"] is True
         assert "task_id" in debug_tool["inputSchema"]["properties"]
         assert "task_id" in debug_tool["inputSchema"]["required"]
+        ci_monitor = tools["get_ci_monitor_status"]
+        assert ci_monitor["annotations"]["readOnlyHint"] is True
+        trigger_ci_scan = tools["trigger_ci_health_scan"]
+        assert trigger_ci_scan["annotations"]["readOnlyHint"] is False
+        assert trigger_ci_scan["inputSchema"].get("properties", {}) == {}
 
         cancel = tools["cancel_pipeline"]
         assert cancel["annotations"]["readOnlyHint"] is False
