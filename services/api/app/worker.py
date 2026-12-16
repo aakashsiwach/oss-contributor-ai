@@ -24,6 +24,7 @@ from app import (
 )
 from app.agent_profile_store import get_ready_agent_profile
 from app.auth import owned_by
+from app.ci_health_scheduler import enqueue_due_ci_health_jobs
 from app.config import RateLimitSettings, Settings, load_settings
 from app.contribution_workflow_runner import (
     execute_workflow_stage,
@@ -36,7 +37,6 @@ from app.discovery_engine import (
     run_discovery_scan,
     run_public_repository_discovery,
 )
-from app.ci_health_scheduler import enqueue_due_ci_health_jobs
 from app.discovery_scheduler import enqueue_due_discovery_jobs
 from app.github_client import GitHubAPIError, GitHubClient, GitHubRateLimitError
 from app.job_queue import (
