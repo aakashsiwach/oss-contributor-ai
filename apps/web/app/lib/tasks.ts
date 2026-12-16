@@ -184,6 +184,9 @@ export type UserPreferences = {
   schedule_enabled: boolean;
   autonomous_workflow_enabled: boolean;
   schedule_cron: string;
+  ci_monitor_enabled: boolean;
+  ci_repair_enabled: boolean;
+  ci_monitor_cron: string;
   retention_days: number;
   created_at: string;
   updated_at: string;
