@@ -22,7 +22,6 @@ from app import job_queue
 from app.models import (
     GitHubRepositoryAutomation,
     GitHubWebhookDelivery,
-    UserPreference,
 )
 
 router = APIRouter(prefix="/api/v1/webhooks/github", tags=["github-webhooks"])
@@ -71,9 +70,6 @@ def _queue_delivery_jobs(
                 or run.get("conclusion") != "failure"
                 or run.get("head_branch") != policy.default_branch
             ):
-                continue
-            pref = session.get(UserPreference, policy.user_id)
-            if pref is None or not pref.ci_monitor_enabled:
                 continue
             job, _ = job_queue.enqueue_job(
                 session,
