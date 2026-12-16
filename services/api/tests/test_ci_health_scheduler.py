@@ -14,21 +14,23 @@ def test_ci_monitor_scheduler_only_enqueues_opted_in_owners(db_session: Session)
     db_session.add_all([enabled, disabled])
     db_session.flush()
     now = datetime(2026, 12, 16, 18, 0, tzinfo=UTC)
-    db_session.add_all([
-        UserPreference(
-            user_id=enabled.id,
-            ci_monitor_enabled=True,
-            ci_repair_enabled=False,
-            ci_monitor_cron="30 17 * * *",
-            updated_at=now - timedelta(days=1),
-        ),
-        UserPreference(
-            user_id=disabled.id,
-            ci_monitor_enabled=False,
-            ci_monitor_cron="30 17 * * *",
-            updated_at=now - timedelta(days=1),
-        ),
-    ])
+    db_session.add_all(
+        [
+            UserPreference(
+                user_id=enabled.id,
+                ci_monitor_enabled=True,
+                ci_repair_enabled=False,
+                ci_monitor_cron="30 17 * * *",
+                updated_at=now - timedelta(days=1),
+            ),
+            UserPreference(
+                user_id=disabled.id,
+                ci_monitor_enabled=False,
+                ci_monitor_cron="30 17 * * *",
+                updated_at=now - timedelta(days=1),
+            ),
+        ]
+    )
     db_session.commit()
 
     first = enqueue_due_ci_health_jobs(db_session, now=now)
