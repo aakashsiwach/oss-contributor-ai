@@ -500,18 +500,28 @@ async def _run_ci_health_scan(
             "repository": full_name,
             "default_branch": branch,
             "runs_checked": len(runs),
-            "state": "no_workflows" if not runs else "healthy",
+            "state": (
+                "no_workflows"
+                if not runs
+                else "in_progress"
+                if any(run.get("status") in {"queued", "in_progress"} for run in runs)
+                else "healthy"
+            ),
         }
         for run in runs:
             if run.get("status") != "completed" or run.get("conclusion") != "failure":
                 continue
+            repo_result["state"] = "failing"
             run_id = int(run["id"])
-            async with semaphore:
-                jobs_payload = await github_client._request_json(
-                    "GET",
-                    f"/repos/{full_name}/actions/runs/{run_id}/jobs",
-                    params={"per_page": 100},
-                )
+            try:
+                async with semaphore:
+                    jobs_payload = await github_client._request_json(
+                        "GET",
+                        f"/repos/{full_name}/actions/runs/{run_id}/jobs",
+                        params={"per_page": 100},
+                    )
+            except GitHubAPIError:
+                jobs_payload = {"jobs": []}
             failed_jobs = []
             for action_job in jobs_payload.get("jobs", []):
                 if not isinstance(action_job, dict) or action_job.get("conclusion") != "failure":
@@ -590,8 +600,16 @@ async def _run_ci_health_scan(
                         "log_excerpt": safe_log[-8_000:],
                     }
                 )
+            if not failed_jobs:
+                failed_jobs.append(
+                    {
+                        "job_id": 0,
+                        "name": "Failed workflow; job details unavailable",
+                        "category": "unknown",
+                        "log_excerpt": "",
+                    }
+                )
             if failed_jobs:
-                repo_result["state"] = "failing"
                 failure = {
                     "repository": full_name,
                     "run_id": run_id,
