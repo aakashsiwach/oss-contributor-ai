@@ -847,9 +847,9 @@ async def execute_task(
                 )
             coding_provider = FallbackModelProvider(
                 targets,
-                # A transient timeout on the first model must not burn the complete
-                # coding attempt while an already-validated fallback is available.
-                max_attempts=2,
+                # Use one attempt per target. Retrying a slow primary here can consume
+                # the shared model budget before the configured fallback is reached.
+                max_attempts=1,
                 max_total_seconds=model_seconds,
             )
         agent = select_coding_agent(
