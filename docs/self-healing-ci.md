@@ -18,7 +18,7 @@ The monitor does not enroll existing users automatically. Disabling monitoring p
 
 ## Scan and repair behavior
 
-Each scan is bounded to 100 owned repositories, five recent default-branch runs per repository, four concurrent run-list requests, 100 jobs per failed run, and ten repair candidates per scan. Failed job logs are downloaded only for diagnosis, redacted before use, and bounded. Raw log text is not included in the scan job result.
+Each scan is bounded to 100 owned repositories, five recent default-branch runs per repository, four concurrent GitHub requests, 100 jobs per failed run, at most 40 failed-job log downloads per scan, and ten repair candidates per scan. Failed job logs are downloaded only for diagnosis, redacted before use, bounded, and excluded from scan job results. Raw log text is not included in the scan job result.
 
 Failure categories are deterministic and conservative: `code_or_test`, `dependency`, `transient_infrastructure`, `permissions_or_workflow`, and `unknown`. Only code/test and dependency failures are eligible for a repair workflow. Uncertain, transient and permissions/workflow failures remain diagnostic-only.
 
