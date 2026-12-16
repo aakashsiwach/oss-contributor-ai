@@ -66,3 +66,21 @@ def test_ci_monitor_scheduler_respects_preference_update_time(db_session: Sessio
     db_session.commit()
 
     assert enqueue_due_ci_health_jobs(db_session, now=now) == []
+
+
+def test_ci_monitor_cron_rejects_runs_more_frequently_than_every_six_hours() -> None:
+    import pytest
+
+    from app.schemas import UserPreferenceUpdate
+
+    with pytest.raises(ValueError, match="at most once every six hours"):
+        UserPreferenceUpdate(ci_monitor_enabled=True, ci_monitor_cron="0 * * * *")
+
+
+def test_ci_monitor_cron_defaults_to_eleven_pm_ist() -> None:
+    from app.schemas import UserPreferenceUpdate
+
+    preferences = UserPreferenceUpdate()
+    assert preferences.ci_monitor_enabled is False
+    assert preferences.ci_repair_enabled is False
+    assert preferences.ci_monitor_cron == "30 17 * * *"
