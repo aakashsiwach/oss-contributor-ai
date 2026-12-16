@@ -231,15 +231,28 @@ async def execute_workflow_stage(
             run = await client._request_json(
                 "GET", f"/repos/{owner_name}/{repo_name}/actions/runs/{run_id}"
             )
-            current_commit = await client.get_commit(
-                owner_name, repo_name, str(ci_repair.get("default_branch") or "")
+            default_branch = str(ci_repair.get("default_branch") or "")
+            current_commit = await client.get_commit(owner_name, repo_name, default_branch)
+            recent_runs = await client._request_json(
+                "GET",
+                f"/repos/{owner_name}/{repo_name}/actions/runs",
+                params={"branch": default_branch, "per_page": 20},
+            )
+            superseded_by_success = any(
+                candidate.get("id") != run_id
+                and candidate.get("workflow_id") == run.get("workflow_id")
+                and candidate.get("head_sha") == task.pinned_commit_sha
+                and candidate.get("conclusion") == "success"
+                and str(candidate.get("created_at") or "") >= str(run.get("created_at") or "")
+                for candidate in recent_runs.get("workflow_runs", [])
             )
             if (
                 run.get("status") != "completed"
                 or run.get("conclusion") != "failure"
                 or run.get("head_sha") != task.pinned_commit_sha
-                or run.get("head_branch") != ci_repair.get("default_branch")
+                or run.get("head_branch") != default_branch
                 or current_commit.get("sha") != task.pinned_commit_sha
+                or superseded_by_success
             ):
                 raise ValueError(
                     "The source CI failure is no longer current or does not match the latest pinned default-branch commit."
