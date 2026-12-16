@@ -125,6 +125,30 @@ def test_exhausted_retryable_targets_raise_safe_error():
     assert fallback.calls == 2
 
 
+def test_coding_route_tries_each_configured_target_once_before_exhaustion():
+    primary = StubProvider("primary", error=httpx.ConnectError("offline"))
+    fallback_one = StubProvider("fallback-one", error=httpx.ConnectError("offline"))
+    fallback_two = StubProvider("fallback-two", error=httpx.ConnectError("offline"))
+
+    with pytest.raises(ModelRouteExhausted) as caught:
+        asyncio.run(
+            generate_with_fallback(
+                primary=ModelTarget("openrouter", "model-a", primary),
+                fallbacks=[
+                    ModelTarget("groq", "model-b", fallback_one),
+                    ModelTarget("ollama", "model-c", fallback_two),
+                ],
+                system_prompt="system",
+                user_payload={},
+                max_attempts=1,
+            )
+        )
+
+    assert [primary.calls, fallback_one.calls, fallback_two.calls] == [1, 1, 1]
+    assert caught.value.attempts == 3
+    assert len(caught.value.failures) == 3
+
+
 def test_total_router_timeout_is_bounded():
     async def slow():
         await asyncio.sleep(0.05)
