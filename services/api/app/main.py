@@ -40,6 +40,7 @@ from app.routes.mcp_oauth import router as mcp_oauth_router
 from app.routes.metrics import router as metrics_router
 from app.routes.opportunities import router as opportunities_router
 from app.routes.preferences import router as preferences_router
+from app.routes.repository_automation import router as repository_automation_router
 from app.routes.reviews import router as reviews_router
 from app.routes.sandbox import router as sandbox_router
 from app.routes.tasks import router as tasks_router
@@ -268,6 +269,7 @@ def create_app() -> FastAPI:
     application.include_router(reviews_router)
     application.include_router(contributions_router)
     application.include_router(preferences_router)
+    application.include_router(repository_automation_router)
     application.include_router(jobs_router)
     application.include_router(insights_router)
     application.include_router(metrics_router)
