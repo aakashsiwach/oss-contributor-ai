@@ -466,6 +466,7 @@ async def _run_ci_health_scan(
 
     repositories = await _owned_repositories(github_client)
     semaphore = asyncio.Semaphore(4)
+    log_budget = {"remaining": 40}
     failures: list[dict[str, Any]] = []
 
     async def inspect(item: dict[str, Any]) -> dict[str, Any]:
@@ -514,10 +515,14 @@ async def _run_ci_health_scan(
                     continue
                 job_id = int(action_job["id"])
                 try:
-                    async with semaphore:
-                        log_text = await github_client.download_job_logs(
-                            *full_name.split("/", 1), job_id
-                        )
+                    if log_budget["remaining"] <= 0:
+                        log_text = "Per-scan failed-job log download limit reached."
+                    else:
+                        log_budget["remaining"] -= 1
+                        async with semaphore:
+                            log_text = await github_client.download_job_logs(
+                                *full_name.split("/", 1), job_id
+                            )
                 except GitHubAPIError as exc:
                     log_text = f"Could not retrieve the failed job log: {type(exc).__name__}."
                 safe_log = redact_secrets(log_text)[:20_000]
