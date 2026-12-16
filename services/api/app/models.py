@@ -914,9 +914,7 @@ class GitHubRepositoryAutomation(Base):
         Boolean, default=False, server_default=false()
     )
     auto_merge_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
-    require_human_review: Mapped[bool] = mapped_column(
-        Boolean, default=True, server_default=true()
-    )
+    require_human_review: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     required_checks: Mapped[list] = mapped_column(
         JSON().with_variant(JSONB(), "postgresql"), default=list, server_default=text("'[]'")
     )
