@@ -29,7 +29,7 @@ CI-generated repair workflows use `review_before_submit`. A user must approve th
 ## MCP tools
 
 - `get_ci_monitor_status()` — requires `ci:read`; returns opt-in state, schedule and bounded recent scan summaries.
-- `trigger_ci_health_scan()` — requires `workflow:run`; queues one immediate scan only when monitoring is enabled.
+- `trigger_ci_health_scan()` — requires `workflow:run`; queues one immediate scan only when monitoring is enabled, reuses an active scan, and applies a 15-minute successful-scan cooldown.
 
 The existing `get_repository_health(repository, run_limit)` remains a live read-only diagnostic for any repository the account can access. The scheduled monitor is stricter and scans only personally owned repositories.
 
