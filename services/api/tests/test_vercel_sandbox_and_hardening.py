@@ -12,8 +12,9 @@ from sqlalchemy.exc import OperationalError
 
 from app import main as app_main
 from app.config import RateLimitSettings, SandboxSettings
+from app.auth import SESSION_COOKIE, create_session
 from app.main import create_app
-from app.models import SandboxUsageLedger
+from app.models import SandboxUsageLedger, User
 from tests.conftest import FakeGitHub, FakeOSV
 from tests.test_coding_agent import VALID_DIFF, _create_planned_task
 from tests.test_tasks_api import _seed_context
@@ -81,13 +82,26 @@ def test_ready_endpoint_and_rate_limiting(
         assert api_client.get("/ready").status_code == 200
         assert api_client.get("/ready").status_code == 200
 
-        # Non-exempt read endpoint hits 429 on 3rd request with Retry-After + rate headers
-        r1 = api_client.get("/api/v1/opportunities")
+        # Non-exempt read endpoint hits 429 on the 3rd authenticated request.
+        # AUTH_REQUIRED is deliberately enabled above, so exercise the real portal
+        # access gate instead of accidentally testing only the rate limiter.
+        with prev_sf() as session:
+            user = User(
+                github_user_id=9_900_000 + uuid.uuid4().int % 90_000,
+                github_login="readiness-rate-limit",
+                access_status="approved",
+            )
+            session.add(user)
+            session.flush()
+            session_cookie = create_session(session, user, 3600)
+            session.commit()
+        cookies = {SESSION_COOKIE: session_cookie}
+        r1 = api_client.get("/api/v1/opportunities", cookies=cookies)
         assert r1.status_code == 200
         assert r1.headers.get("X-RateLimit-Limit") == "2"
-        r2 = api_client.get("/api/v1/opportunities")
+        r2 = api_client.get("/api/v1/opportunities", cookies=cookies)
         assert r2.status_code == 200
-        r3 = api_client.get("/api/v1/opportunities")
+        r3 = api_client.get("/api/v1/opportunities", cookies=cookies)
         assert r3.status_code == 429
         assert int(r3.headers["Retry-After"]) >= 1
         assert r3.headers["X-RateLimit-Remaining"] == "0"
