@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app import github_client, osv_client
 from app.config import load_settings
 from app.db import create_db_engine, create_session_factory
-from app.main import app, create_app
+from app.main import create_app
 
 API_ROOT = Path(__file__).resolve().parents[1]
 
@@ -90,7 +90,7 @@ def fake_osv(monkeypatch: pytest.MonkeyPatch) -> FakeOSV:
 
 @pytest.fixture
 def client() -> TestClient:
-    return TestClient(app)
+    return TestClient(create_app())
 
 
 # --- Database fixtures ----------------------------------------------------------------
