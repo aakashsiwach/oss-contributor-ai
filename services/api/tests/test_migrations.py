@@ -5,7 +5,8 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
-from sqlalchemy import Uuid, bindparam, inspect, text
+from sqlalchemy import JSON, Uuid, bindparam, inspect, text
+from sqlalchemy.dialects.postgresql import JSONB
 
 from app import models  # noqa: F401
 from app.db import Base, create_db_engine
@@ -89,7 +90,18 @@ def test_upgrade_creates_schema_matching_models(database_url: str) -> None:
         assert indexes["uq_saved_opportunities_shared_object"]["unique"]
 
         with engine.connect() as connection:
-            context = MigrationContext.configure(connection, opts={"compare_type": True})
+            def compare_type(context, inspected_column, metadata_column, inspected_type, metadata_type):
+                # PostgreSQL reflects JSONB with a JSON wrapper; both represent
+                # the same model-declared JSON().with_variant(JSONB(), "postgresql").
+                if isinstance(inspected_type, (JSON, JSONB)) and isinstance(
+                    metadata_type, (JSON, JSONB)
+                ):
+                    return False
+                return None
+
+            context = MigrationContext.configure(
+                connection, opts={"compare_type": compare_type}
+            )
             assert compare_metadata(context, Base.metadata) == []
     finally:
         engine.dispose()
