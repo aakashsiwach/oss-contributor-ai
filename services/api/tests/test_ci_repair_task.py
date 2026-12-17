@@ -142,9 +142,7 @@ async def test_actionable_ci_failure_creates_one_pinned_review_gated_workflow(
         "profile-not-ready",
     ],
 )
-def test_ci_repair_uses_only_ready_capable_coding_profile(
-    monkeypatch, profile, expected
-) -> None:
+def test_ci_repair_uses_only_ready_capable_coding_profile(monkeypatch, profile, expected) -> None:
     def get_profile(_session, *, user_id, role):
         assert user_id == "owner"
         assert role == "coding"
