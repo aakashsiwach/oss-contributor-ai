@@ -1527,8 +1527,12 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
         """After an OSS Develop/Test failure, explicitly queue one bounded MCP coding-executor fallback."""
         identity = _identity("executor:write")
         if "workflow:control" not in identity.scopes:
-            raise PermissionError(
-                "The MCP token must also include workflow:control to request fallback."
+            # FastMCP serializes expected tool-input errors (ValueError) into the
+            # JSON-RPC tool result. PermissionError is treated as an unexpected
+            # server exception and its useful authorization detail is hidden.
+            raise ValueError(
+                "The MCP token must include executor:write and workflow:control "
+                "to request fallback."
             )
         with _session(parent_app) as session:
             task = _owned_task(session, identity, task_id)
