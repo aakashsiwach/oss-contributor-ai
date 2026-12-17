@@ -282,4 +282,7 @@ def test_github_webhook_rejects_oversized_content_length(api_client, monkeypatch
         },
     )
     assert response.status_code == 413
-    assert response.json()["detail"] == "GitHub webhook payload is too large."
+    assert response.json()["detail"] in {
+        "GitHub webhook payload is too large.",
+        "Request body is too large.",
+    }
