@@ -13,6 +13,7 @@ from typing import Any
 
 from fastapi import FastAPI
 from mcp.server import MCPServer
+from mcp.server.fastmcp.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 from sqlalchemy import select
@@ -134,7 +135,7 @@ def _identity(required_scope: str | None = None) -> MCPIdentity:
     if identity is None:
         raise PermissionError("MCP authentication is required.")
     if required_scope is not None and required_scope not in identity.scopes:
-        raise PermissionError(f"This MCP token does not include the {required_scope} permission.")
+        raise ToolError(f"This MCP token does not include the {required_scope} permission.")
     return identity
 
 
@@ -1507,7 +1508,7 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
         """Read the versioned, owner-scoped contract for a pending external Develop handoff."""
         identity = _identity("tasks:read")
         if "repository:read" not in identity.scopes:
-            raise PermissionError(
+            raise ToolError(
                 "The MCP token must include repository:read to inspect a handoff contract."
             )
         with _session(parent_app) as session:
@@ -1559,7 +1560,7 @@ def build_mcp_app(parent_app: FastAPI) -> tuple[ASGIApp, Any]:
         """Claim a pending handoff with a single-writer lease; requires executor:write."""
         identity = _identity("executor:write")
         if "tasks:read" not in identity.scopes or "repository:read" not in identity.scopes:
-            raise PermissionError(
+            raise ToolError(
                 "The MCP token must also include tasks:read and repository:read to claim a coding handoff."
             )
         try:
