@@ -458,6 +458,7 @@ export default function WorkspaceShell() {
           </footer>
               </div>
             </div>
+          ) : null}
         </>
       ) : null}
     </>
