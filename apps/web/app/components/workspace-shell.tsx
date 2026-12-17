@@ -270,14 +270,6 @@ export default function WorkspaceShell() {
     };
   }, [activateTab]);
 
-  const handleTabKeyDown = useCallback((event: KeyboardEvent<HTMLButtonElement>) => {
-    const next = nextTabForKey(activeTab, event.key);
-    if (!next) return;
-    event.preventDefault();
-    activateTab(next);
-    document.getElementById(tabId(next))?.focus();
-  }, [activeTab, activateTab]);
-
   const authIntegration: GitHubAuthIntegration = {
     state: authState,
     loginUrl,
