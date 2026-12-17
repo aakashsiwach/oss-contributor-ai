@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { WORKSPACE_TABS, nextTabForKey, panelId, resolveWorkspaceTab, tabId } from "./workspace-tabs";
 
-test("one flat row of workspace tabs", () => {
+test("workspace sections include separate GitHub and AI areas", () => {
   assert.deepEqual(
     WORKSPACE_TABS.map((tab) => tab.label),
-    ["Repositories", "Discover", "Activity", "Saved", "Contexts", "Tasks & PRs", "Builds & Quality", "Agents", "Usage", "Settings"],
+    ["GitHub", "Repositories", "Discover", "Activity", "Saved", "Contexts", "Tasks & PRs", "Builds & Quality", "Agents", "Usage", "Settings"],
   );
 });
 
@@ -24,9 +24,9 @@ test("hashes deep-link to tabs, including legacy section names", () => {
 
 test("arrow, Home and End keys move between tabs with wrap-around", () => {
   assert.equal(nextTabForKey("discover", "ArrowRight"), "activity");
-  assert.equal(nextTabForKey("repositories", "ArrowLeft"), "settings");
-  assert.equal(nextTabForKey("settings", "ArrowRight"), "repositories");
-  assert.equal(nextTabForKey("tasks", "Home"), "repositories");
+  assert.equal(nextTabForKey("github", "ArrowLeft"), "settings");
+  assert.equal(nextTabForKey("settings", "ArrowRight"), "github");
+  assert.equal(nextTabForKey("tasks", "Home"), "github");
   assert.equal(nextTabForKey("tasks", "End"), "settings");
   assert.equal(nextTabForKey("tasks", "Enter"), null);
 });
