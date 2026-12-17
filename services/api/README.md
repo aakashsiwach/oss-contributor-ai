@@ -96,3 +96,15 @@ TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/oss_test pytest
 ```
 
 GitHub is always mocked; no test reaches the real API.
+
+
+## API package layout
+
+Shared infrastructure lives in `app/core/`:
+
+- `config.py` — environment-backed settings and typed configuration.
+- `db.py` — SQLAlchemy engine, session factory, and request-scoped session dependency.
+- `errors.py` — shared API/database error handling and request-body limits.
+- `crypto.py` — authenticated encryption for credentials stored at rest.
+
+The original `app.config`, `app.db`, `app.errors`, and `app.crypto` import paths remain compatibility facades so existing routes, tests, migrations, and deployment entry points continue to work during the migration. New infrastructure code should import from `app.core`. Domain services remain in their current locations for now; move them into domain packages incrementally alongside their tests rather than performing a broad import-breaking reorganization.
