@@ -94,3 +94,31 @@ async def test_actionable_ci_failure_creates_one_pinned_review_gated_workflow(
     assert repeated is not None
     assert repeated["status"] == "already_exists"
     assert db_session.query(ContributionTask).filter_by(user_id=owner.id).count() == 1
+
+
+def test_ci_repair_uses_ready_coding_profile_autonomy_policy(monkeypatch) -> None:
+    profile = SimpleNamespace(
+        autonomy_policy="autonomous_pr_submission",
+        allowed_tools=["repository.read", "sandbox.write"],
+    )
+    monkeypatch.setattr(
+        worker,
+        "get_ready_agent_profile",
+        lambda _session, *, user_id, role: profile,
+    )
+
+    assert worker._ci_repair_autonomy_policy(object(), owner_id="owner") == (
+        "autonomous_pr_submission"
+    )
+
+
+def test_ci_repair_falls_back_to_review_when_coding_profile_is_not_ready(monkeypatch) -> None:
+    monkeypatch.setattr(
+        worker,
+        "get_ready_agent_profile",
+        lambda _session, *, user_id, role: None,
+    )
+
+    assert worker._ci_repair_autonomy_policy(object(), owner_id="owner") == (
+        "review_before_submit"
+    )
