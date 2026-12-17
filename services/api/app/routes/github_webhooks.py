@@ -25,6 +25,7 @@ from app.models import (
 )
 
 router = APIRouter(prefix="/api/v1/webhooks/github", tags=["github-webhooks"])
+MAX_WEBHOOK_BODY_BYTES = 1_048_576
 _REPOSITORY = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")
 
 
@@ -148,7 +149,24 @@ async def receive_github_webhook(request: Request) -> dict[str, Any]:
     secret = os.getenv("GITHUB_WEBHOOK_SECRET", "").strip()
     if not secret:
         raise HTTPException(status_code=503, detail="GitHub webhook signing is not configured.")
-    body = await request.body()
+    # Bound request memory use even when Content-Length is absent or misleading.
+    content_length = request.headers.get("content-length")
+    if content_length is not None:
+        try:
+            declared_length = int(content_length)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid Content-Length header.") from None
+        if declared_length < 0 or declared_length > MAX_WEBHOOK_BODY_BYTES:
+            raise HTTPException(status_code=413, detail="GitHub webhook payload is too large.")
+
+    chunks: list[bytes] = []
+    body_size = 0
+    async for chunk in request.stream():
+        body_size += len(chunk)
+        if body_size > MAX_WEBHOOK_BODY_BYTES:
+            raise HTTPException(status_code=413, detail="GitHub webhook payload is too large.")
+        chunks.append(chunk)
+    body = b"".join(chunks)
     signature = request.headers.get("x-hub-signature-256", "")
     if not _valid_signature(body, signature, secret):
         raise HTTPException(status_code=401, detail="Invalid GitHub webhook signature.")

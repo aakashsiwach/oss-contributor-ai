@@ -267,3 +267,19 @@ def test_security_issue_webhook_is_held_for_manual_triage(api_client, session_fa
             .count()
             == 0
         )
+
+
+def test_github_webhook_rejects_oversized_content_length(api_client, monkeypatch):
+    monkeypatch.setenv("GITHUB_WEBHOOK_SECRET", "test-github-webhook-secret")
+    response = api_client.post(
+        "/api/v1/webhooks/github",
+        content=b"",
+        headers={
+            "Content-Length": "1048577",
+            "X-Hub-Signature-256": "sha256=unused",
+            "X-GitHub-Delivery": str(uuid.uuid4()),
+            "X-GitHub-Event": "issues",
+        },
+    )
+    assert response.status_code == 413
+    assert response.json()["detail"] == "GitHub webhook payload is too large."
