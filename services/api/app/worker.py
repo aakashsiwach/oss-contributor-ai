@@ -755,11 +755,14 @@ async def _run_ci_health_scan(
 def _ci_repair_autonomy_policy(session: Session, *, owner_id: Any) -> str:
     """Use only a ready, owner-configured Coding profile for unattended CI PR submission."""
     profile = get_ready_agent_profile(session, user_id=owner_id, role="coding")
-    if profile is None or "repository.read" not in profile.allowed_tools:
+    if profile is None:
+        return "review_before_submit"
+    allowed_tools = getattr(profile, "allowed_tools", None) or ()
+    if "repository.read" not in allowed_tools:
         return "review_before_submit"
     return (
         "autonomous_pr_submission"
-        if profile.autonomy_policy == "autonomous_pr_submission"
+        if getattr(profile, "autonomy_policy", None) == "autonomous_pr_submission"
         else "review_before_submit"
     )
 
