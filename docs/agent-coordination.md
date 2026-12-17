@@ -1,3 +1,14 @@
+### [2026-12-17] ChatGPT → Project — non-root API container hardening (direct main)
+
+- **Finding:** both API Dockerfiles ran Alembic migrations and Uvicorn as the image's default root user. This unnecessarily increased the impact of a container compromise.
+- **Change:** both Dockerfiles now create a dedicated system account (UID/GID 10001), copy application/migration files with unprivileged ownership, disable bytecode writes, and switch to that identity before migrations and server startup.
+- **CI:** added an independent container job to build `services/api/Dockerfile` and assert that the resulting image reports UID `10001`. Main run [#49972422545](https://github.com/aakashsiwach/oss-contributor-ai/actions/runs/49972422545) was queued when recorded; no pass is claimed.
+- **Files:** `Dockerfile`, `services/api/Dockerfile`, `.github/workflows/ci.yml`.
+- **Limitations:** this source-level hardening does not verify the deployed Render image, production secrets, sandbox runtime, or database recovery. The API container's writable paths and deployment startup must still be checked in a real deployment.
+- **Next:** review worker/runtime permissions and add deployment-level evidence without reading or exposing secret values.
+
+---
+
 ### [2026-12-17] ChatGPT → Project — production-readiness evidence reconciliation (direct main update)
 
 - **Owner direction:** continue the OSSI production-hardening effort directly on `main`; do not create PRs or block implementation on CI completion. Keep CI results visible and truthful; this instruction does not authorize claiming unverified tests or bypassing runtime safety controls.

@@ -1,7 +1,7 @@
 # Current Architecture and Alignment Plan
 
 **Last reviewed:** 17 December 2026
-**Baseline:** `main` at `0c0cf64c227b8380cc58620c0d57c5ff50fcf882`, including PR #127's incremental `app.core` foundation and compatibility imports. This is an evidence-based architecture snapshot, not a CI or production-readiness certification.
+**Baseline:** `main` at `9a482a4c6f63e5031fef2c8252fec905f0873a82`, including PR #127's incremental `app.core` foundation and compatibility imports plus non-root API container startup. This is an evidence-based architecture snapshot, not a CI or production-readiness certification.
 
 ## Implementation audit
 
