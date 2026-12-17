@@ -100,7 +100,9 @@ def update_repository_automation(
     # and post-merge verification are enabled for this repository.
     policy.auto_merge_enabled = payload.auto_merge_enabled
     policy.require_human_review = payload.require_human_review
-    checks = list(dict.fromkeys(item.strip()[:120] for item in payload.required_checks if item.strip()))
+    checks = list(
+        dict.fromkeys(item.strip()[:120] for item in payload.required_checks if item.strip())
+    )
     policy.required_checks = checks[:30]
     session.commit()
     session.refresh(policy)
