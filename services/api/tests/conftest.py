@@ -14,7 +14,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from app import github_client, osv_client
 from app.config import load_settings
 from app.db import create_db_engine, create_session_factory
-from app.main import app as shared_app, create_app
+from app.main import app as shared_app
+from app.main import create_app
 
 API_ROOT = Path(__file__).resolve().parents[1]
 
