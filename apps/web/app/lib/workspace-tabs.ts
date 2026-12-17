@@ -1,6 +1,7 @@
 /** Workspace tab model: one flat row of tabs, deep-linkable through the URL hash. */
 
 export const WORKSPACE_TABS = [
+  { key: "github", label: "GitHub" },
   { key: "repositories", label: "Repositories" },
   { key: "discover", label: "Discover" },
   { key: "activity", label: "Activity" },
