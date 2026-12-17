@@ -26,7 +26,6 @@ class RepositoryProvider(Protocol):
     ) -> list[Mapping[str, Any]]: ...
 
 
-
 class GitHubRepositoryProvider:
     """Thin domain adapter around the existing authenticated GitHub client."""
 
