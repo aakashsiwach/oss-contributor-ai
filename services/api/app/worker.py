@@ -486,11 +486,16 @@ async def _run_ci_health_scan(
     repositories = await _owned_repositories(github_client)
     if target_repository:
         repositories = [
-            item for item in repositories
+            item
+            for item in repositories
             if str(item.get("full_name") or "").casefold() == target_repository.casefold()
         ]
         if not repositories:
-            return {"status": "unavailable", "reason": "repository_not_accessible", "repositories_scanned": 0}
+            return {
+                "status": "unavailable",
+                "reason": "repository_not_accessible",
+                "repositories_scanned": 0,
+            }
     semaphore = asyncio.Semaphore(4)
     log_budget = {"remaining": 40}
     failures: list[dict[str, Any]] = []
