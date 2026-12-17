@@ -153,9 +153,18 @@ def api_client(session_factory: sessionmaker[Session]) -> Iterator[TestClient]:
     # Existing integration tests install dependency overrides on app.main.app.
     # Share that mapping while keeping each TestClient's lifespan isolated.
     application.dependency_overrides = shared_app.dependency_overrides
+    # Legacy tests and route helpers still mutate app.main.app.state directly.
+    # Point that shared app at this test app's state so settings, DB handles,
+    # token cipher and mocked transports are the same objects for the request.
+    application.state = shared_app.state = application.state
     application.state.session_factory = session_factory
-    # Most API integration tests exercise the existing agent workflow. Tests for
-    # FREE_MODE explicitly switch the mode and assert the deterministic boundary.
-    test_settings = replace(load_settings(), execution_mode="AI_MODE")
+    # Integration tests opt into AI execution but must not inherit a developer's
+    # AUTH_REQUIRED environment setting: auth-specific tests enable it explicitly.
+    loaded_settings = load_settings()
+    test_settings = replace(
+        loaded_settings,
+        execution_mode="AI_MODE",
+        auth=replace(loaded_settings.auth, auth_required=False),
+    )
     application.state.settings = test_settings
     yield TestClient(application)
