@@ -1,3 +1,14 @@
+### [2026-12-17] ChatGPT → Project — webhook request-size hardening (direct main)
+
+- **Finding:** GitHub webhook intake buffered the complete request body without an application-level size bound. A validly signed oversized delivery could consume excessive API memory.
+- **Change:** enforce a 1 MiB maximum using an early Content-Length check and a second limit while consuming the ASGI request stream; malformed or negative lengths are rejected. Added a regression test for oversized Content-Length.
+- **Files:** `services/api/app/routes/github_webhooks.py`, `services/api/tests/test_github_webhooks.py`.
+- **Commit:** `9444c168976401ded7db070c8fb30f6e2bf54c6f`.
+- **Verification:** the immediately preceding run [#49973295468](https://github.com/aakashsiwach/oss-contributor-ai/actions/runs/49973295468) showed web/container passed and API SQLite in progress; this commit's CI is pending.
+- **Next:** confirm current-head API tests, review webhook replay/race behavior and tenant isolation, then proceed through deployment and recovery evidence. No certification until all owner-operated production gates have evidence.
+
+---
+
 ### [2026-12-17] ChatGPT → Project — readiness formatting follow-up (direct main)
 
 - The first CI run for the authentication-readiness change found one Ruff formatting difference in `services/api/app/main.py`; the exact formatting was corrected on `main`.
