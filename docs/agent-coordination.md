@@ -1,3 +1,12 @@
+### [2026-12-17] ChatGPT → Project — readiness formatting follow-up (direct main)
+
+- The first CI run for the authentication-readiness change found one Ruff formatting difference in `services/api/app/main.py`; the exact formatting was corrected on `main`.
+- Current main head: `467a35ad2dba46c5b9ff43006ac6bdbefe95369d`.
+- Current CI run: [#49973177071](https://github.com/aakashsiwach/oss-contributor-ai/actions/runs/49973177071), running at this update. No pass is claimed.
+- The earlier run [#49973010182](https://github.com/aakashsiwach/oss-contributor-ai/actions/runs/49973010182) failed at the format gate before tests, so it provides no runtime test result for the auth-readiness change.
+
+---
+
 ### [2026-12-17] ChatGPT → Project — authentication readiness signal (direct main)
 
 - **Finding:** `/ready` reported OAuth configuration health but did not warn when `AUTH_REQUIRED=false`. A deployment could therefore appear ready while authenticated workspace routes remained publicly accessible.
