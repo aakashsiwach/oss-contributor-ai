@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app import github_client, osv_client
 from app.config import load_settings
 from app.db import create_db_engine, create_session_factory
-from app.main import create_app
+from app.main import app as shared_app, create_app
 
 API_ROOT = Path(__file__).resolve().parents[1]
 
@@ -149,6 +149,9 @@ def api_client(session_factory: sessionmaker[Session]) -> Iterator[TestClient]:
     # Build a fresh app per test. The MCP Streamable HTTP session manager has a
     # single lifespan and must not be re-entered after a previous TestClient shutdown.
     application = create_app()
+    # Existing integration tests install dependency overrides on app.main.app.
+    # Share that mapping while keeping each TestClient's lifespan isolated.
+    application.dependency_overrides = shared_app.dependency_overrides
     application.state.session_factory = session_factory
     # Most API integration tests exercise the existing agent workflow. Tests for
     # FREE_MODE explicitly switch the mode and assert the deterministic boundary.
