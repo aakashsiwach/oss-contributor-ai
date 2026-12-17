@@ -98,11 +98,7 @@ def test_github_issue_webhook_is_idempotent_and_queues_only_opted_in_owner(
                 job_type="scheduled_discovery",
             )
         )
-        receipts = list(
-            session.query(GitHubWebhookDelivery).filter_by(
-                delivery_id=delivery_id
-            )
-        )
+        receipts = list(session.query(GitHubWebhookDelivery).filter_by(delivery_id=delivery_id))
         assert len(jobs) == 1
         assert jobs[0].payload["repository"] == "sample-org/sample-repo"
         assert jobs[0].payload["selected_issue_urls"] == [
@@ -221,9 +217,7 @@ def test_failed_default_branch_workflow_queues_targeted_ci_job(
         assert job.payload["workflow_run_id"] == 99123
 
 
-def test_security_issue_webhook_is_held_for_manual_triage(
-    api_client, session_factory, monkeypatch
-):
+def test_security_issue_webhook_is_held_for_manual_triage(api_client, session_factory, monkeypatch):
     monkeypatch.setenv("GITHUB_WEBHOOK_SECRET", "test-github-webhook-secret")
     owner_id = uuid.uuid4()
     with session_factory() as session:

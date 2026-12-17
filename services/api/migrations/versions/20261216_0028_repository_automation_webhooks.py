@@ -22,12 +22,8 @@ def upgrade() -> None:
         sa.Column(
             "issue_automation_enabled", sa.Boolean(), server_default=sa.false(), nullable=False
         ),
-        sa.Column(
-            "auto_merge_enabled", sa.Boolean(), server_default=sa.false(), nullable=False
-        ),
-        sa.Column(
-            "require_human_review", sa.Boolean(), server_default=sa.true(), nullable=False
-        ),
+        sa.Column("auto_merge_enabled", sa.Boolean(), server_default=sa.false(), nullable=False),
+        sa.Column("require_human_review", sa.Boolean(), server_default=sa.true(), nullable=False),
         sa.Column("required_checks", sa.JSON(), server_default=sa.text("'[]'"), nullable=False),
         sa.Column(
             "created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
@@ -37,7 +33,9 @@ def upgrade() -> None:
         ),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("user_id", "repository_full_name", name="uq_github_repo_automation_owner"),
+        sa.UniqueConstraint(
+            "user_id", "repository_full_name", name="uq_github_repo_automation_owner"
+        ),
     )
     op.create_index(
         "ix_github_repository_automations_user_id_updated_at",
@@ -52,9 +50,13 @@ def upgrade() -> None:
         sa.Column("action", sa.String(length=80), nullable=True),
         sa.Column("repository_full_name", sa.String(length=200), nullable=True),
         sa.Column("installation_id", sa.BigInteger(), nullable=True),
-        sa.Column("processing_status", sa.String(length=16), server_default="accepted", nullable=False),
+        sa.Column(
+            "processing_status", sa.String(length=16), server_default="accepted", nullable=False
+        ),
         sa.Column("queued_jobs", sa.JSON(), server_default=sa.text("'[]'"), nullable=False),
-        sa.Column("received_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+        sa.Column(
+            "received_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+        ),
         sa.CheckConstraint(
             "processing_status IN ('accepted', 'ignored', 'failed')",
             name="github_webhook_processing_status",

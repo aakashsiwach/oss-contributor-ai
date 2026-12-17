@@ -363,6 +363,65 @@ def test_vercel_coding_agent_preserves_execution_error_when_cleanup_also_fails()
     asyncio.run(run())
 
 
+def test_vercel_coding_agent_resumes_persisted_diff_without_model_call() -> None:
+    class Provider:
+        async def create_sandbox(self, **kwargs):
+            assert kwargs["diff_text"] == VALID_DIFF
+            return SandboxCreateResult(
+                provider="vercel",
+                sandbox_ref="sandbox-resumed",
+                status="running",
+            )
+
+        async def execute_validation(self, **kwargs):
+            return {
+                "checks": [{"exit_code": 0}],
+                "resource_usage": {"wall_seconds": 1},
+            }
+
+        async def destroy_sandbox(self, *args):
+            return {"cleanup_verified": True}
+
+    checkpoints = []
+    agent = VercelSandboxCodingAgent.__new__(VercelSandboxCodingAgent)
+    agent.name = "mini-swe-agent"
+    agent._results = {}
+    # A persisted diff must bypass inference entirely.
+    agent._model_provider = None
+    agent._provider = Provider()
+    task = CodingAgentTaskInput(
+        task_id=str(uuid.uuid4()),
+        repository_full_name="example/demo",
+        pinned_commit_sha="a" * 40,
+        title="Resume verified patch",
+        problem_statement="Resume the already generated patch.",
+        allowed_paths=["src/index.ts"],
+        protected_paths=[],
+        validation_commands=["npm test"],
+        max_tokens=1000,
+        max_wall_seconds=300,
+        run_id="vercel-resume-test",
+        workspace_id=str(uuid.uuid4()),
+        sandbox_ref="sandbox-resumed",
+        resume_diff_text=VALID_DIFF,
+        resume_usage={"total_tokens": 100, "cost_usd": 0.01},
+        checkpoint=lambda status, details: checkpoints.append((status, details)),
+    )
+
+    async def run():
+        status = await agent.start_task(task)
+        assert status.status == "completed"
+        result = await agent.collect_result(status.run_id)
+        assert result.diff_text == VALID_DIFF
+
+    asyncio.run(run())
+
+    statuses = [status for status, _ in checkpoints]
+    assert "model_completed" not in statuses
+    assert "sandbox_provisioning" in statuses
+    assert "patch_verified" in statuses
+
+
 def test_vercel_coding_agent_fails_when_successful_execution_cleanup_is_unverified() -> None:
     from app.sandbox_http import SandboxUnavailableError
 

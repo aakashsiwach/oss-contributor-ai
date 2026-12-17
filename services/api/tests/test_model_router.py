@@ -9,10 +9,15 @@ from app.model_router import (
     describe_model_failure,
     generate_with_fallback,
     is_retryable_provider_error,
+    load_agent_model_targets,
     prioritize_agent_model_targets,
     rank_free_model_catalog,
 )
-from app.provider_adapters import ProviderHTTPError, ProviderInvalidResponseError
+from app.provider_adapters import (
+    ProviderConnectionError,
+    ProviderHTTPError,
+    ProviderInvalidResponseError,
+)
 
 
 class StubProvider:
@@ -54,10 +59,34 @@ def test_transient_primary_failure_uses_fallback():
             fallbacks=[ModelTarget("ollama", "model-b", fallback)],
             system_prompt="system",
             user_payload={},
+            # Coding execution must move to the fallback instead of spending its
+            # shared wall-clock budget retrying the same stalled primary.
+            max_attempts=1,
         )
     )
     assert result.provider == "ollama"
     assert result.fallback_used is True
+    assert primary.calls == 1
+    assert fallback.calls == 1
+
+
+def test_primary_timeout_uses_fallback_without_repeating_primary():
+    primary = StubProvider("primary", error=ProviderConnectionError("openrouter", timed_out=True))
+    fallback = StubProvider("fallback")
+    result = asyncio.run(
+        generate_with_fallback(
+            primary=ModelTarget("openrouter", "model-a", primary),
+            fallbacks=[ModelTarget("ollama", "model-b", fallback)],
+            system_prompt="system",
+            user_payload={},
+            max_attempts=1,
+        )
+    )
+
+    assert result.provider == "ollama"
+    assert result.fallback_used is True
+    assert primary.calls == 1
+    assert fallback.calls == 1
 
 
 def test_auth_failure_does_not_fallback():
@@ -94,6 +123,30 @@ def test_exhausted_retryable_targets_raise_safe_error():
         )
     assert primary.calls == 2
     assert fallback.calls == 2
+
+
+def test_coding_route_tries_each_configured_target_once_before_exhaustion():
+    primary = StubProvider("primary", error=httpx.ConnectError("offline"))
+    fallback_one = StubProvider("fallback-one", error=httpx.ConnectError("offline"))
+    fallback_two = StubProvider("fallback-two", error=httpx.ConnectError("offline"))
+
+    with pytest.raises(ModelRouteExhausted) as caught:
+        asyncio.run(
+            generate_with_fallback(
+                primary=ModelTarget("openrouter", "model-a", primary),
+                fallbacks=[
+                    ModelTarget("groq", "model-b", fallback_one),
+                    ModelTarget("ollama", "model-c", fallback_two),
+                ],
+                system_prompt="system",
+                user_payload={},
+                max_attempts=1,
+            )
+        )
+
+    assert [primary.calls, fallback_one.calls, fallback_two.calls] == [1, 1, 1]
+    assert caught.value.attempts == 3
+    assert len(caught.value.failures) == 3
 
 
 def test_total_router_timeout_is_bounded():
@@ -153,6 +206,68 @@ def test_agent_fallback_order_keeps_same_provider_free_router():
         primary_provider="openrouter",
         fallback_enabled=False,
     ) == [primary]
+
+
+def test_agent_fallback_order_matches_selected_provider_and_model():
+    other_model = ModelTarget("openrouter", "other-model", StubProvider("other"))
+    selected = ModelTarget("openrouter", "selected-model", StubProvider("selected"))
+    backup = ModelTarget("groq", "backup-model", StubProvider("backup"))
+
+    assert prioritize_agent_model_targets(
+        [other_model, selected, backup],
+        primary_provider="openrouter",
+        primary_model="selected-model",
+        fallback_enabled=True,
+    ) == [selected, other_model, backup]
+
+
+def test_disabled_fallback_does_not_load_or_append_free_gateway_models(monkeypatch):
+    from types import SimpleNamespace
+
+    from app import model_router
+
+    primary = ModelTarget("openrouter", "selected-model", StubProvider("primary"))
+    gateway = SimpleNamespace(
+        encrypted_api_key="encrypted-key",
+        base_url="https://gateway.test/v1",
+    )
+
+    class Session:
+        def scalar(self, _statement):
+            return gateway
+
+        def scalars(self, _statement):
+            return SimpleNamespace(all=list)
+
+    class Cipher:
+        def decrypt(self, _value):
+            return "decrypted-key"
+
+    monkeypatch.setattr(model_router, "load_user_model_targets", lambda *args, **kwargs: [primary])
+    monkeypatch.setattr(
+        model_router,
+        "validate_public_https_base_url",
+        lambda *args, **kwargs: "https://gateway.test/v1",
+    )
+
+    async def unexpected_catalog_call(*args, **kwargs):
+        raise AssertionError("Fallback-disabled profiles must not load fallback catalogs.")
+
+    monkeypatch.setattr(model_router, "fetch_model_catalog", unexpected_catalog_call)
+
+    targets = asyncio.run(
+        load_agent_model_targets(
+            Session(),
+            user_id="user-1",
+            cipher=Cipher(),
+            agent_role="coding",
+            primary_provider="openrouter",
+            primary_model="selected-model",
+            fallback_enabled=False,
+        )
+    )
+
+    assert targets == [primary]
 
 
 def test_openrouter_billing_failure_uses_zero_cost_fallback():
