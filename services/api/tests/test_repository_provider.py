@@ -36,3 +36,11 @@ async def test_github_provider_normalizes_repository_domain_fields():
         "archived": False,
         "html_url": "https://github.com/octo-org/project",
     }
+
+
+def test_repository_provider_does_not_expose_github_write_operations():
+    class ReadOnlyGitHub:
+        pass
+
+    provider = GitHubRepositoryProvider(ReadOnlyGitHub())
+    assert not hasattr(provider, "create_pull_request")

@@ -25,9 +25,6 @@ class RepositoryProvider(Protocol):
         self, full_name: str, head_sha: str
     ) -> list[Mapping[str, Any]]: ...
 
-    async def create_pull_request(
-        self, full_name: str, *, title: str, body: str, head: str, base: str
-    ) -> Mapping[str, Any]: ...
 
 
 class GitHubRepositoryProvider:
@@ -93,20 +90,6 @@ class GitHubRepositoryProvider:
             for item in result.get("check_runs", [])
             if isinstance(item, dict)
         ]
-
-    async def create_pull_request(
-        self, full_name: str, *, title: str, body: str, head: str, base: str
-    ) -> Mapping[str, Any]:
-        owner, repo = _split_repository(full_name)
-        result = await self._client.create_pull_request(
-            owner, repo, title=title, body=body, head=head, base=base
-        )
-        return {
-            "number": result.get("number"),
-            "html_url": result.get("html_url"),
-            "state": result.get("state"),
-            "draft": result.get("draft"),
-        }
 
 
 def _split_repository(full_name: str) -> tuple[str, str]:

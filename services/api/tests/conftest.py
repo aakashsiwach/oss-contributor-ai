@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app import github_client, osv_client
 from app.config import load_settings
 from app.db import create_db_engine, create_session_factory
-from app.main import app
+from app.main import app, create_app
 
 API_ROOT = Path(__file__).resolve().parents[1]
 
@@ -146,22 +146,12 @@ def db_session(session_factory: sessionmaker[Session]) -> Iterator[Session]:
 @pytest.fixture
 def api_client(session_factory: sessionmaker[Session]) -> Iterator[TestClient]:
     """Test client whose saved-opportunity endpoints use the migrated test database."""
-    previous = getattr(app.state, "session_factory", None)
-    previous_http = getattr(app.state, "http_client", None)
-    previous_sandbox_http = getattr(app.state, "sandbox_http_client", None)
-    if hasattr(app.state, "_rate_limit_windows"):
-        app.state._rate_limit_windows.clear()
-    app.state.session_factory = session_factory
+    # Build a fresh app per test. The MCP Streamable HTTP session manager has a
+    # single lifespan and must not be re-entered after a previous TestClient shutdown.
+    application = create_app()
+    application.state.session_factory = session_factory
     # Most API integration tests exercise the existing agent workflow. Tests for
     # FREE_MODE explicitly switch the mode and assert the deterministic boundary.
     test_settings = replace(load_settings(), execution_mode="AI_MODE")
-    app.state.settings = test_settings
-    try:
-        yield TestClient(app)
-    finally:
-        if hasattr(app.state, "_rate_limit_windows"):
-            app.state._rate_limit_windows.clear()
-        app.state.session_factory = previous
-        app.state.settings = test_settings
-        app.state.http_client = previous_http
-        app.state.sandbox_http_client = previous_sandbox_http
+    application.state.settings = test_settings
+    yield TestClient(application)
