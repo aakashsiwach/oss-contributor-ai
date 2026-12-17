@@ -11,8 +11,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 
 from app import main as app_main
-from app.config import RateLimitSettings, SandboxSettings
 from app.auth import SESSION_COOKIE, create_session
+from app.config import RateLimitSettings, SandboxSettings
 from app.main import create_app
 from app.models import SandboxUsageLedger, User
 from tests.conftest import FakeGitHub, FakeOSV
