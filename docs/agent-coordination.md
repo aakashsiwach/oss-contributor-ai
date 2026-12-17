@@ -1,3 +1,13 @@
+### [2026-12-17] ChatGPT → Project — API test isolation and GitHub write boundary (direct main)
+
+- **Evidence:** main run [#49971607697](https://github.com/aakashsiwach/oss-contributor-ai/actions/runs/49971607697) passed web but failed API SQLite: 6 failed, 693 passed, 1 skipped. Five failures were caused by re-entering the same MCP Streamable HTTP session manager across TestClient lifespans; one architecture invariant correctly found a direct `create_pull_request` call in the generic repository adapter.
+- **Changes:** `tests/conftest.py` now creates a fresh FastAPI app per `api_client` test so each MCP manager has one lifespan. `repository_provider.py` is read-only and no longer declares or invokes PR creation; the audited `github_pr_service.py` remains the write gateway. Added a regression test asserting the generic provider exposes no PR write method.
+- **Files:** `services/api/tests/conftest.py`, `services/api/app/repository_provider.py`, `services/api/tests/test_repository_provider.py`.
+- **Verification:** not yet verified on current head; run after these changes is pending. The PostgreSQL suite and E2E were not reached by the failing SQLite job.
+- **Next:** inspect the new CI run and continue source review for any other GitHub write paths outside the gateway.
+
+---
+
 ### [2026-12-17] ChatGPT → Project — non-root API container hardening (direct main)
 
 - **Finding:** both API Dockerfiles ran Alembic migrations and Uvicorn as the image's default root user. This unnecessarily increased the impact of a container compromise.
