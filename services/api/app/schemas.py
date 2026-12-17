@@ -26,7 +26,7 @@ class HealthResponse(BaseModel):
 
 
 class ReadinessCheck(BaseModel):
-    status: Literal["ok", "unconfigured", "error", "disabled"]
+    status: Literal["ok", "unconfigured", "error", "disabled", "degraded"]
     code: str | None = None
     detail: str | None = None
 
