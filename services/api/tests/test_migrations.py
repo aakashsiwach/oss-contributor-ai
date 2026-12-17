@@ -90,6 +90,7 @@ def test_upgrade_creates_schema_matching_models(database_url: str) -> None:
         assert indexes["uq_saved_opportunities_shared_object"]["unique"]
 
         with engine.connect() as connection:
+
             def compare_type(
                 context, inspected_column, metadata_column, inspected_type, metadata_type
             ):
