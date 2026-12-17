@@ -90,7 +90,9 @@ def test_upgrade_creates_schema_matching_models(database_url: str) -> None:
         assert indexes["uq_saved_opportunities_shared_object"]["unique"]
 
         with engine.connect() as connection:
-            def compare_type(context, inspected_column, metadata_column, inspected_type, metadata_type):
+            def compare_type(
+                context, inspected_column, metadata_column, inspected_type, metadata_type
+            ):
                 # PostgreSQL reflects JSONB with a JSON wrapper; both represent
                 # the same model-declared JSON().with_variant(JSONB(), "postgresql").
                 if isinstance(inspected_type, (JSON, JSONB)) and isinstance(
@@ -99,9 +101,7 @@ def test_upgrade_creates_schema_matching_models(database_url: str) -> None:
                     return False
                 return None
 
-            context = MigrationContext.configure(
-                connection, opts={"compare_type": compare_type}
-            )
+            context = MigrationContext.configure(connection, opts={"compare_type": compare_type})
             assert compare_metadata(context, Base.metadata) == []
     finally:
         engine.dispose()
