@@ -1,7 +1,7 @@
 # Current Architecture and Alignment Plan
 
-**Last reviewed:** 8 December 2026  
-**Baseline:** `main` plus the active `feat/freellmapi-provider-adapter` implementation branch (draft PR #94). This is an evidence-based architecture snapshot, not a CI or production-readiness certification.
+**Last reviewed:** 17 December 2026
+**Baseline:** `main` at `0c0cf64c227b8380cc58620c0d57c5ff50fcf882`, including PR #127's incremental `app.core` foundation and compatibility imports. This is an evidence-based architecture snapshot, not a CI or production-readiness certification.
 
 ## Implementation audit
 

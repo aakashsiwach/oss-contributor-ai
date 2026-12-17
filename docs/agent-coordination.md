@@ -1,3 +1,14 @@
+### [2026-12-17] ChatGPT → Project — production-readiness evidence reconciliation (direct main update)
+
+- **Owner direction:** continue the OSSI production-hardening effort directly on `main`; do not create PRs or block implementation on CI completion. Keep CI results visible and truthful; this instruction does not authorize claiming unverified tests or bypassing runtime safety controls.
+- **Current base:** `0c0cf64c227b8380cc58620c0d57c5ff50fcf882` (PR #127). It follows `44c1bebd04bd9b3a67dbbb93531f693b6e371d5c`, which added fail-closed autonomy-policy behavior, regression coverage, Ruff formatting and README/roadmap status corrections.
+- **Evidence observed:** main CI run [#49971607697](https://github.com/aakashsiwach/oss-contributor-ai/actions/runs/49971607697) had web passed and API SQLite tests in progress at inspection time; PostgreSQL and E2E were not yet verified. Earlier run [#49970026759](https://github.com/aakashsiwach/oss-contributor-ai/actions/runs/49970026759) failed only at Ruff format check on `tests/test_ci_repair_task.py`; PR #127 includes the correction. Do not infer current-head success from that earlier failure or from the still-running run.
+- **Documentation reconciliation committed:** `docs/production-readiness.md`, `docs/roadmap.md`, and `docs/IMPLEMENTATION-HANDOFF.md` now identify the actual current main head and distinguish pending CI from historical evidence.
+- **Review notes:** preserve the existing Next.js/FastAPI/PostgreSQL/queue/sandbox architecture; keep provider and agent execution optional; retain least-privilege GitHub writes, explicit approval policy, isolated sandbox execution, no auto-merge, and owner-only production changes. The repository-wide contributor instruction against direct-main pushes conflicts with the owner's explicit direct-main instruction for this effort; subsequent changes follow the owner instruction while preserving all product safety invariants.
+- **Next:** continue source-level security/reliability review; add narrowly scoped tests and fixes for verified defects; refresh current CI after implementation; keep deployment, production credentials, database recovery and live sandbox verification as separate owner-operated gates.
+
+---
+
 ### [2026-12-16] ChatGPT → Project — owned-repository CI health implementation (PR #118; CI PENDING)
 
 - **Owner request:** implement OSSI's owned-repository CI health monitoring in the existing PR. Scope is strictly repositories whose GitHub repository owner login matches the authenticated account; organization, collaborator and third-party repositories must be excluded.

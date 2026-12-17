@@ -5,7 +5,8 @@
 
 ## Current known baseline
 
-Main is at `0c0cf64c227b8380cc58620c0d57c5ff50fcf882` (PR #127), after the fail-closed autonomy-policy/test/documentation updates at `44c1bebd04bd9b3a67dbbb93531f693b6e371d5c`. PR #127 adds the responsive collapsible workspace sidebar and an incremental API core package layout with compatibility imports. Current main CI run [#49971607697](https://github.com/aakashsiwach/oss-contributor-ai/actions/runs/49971607697) was observed with web passed and API SQLite tests running; PostgreSQL and E2E were not yet verified. The previous format failure on `44c1beb` is superseded by the formatting correction in PR #127, but the current run must finish before claiming a green main CI baseline.
+Main commit `b89c92d40b72e08f8335d916007bb09ec6d5fd57` includes merged PR #120 (opt-in self-repository CI monitoring and bounded repair). GitHub Actions run [#49730738991](https://github.com/aakashsiwach/oss-contributor-ai/actions/runs/49730738991) passed web, API SQLite/PostgreSQL 16, and Chromium E2E; queue-drain run [#49735716370](https://github.com/aakashsiwach/oss-contributor-ai/actions/runs/49735716370) passed. The Vercel preview status was rate-limited; deployment is not verified.
+
 
 The repository README and existing production-readiness ledger describe an extensive implementation and test suite. They also explicitly state that live microVM execution, production credential verification, deployed worker/database recovery and genuine upstream contribution acceptance are not yet proven. The 8 December ledger update is historical; it must not be silently presented as a fresh live infrastructure inspection.
 
