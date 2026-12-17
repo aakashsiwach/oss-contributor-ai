@@ -411,13 +411,23 @@ def create_app() -> FastAPI:
             )
             if not configured
         ]
-        auth_check = ReadinessCheck(
-            status="ok" if not missing_auth_settings else "unconfigured",
-            code=None if not missing_auth_settings else "GITHUB_OAUTH_CONFIG_INCOMPLETE",
-            detail=None
-            if not missing_auth_settings
-            else "GitHub OAuth is incomplete. Configure: " + ", ".join(missing_auth_settings) + ".",
-        )
+        if not auth_cfg.auth_required:
+            auth_check = ReadinessCheck(
+                status="degraded",
+                code="AUTHENTICATION_NOT_REQUIRED",
+                detail=(
+                    "AUTH_REQUIRED is false; application API routes are not protected by the "
+                    "GitHub session requirement. Set AUTH_REQUIRED=true for the production workspace."
+                ),
+            )
+        else:
+            auth_check = ReadinessCheck(
+                status="ok" if not missing_auth_settings else "unconfigured",
+                code=None if not missing_auth_settings else "GITHUB_OAUTH_CONFIG_INCOMPLETE",
+                detail=None
+                if not missing_auth_settings
+                else "GitHub OAuth is incomplete. Configure: " + ", ".join(missing_auth_settings) + ".",
+            )
 
         # FreeLLMAPI credentials are stored per user, never as a shared process secret.
         # The signed-in user's live provider diagnostics are exposed by the AI provider API.

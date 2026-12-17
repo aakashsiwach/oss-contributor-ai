@@ -52,6 +52,7 @@ def test_ready_endpoint_and_rate_limiting(
             current,
             auth=replace(
                 current.auth,
+                auth_required=True,
                 client_id="test-client",
                 client_secret="test-secret",
                 redirect_uri="https://example.test/callback",

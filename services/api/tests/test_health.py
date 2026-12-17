@@ -111,3 +111,19 @@ def test_ready_distinguishes_runner_from_missing_vercel_credentials(
     assert payload["sandbox"]["status"] == "error"
     assert payload["sandbox"]["code"] == "SANDBOX_PROVIDER_CREDENTIALS_MISSING"
     assert "VERCEL_OIDC_TOKEN" in payload["sandbox"]["detail"]
+
+
+def test_ready_warns_when_github_authentication_is_not_required(api_client, monkeypatch):
+    settings = replace(
+        api_client.app.state.settings,
+        database_url=None,
+        auth=replace(api_client.app.state.settings.auth, auth_required=False),
+    )
+    monkeypatch.setattr(api_client.app.state, "settings", settings)
+    monkeypatch.setattr(api_client.app.state, "session_factory", None)
+
+    payload = api_client.get("/ready").json()
+
+    assert payload["auth"]["status"] == "degraded"
+    assert payload["auth"]["code"] == "AUTHENTICATION_NOT_REQUIRED"
+    assert "AUTH_REQUIRED=true" in payload["auth"]["detail"]
