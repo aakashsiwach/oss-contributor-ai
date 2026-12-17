@@ -752,6 +752,18 @@ async def _run_ci_health_scan(
     }
 
 
+def _ci_repair_autonomy_policy(session: Session, *, owner_id: Any) -> str:
+    """Use only a ready, owner-configured Coding profile for unattended CI PR submission."""
+    profile = get_ready_agent_profile(session, user_id=owner_id, role="coding")
+    if profile is None or "repository.read" not in profile.allowed_tools:
+        return "review_before_submit"
+    return (
+        "autonomous_pr_submission"
+        if profile.autonomy_policy == "autonomous_pr_submission"
+        else "review_before_submit"
+    )
+
+
 async def _create_ci_repair_task(
     session: Session,
     *,
@@ -853,11 +865,12 @@ async def _create_ci_repair_task(
         },
     }
     session.commit()
+    autonomy_policy = _ci_repair_autonomy_policy(session, owner_id=owner.id)
     workflow, created = workflow_orchestrator.start_workflow(
         session,
         task=task,
         owner_id=owner.id,
-        autonomy_policy="review_before_submit",
+        autonomy_policy=autonomy_policy,
     )
     return {
         "task_id": str(task.id),

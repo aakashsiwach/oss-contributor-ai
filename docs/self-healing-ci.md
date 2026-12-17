@@ -24,7 +24,9 @@ Failure categories are deterministic and conservative: `code_or_test`, `dependen
 
 When repair is enabled, `AI_MODE` is active, and a disposable sandbox runner is configured, the worker creates a pinned CI-repair task and starts the existing eight-stage contribution workflow. The Discover stage revalidates that the source run is still failed and that its head SHA is still the latest commit on the default branch. Qualify accepts only the allowed deterministic failure classes. Planning, coding, testing, patch validation, audit, review and PR submission reuse the existing workflow implementation.
 
-CI-generated repair workflows use `review_before_submit`. A user must approve the exact validated patch before the existing audited Stage 7 gateway can create a draft PR. There is no direct branch/commit/PR write path and no automatic merge. If AI mode, sandbox configuration, GitHub permissions, quotas, or provider configuration are unavailable, the monitor remains read-only or records the blocked repair state.
+CI-generated repair workflows inherit the connected owner's validated Coding profile submission policy. When that profile is explicitly configured as `autonomous_pr_submission`, has the required repository-read capability, provider validation and GitHub write scope, the worker records a policy-bound approval for the exact validated patch and submits a draft PR without a per-task approval pause. If the profile is absent, disabled, stale, or configured for `review_before_submit`, the workflow pauses for review. This does not bypass patch validation, sandbox isolation, repository write scopes, required checks, or the audited Stage 7 gateway. PRs are never auto-merged. If AI mode, sandbox configuration, GitHub permissions, quotas, or provider configuration are unavailable, the monitor remains read-only or records the blocked repair state.
+
+Issue-triggered workflows already use the same Coding profile autonomy policy. Their PR description includes `Closes #issue-number`, so GitHub closes the linked issue only when the PR is merged; creating a PR alone does not mark the issue resolved.
 
 ## MCP tools
 
