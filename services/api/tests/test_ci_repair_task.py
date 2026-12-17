@@ -96,29 +96,60 @@ async def test_actionable_ci_failure_creates_one_pinned_review_gated_workflow(
     assert db_session.query(ContributionTask).filter_by(user_id=owner.id).count() == 1
 
 
-def test_ci_repair_uses_ready_coding_profile_autonomy_policy(monkeypatch) -> None:
-    profile = SimpleNamespace(
-        autonomy_policy="autonomous_pr_submission",
-        allowed_tools=["repository.read", "sandbox.write"],
-    )
-    monkeypatch.setattr(
-        worker,
-        "get_ready_agent_profile",
-        lambda _session, *, user_id, role: profile,
-    )
+@pytest.mark.parametrize(
+    ("profile", "expected"),
+    [
+        (
+            SimpleNamespace(
+                autonomy_policy="autonomous_pr_submission",
+                allowed_tools=["repository.read", "sandbox.write"],
+            ),
+            "autonomous_pr_submission",
+        ),
+        (
+            SimpleNamespace(
+                autonomy_policy="autonomous_pr_submission",
+                allowed_tools=["sandbox.write"],
+            ),
+            "review_before_submit",
+        ),
+        (
+            SimpleNamespace(
+                autonomy_policy="review_before_submit",
+                allowed_tools=["repository.read", "sandbox.write"],
+            ),
+            "review_before_submit",
+        ),
+        (
+            SimpleNamespace(
+                autonomy_policy="autonomous_pr_submission",
+                allowed_tools=None,
+            ),
+            "review_before_submit",
+        ),
+        (
+            SimpleNamespace(autonomy_policy="autonomous_pr_submission"),
+            "review_before_submit",
+        ),
+        (None, "review_before_submit"),
+    ],
+    ids=[
+        "ready-autonomous-profile",
+        "missing-repository-read",
+        "explicit-review-policy",
+        "empty-capabilities",
+        "missing-capabilities",
+        "profile-not-ready",
+    ],
+)
+def test_ci_repair_uses_only_ready_capable_coding_profile(
+    monkeypatch, profile, expected
+) -> None:
+    def get_profile(_session, *, user_id, role):
+        assert user_id == "owner"
+        assert role == "coding"
+        return profile
 
-    assert worker._ci_repair_autonomy_policy(object(), owner_id="owner") == (
-        "autonomous_pr_submission"
-    )
+    monkeypatch.setattr(worker, "get_ready_agent_profile", get_profile)
 
-
-def test_ci_repair_falls_back_to_review_when_coding_profile_is_not_ready(monkeypatch) -> None:
-    monkeypatch.setattr(
-        worker,
-        "get_ready_agent_profile",
-        lambda _session, *, user_id, role: None,
-    )
-
-    assert worker._ci_repair_autonomy_policy(object(), owner_id="owner") == (
-        "review_before_submit"
-    )
+    assert worker._ci_repair_autonomy_policy(object(), owner_id="owner") == expected
