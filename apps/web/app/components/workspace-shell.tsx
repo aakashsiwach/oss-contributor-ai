@@ -2,7 +2,7 @@
 
 import { AUTHOR_GITHUB_URL, AUTHOR_LINKEDIN_URL, PROJECT_REPOSITORY_URL } from "../lib/site-links";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import DiscoveryDashboard from "../discovery-dashboard";
 import { createApiClient } from "../lib/api-client";
 import {
@@ -22,7 +22,6 @@ import SetupChecklist from "./setup-checklist";
 import {
   DEFAULT_WORKSPACE_TAB,
   WORKSPACE_TABS,
-  nextTabForKey,
   panelId,
   resolveWorkspaceTab,
   tabId,
@@ -49,6 +48,8 @@ export default function WorkspaceShell() {
   const [activationNotice, setActivationNotice] = useState<string | null>(null);
   const activationRequestedRef = useRef(false);
   const [activeTab, setActiveTab] = useState<WorkspaceTabKey>(DEFAULT_WORKSPACE_TAB);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const navigationRef = useRef<HTMLDivElement | null>(null);
   const loginUrl = apiClient.getGitHubLoginUrl();
 
@@ -238,6 +239,7 @@ export default function WorkspaceShell() {
     const key = resolveWorkspaceTab(target);
     if (!key) return;
     setActiveTab(key);
+    setMobileSidebarOpen(false);
     window.localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, key);
     const mode = options.history ?? "push";
     const nextUrl = `${window.location.pathname}${window.location.search}#${key}`;
@@ -268,14 +270,6 @@ export default function WorkspaceShell() {
     };
   }, [activateTab]);
 
-  const handleTabKeyDown = useCallback((event: KeyboardEvent<HTMLButtonElement>) => {
-    const next = nextTabForKey(activeTab, event.key);
-    if (!next) return;
-    event.preventDefault();
-    activateTab(next);
-    document.getElementById(tabId(next))?.focus();
-  }, [activeTab, activateTab]);
-
   const authIntegration: GitHubAuthIntegration = {
     state: authState,
     loginUrl,
@@ -286,12 +280,11 @@ export default function WorkspaceShell() {
   return (
     <>
       <header className="topbar dashboard-topbar">
-        <Link className="brand" href="/">OSS Contributor AI</Link>
-        <div className="dashboard-topbar-actions">
-          <Link className="marketing-return" href="/">Website</Link>
-          {/* The access gate below already offers sign-in; don't repeat it in the header. */}
-          <GitHubConnectionStatus integration={authIntegration} showSignIn={false} />
+        <div className="dashboard-brand-group">
+          <button type="button" className="sidebar-toggle mobile-sidebar-toggle" aria-label="Open navigation" aria-expanded={mobileSidebarOpen} onClick={() => setMobileSidebarOpen((open) => !open)}>☰</button>
+          <Link className="brand" href="/">OSS Contributor AI</Link>
         </div>
+        <div className="dashboard-topbar-actions"><Link className="marketing-return" href="/">Website</Link></div>
       </header>
 
       {authState.status === "loading" ? (
@@ -379,30 +372,24 @@ export default function WorkspaceShell() {
           </div>
 
           {setupComplete ? (
-            <div className="workspace-navigation" ref={navigationRef}>
-              <div className="workspace-tabs" role="tablist" aria-label="Workspace sections">
-                {WORKSPACE_TABS.map((tab) => {
-                  const selected = activeTab === tab.key;
-                  return (
-                    <button
-                      type="button"
-                      role="tab"
-                      key={tab.key}
-                      id={tabId(tab.key)}
-                      aria-selected={selected}
-                      aria-controls={panelId(tab.key)}
-                      tabIndex={selected ? 0 : -1}
-                      className={selected ? "workspace-tab active" : "workspace-tab"}
-                      onClick={() => activateTab(tab.key)}
-                      onKeyDown={handleTabKeyDown}
-                    >
-                      {tab.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ) : null}
+            <div className={"workspace-layout" + (sidebarCollapsed ? " sidebar-collapsed" : "") + (mobileSidebarOpen ? " mobile-sidebar-open" : "")}>
+              <button type="button" className="sidebar-backdrop" aria-label="Close navigation" onClick={() => setMobileSidebarOpen(false)} />
+              <aside className="workspace-sidebar" aria-label="Workspace navigation">
+                <div className="sidebar-heading"><span className="sidebar-caption">{sidebarCollapsed ? "MENU" : "WORKSPACE MENU"}</span><button type="button" className="sidebar-toggle desktop-sidebar-toggle" aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} aria-expanded={!sidebarCollapsed} onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}>{sidebarCollapsed ? "»" : "«"}</button></div>
+                <nav className="sidebar-nav" aria-label="Main sections">
+                  <p className="sidebar-group-label">ACCOUNT</p>
+                  {WORKSPACE_TABS.filter((tab) => tab.key === "github").map((tab) => <button key={tab.key} type="button" role="tab" id={tabId(tab.key)} aria-selected={activeTab === tab.key} aria-controls={panelId(tab.key)} className={activeTab === tab.key ? "sidebar-link active" : "sidebar-link"} title={tab.label} onClick={() => activateTab(tab.key)}><span aria-hidden="true">⌘</span><span className="sidebar-link-label">{tab.label}</span></button>)}
+                  <p className="sidebar-group-label">CONTRIBUTE</p>
+                  {WORKSPACE_TABS.filter((tab) => ["repositories","discover","saved","contexts","tasks","activity","insights"].includes(tab.key)).map((tab) => <button key={tab.key} type="button" role="tab" id={tabId(tab.key)} aria-selected={activeTab === tab.key} aria-controls={panelId(tab.key)} className={activeTab === tab.key ? "sidebar-link active" : "sidebar-link"} title={tab.label} onClick={() => activateTab(tab.key)}><span aria-hidden="true">{({repositories:"▤",discover:"⌕",saved:"☆",contexts:"◫",tasks:"✓",activity:"◷",insights:"▥"} as Record<string,string>)[tab.key]}</span><span className="sidebar-link-label">{tab.label}</span></button>)}
+                  <p className="sidebar-group-label">AI WORKSPACE</p>
+                  {WORKSPACE_TABS.filter((tab) => ["agents","usage","settings"].includes(tab.key)).map((tab) => <button key={tab.key} type="button" role="tab" id={tabId(tab.key)} aria-selected={activeTab === tab.key} aria-controls={panelId(tab.key)} className={activeTab === tab.key ? "sidebar-link active" : "sidebar-link"} title={tab.label} onClick={() => activateTab(tab.key)}><span aria-hidden="true">{({agents:"✧",usage:"◉",settings:"⚙"} as Record<string,string>)[tab.key]}</span><span className="sidebar-link-label">{tab.label}</span></button>)}
+                </nav>
+              </aside>
+              <div className="workspace-main">
+                <div className="workspace-navigation" ref={navigationRef} aria-hidden="true" />
+                <div role="tabpanel" id={panelId("github")} aria-labelledby={tabId("github")} hidden={activeTab !== "github"}>
+                  {activeTab === "github" ? <section className="github-workspace-panel"><div className="section-heading"><div><p className="eyebrow">ACCOUNT CONNECTION</p><h2>GitHub connection</h2><p>Manage your GitHub identity, permissions, and connected repositories.</p></div></div><GitHubConnectionStatus integration={authIntegration} showSignIn={true} /><ConnectedGitHubRepositories />{authState.user?.isAdmin ? <AdminAccessRequests /> : null}</section> : null}
+                </div>
 
           {activationNotice ? (
             <div className="autonomous-activation-notice" role="status" aria-live="polite">
@@ -425,21 +412,7 @@ export default function WorkspaceShell() {
             </div>
           ) : null}
 
-          {setupComplete ? (
-            <div
-              role="tabpanel"
-              id={panelId("repositories")}
-              aria-labelledby={tabId("repositories")}
-              hidden={activeTab !== "repositories"}
-            >
-              {activeTab === "repositories" ? (
-                <>
-                  <ConnectedGitHubRepositories />
-                  {authState.user?.isAdmin ? <AdminAccessRequests /> : null}
-                </>
-              ) : null}
-            </div>
-          ) : null}
+          {setupComplete ? <div role="tabpanel" id={panelId("repositories")} aria-labelledby={tabId("repositories")} hidden={activeTab !== "repositories"}>{activeTab === "repositories" ? <ConnectedGitHubRepositories /> : null}</div> : null}
           {setupComplete && setupChecked ? <DiscoveryDashboard
             activeSection={`#${activeTab}`}
             apiClientOverride={apiClient}
@@ -483,6 +456,9 @@ export default function WorkspaceShell() {
               <a href={PROJECT_REPOSITORY_URL} target="_blank" rel="noreferrer">Project repository</a>
             </span>
           </footer>
+              </div>
+            </div>
+          ) : null}
         </>
       ) : null}
     </>
