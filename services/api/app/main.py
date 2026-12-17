@@ -426,7 +426,9 @@ def create_app() -> FastAPI:
                 code=None if not missing_auth_settings else "GITHUB_OAUTH_CONFIG_INCOMPLETE",
                 detail=None
                 if not missing_auth_settings
-                else "GitHub OAuth is incomplete. Configure: " + ", ".join(missing_auth_settings) + ".",
+                else "GitHub OAuth is incomplete. Configure: "
+                + ", ".join(missing_auth_settings)
+                + ".",
             )
 
         # FreeLLMAPI credentials are stored per user, never as a shared process secret.
