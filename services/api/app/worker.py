@@ -848,11 +848,20 @@ async def _create_ci_repair_task(
         },
     }
     session.commit()
+    coding_profile = get_ready_agent_profile(
+        session, user_id=owner.id, role="coding"
+    )
+    autonomy_policy = (
+        coding_profile.autonomy_policy
+        if coding_profile is not None
+        and "repository.read" in coding_profile.allowed_tools
+        else "review_before_submit"
+    )
     workflow, created = workflow_orchestrator.start_workflow(
         session,
         task=task,
         owner_id=owner.id,
-        autonomy_policy="review_before_submit",
+        autonomy_policy=autonomy_policy,
     )
     return {
         "task_id": str(task.id),
