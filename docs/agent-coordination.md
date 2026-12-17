@@ -1,3 +1,14 @@
+### [2026-12-17] ChatGPT → Project — authentication readiness signal (direct main)
+
+- **Finding:** `/ready` reported OAuth configuration health but did not warn when `AUTH_REQUIRED=false`. A deployment could therefore appear ready while authenticated workspace routes remained publicly accessible.
+- **Change:** readiness now returns `auth.status=degraded`, code `AUTHENTICATION_NOT_REQUIRED`, and an actionable message whenever the session-authentication requirement is disabled. When authentication is required, incomplete OAuth/encryption configuration continues to make the service not ready. The check does not change local development or authentication behavior; it makes the security posture visible.
+- **Tests:** added a regression test for disabled auth and updated the positive readiness test to explicitly enable auth.
+- **Files:** `services/api/app/main.py`, `services/api/tests/test_health.py`, `services/api/tests/test_vercel_sandbox_and_hardening.py`.
+- **Verification:** CI for this exact code head is pending; do not claim the new check has passed yet.
+- **Next:** verify CI and continue reviewing auth, rate-limit, sandbox and deployment configuration boundaries.
+
+---
+
 ### [2026-12-17] ChatGPT → Project — API test isolation and GitHub write boundary (direct main)
 
 - **Evidence:** main run [#49971607697](https://github.com/aakashsiwach/oss-contributor-ai/actions/runs/49971607697) passed web but failed API SQLite: 6 failed, 693 passed, 1 skipped. Five failures were caused by re-entering the same MCP Streamable HTTP session manager across TestClient lifespans; one architecture invariant correctly found a direct `create_pull_request` call in the generic repository adapter.
