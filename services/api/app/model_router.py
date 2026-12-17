@@ -585,7 +585,7 @@ async def load_agent_model_targets(
         )
     )
     if (
-        fallback_enabled
+        (fallback_enabled or primary_provider is None)
         and gateway is not None
         and cipher is not None
         and gateway.encrypted_api_key
