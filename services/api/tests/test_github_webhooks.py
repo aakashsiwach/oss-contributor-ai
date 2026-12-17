@@ -51,6 +51,7 @@ def test_github_issue_webhook_is_idempotent_and_queues_only_opted_in_owner(
             access_status="approved",
         )
         session.add(user)
+        session.flush()  # Persist the FK parent before its repository automation.
         session.add(
             GitHubRepositoryAutomation(
                 user_id=owner_id,
@@ -121,6 +122,7 @@ def test_github_issue_webhook_does_not_queue_when_repo_policy_is_disabled(
             access_status="approved",
         )
         session.add(user)
+        session.flush()  # Persist the FK parent before its repository automation.
         session.add(
             GitHubRepositoryAutomation(
                 user_id=owner_id,
@@ -174,6 +176,7 @@ def test_failed_default_branch_workflow_queues_targeted_ci_job(
             access_status="approved",
         )
         session.add(user)
+        session.flush()  # Persist the FK parent before its repository automation.
         session.add(
             GitHubRepositoryAutomation(
                 user_id=owner_id,
@@ -228,6 +231,7 @@ def test_security_issue_webhook_is_held_for_manual_triage(api_client, session_fa
             access_status="approved",
         )
         session.add(user)
+        session.flush()  # Persist the FK parent before its repository automation.
         session.add(
             GitHubRepositoryAutomation(
                 user_id=owner_id,
