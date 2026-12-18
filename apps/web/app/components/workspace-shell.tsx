@@ -284,7 +284,7 @@ export default function WorkspaceShell() {
           <button type="button" className="sidebar-toggle mobile-sidebar-toggle" aria-label="Open navigation" aria-expanded={mobileSidebarOpen} onClick={() => setMobileSidebarOpen((open) => !open)}>☰</button>
           <Link className="brand" href="/">OSS Contributor AI</Link>
         </div>
-        <div className="dashboard-topbar-actions"><Link className="marketing-return" href="/">Website</Link></div>
+        <div className="dashboard-topbar-actions">{authState.user?.login ? <span className="dashboard-user-identity" aria-label={`Signed in as @${authState.user.login}`}>@{authState.user.login}</span> : null}<Link className="marketing-return" href="/">Website</Link></div>
       </header>
 
       {authState.status === "loading" ? (
