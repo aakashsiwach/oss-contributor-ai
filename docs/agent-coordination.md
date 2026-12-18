@@ -1229,3 +1229,13 @@ Append new entries at the top of this section (newest first). Preserve earlier m
   environment and explicit operational approval.
 - **Verification:** run targeted API tests and the full CI on this branch before merge.
   Do not update live acceptance statuses until evidence has been captured.
+
+
+### [2026-12-18] ChatGPT → Project — E2E workspace header identity mismatch
+
+- **Failure:** full-stack Chromium E2E workflow run [#50074385493](https://github.com/aakashsiwach/oss-contributor-ai/actions/runs/50074385493) failed at the assertion that the authenticated dashboard topbar contains `@e2e-user`. The header rendered only the product brand and Website link.
+- **Fix branch:** `fix/e2e-authenticated-user-topbar`; latest main workspace-tab keyboard-navigation behavior is included in the branch content.
+- **Changes:** render the authenticated GitHub login in the dashboard topbar when session identity is available; keep the existing E2E identity assertions intact. Signed-out/loading states do not display a user identity.
+- **Files:** `apps/web/app/components/workspace-shell.tsx`, `apps/web/app/globals.css`.
+- **Verification:** initial branch run #50279397917 passed API, Container and Web but E2E exposed a separate workspace-tab keyboard-navigation regression. Main fixed that issue in commit `b0c548448fe6b3cc92f9eb7d3109c2be3cde6536`; updated PR CI is pending.
+- **Scope:** display-only identity change; no auth/session behavior, GitHub permissions, workflow lifecycle, or submission policy changed. No registry cleanup, deployment, or production config change.
