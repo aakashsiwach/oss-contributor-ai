@@ -346,6 +346,7 @@ footer { padding: 42px 0; font-size: 13px; }
 /* Authenticated dashboard navigation */
 
 .dashboard-topbar-actions { display: flex; align-items: center; gap: 18px; }
+.dashboard-user-identity { color: var(--muted); font-size: 13px; font-weight: 600; white-space: nowrap; }
 .dashboard-welcome { display: flex; justify-content: space-between; gap: 20px; }
 
 .dashboard-welcome p:not(.eyebrow) { line-height: 1.6; }

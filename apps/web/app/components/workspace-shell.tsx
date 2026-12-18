@@ -51,7 +51,7 @@ export default function WorkspaceShell() {
   const [activeTab, setActiveTab] = useState<WorkspaceTabKey>(DEFAULT_WORKSPACE_TAB);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const navigationRef = useRef<HTMLDivElement | null>(null);
+  const navigationRef = useRef<HTMLElement | null>(null);
   const loginUrl = apiClient.getGitHubLoginUrl();
 
   const refreshSession = useCallback(async (signal?: AbortSignal) => {
@@ -285,7 +285,7 @@ export default function WorkspaceShell() {
           <button type="button" className="sidebar-toggle mobile-sidebar-toggle" aria-label="Open navigation" aria-expanded={mobileSidebarOpen} onClick={() => setMobileSidebarOpen((open) => !open)}>☰</button>
           <Link className="brand" href="/">OSS Contributor AI</Link>
         </div>
-        <div className="dashboard-topbar-actions"><Link className="marketing-return" href="/">Website</Link></div>
+        <div className="dashboard-topbar-actions">{authState.user?.login ? <span className="dashboard-user-identity" aria-label={`Signed in as @${authState.user.login}`}>@{authState.user.login}</span> : null}<Link className="marketing-return" href="/">Website</Link></div>
       </header>
 
       {authState.status === "loading" ? (
@@ -378,6 +378,7 @@ export default function WorkspaceShell() {
               <aside className="workspace-sidebar" aria-label="Workspace navigation">
                 <div className="sidebar-heading"><span className="sidebar-caption">{sidebarCollapsed ? "MENU" : "WORKSPACE MENU"}</span><button type="button" className="sidebar-toggle desktop-sidebar-toggle" aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} aria-expanded={!sidebarCollapsed} onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}>{sidebarCollapsed ? "»" : "«"}</button></div>
                 <nav
+                  ref={navigationRef}
                   className="sidebar-nav"
                   aria-label="Main sections"
                   onKeyDown={(event) => {
@@ -402,7 +403,7 @@ export default function WorkspaceShell() {
                 </nav>
               </aside>
               <div className="workspace-main">
-                <div className="workspace-navigation" ref={navigationRef} aria-hidden="true" />
+                <div className="workspace-navigation" aria-hidden="true" />
                 <div role="tabpanel" id={panelId("github")} aria-labelledby={tabId("github")} hidden={activeTab !== "github"}>
                   {activeTab === "github" ? <section className="github-workspace-panel"><div className="section-heading"><div><p className="eyebrow">ACCOUNT CONNECTION</p><h2>GitHub connection</h2><p>Manage your GitHub identity, permissions, and connected repositories.</p></div></div><GitHubConnectionStatus integration={authIntegration} showSignIn={true} /><ConnectedGitHubRepositories />{authState.user?.isAdmin ? <AdminAccessRequests /> : null}</section> : null}
                 </div>
