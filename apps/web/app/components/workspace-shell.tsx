@@ -22,6 +22,7 @@ import SetupChecklist from "./setup-checklist";
 import {
   DEFAULT_WORKSPACE_TAB,
   WORKSPACE_TABS,
+  nextTabForKey,
   panelId,
   resolveWorkspaceTab,
   tabId,
@@ -376,7 +377,22 @@ export default function WorkspaceShell() {
               <button type="button" className="sidebar-backdrop" aria-label="Close navigation" onClick={() => setMobileSidebarOpen(false)} />
               <aside className="workspace-sidebar" aria-label="Workspace navigation">
                 <div className="sidebar-heading"><span className="sidebar-caption">{sidebarCollapsed ? "MENU" : "WORKSPACE MENU"}</span><button type="button" className="sidebar-toggle desktop-sidebar-toggle" aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} aria-expanded={!sidebarCollapsed} onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}>{sidebarCollapsed ? "»" : "«"}</button></div>
-                <nav className="sidebar-nav" aria-label="Main sections">
+                <nav
+                  className="sidebar-nav"
+                  aria-label="Main sections"
+                  onKeyDown={(event) => {
+                    if (!(event.target instanceof HTMLButtonElement)) return;
+                    const currentTab = resolveWorkspaceTab(event.target.id.replace("workspace-tab-", ""));
+                    if (!currentTab) return;
+                    const nextTab = nextTabForKey(currentTab, event.key);
+                    if (!nextTab) return;
+                    event.preventDefault();
+                    activateTab(nextTab);
+                    navigationRef.current
+                      ?.querySelector<HTMLButtonElement>(`#${tabId(nextTab)}`)
+                      ?.focus();
+                  }}
+                >
                   <p className="sidebar-group-label">ACCOUNT</p>
                   {WORKSPACE_TABS.filter((tab) => tab.key === "github").map((tab) => <button key={tab.key} type="button" role="tab" id={tabId(tab.key)} aria-selected={activeTab === tab.key} aria-controls={panelId(tab.key)} className={activeTab === tab.key ? "sidebar-link active" : "sidebar-link"} title={tab.label} onClick={() => activateTab(tab.key)}><span aria-hidden="true">⌘</span><span className="sidebar-link-label">{tab.label}</span></button>)}
                   <p className="sidebar-group-label">CONTRIBUTE</p>
