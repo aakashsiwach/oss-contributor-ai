@@ -51,7 +51,7 @@ export default function WorkspaceShell() {
   const [activeTab, setActiveTab] = useState<WorkspaceTabKey>(DEFAULT_WORKSPACE_TAB);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const navigationRef = useRef<HTMLDivElement | null>(null);
+  const navigationRef = useRef<HTMLElement | null>(null);
   const loginUrl = apiClient.getGitHubLoginUrl();
 
   const refreshSession = useCallback(async (signal?: AbortSignal) => {
