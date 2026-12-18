@@ -1229,3 +1229,12 @@ Append new entries at the top of this section (newest first). Preserve earlier m
   environment and explicit operational approval.
 - **Verification:** run targeted API tests and the full CI on this branch before merge.
   Do not update live acceptance statuses until evidence has been captured.
+
+### [2026-12-18] ChatGPT → Project — E2E workspace header identity mismatch
+
+- **Failure:** full-stack Chromium E2E workflow run [#50074385493](https://github.com/aakashsiwach/oss-contributor-ai/actions/runs/50074385493) failed at the assertion that the authenticated dashboard topbar contains `@e2e-user`. API, Web and Container jobs passed; E2E failed because the topbar rendered only the product brand and Website link.
+- **Fix branch:** `fix/e2e-authenticated-user-topbar`, based on current `main` at `64a51bafd0dc147ff60f440cdcdbec6bb91bd311`.
+- **Changes:** render the authenticated GitHub login in the dashboard topbar when session identity is available; add a compact responsive-friendly style. Keep the existing E2E identity assertions intact rather than weakening coverage. Signed-out/loading states do not display a user identity.
+- **Files:** `apps/web/app/components/workspace-shell.tsx`, `apps/web/app/globals.css`.
+- **Safety / scope:** display-only UI change; no auth/session behavior, GitHub permissions, workflow lifecycle, or submission policy changed. No Vercel registry cleanup, deployment, merge, or production config change.
+- **Verification:** implementation committed to the focused branch; CI result and local browser verification pending. Do not claim the E2E issue is resolved until the updated full-stack workflow passes.
