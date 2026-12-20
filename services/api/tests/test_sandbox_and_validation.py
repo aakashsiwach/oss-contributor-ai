@@ -304,7 +304,6 @@ def test_vercel_sandbox_provision_timeout_reconciles_by_deterministic_name() -> 
     ]
 
 
-
 def test_sandbox_provider_credentials_503_is_reported_as_configuration_error() -> None:
     async def run() -> None:
         async def handler(request: httpx.Request) -> httpx.Response:
