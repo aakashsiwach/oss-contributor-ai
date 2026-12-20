@@ -305,7 +305,10 @@ def test_manual_retry_requeues_only_failed_checkpoint(db_session) -> None:  # ty
 
 
 @pytest.mark.parametrize("retry", [retry_failed_stage, retry_workflow])
-def test_manual_develop_retry_resets_exhausted_task_budget_with_audit(db_session, retry) -> None:  # type: ignore[no-untyped-def]
+@pytest.mark.parametrize("task_state", ["failed", "executing", "awaiting_execution"])
+def test_manual_develop_retry_resets_exhausted_task_budget_with_audit(
+    db_session, retry, task_state
+) -> None:  # type: ignore[no-untyped-def]
     task = _task(db_session)
     workflow, _ = start_workflow(
         db_session,
@@ -316,7 +319,7 @@ def test_manual_develop_retry_resets_exhausted_task_budget_with_audit(db_session
     initial_job = db_session.query(BackgroundJob).one()
     initial_job.status = "succeeded"
     workflow.current_stage = "Develop"
-    task.state = "failed"
+    task.state = task_state
     task.retry_count = 2
     task.budget = {"max_retries": 2}
     task.execution_plan = {"recommended_action": "proceed"}
@@ -337,8 +340,10 @@ def test_manual_develop_retry_resets_exhausted_task_budget_with_audit(db_session
 
     db_session.refresh(task)
     assert task.retry_count == 0
+    assert task.coding_attempts_started == 0
     assert task.patch_metadata is None
     assert task.validation_results is None
+    assert task.coding_checkpoint is None
     audit = (
         db_session.query(TaskAuditEvent)
         .filter_by(task_id=task.id, event_type="coding_retry_budget_reset")
@@ -346,6 +351,52 @@ def test_manual_develop_retry_resets_exhausted_task_budget_with_audit(db_session
     )
     assert audit.details["previous_retry_count"] == 2
     assert audit.details["reason"] == "explicit_manual_workflow_retry"
+
+
+@pytest.mark.parametrize("retry", [retry_failed_stage, retry_workflow])
+def test_manual_develop_retry_preserves_completed_hash_matched_checkpoint(
+    db_session, retry
+) -> None:  # type: ignore[no-untyped-def]
+    task = _task(db_session)
+    workflow, _ = start_workflow(
+        db_session,
+        task=task,
+        owner_id=None,
+        autonomy_policy="autonomous_pr_submission",
+    )
+    initial_job = db_session.query(BackgroundJob).one()
+    initial_job.status = "succeeded"
+    workflow.current_stage = "Develop"
+    task.state = "awaiting_execution"
+    task.retry_count = 2
+    task.coding_attempts_started = 3
+    patch_sha = "a" * 64
+    task.coding_checkpoint = {
+        "status": "completed",
+        "diff_text": "diff --git a/src/app.py b/src/app.py",
+        "patch_sha256": patch_sha,
+    }
+    task.patch_metadata = {"patch_sha256": patch_sha}
+    task.budget = {"max_retries": 2}
+    task.execution_plan = {"recommended_action": "proceed"}
+    db_session.commit()
+
+    run = begin_stage(db_session, workflow=workflow, stage="Develop", attempt=1)
+    fail_stage(
+        db_session,
+        workflow=workflow,
+        run=run,
+        error_detail="Worker interrupted after patch persistence",
+        retryable=False,
+    )
+
+    retry(db_session, workflow)
+
+    db_session.refresh(task)
+    assert task.retry_count == 2
+    assert task.coding_attempts_started == 3
+    assert task.coding_checkpoint["status"] == "completed"
+    assert task.patch_metadata["patch_sha256"] == patch_sha
 
 
 def test_rate_limited_stage_retry_respects_upstream_delay(db_session) -> None:  # type: ignore[no-untyped-def]

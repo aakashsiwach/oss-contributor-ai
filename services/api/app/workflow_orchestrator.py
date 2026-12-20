@@ -366,8 +366,23 @@ def _reset_failed_develop_budget(session: Session, workflow: ContributionWorkflo
     if workflow.current_stage != "Develop":
         return
     task = session.get(ContributionTask, workflow.task_id)
-    if task is None or task.state not in {"failed", "executing"}:
+    if task is None or task.state not in {"failed", "executing", "awaiting_execution"}:
         return
+    if task.state == "awaiting_execution":
+        checkpoint = task.coding_checkpoint if isinstance(task.coding_checkpoint, dict) else {}
+        checkpoint_has_patch = bool(checkpoint.get("diff_text") or checkpoint.get("artifacts"))
+        checkpoint_patch_sha = str(checkpoint.get("patch_sha256") or "")
+        stored_patch_sha = str((task.patch_metadata or {}).get("patch_sha256") or "")
+        checkpoint_is_resumable = bool(
+            checkpoint_has_patch
+            and checkpoint.get("status") == "completed"
+            and checkpoint_patch_sha
+            and stored_patch_sha == checkpoint_patch_sha
+        )
+        if checkpoint_is_resumable:
+            # Keep a completed, hash-matched patch so Develop can resume directly at
+            # sandbox validation instead of spending another model attempt.
+            return
     previous_retry_count = task.retry_count
     task.retry_count = 0
     task.coding_attempts_started = 0
