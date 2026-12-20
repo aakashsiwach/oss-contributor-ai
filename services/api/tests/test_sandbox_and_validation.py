@@ -336,7 +336,9 @@ def test_sandbox_provider_credentials_503_is_reported_as_configuration_error() -
 def test_transient_sandbox_503_remains_an_upstream_error() -> None:
     async def run() -> None:
         async def handler(request: httpx.Request) -> httpx.Response:
-            return httpx.Response(503, json={"detail": "Sandbox control plane is temporarily busy."})
+            return httpx.Response(
+                503, json={"detail": "Sandbox control plane is temporarily busy."}
+            )
 
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as transport:
             client = SandboxHttpClient(

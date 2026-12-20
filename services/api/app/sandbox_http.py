@@ -82,7 +82,9 @@ class SandboxHttpClient:
                         code="SANDBOX_RUNNER_TOKEN_MISSING",
                     )
                 if "vercel sandbox credentials missing" in detail_lower or (
-                    "sandbox" in detail_lower and "credentials" in detail_lower and "missing" in detail_lower
+                    "sandbox" in detail_lower
+                    and "credentials" in detail_lower
+                    and "missing" in detail_lower
                 ):
                     raise SandboxUnavailableError(
                         "Vercel Sandbox provider credentials are not configured.",
