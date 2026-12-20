@@ -1,6 +1,7 @@
 """Worker-side adapter that drives the canonical eight-stage contribution lifecycle."""
 
 import os
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 
@@ -930,9 +931,17 @@ def _is_develop_prerequisite_error(error: BaseException, *, stage: str) -> bool:
     )
     if any(marker in detail for marker in prerequisite_markers):
         return True
-    # A missing/unavailable sandbox runner is an operator configuration issue. Model
-    # transport timeouts remain retryable failures and must not be converted to pauses.
-    return type(error).__name__ == "SandboxUnavailableError"
+    # A missing/unavailable sandbox runner is an operator configuration issue. The
+    # task route wraps SandboxUnavailableError as HTTP 503, so classify that safe,
+    # bounded error detail too. Model transport timeouts remain retryable failures.
+    return type(error).__name__ == "SandboxUnavailableError" or (
+        getattr(error, "status_code", None) == 503
+        and "sandbox" in detail
+        and any(
+            marker in detail
+            for marker in ("unavailable", "not configured", "credentials", "runner")
+        )
+    )
 
 
 def record_workflow_stage_failure(

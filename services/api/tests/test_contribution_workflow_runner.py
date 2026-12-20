@@ -426,6 +426,54 @@ def test_develop_prerequisite_failure_pauses_without_spending_retry_budget(
     assert resumed.current_stage == "Develop"
 
 
+def test_sandbox_prerequisite_http_503_pauses_develop_stage(db_session) -> None:  # type: ignore[no-untyped-def]
+    from fastapi import HTTPException
+
+    from app import contribution_workflow_runner as runner
+
+    user = User(github_user_id=991191, github_login="sandbox-prerequisite-user")
+    db_session.add(user)
+    db_session.flush()
+    task = ContributionTask(
+        user_id=user.id,
+        repository_full_name="example/project",
+        issue_number=30,
+        github_url="https://github.com/example/project/issues/30",
+        pinned_commit_sha="c" * 40,
+        title="Pause until sandbox is configured",
+        task_description="A missing runner must not consume a coding attempt.",
+        state="awaiting_execution",
+        execution_plan={"files_likely_to_change": ["src/app.py"]},
+        scope_controls={"allowed_paths": ["src/app.py"]},
+    )
+    db_session.add(task)
+    db_session.commit()
+    workflow, _ = start_workflow(
+        db_session, task=task, owner_id=user.id, autonomy_policy="review_before_submit"
+    )
+    workflow.current_stage = "Develop"
+    db_session.commit()
+    run = begin_stage(
+        db_session,
+        workflow=workflow,
+        stage="Develop",
+        attempt=1,
+        input_data={"stage": "Develop"},
+    )
+
+    runner.record_workflow_stage_failure(
+        db_session,
+        workflow=workflow,
+        run=run,
+        error=HTTPException(503, "Isolated sandbox runner is unavailable or not configured."),
+    )
+
+    assert workflow.status == "paused"
+    assert workflow.current_stage == "Develop"
+    assert workflow.retry_count == 0
+    assert run.status == "failed"
+
+
 def test_develop_retry_replans_empty_stored_plan_without_consuming_coding_retry(
     db_session,
     monkeypatch,
