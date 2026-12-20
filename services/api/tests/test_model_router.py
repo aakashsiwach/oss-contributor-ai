@@ -473,6 +473,8 @@ def test_total_timeout_keeps_earlier_failures_and_names_the_running_target():
 
 
 def test_coding_model_target_limit_matches_the_actual_profile_free_route():
+    import uuid
+
     from app.agent_profile_store import UserAgentProfile
     from app.routes.tasks import _coding_model_target_limit
 
