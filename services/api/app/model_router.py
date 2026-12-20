@@ -493,6 +493,20 @@ def prioritize_agent_model_targets(
     if primary is None:
         return []
     if not fallback_enabled:
+        # A profile explicitly selecting a free OpenRouter model may fall back only to
+        # OpenRouter's zero-price router. Do not broaden this exception to paid models
+        # or other providers; general fallback remains an explicit profile preference.
+        if primary.provider == "openrouter" and primary.model.endswith(":free"):
+            free_router = next(
+                (
+                    target
+                    for target in targets
+                    if target.provider == "openrouter" and target.model == "openrouter/free"
+                ),
+                None,
+            )
+            if free_router is not None and free_router is not primary:
+                return [primary, free_router]
         return [primary]
     return [primary, *(target for target in targets if target is not primary)]
 
@@ -569,9 +583,9 @@ async def load_agent_model_targets(
         ),
         None,
     )
-    other_targets = (
-        [target for target in ordered if target is not primary] if fallback_enabled else []
-    )
+    # prioritize_agent_model_targets has already enforced the profile's fallback
+    # policy, including the narrowly scoped zero-cost OpenRouter free-model fallback.
+    other_targets = [target for target in ordered if target is not primary]
 
     free_targets: list[ModelTarget] = []
     catalog: list[dict[str, Any]] = []

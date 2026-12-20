@@ -208,6 +208,50 @@ def test_agent_fallback_order_keeps_same_provider_free_router():
     ) == [primary]
 
 
+def test_free_openrouter_primary_gets_only_zero_cost_router_fallback_when_disabled():
+    primary = ModelTarget(
+        "openrouter",
+        "~recursive/flint-latest:free",
+        StubProvider("primary", error=ProviderConnectionError("openrouter", timed_out=True)),
+    )
+    free_router = ModelTarget("openrouter", "openrouter/free", StubProvider("free-router"))
+    other_paid_provider = ModelTarget("groq", "paid-backup", StubProvider("paid-backup"))
+
+    ordered = prioritize_agent_model_targets(
+        [primary, free_router, other_paid_provider],
+        primary_provider="openrouter",
+        primary_model="~recursive/flint-latest:free",
+        fallback_enabled=False,
+    )
+    assert ordered == [primary, free_router]
+
+    result = asyncio.run(
+        generate_with_fallback(
+            primary=ordered[0],
+            fallbacks=ordered[1:],
+            system_prompt="system",
+            user_payload={},
+            max_attempts=1,
+        )
+    )
+    assert result.model == "openrouter/free"
+    assert result.fallback_used is True
+    assert primary.adapter.calls == 1
+    assert free_router.adapter.calls == 1
+    assert other_paid_provider.adapter.calls == 0
+
+
+def test_disabled_paid_openrouter_profile_does_not_get_automatic_fallback():
+    primary = ModelTarget("openrouter", "provider/paid-model", StubProvider("primary"))
+    free_router = ModelTarget("openrouter", "openrouter/free", StubProvider("free-router"))
+    assert prioritize_agent_model_targets(
+        [primary, free_router],
+        primary_provider="openrouter",
+        primary_model="provider/paid-model",
+        fallback_enabled=False,
+    ) == [primary]
+
+
 def test_agent_fallback_order_matches_selected_provider_and_model():
     other_model = ModelTarget("openrouter", "other-model", StubProvider("other"))
     selected = ModelTarget("openrouter", "selected-model", StubProvider("selected"))
@@ -331,6 +375,26 @@ def test_total_timeout_keeps_earlier_failures_and_names_the_running_target():
         "openrouter (paid-model): bad JSON; "
         "ollama (local-model): did not finish within the time limit"
     )
+
+
+def test_coding_model_time_budget_only_splits_across_enabled_candidates():
+    from app.routes.tasks import _model_time_limits
+
+    total_one, per_target_one = _model_time_limits(600, 180, max_targets=1)
+    total_two, per_target_two = _model_time_limits(600, 180, max_targets=2)
+    total_three, per_target_three = _model_time_limits(600, 180, max_targets=3)
+
+    assert total_one == total_two == total_three == 90
+    assert per_target_one == 90
+    assert per_target_two == 45
+    assert per_target_three == 30
+
+
+def test_coding_model_time_budget_rejects_invalid_candidate_count():
+    from app.routes.tasks import _model_time_limits
+
+    with pytest.raises(ValueError, match="max_targets must be 1, 2 or 3"):
+        _model_time_limits(600, 180, max_targets=4)
 
 
 def test_missing_primary_stays_empty_for_configured_provider_policy():

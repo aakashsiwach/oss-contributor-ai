@@ -110,13 +110,21 @@ def _require_agent_workflows(request: Request) -> None:
         )
 
 
-def _model_time_limits(task_seconds: float, profile_seconds: float) -> tuple[float, float]:
-    """Return the total and per-target model time for one coding run, in seconds."""
+def _model_time_limits(
+    task_seconds: float,
+    profile_seconds: float,
+    *,
+    max_targets: int = 3,
+) -> tuple[float, float]:
+    """Return total and per-target model time, reserving time for sandbox validation."""
+    if isinstance(max_targets, bool) or max_targets not in {1, 2, 3}:
+        raise ValueError("max_targets must be 1, 2 or 3.")
     # Leave time for the sandbox check, which counts against the same budget.
     total = max(10.0, min(90.0, task_seconds - 10, profile_seconds - 10))
-    # The router can use at most three targets (primary plus two fallbacks). Give
-    # each target a bounded share so a slow primary cannot starve later fallbacks.
-    return total, total / 3
+    # Split only across candidates the current profile is actually allowed to use.
+    # A single-model profile must not lose two thirds of its timeout to fallbacks
+    # that are disabled; the outer router timeout still caps the total spend.
+    return total, total / max_targets
 
 
 async def _load_source_context(
@@ -799,9 +807,22 @@ async def execute_task(
             )
             if remaining_wall_seconds <= 0:
                 raise HTTPException(429, "The task's configured wall-clock budget is exhausted.")
+            has_free_openrouter_primary = bool(
+                agent_profile
+                and agent_profile.provider == "openrouter"
+                and (agent_profile.model or "").endswith(":free")
+            )
+            max_model_targets = (
+                3
+                if agent_profile is None or agent_profile.fallback_enabled
+                else 2
+                if has_free_openrouter_primary
+                else 1
+            )
             model_seconds, call_seconds = _model_time_limits(
                 remaining_wall_seconds,
                 agent_profile.max_wall_seconds if agent_profile else 90,
+                max_targets=max_model_targets,
             )
             targets = await load_agent_model_targets(
                 session,
