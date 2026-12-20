@@ -263,7 +263,6 @@ def test_worker_runner_executes_all_eight_stages_and_never_merges(
     assert submit_evidence["policy"] == "autonomous_pr_submission"
 
 
-
 def test_submit_pr_waits_for_github_write_scope_after_patch_approval(
     db_session,
     monkeypatch,
