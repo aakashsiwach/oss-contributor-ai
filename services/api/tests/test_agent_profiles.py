@@ -432,6 +432,90 @@ def test_registry_agents_are_autoselected_without_custom_profiles(
     assert profile is None
 
 
+def test_registry_coding_agent_uses_explicit_free_openrouter_model_without_custom_profile(
+    session_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = _create_user(
+        session_factory, 92024, "registry-free-openrouter", scopes="read:user"
+    )
+    definition = {
+        "role": "coding",
+        "stage": "Develop",
+        "executor": "coding_patch",
+        "supported_tools": ["sandbox.write"],
+    }
+    monkeypatch.setattr(
+        "app.agent_profile_store.agent_definitions_for_stage",
+        lambda stage, executor: [definition],
+    )
+
+    with session_factory() as session:
+        session.add(
+            UserAIProvider(
+                user_id=user.id,
+                provider="openrouter",
+                encrypted_api_key="test-ciphertext",
+                selected_model="~recursive/flint-latest:free",
+                enabled=True,
+                last_validation_status="valid",
+            )
+        )
+        session.commit()
+        selection = select_agent_for_stage(
+            session,
+            user_id=user.id,
+            stage="Develop",
+            executor="coding_patch",
+            required_tools={"sandbox.write"},
+            require_github_write_scope=False,
+        )
+
+    assert selection == (definition, None)
+
+
+def test_registry_coding_agent_does_not_use_profile_free_paid_openrouter_model(
+    session_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = _create_user(
+        session_factory, 92025, "registry-paid-openrouter", scopes="read:user"
+    )
+    definition = {
+        "role": "coding",
+        "stage": "Develop",
+        "executor": "coding_patch",
+        "supported_tools": ["sandbox.write"],
+    }
+    monkeypatch.setattr(
+        "app.agent_profile_store.agent_definitions_for_stage",
+        lambda stage, executor: [definition],
+    )
+
+    with session_factory() as session:
+        session.add(
+            UserAIProvider(
+                user_id=user.id,
+                provider="openrouter",
+                encrypted_api_key="test-ciphertext",
+                selected_model="provider/paid-coder",
+                enabled=True,
+                last_validation_status="valid",
+            )
+        )
+        session.commit()
+        selection = select_agent_for_stage(
+            session,
+            user_id=user.id,
+            stage="Develop",
+            executor="coding_patch",
+            required_tools={"sandbox.write"},
+            require_github_write_scope=False,
+        )
+
+    assert selection is None
+
+
 def test_registry_selector_explores_untried_agent_before_reusing_known_agent(
     session_factory,
     monkeypatch: pytest.MonkeyPatch,

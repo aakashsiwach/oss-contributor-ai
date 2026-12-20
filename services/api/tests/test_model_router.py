@@ -265,6 +265,101 @@ def test_agent_fallback_order_matches_selected_provider_and_model():
     ) == [selected, other_model, backup]
 
 
+def test_profile_free_builtin_route_uses_only_validated_free_openrouter_model(
+    session_factory,
+) -> None:
+    from app.ai_provider_store import UserAIProvider
+    from app.model_router import load_agent_model_targets
+    from app.models import User
+
+    class Cipher:
+        def decrypt(self, _value):
+            return "decrypted-openrouter-key"
+
+    with session_factory() as session:
+        user = User(
+            github_user_id=993301,
+            github_login="free-openrouter-route",
+            access_status="approved",
+        )
+        session.add(user)
+        session.flush()
+        session.add(
+            UserAIProvider(
+                user_id=user.id,
+                provider="openrouter",
+                encrypted_api_key="encrypted-key",
+                selected_model="~recursive/flint-latest:free",
+                enabled=True,
+                last_validation_status="valid",
+            )
+        )
+        session.commit()
+        targets = asyncio.run(
+            load_agent_model_targets(
+                session,
+                user_id=user.id,
+                cipher=Cipher(),
+                agent_role="coding",
+                primary_provider=None,
+                primary_model=None,
+                fallback_enabled=False,
+                timeout_seconds=25,
+            )
+        )
+
+    assert [(target.provider, target.model) for target in targets] == [
+        ("openrouter", "~recursive/flint-latest:free"),
+        ("openrouter", "openrouter/free"),
+    ]
+
+
+def test_profile_free_builtin_route_never_selects_paid_openrouter_model(
+    session_factory,
+) -> None:
+    from app.ai_provider_store import UserAIProvider
+    from app.model_router import load_agent_model_targets
+    from app.models import User
+
+    class Cipher:
+        def decrypt(self, _value):
+            return "decrypted-openrouter-key"
+
+    with session_factory() as session:
+        user = User(
+            github_user_id=993302,
+            github_login="paid-openrouter-route",
+            access_status="approved",
+        )
+        session.add(user)
+        session.flush()
+        session.add(
+            UserAIProvider(
+                user_id=user.id,
+                provider="openrouter",
+                encrypted_api_key="encrypted-key",
+                selected_model="provider/paid-coder",
+                enabled=True,
+                last_validation_status="valid",
+            )
+        )
+        session.commit()
+        targets = asyncio.run(
+            load_agent_model_targets(
+                session,
+                user_id=user.id,
+                cipher=Cipher(),
+                agent_role="coding",
+                primary_provider=None,
+                primary_model=None,
+                fallback_enabled=False,
+                timeout_seconds=25,
+            )
+        )
+
+    assert targets == []
+
+
 def test_disabled_fallback_does_not_load_or_append_free_gateway_models(monkeypatch):
     from types import SimpleNamespace
 
