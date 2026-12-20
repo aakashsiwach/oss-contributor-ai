@@ -554,7 +554,6 @@ def test_coding_model_time_budget_rejects_invalid_total_limit():
 
 def test_coding_model_time_budget_rejects_invalid_candidate_count():
     from app.routes.tasks import _model_time_limits
-    from app.routes.tasks import _model_time_limits
 
     with pytest.raises(ValueError, match="max_targets must be 1, 2 or 3"):
         _model_time_limits(600, 180, max_targets=4)
