@@ -32,16 +32,24 @@ jobs:
         run: |
           set -euo pipefail
           base="${WORKER_API_URL%/}"
-          for attempt in $(seq 1 30); do
-            response="$(curl --silent --show-error --max-time 20 "${base}/ready" || true)"
+          last_status="no_response"
+          last_response=""
+          # Render may cold-start the container; allow up to ten minutes and retain
+          # the final public readiness payload so a failure is diagnosable.
+          for attempt in $(seq 1 60); do
+            last_status="$(curl --silent --show-error --max-time 20 \
+              --output /tmp/worker-ready.json --write-out "%{http_code}" "${base}/ready" || echo "curl_error")"
+            last_response="$(cat /tmp/worker-ready.json 2>/dev/null || true)"
             if jq -e '.webhooks.detail | strings | contains("repository-bound GitHub Actions OIDC")' \
-              <<< "${response}" >/dev/null 2>&1; then
-              echo "API is ready with repository-bound worker OIDC support."
+              <<< "${last_response}" >/dev/null 2>&1; then
+              echo "API is ready with repository-bound worker OIDC support (HTTP ${last_status})."
               exit 0
             fi
+            echo "Readiness attempt ${attempt}/60 returned HTTP ${last_status}; retrying."
             sleep 10
           done
-          echo "API did not become ready with worker OIDC support." >&2
+          echo "API did not become ready with worker OIDC support. Last HTTP status: ${last_status}" >&2
+          echo "Last /ready response (public diagnostic payload): ${last_response}" >&2
           exit 1
 
       - name: Drain a bounded batch of durable queue jobs
