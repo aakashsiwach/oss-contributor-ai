@@ -343,6 +343,7 @@ async def plan_task(
             stage="Plan",
             executor="structured_planner",
             required_tools={"repository.read"},
+            require_github_write_scope=False,
         )
         if selection is not None:
             agent_definition, agent_profile = selection
@@ -762,6 +763,7 @@ async def execute_task(
             stage="Develop",
             executor="coding_patch",
             required_tools={"sandbox.write"},
+            require_github_write_scope=False,
         )
         if selection is None:
             raise HTTPException(
