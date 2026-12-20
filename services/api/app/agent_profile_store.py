@@ -26,7 +26,6 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 from app.agent_registry import agent_definitions_for_stage
 from app.ai_provider_store import UserAIProvider
 from app.db import Base
-from app.github_permissions import has_public_repository_write_scope
 from app.models import ModelUsageEvent
 
 
@@ -111,10 +110,18 @@ def get_ready_agent_profile(
     *,
     user_id: uuid.UUID,
     role: str,
+    require_github_write_scope: bool = True,
 ) -> UserAgentProfile | None:
-    """Return a profile only when GitHub write scope, provider, and test run are current."""
-    if not has_public_repository_write_scope(session, user_id):
-        return None
+    """Return a profile with a current provider validation and successful test run.
+
+    GitHub write permission is optional for planning and isolated coding. Callers
+    that create unattended contribution jobs can keep the default write-scope gate.
+    """
+    if require_github_write_scope:
+        from app.github_permissions import has_public_repository_write_scope
+
+        if not has_public_repository_write_scope(session, user_id):
+            return None
     profile = session.scalar(
         select(UserAgentProfile).where(
             UserAgentProfile.user_id == user_id,
@@ -166,14 +173,18 @@ def select_agent_for_stage(
     stage: str,
     executor: str,
     required_tools: set[str] | None = None,
+    require_github_write_scope: bool = True,
 ) -> tuple[dict[str, object], UserAgentProfile | None] | None:
     """Select one registry agent for an existing executor, with an optional custom profile.
 
     Registry-defined built-in agents remain eligible without per-agent setup.
     An explicitly saved but disabled or unready custom profile is not selected.
     """
-    if not has_public_repository_write_scope(session, user_id):
-        return None
+    if require_github_write_scope:
+        from app.github_permissions import has_public_repository_write_scope
+
+        if not has_public_repository_write_scope(session, user_id):
+            return None
 
     free_gateway_ready = (
         session.scalar(
@@ -206,7 +217,12 @@ def select_agent_for_stage(
         if profile_row is not None:
             if not profile_row.enabled:
                 continue
-            profile = get_ready_agent_profile(session, user_id=user_id, role=role)
+            profile = get_ready_agent_profile(
+                session,
+                user_id=user_id,
+                role=role,
+                require_github_write_scope=require_github_write_scope,
+            )
             if profile is None or not required.issubset(set(profile.allowed_tools or [])):
                 continue
         elif not free_gateway_ready:
