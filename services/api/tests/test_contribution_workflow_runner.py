@@ -374,7 +374,6 @@ def test_develop_prerequisite_failure_pauses_without_spending_retry_budget(
         pinned_commit_sha="b" * 40,
         title="Resume after provider setup",
         task_description="A missing AI provider must pause, not fail, the workflow.",
-        state="awaiting_execution",
         execution_plan={"files_likely_to_change": ["src/app.py"]},
         scope_controls={"allowed_paths": ["src/app.py"]},
     )
@@ -388,6 +387,7 @@ def test_develop_prerequisite_failure_pauses_without_spending_retry_budget(
         autonomy_policy="review_before_submit",
     )
     assert created is True
+    task.state = "awaiting_execution"
     workflow.current_stage = "Develop"
     workflow.retry_count = 1
     db_session.commit()
@@ -457,7 +457,6 @@ def test_sandbox_prerequisite_http_503_pauses_develop_stage(db_session) -> None:
         pinned_commit_sha="c" * 40,
         title="Pause until sandbox is configured",
         task_description="A missing runner must not consume a coding attempt.",
-        state="awaiting_execution",
         execution_plan={"files_likely_to_change": ["src/app.py"]},
         scope_controls={"allowed_paths": ["src/app.py"]},
     )
@@ -466,6 +465,7 @@ def test_sandbox_prerequisite_http_503_pauses_develop_stage(db_session) -> None:
     workflow, _ = start_workflow(
         db_session, task=task, owner_id=user.id, autonomy_policy="review_before_submit"
     )
+    task.state = "awaiting_execution"
     workflow.current_stage = "Develop"
     db_session.commit()
     run = begin_stage(
