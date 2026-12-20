@@ -143,15 +143,16 @@ def _model_time_limits(
     profile_seconds: float,
     *,
     max_targets: int = 3,
+    max_total_seconds: float = 90.0,
 ) -> tuple[float, float]:
-    """Return total and per-target model time, reserving time for sandbox validation."""
+    """Return bounded model time, reserving ten seconds for sandbox validation."""
     if isinstance(max_targets, bool) or max_targets not in {1, 2, 3}:
         raise ValueError("max_targets must be 1, 2 or 3.")
-    # Leave time for the sandbox check, which counts against the same budget.
-    total = max(10.0, min(180.0, task_seconds - 10, profile_seconds - 10))
-    # Split only across candidates the current profile is actually allowed to use.
-    # A single-model profile must not lose two thirds of its timeout to fallbacks
-    # that are disabled; the outer router timeout still caps the total spend.
+    if not 0 < max_total_seconds <= 300:
+        raise ValueError("max_total_seconds must be greater than 0 and at most 300.")
+    # Keep the historical 90-second cap for standard/custom-profile execution.
+    # The built-in free-provider path explicitly opts into its 180-second window.
+    total = max(10.0, min(max_total_seconds, task_seconds - 10, profile_seconds - 10))
     return total, total / max_targets
 
 
@@ -874,6 +875,7 @@ async def execute_task(
                 remaining_wall_seconds,
                 agent_profile.max_wall_seconds if agent_profile else 190,
                 max_targets=max_model_targets,
+                max_total_seconds=180 if agent_profile is None else 90,
             )
             targets = await load_agent_model_targets(
                 session,

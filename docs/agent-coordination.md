@@ -1280,3 +1280,10 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - The timeout is split by the expected route candidate count: three for validated FreeLLMAPI, two for an explicit free OpenRouter model plus `openrouter/free`, and one when `openrouter/free` is selected directly. Custom Coding profile limits remain user-configured and unchanged.
 - Regression expectations updated for 180/90/60-second per-candidate limits. This provides more headroom than the historical 50-second OpenRouter timeout while preserving a total task wall-clock cap.
 - Full CI on the final branch head is required before merge.
+
+
+### [2026-12-20] ChatGPT → Project — preserve standard route timeout cap
+
+- The full SQLite run identified that widening `_model_time_limits` globally to 180 seconds violated an existing standard-route contract (which intentionally caps model routing at 90 seconds).
+- The helper now takes an explicit `max_total_seconds` parameter. Standard/custom-profile execution keeps the existing 90-second cap; only the built-in profile-free path opts into 180 seconds (still bounded by remaining task time and with ten seconds reserved for validation).
+- Tests cover both caps and reject invalid cap values. Latest check before this correction: 723 passed, 1 skipped, 2 failed due the two timeout expectation mismatches; web, container and dependency gates passed. Full CI must be rerun on this correction.

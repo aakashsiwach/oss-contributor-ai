@@ -48,4 +48,4 @@ The product specification requires provider-neutral agents, stable stage contrac
 - API tests, SQLite/PostgreSQL migrations, web checks, lint, format, and relevant regression suites pass before PR review.
 
 
-12. The built-in, profile-free coding path may use up to 180 seconds of the task's remaining wall-clock budget for model routing (with 10 seconds reserved for validation). The total is split across the actual route shape: one, two or three candidates. Custom Coding profiles continue to use their own configured `max_wall_seconds`; all calls remain inside the task's token/cost/wall-clock budget.
+12. The built-in, profile-free coding path may use up to 180 seconds of the task's remaining wall-clock budget for model routing (with 10 seconds reserved for validation). The total is split across the actual route shape: one, two or three candidates. Standard and custom-profile routes retain the existing 90-second global model-routing cap and their configured per-profile wall-clock limit; all calls remain inside the task's token/cost/wall-clock budget.
