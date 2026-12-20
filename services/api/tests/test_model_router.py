@@ -478,10 +478,7 @@ def test_coding_model_target_limit_matches_the_actual_profile_free_route():
     from app.agent_profile_store import UserAgentProfile
     from app.routes.tasks import _coding_model_target_limit
 
-    assert (
-        _coding_model_target_limit(agent_profile=None, free_gateway_available=True)
-        == 3
-    )
+    assert _coding_model_target_limit(agent_profile=None, free_gateway_available=True) == 3
     assert (
         _coding_model_target_limit(
             agent_profile=None,
