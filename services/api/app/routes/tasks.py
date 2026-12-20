@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app import context_store, github_pr_service, review_service, task_store, workflow_orchestrator
 from app.agent_profile_store import UserAgentProfile, select_agent_for_stage
+from app.ai_provider_store import UserAIProvider
 from app.auth import (
     OpportunityOwner,
     auth_common_responses,
@@ -39,7 +40,7 @@ from app.model_router import (
     load_agent_model_targets,
 )
 from app.model_usage_store import record_model_usage
-from app.models import ContributionPatchArtifact, ContributionTask, User, UserAIProvider
+from app.models import ContributionPatchArtifact, ContributionTask, User
 from app.patch_rebase import SourceContext
 from app.provider_adapters import (
     ProviderConnectionError,
