@@ -14,6 +14,7 @@ from app.auth import OpportunityOwner
 from app.crypto import TokenCipher
 from app.executor_handoff import create_external_executor_handoff
 from app.github_client import GitHubClient, GitHubRateLimitError
+from app.github_permissions import has_public_repository_write_scope
 from app.models import (
     ContributionTask,
     ContributionWorkflow,
@@ -724,6 +725,20 @@ async def execute_workflow_stage(
                     raise ValueError("The current patch has no matching approval record.")
             else:
                 raise ValueError("A validated and approved patch is required before submission.")
+
+            # Generate and validate patches without GitHub write access. Hold the
+            # final submission stage until the user explicitly grants that scope.
+            if workflow.user_id is None or not has_public_repository_write_scope(
+                session, workflow.user_id
+            ):
+                workflow.status = "paused"
+                workflow.pause_requested = True
+                run.status = "queued"
+                run.error_detail = (
+                    "Waiting for GitHub public_repo write permission before PR submission."
+                )
+                session.commit()
+                return {"_paused": True, "reason": "github_write_permission_required"}
 
             title = task.title[:200]
             ci_repair = (task.scope_controls or {}).get("ci_repair")
