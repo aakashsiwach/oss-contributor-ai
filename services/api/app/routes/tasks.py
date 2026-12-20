@@ -872,7 +872,7 @@ async def execute_task(
             )
             model_seconds, call_seconds = _model_time_limits(
                 remaining_wall_seconds,
-                agent_profile.max_wall_seconds if agent_profile else 180,
+                agent_profile.max_wall_seconds if agent_profile else 190,
                 max_targets=max_model_targets,
             )
             targets = await load_agent_model_targets(

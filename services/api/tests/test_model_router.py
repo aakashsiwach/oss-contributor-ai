@@ -526,14 +526,17 @@ def test_coding_model_target_limit_matches_the_actual_profile_free_route():
 def test_coding_model_time_budget_only_splits_across_enabled_candidates():
     from app.routes.tasks import _model_time_limits
 
-    total_one, per_target_one = _model_time_limits(600, 180, max_targets=1)
-    total_two, per_target_two = _model_time_limits(600, 180, max_targets=2)
-    total_three, per_target_three = _model_time_limits(600, 180, max_targets=3)
+    total_one, per_target_one = _model_time_limits(600, 190, max_targets=1)
+    total_two, per_target_two = _model_time_limits(600, 190, max_targets=2)
+    total_three, per_target_three = _model_time_limits(600, 190, max_targets=3)
+    custom_total, custom_per_target = _model_time_limits(600, 180, max_targets=1)
 
     assert total_one == total_two == total_three == 180
     assert per_target_one == 180
     assert per_target_two == 90
     assert per_target_three == 60
+    # A custom profile's max_wall_seconds still includes the 10-second validation reserve.
+    assert custom_total == custom_per_target == 170
 
 
 def test_coding_model_time_budget_rejects_invalid_candidate_count():
