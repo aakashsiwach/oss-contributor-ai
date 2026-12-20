@@ -18,7 +18,9 @@ from app.model_router import ModelTarget
 from app.models import GitHubCredential, ModelUsageEvent, User
 
 
-def _create_user(session_factory, github_id: int, login: str) -> User:
+def _create_user(
+    session_factory, github_id: int, login: str, *, scopes: str = "public_repo"
+) -> User:
     with session_factory() as session:
         user = User(
             github_user_id=github_id,
@@ -31,7 +33,7 @@ def _create_user(session_factory, github_id: int, login: str) -> User:
             GitHubCredential(
                 user_id=user.id,
                 access_token_encrypted="encrypted-test-token",
-                scopes="public_repo",
+                scopes=scopes,
             )
         )
         session.commit()
@@ -487,6 +489,123 @@ def test_registry_selector_explores_untried_agent_before_reusing_known_agent(
     assert selection is not None
     assert selection[0]["role"] == "new_agent"
     assert selection[1] is None
+
+
+
+def test_coding_stage_agent_selection_does_not_require_github_write_scope(
+    session_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = _create_user(
+        session_factory, 92022, "coding-without-write-scope", scopes="read:user"
+    )
+    definitions = [
+        {
+            "role": "coding",
+            "stage": "Develop",
+            "executor": "coding_patch",
+            "supported_tools": ["sandbox.write"],
+        }
+    ]
+    monkeypatch.setattr(
+        "app.agent_profile_store.agent_definitions_for_stage",
+        lambda stage, executor: definitions,
+    )
+
+    with session_factory() as session:
+        session.add(
+            UserAIProvider(
+                user_id=user.id,
+                provider="freellmapi",
+                encrypted_api_key="test-ciphertext",
+                base_url="https://gateway.example.com/v1",
+                selected_model="auto",
+                enabled=True,
+                last_validation_status="valid",
+            )
+        )
+        session.commit()
+
+        # The default keeps the write gate for unattended contribution setup.
+        assert (
+            select_agent_for_stage(
+                session,
+                user_id=user.id,
+                stage="Develop",
+                executor="coding_patch",
+                required_tools={"sandbox.write"},
+            )
+            is None
+        )
+
+        selection = select_agent_for_stage(
+            session,
+            user_id=user.id,
+            stage="Develop",
+            executor="coding_patch",
+            required_tools={"sandbox.write"},
+            require_github_write_scope=False,
+        )
+
+    assert selection is not None
+    assert selection[0]["role"] == "coding"
+    assert selection[1] is None
+
+
+def test_ready_custom_coding_profile_can_run_without_github_write_scope(
+    session_factory,
+) -> None:
+    user = _create_user(
+        session_factory, 92023, "custom-coding-without-write-scope", scopes="read:user"
+    )
+    now = datetime.now(UTC)
+
+    with session_factory() as session:
+        provider = UserAIProvider(
+            user_id=user.id,
+            provider="openrouter",
+            encrypted_api_key="test-ciphertext",
+            selected_model="provider/coding-model",
+            enabled=True,
+            last_validation_status="valid",
+            last_validated_at=now,
+        )
+        session.add(provider)
+        session.flush()
+
+        profile = UserAgentProfile(
+            user_id=user.id,
+            role="coding",
+            enabled=True,
+            provider="openrouter",
+            model="provider/coding-model",
+            allowed_tools=["repository.read", "sandbox.write"],
+            updated_at=now,
+        )
+        session.add(profile)
+        session.flush()
+        session.add(
+            UserAgentRun(
+                user_id=user.id,
+                profile_id=profile.id,
+                role="coding",
+                status="completed",
+                created_at=now,
+                completed_at=now,
+            )
+        )
+        session.commit()
+
+        assert get_ready_agent_profile(session, user_id=user.id, role="coding") is None
+        ready = get_ready_agent_profile(
+            session,
+            user_id=user.id,
+            role="coding",
+            require_github_write_scope=False,
+        )
+
+    assert ready is not None
+    assert ready.model == "provider/coding-model"
 
 
 def test_debug_chat_uses_signed_in_users_provider_and_records_usage_only(
