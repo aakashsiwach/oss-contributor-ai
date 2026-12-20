@@ -28,7 +28,7 @@ jobs:
     steps:
       - name: Wait for the deployed API to become ready
         env:
-          WORKER_API_URL: https://oss-contributor-ai-api-docker.onrender.com
+          WORKER_API_URL: https://oss-contributor-ai.vercel.app
         run: |
           set -euo pipefail
           base="${WORKER_API_URL%/}"
@@ -54,7 +54,7 @@ jobs:
 
       - name: Drain a bounded batch of durable queue jobs
         env:
-          WORKER_API_URL: https://oss-contributor-ai-api-docker.onrender.com
+          WORKER_API_URL: https://oss-contributor-ai.vercel.app
         run: |
           set -euo pipefail
 
