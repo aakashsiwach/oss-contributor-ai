@@ -914,6 +914,27 @@ def _error_message(error: BaseException) -> str:
     return str(error) or type(error).__name__
 
 
+def _is_develop_prerequisite_error(error: BaseException, *, stage: str) -> bool:
+    """Identify account/server configuration blockers that should pause, not fail, a workflow."""
+    if stage != "Develop":
+        return False
+    detail = str(getattr(error, "detail", "") or error).lower()[:2000]
+    prerequisite_markers = (
+        "coding-agent execution is disabled in free_mode",
+        "ai-assisted develop is disabled in free_mode",
+        "connect and validate freellmapi",
+        "configure and test a compatible coding agent profile",
+        "no usable model is available for coding",
+        "user-scoped model routing currently requires the vercel sandbox",
+        "configured external openhands runtime does not support user-scoped model routing",
+    )
+    if any(marker in detail for marker in prerequisite_markers):
+        return True
+    # A missing/unavailable sandbox runner is an operator configuration issue. Model
+    # transport timeouts remain retryable failures and must not be converted to pauses.
+    return type(error).__name__ == "SandboxUnavailableError"
+
+
 def record_workflow_stage_failure(
     session: Session,
     *,
@@ -921,6 +942,24 @@ def record_workflow_stage_failure(
     run: WorkflowStageRun,
     error: Exception,
 ) -> None:
+    if not workflow.cancel_requested and _is_develop_prerequisite_error(
+        error, stage=run.stage_name
+    ):
+        # Missing account/server setup is not a coding defect and must not burn the
+        # workflow retry budget. Keep the checkpoint at Develop so the owner can fix
+        # provider/AI_MODE/sandbox settings and resume the same contribution task.
+        detail = _error_message(error)[:2000]
+        now = datetime.now(UTC)
+        run.status = "failed"
+        run.error_detail = detail
+        run.ended_at = now
+        workflow.last_error = detail
+        workflow.status = "paused"
+        workflow.pause_requested = False
+        workflow.ended_at = None
+        session.commit()
+        return
+
     rate_limit = _github_rate_limit(error)
     retryable = rate_limit is not None or is_retryable_stage_error(error)
     retry_stage: str | None = None
