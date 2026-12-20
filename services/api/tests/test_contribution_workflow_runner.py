@@ -263,6 +263,90 @@ def test_worker_runner_executes_all_eight_stages_and_never_merges(
     assert submit_evidence["policy"] == "autonomous_pr_submission"
 
 
+
+def test_submit_pr_waits_for_github_write_scope_after_patch_approval(
+    db_session,
+    monkeypatch,
+) -> None:  # type: ignore[no-untyped-def]
+    import asyncio
+
+    from app import contribution_workflow_runner as runner
+    from app.models import ContributionTask, User
+
+    user = User(github_user_id=991179, github_login="reviewed-without-write-scope")
+    db_session.add(user)
+    db_session.flush()
+    patch_sha = "f" * 64
+    task = ContributionTask(
+        user_id=user.id,
+        repository_full_name="example/project",
+        issue_number=19,
+        github_url="https://github.com/example/project/issues/19",
+        pinned_commit_sha="a" * 40,
+        title="Wait for GitHub write authorization",
+        task_description="Keep the approved patch until PR submission is authorized.",
+        state="approved",
+        patch_metadata={"patch_sha256": patch_sha, "changed_files": ["src/app.py"]},
+        validation_results={"overall_status": "passed", "patch_sha256": patch_sha},
+    )
+    db_session.add(task)
+    db_session.commit()
+
+    workflow, _ = start_workflow(
+        db_session,
+        task=task,
+        owner_id=user.id,
+        autonomy_policy="autonomous_pr_submission",
+    )
+    workflow.current_stage = "Submit PR"
+    workflow.status = "running"
+    db_session.commit()
+    run = begin_stage(
+        db_session,
+        workflow=workflow,
+        stage="Submit PR",
+        attempt=1,
+        input_data={"stage": "Submit PR"},
+    )
+
+    monkeypatch.setattr(
+        "app.user_github_client.get_user_github_client",
+        lambda request, session, user_id: object(),
+    )
+    monkeypatch.setattr(
+        github_pr_service,
+        "get_pull_request_for_task",
+        lambda *args, **kwargs: None,
+    )
+    monkeypatch.setattr(
+        review_service,
+        "get_latest_approval",
+        lambda *args, **kwargs: SimpleNamespace(
+            decision="approved", patch_sha256=patch_sha, id=uuid.uuid4(), actor="user:approved"
+        ),
+    )
+
+    settings = SimpleNamespace(
+        auth=SimpleNamespace(token_encryption_keys=("test-key",)),
+        execution_mode="AI_MODE",
+    )
+    result = asyncio.run(
+        runner.execute_workflow_stage(
+            db_session,
+            workflow=workflow,
+            run=run,
+            settings=settings,
+            http_client=object(),
+        )
+    )
+
+    assert result == {"_paused": True, "reason": "github_write_permission_required"}
+    assert workflow.status == "paused"
+    assert run.status == "queued"
+    assert "public_repo write permission" in (run.error_detail or "")
+    assert task.state == "approved"
+
+
 def test_develop_retry_replans_empty_stored_plan_without_consuming_coding_retry(
     db_session,
     monkeypatch,
