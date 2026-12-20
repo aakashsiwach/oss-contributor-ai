@@ -24,8 +24,9 @@ This guide configures the Option A control-plane adapter ([ADR-0008](../architec
 | Variable | Purpose | Notes |
 |---|---|---|
 | `SANDBOX_RUNNER_TOKEN` | Shared random bearer secret (`>= 32` bytes hex/base64) authenticating Render API requests | Fail-closed (`503`) if omitted. |
-| `VERCEL_OIDC_TOKEN` | Native short-lived OIDC token auto-injected on Vercel deployments (when OIDC enabled) | Preferred zero-static-secret authentication for `@vercel/sandbox`. |
-| `VERCEL_TOKEN`, `VERCEL_PROJECT_ID`, `VERCEL_TEAM_ID` | Fallback explicit credentials when running outside Vercel OIDC | Keep strictly server-side; never expose with `NEXT_PUBLIC_`. |
+| Vercel project OIDC | Enable OIDC token issuance on the `oss-contributor-ai` Vercel app project (team issuer mode) | In deployed Functions the token is available in the request context; the adapter resolves it with `getVercelOidcToken()` from `@vercel/oidc`. Do not create a long-lived token or expose it as a public variable. |
+| `VERCEL_OIDC_TOKEN` | Local development OIDC token | Populate through `vercel env pull`; local tokens expire and must be refreshed. |
+| `VERCEL_TOKEN`, `VERCEL_PROJECT_ID`, `VERCEL_TEAM_ID` | Fallback explicit credentials when OIDC is unavailable | Keep strictly server-side; never expose with `NEXT_PUBLIC_`. |
 | `VERCEL_SANDBOX_IMAGE` | Pinned image default (`vercel/sandbox/universal`) | Must be `vercel/sandbox/*` or SHA-256 digest-pinned. |
 
 ### On Render (`services/api`)
@@ -40,6 +41,14 @@ This guide configures the Option A control-plane adapter ([ADR-0008](../architec
 | `SANDBOX_MAX_CONCURRENT` | Concurrent active microVMs cap | `2` |
 | `SANDBOX_SESSION_TIMEOUT_SECONDS` | Per-sandbox TTL (`<= 2700` Hobby max) | `1800` |
 | `SANDBOX_INSTALL_TIMEOUT_SECONDS` | Limit for each dependency install (30-900) | `300` |
+
+## OIDC deployment setup
+
+1. Enable OIDC token issuance for the **main `oss-contributor-ai` Vercel project** using the team issuer. The separate `vercel-sandbox-default-project` is not the app control plane.
+2. Deploy the app after enabling OIDC. Vercel provides a short-lived token to each Function invocation; the adapter obtains it inside the route handler using `getVercelOidcToken()`. The Sandbox SDK uses the deployment OIDC identity automatically.
+3. Keep `SANDBOX_RUNNER_TOKEN` on both Vercel and Render. This remains the separate bearer credential that authenticates Render worker calls to the control-plane routes; it is not a Vercel API token.
+4. Do not set `VERCEL_OIDC_TOKEN` as a permanent production secret. Use it only for local development when populated by `vercel env pull`. Use the explicit Vercel token/project/team triplet only as a server-side fallback when OIDC is unavailable.
+5. Verify `GET /vercel-sandbox/health` returns `credentials_configured: true` and the Render API `/ready` reports `sandbox.status == "ok"`. A successful health response verifies credentials only; perform the harmless create/execute/cleanup smoke test before claiming live execution is proven.
 
 ## Security invariants enforced
 
