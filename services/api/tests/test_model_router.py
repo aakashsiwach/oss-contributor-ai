@@ -526,12 +526,8 @@ def test_coding_model_target_limit_matches_the_actual_profile_free_route():
 def test_coding_model_time_budget_only_splits_across_enabled_candidates():
     from app.routes.tasks import _model_time_limits
 
-    total_one, per_target_one = _model_time_limits(
-        600, 190, max_targets=1, max_total_seconds=180
-    )
-    total_two, per_target_two = _model_time_limits(
-        600, 190, max_targets=2, max_total_seconds=180
-    )
+    total_one, per_target_one = _model_time_limits(600, 190, max_targets=1, max_total_seconds=180)
+    total_two, per_target_two = _model_time_limits(600, 190, max_targets=2, max_total_seconds=180)
     total_three, per_target_three = _model_time_limits(
         600, 190, max_targets=3, max_total_seconds=180
     )
