@@ -1263,3 +1263,12 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **UX:** Develop preflight errors now enumerate the validated free OpenRouter option alongside FreeLLMAPI and custom Coding profiles.
 - **Verification:** latest branch head before this entry had Ruff, formatting and dependency audit passed on the earlier commit; its new tests are awaiting complete CI. Run the full checks on the final branch head before merge.
 - **Boundary:** no provider secret was read, no paid model invocation occurred, no sandbox job was started and no external GitHub write was made.
+
+
+### [2026-12-20] ChatGPT → Project — Vercel Sandbox runtime OIDC credential resolution
+
+- **Branch:** `fix/reliable-free-model-coding-fallback`.
+- **Root cause:** the Next.js sandbox adapter previously considered OIDC ready only when `VERCEL_OIDC_TOKEN` was present in process environment or the inbound request carried `x-vercel-oidc-token`. Calls from the Render worker carry the platform's `SANDBOX_RUNNER_TOKEN` bearer credential, not a Vercel OIDC token, so project-level OIDC enablement alone did not satisfy the health probe.
+- **Fix:** the Vercel Function now retrieves the short-lived runtime token using `getVercelOidcToken()` from `@vercel/oidc` inside the request handler when a static PAT or explicit token/header is absent. The token is not logged, persisted, returned, or passed through API responses. Added content-free health reporting and unit tests for successful token resolution and safe failure.
+- **Dependency:** declared `@vercel/oidc` directly (lockfile already contained version 4.0.0 transitively).
+- **Verification:** awaiting web tests/typecheck/build and complete API CI on the exact branch head. Production readiness must be rechecked after deployment; no sandbox create/execute request has yet been run.
