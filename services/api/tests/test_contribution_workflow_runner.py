@@ -284,7 +284,7 @@ def test_submit_pr_waits_for_github_write_scope_after_patch_approval(
         pinned_commit_sha="a" * 40,
         title="Wait for GitHub write authorization",
         task_description="Keep the approved patch until PR submission is authorized.",
-        state="approved",
+        state="created",
         patch_metadata={"patch_sha256": patch_sha, "changed_files": ["src/app.py"]},
         validation_results={"overall_status": "passed", "patch_sha256": patch_sha},
     )
@@ -297,6 +297,7 @@ def test_submit_pr_waits_for_github_write_scope_after_patch_approval(
         owner_id=user.id,
         autonomy_policy="autonomous_pr_submission",
     )
+    task.state = "approved"
     workflow.current_stage = "Submit PR"
     workflow.status = "running"
     db_session.commit()
