@@ -1,5 +1,6 @@
 """Tests for Stage 5 sandbox hardening, egress filtering, secret scanner, and validation engine."""
 
+import asyncio
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -9,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import SandboxSettings
-from app.sandbox_http import SandboxUnavailableError
+from app.sandbox_http import SandboxHttpClient, SandboxUnavailableError
 from app.sandbox_provider import VercelSandboxProvider
 from app.validation_engine import evaluate_patch_quality, scan_diff_for_secrets
 from tests.conftest import FakeGitHub, FakeOSV
@@ -301,3 +302,51 @@ def test_vercel_sandbox_provision_timeout_reconciles_by_deterministic_name() -> 
         "/vercel-sandbox/sandboxes",
         "/vercel-sandbox/sandboxes/oss-1234567890abcdef1234/stop",
     ]
+
+
+
+def test_sandbox_provider_credentials_503_is_reported_as_configuration_error() -> None:
+    async def run() -> None:
+        async def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                503,
+                json={
+                    "detail": (
+                        "Vercel Sandbox credentials missing: configure VERCEL_OIDC_TOKEN "
+                        "or VERCEL_TOKEN, VERCEL_PROJECT_ID and VERCEL_TEAM_ID."
+                    )
+                },
+            )
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as transport:
+            client = SandboxHttpClient(
+                runner_url="https://sandbox.example.test",
+                runner_token="test-runner-token",
+                timeout_seconds=5,
+                http_client=transport,
+            )
+            with pytest.raises(SandboxUnavailableError) as error:
+                await client.request("POST", "/vercel-sandbox/sandboxes", json={})
+            assert error.value.code == "SANDBOX_PROVIDER_CREDENTIALS_MISSING"
+            assert "credentials are not configured" in str(error.value)
+
+    asyncio.run(run())
+
+
+def test_transient_sandbox_503_remains_an_upstream_error() -> None:
+    async def run() -> None:
+        async def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(503, json={"detail": "Sandbox control plane is temporarily busy."})
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as transport:
+            client = SandboxHttpClient(
+                runner_url="https://sandbox.example.test",
+                runner_token="test-runner-token",
+                timeout_seconds=5,
+                http_client=transport,
+            )
+            with pytest.raises(SandboxUnavailableError) as error:
+                await client.request("POST", "/vercel-sandbox/sandboxes", json={})
+            assert error.value.code == "SANDBOX_UPSTREAM_ERROR"
+
+    asyncio.run(run())

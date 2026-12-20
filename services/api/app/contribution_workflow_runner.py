@@ -25,6 +25,7 @@ from app.qualifier import qualify_github_target
 from app.repo_inspector import inspect_repository
 from app.routes.contributions import create_task_pull_request
 from app.routes.tasks import execute_task, plan_task, validate_task
+from app.sandbox_http import SandboxUnavailableError
 from app.schemas import (
     CreatePullRequestRequest,
     TaskApprovalRequest,
@@ -877,6 +878,12 @@ def is_retryable_stage_error(error: BaseException) -> bool:
     """
     if isinstance(error, _TRANSIENT_ERRORS):
         return True
+    if isinstance(error, SandboxUnavailableError):
+        return getattr(error, "code", "") in {
+            "SANDBOX_TIMEOUT",
+            "SANDBOX_UNREACHABLE",
+            "SANDBOX_UPSTREAM_ERROR",
+        }
     if isinstance(error, DBAPIError) and error.connection_invalidated:
         return True
 
@@ -931,15 +938,23 @@ def _is_develop_prerequisite_error(error: BaseException, *, stage: str) -> bool:
     )
     if any(marker in detail for marker in prerequisite_markers):
         return True
-    # A missing/unavailable sandbox runner is an operator configuration issue. The
-    # task route wraps SandboxUnavailableError as HTTP 503, so classify that safe,
-    # bounded error detail too. Model transport timeouts remain retryable failures.
-    return type(error).__name__ == "SandboxUnavailableError" or (
+    # Pause for permanent sandbox configuration errors only. The sandbox HTTP client
+    # gives transient timeouts, reachability failures, and upstream 5xx their own
+    # retryable codes; do not turn those into owner-action pauses.
+    if isinstance(error, SandboxUnavailableError):
+        return getattr(error, "code", "") in {
+            "SANDBOX_UNAVAILABLE",
+            "SANDBOX_AUTH_REJECTED",
+            "SANDBOX_ENDPOINT_NOT_FOUND",
+            "SANDBOX_RUNNER_TOKEN_MISSING",
+            "SANDBOX_PROVIDER_CREDENTIALS_MISSING",
+        }
+    return (
         getattr(error, "status_code", None) == 503
         and "sandbox" in detail
         and any(
             marker in detail
-            for marker in ("unavailable", "not configured", "credentials", "runner")
+            for marker in ("not configured", "credentials", "missing", "token", "not found")
         )
     )
 

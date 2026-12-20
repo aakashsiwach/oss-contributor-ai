@@ -426,6 +426,21 @@ def test_develop_prerequisite_failure_pauses_without_spending_retry_budget(
     assert resumed.current_stage == "Develop"
 
 
+def test_transient_sandbox_timeout_is_retryable_not_a_configuration_pause() -> None:
+    from app.contribution_workflow_runner import (
+        _is_develop_prerequisite_error,
+        is_retryable_stage_error,
+    )
+    from app.sandbox_http import SandboxUnavailableError
+
+    error = SandboxUnavailableError(
+        "Isolated sandbox runner request timed out.",
+        code="SANDBOX_TIMEOUT",
+    )
+    assert is_retryable_stage_error(error) is True
+    assert _is_develop_prerequisite_error(error, stage="Develop") is False
+
+
 def test_sandbox_prerequisite_http_503_pauses_develop_stage(db_session) -> None:  # type: ignore[no-untyped-def]
     from fastapi import HTTPException
 
