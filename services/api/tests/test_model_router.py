@@ -472,6 +472,58 @@ def test_total_timeout_keeps_earlier_failures_and_names_the_running_target():
     )
 
 
+def test_coding_model_target_limit_matches_the_actual_profile_free_route():
+    from app.agent_profile_store import UserAgentProfile
+    from app.routes.tasks import _coding_model_target_limit
+
+    assert (
+        _coding_model_target_limit(agent_profile=None, free_gateway_available=True)
+        == 3
+    )
+    assert (
+        _coding_model_target_limit(
+            agent_profile=None,
+            free_gateway_available=False,
+            profile_free_model="~recursive/flint-latest:free",
+        )
+        == 2
+    )
+    assert (
+        _coding_model_target_limit(
+            agent_profile=None,
+            free_gateway_available=False,
+            profile_free_model="openrouter/free",
+        )
+        == 1
+    )
+    assert (
+        _coding_model_target_limit(
+            agent_profile=UserAgentProfile(
+                user_id=uuid.uuid4(),
+                role="coding",
+                provider="openrouter",
+                model="~recursive/flint-latest:free",
+                fallback_enabled=False,
+            ),
+            free_gateway_available=False,
+        )
+        == 2
+    )
+    assert (
+        _coding_model_target_limit(
+            agent_profile=UserAgentProfile(
+                user_id=uuid.uuid4(),
+                role="coding",
+                provider="openrouter",
+                model="paid/model",
+                fallback_enabled=False,
+            ),
+            free_gateway_available=False,
+        )
+        == 1
+    )
+
+
 def test_coding_model_time_budget_only_splits_across_enabled_candidates():
     from app.routes.tasks import _model_time_limits
 

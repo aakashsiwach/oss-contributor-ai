@@ -8,7 +8,7 @@ from typing import Annotated
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import JSONResponse
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app import context_store, github_pr_service, review_service, task_store, workflow_orchestrator
@@ -39,7 +39,7 @@ from app.model_router import (
     load_agent_model_targets,
 )
 from app.model_usage_store import record_model_usage
-from app.models import ContributionPatchArtifact, ContributionTask, User
+from app.models import ContributionPatchArtifact, ContributionTask, User, UserAIProvider
 from app.patch_rebase import SourceContext
 from app.provider_adapters import (
     ProviderConnectionError,
@@ -108,6 +108,33 @@ def _require_agent_workflows(request: Request) -> None:
                 "must set EXECUTION_MODE=AI_MODE before this workflow can run."
             ),
         )
+
+
+def _coding_model_target_limit(
+    *,
+    agent_profile: UserAgentProfile | None,
+    free_gateway_available: bool,
+    profile_free_model: str | None = None,
+) -> int:
+    """Return the maximum number of model candidates the route can actually use."""
+    if agent_profile is not None:
+        if agent_profile.fallback_enabled:
+            return 3
+        if agent_profile.provider == "openrouter":
+            selected = agent_profile.model or ""
+            if selected.endswith(":free"):
+                return 2
+            if selected == "openrouter/free":
+                return 1
+        return 1
+    if free_gateway_available:
+        # FreeLLMAPI may expose several catalog-confirmed candidates.
+        return 3
+    if profile_free_model == "openrouter/free":
+        return 1
+    if profile_free_model and profile_free_model.endswith(":free"):
+        return 2
+    return 1
 
 
 def _model_time_limits(
@@ -807,17 +834,40 @@ async def execute_task(
             )
             if remaining_wall_seconds <= 0:
                 raise HTTPException(429, "The task's configured wall-clock budget is exhausted.")
-            has_free_openrouter_primary = bool(
-                agent_profile
-                and agent_profile.provider == "openrouter"
-                and (agent_profile.model or "").endswith(":free")
-            )
-            max_model_targets = (
-                3
-                if agent_profile is None or agent_profile.fallback_enabled
-                else 2
-                if has_free_openrouter_primary
-                else 1
+            free_gateway_available = False
+            profile_free_model = agent_profile.model if agent_profile else None
+            if agent_profile is None:
+                free_gateway_available = (
+                    session.scalar(
+                        select(UserAIProvider.id).where(
+                            UserAIProvider.user_id == owner.user_id,
+                            UserAIProvider.provider == "freellmapi",
+                            UserAIProvider.enabled.is_(True),
+                            UserAIProvider.last_validation_status == "valid",
+                            UserAIProvider.encrypted_api_key.is_not(None),
+                            UserAIProvider.base_url.is_not(None),
+                        )
+                    )
+                    is not None
+                )
+                if not free_gateway_available:
+                    profile_free_model = session.scalar(
+                        select(UserAIProvider.selected_model).where(
+                            UserAIProvider.user_id == owner.user_id,
+                            UserAIProvider.provider == "openrouter",
+                            UserAIProvider.enabled.is_(True),
+                            UserAIProvider.last_validation_status == "valid",
+                            UserAIProvider.encrypted_api_key.is_not(None),
+                            (
+                                (UserAIProvider.selected_model == "openrouter/free")
+                                | UserAIProvider.selected_model.like("%:free")
+                            ),
+                        )
+                    )
+            max_model_targets = _coding_model_target_limit(
+                agent_profile=agent_profile,
+                free_gateway_available=free_gateway_available,
+                profile_free_model=profile_free_model,
             )
             model_seconds, call_seconds = _model_time_limits(
                 remaining_wall_seconds,
