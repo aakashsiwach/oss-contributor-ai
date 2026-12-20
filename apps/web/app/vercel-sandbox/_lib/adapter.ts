@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import { getVercelOidcToken } from "@vercel/oidc";
 import { Sandbox, type NetworkPolicy } from "@vercel/sandbox";
 
 export const DEFAULT_VERCEL_SANDBOX_IMAGE = "vercel/sandbox/universal";
@@ -179,7 +180,10 @@ export function verifyBearerToken(
   return { ok: true };
 }
 
-export function resolveVercelCredentials(env: AdapterEnv): Record<string, string> {
+export async function resolveVercelCredentials(
+  env: AdapterEnv,
+  getOidcToken: () => Promise<string> = getVercelOidcToken,
+): Promise<Record<string, string>> {
   if (env.vercelToken && env.vercelProjectId && env.vercelTeamId) {
     return {
       token: env.vercelToken,
@@ -190,8 +194,20 @@ export function resolveVercelCredentials(env: AdapterEnv): Record<string, string
   if (env.vercelOidcToken) {
     return {};
   }
+  try {
+    // The API worker calls this Vercel Function with its own bearer token, not with
+    // a Vercel OIDC header. Retrieve the short-lived deployment identity from the
+    // function request context so the Sandbox SDK can use its supported OIDC flow.
+    const oidcToken = await getOidcToken();
+    if (oidcToken) {
+      env.vercelOidcToken = oidcToken;
+      return {};
+    }
+  } catch {
+    // Keep credential diagnostics content-free; never expose a token or SDK internals.
+  }
   throw new AdapterPolicyError(
-    "Vercel Sandbox credentials missing: configure Vercel OIDC or VERCEL_TOKEN, VERCEL_PROJECT_ID, and VERCEL_TEAM_ID.",
+    "Vercel Sandbox credentials missing: configure Vercel OIDC for this project or set VERCEL_TOKEN, VERCEL_PROJECT_ID, and VERCEL_TEAM_ID.",
     503,
   );
 }
@@ -479,12 +495,13 @@ export async function handleHealth(
   }
   let credentialsConfigured = false;
   let credentialMode = "unconfigured";
-  if (env.vercelToken && env.vercelProjectId && env.vercelTeamId) {
+  try {
+    await resolveVercelCredentials(env);
     credentialsConfigured = true;
-    credentialMode = "pat";
-  } else if (env.vercelOidcToken) {
-    credentialsConfigured = true;
-    credentialMode = "oidc";
+    credentialMode =
+      env.vercelToken && env.vercelProjectId && env.vercelTeamId ? "pat" : "oidc";
+  } catch {
+    // Health remains readable while accurately reporting missing runner credentials.
   }
   return {
     status: 200,
@@ -530,7 +547,7 @@ export async function handleCreateSandbox(
   let vcpus: number;
 
   try {
-    creds = resolveVercelCredentials(env);
+    creds = await resolveVercelCredentials(env);
     image = validateSandboxImage(
       typeof body.image === "string" ? body.image : undefined,
       env.sandboxImage,
@@ -670,7 +687,7 @@ export async function handleGetSandbox(
     return auth.result;
   }
   try {
-    const creds = resolveVercelCredentials(env);
+    const creds = await resolveVercelCredentials(env);
     const sandbox = await sdk.get({ name, ...creds });
     return {
       status: 200,
@@ -711,7 +728,7 @@ export async function handleRunCommand(
   let validatedCmd: ReturnType<typeof parseAndValidateCommand>;
   let nextPolicy: NetworkPolicy | null = null;
   try {
-    creds = resolveVercelCredentials(env);
+    creds = await resolveVercelCredentials(env);
     validatedCmd = parseAndValidateCommand({
       cmd: String(body.cmd ?? ""),
       args: Array.isArray(body.args) ? body.args.map(String) : [],
@@ -769,7 +786,7 @@ export async function handleGetCommandStatus(
     return auth.result;
   }
   try {
-    const creds = resolveVercelCredentials(env);
+    const creds = await resolveVercelCredentials(env);
     const sandbox = await sdk.get({ name, ...creds });
     const cmd = await sandbox.getCommand(cmdId);
     const finished = cmd.exitCode !== null;
@@ -830,7 +847,7 @@ export async function handleCancelCommand(
   }
 
   try {
-    const creds = resolveVercelCredentials(env);
+    const creds = await resolveVercelCredentials(env);
     const sandbox = await sdk.get({ name, ...creds });
     const cmd = await sandbox.getCommand(cmdId);
     await cmd.kill(signal);
@@ -873,7 +890,7 @@ export async function handleFiles(
   let writeItems: { path: string; content: Buffer; mode?: number }[] = [];
   let readPaths: string[] = [];
   try {
-    creds = resolveVercelCredentials(env);
+    creds = await resolveVercelCredentials(env);
     if (Array.isArray(body.write)) {
       writeItems = body.write.map((entry) => {
         const item = entry as { path?: string; content?: string; mode?: number };
@@ -935,7 +952,7 @@ export async function handleStopSandbox(
     return auth.result;
   }
   try {
-    const creds = resolveVercelCredentials(env);
+    const creds = await resolveVercelCredentials(env);
     const sandbox = await sdk.get({ name, ...creds });
     const telemetry = extractTelemetry(sandbox);
     const cleanup = await cleanupSandbox(sandbox);

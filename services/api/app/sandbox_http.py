@@ -74,11 +74,22 @@ class SandboxHttpClient:
             except ValueError:
                 error_payload = {}
             error_detail = error_payload.get("detail") if isinstance(error_payload, dict) else None
-            if isinstance(error_detail, str) and "SANDBOX_RUNNER_TOKEN" in error_detail:
-                raise SandboxUnavailableError(
-                    "Sandbox runner is missing its control-plane token.",
-                    code="SANDBOX_RUNNER_TOKEN_MISSING",
-                )
+            if isinstance(error_detail, str):
+                detail_lower = error_detail.lower()
+                if "sandbox_runner_token" in detail_lower:
+                    raise SandboxUnavailableError(
+                        "Sandbox runner is missing its control-plane token.",
+                        code="SANDBOX_RUNNER_TOKEN_MISSING",
+                    )
+                if "vercel sandbox credentials missing" in detail_lower or (
+                    "sandbox" in detail_lower
+                    and "credentials" in detail_lower
+                    and "missing" in detail_lower
+                ):
+                    raise SandboxUnavailableError(
+                        "Vercel Sandbox provider credentials are not configured.",
+                        code="SANDBOX_PROVIDER_CREDENTIALS_MISSING",
+                    )
         if response.status_code >= 500:
             raise SandboxUnavailableError(
                 f"Isolated sandbox runner error ({response.status_code}).",

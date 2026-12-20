@@ -8,11 +8,12 @@ from typing import Annotated
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import JSONResponse
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app import context_store, github_pr_service, review_service, task_store, workflow_orchestrator
 from app.agent_profile_store import UserAgentProfile, select_agent_for_stage
+from app.ai_provider_store import UserAIProvider
 from app.auth import (
     OpportunityOwner,
     auth_common_responses,
@@ -110,13 +111,49 @@ def _require_agent_workflows(request: Request) -> None:
         )
 
 
-def _model_time_limits(task_seconds: float, profile_seconds: float) -> tuple[float, float]:
-    """Return the total and per-target model time for one coding run, in seconds."""
-    # Leave time for the sandbox check, which counts against the same budget.
-    total = max(10.0, min(90.0, task_seconds - 10, profile_seconds - 10))
-    # The router can use at most three targets (primary plus two fallbacks). Give
-    # each target a bounded share so a slow primary cannot starve later fallbacks.
-    return total, total / 3
+def _coding_model_target_limit(
+    *,
+    agent_profile: UserAgentProfile | None,
+    free_gateway_available: bool,
+    profile_free_model: str | None = None,
+) -> int:
+    """Return the maximum number of model candidates the route can actually use."""
+    if agent_profile is not None:
+        if agent_profile.fallback_enabled:
+            return 3
+        if agent_profile.provider == "openrouter":
+            selected = agent_profile.model or ""
+            if selected.endswith(":free"):
+                return 2
+            if selected == "openrouter/free":
+                return 1
+        return 1
+    if free_gateway_available:
+        # FreeLLMAPI may expose several catalog-confirmed candidates.
+        return 3
+    if profile_free_model == "openrouter/free":
+        return 1
+    if profile_free_model and profile_free_model.endswith(":free"):
+        return 2
+    return 1
+
+
+def _model_time_limits(
+    task_seconds: float,
+    profile_seconds: float,
+    *,
+    max_targets: int = 3,
+    max_total_seconds: float = 90.0,
+) -> tuple[float, float]:
+    """Return bounded model time, reserving ten seconds for sandbox validation."""
+    if isinstance(max_targets, bool) or max_targets not in {1, 2, 3}:
+        raise ValueError("max_targets must be 1, 2 or 3.")
+    if not 0 < max_total_seconds <= 300:
+        raise ValueError("max_total_seconds must be greater than 0 and at most 300.")
+    # Keep the historical 90-second cap for standard/custom-profile execution.
+    # The built-in free-provider path explicitly opts into its 180-second window.
+    total = max(10.0, min(max_total_seconds, task_seconds - 10, profile_seconds - 10))
+    return total, total / max_targets
 
 
 async def _load_source_context(
@@ -769,8 +806,8 @@ async def execute_task(
             raise HTTPException(
                 status_code=409,
                 detail=(
-                    "Connect and validate FreeLLMAPI or configure and test a compatible "
-                    "Coding agent profile before running the Develop stage."
+                    "Connect and validate FreeLLMAPI, or select a validated OpenRouter "
+                    "model explicitly marked free, or configure and test a Coding agent profile."
                 ),
             )
         agent_definition, agent_profile = selection
@@ -799,9 +836,46 @@ async def execute_task(
             )
             if remaining_wall_seconds <= 0:
                 raise HTTPException(429, "The task's configured wall-clock budget is exhausted.")
+            free_gateway_available = False
+            profile_free_model = agent_profile.model if agent_profile else None
+            if agent_profile is None:
+                free_gateway_available = (
+                    session.scalar(
+                        select(UserAIProvider.id).where(
+                            UserAIProvider.user_id == owner.user_id,
+                            UserAIProvider.provider == "freellmapi",
+                            UserAIProvider.enabled.is_(True),
+                            UserAIProvider.last_validation_status == "valid",
+                            UserAIProvider.encrypted_api_key.is_not(None),
+                            UserAIProvider.base_url.is_not(None),
+                        )
+                    )
+                    is not None
+                )
+                if not free_gateway_available:
+                    profile_free_model = session.scalar(
+                        select(UserAIProvider.selected_model).where(
+                            UserAIProvider.user_id == owner.user_id,
+                            UserAIProvider.provider == "openrouter",
+                            UserAIProvider.enabled.is_(True),
+                            UserAIProvider.last_validation_status == "valid",
+                            UserAIProvider.encrypted_api_key.is_not(None),
+                            (
+                                (UserAIProvider.selected_model == "openrouter/free")
+                                | UserAIProvider.selected_model.like("%:free")
+                            ),
+                        )
+                    )
+            max_model_targets = _coding_model_target_limit(
+                agent_profile=agent_profile,
+                free_gateway_available=free_gateway_available,
+                profile_free_model=profile_free_model,
+            )
             model_seconds, call_seconds = _model_time_limits(
                 remaining_wall_seconds,
-                agent_profile.max_wall_seconds if agent_profile else 90,
+                agent_profile.max_wall_seconds if agent_profile else 190,
+                max_targets=max_model_targets,
+                max_total_seconds=180 if agent_profile is None else 90,
             )
             targets = await load_agent_model_targets(
                 session,
@@ -828,7 +902,8 @@ async def execute_task(
                     409,
                     (
                         "No usable model is available for coding. Connect and validate "
-                        "FreeLLMAPI, or configure and test a Coding agent profile."
+                        "FreeLLMAPI, select a validated free OpenRouter model, or configure "
+                        "and test a Coding agent profile."
                     ),
                 )
             if settings.sandbox.effective_provider != "vercel":

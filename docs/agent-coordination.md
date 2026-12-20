@@ -1239,3 +1239,51 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **Files:** `apps/web/app/components/workspace-shell.tsx`, `apps/web/app/globals.css`.
 - **Verification:** initial branch run #50279397917 passed API, Container and Web but E2E exposed a separate workspace-tab keyboard-navigation regression. Main fixed that issue in commit `b0c548448fe6b3cc92f9eb7d3109c2be3cde6536`; updated PR CI is pending.
 - **Scope:** display-only identity change; no auth/session behavior, GitHub permissions, workflow lifecycle, or submission policy changed. No registry cleanup, deployment, or production config change.
+
+
+---
+
+### [2026-12-20] ChatGPT → Project — contribution execution reliability and sandbox prerequisites
+
+- **Branch:** `fix/reliable-free-model-coding-fallback`, based on main commit `64441aae80078ebea9d52c379591cf5b8819708d`.
+- **Changes:** coding model time budgets are divided by the permitted model candidate count instead of always reserving three shares; a profile explicitly selecting an OpenRouter model ending in `:free` may use only the same-account `openrouter/free` zero-price router as a narrow fallback even when general fallback is disabled. Paid and cross-provider fallback still require explicit profile opt-in.
+- **Workflow recovery:** missing AI_MODE/provider/profile/sandbox configuration during Develop now pauses the workflow at that stage without consuming retry budget. The existing owner resume operation re-enqueues Develop. Transient sandbox timeouts, reachability faults and upstream 5xx remain bounded retryable errors; missing runner URL/token, rejected credentials, missing endpoint and incomplete Vercel Sandbox provider credentials pause for operator action.
+- **Sandbox transport:** the control-plane HTTP adapter now distinguishes incomplete Vercel Sandbox credentials from generic upstream 503 responses without returning secrets. Added regression coverage for credential error classification and transient sandbox failure handling.
+- **Files:** `services/api/app/model_router.py`, `services/api/app/routes/tasks.py`, `services/api/app/contribution_workflow_runner.py`, `services/api/app/sandbox_http.py`, `services/api/tests/test_model_router.py`, `services/api/tests/test_contribution_workflow_runner.py`, `services/api/tests/test_sandbox_and_validation.py`, and ADR-0011.
+- **Verification:** branch CI run [#50640936059](https://github.com/aakashsiwach/oss-contributor-ai/actions/runs/50640936059) found two incorrect new test fixtures (709 tests passed, 2 failed); the fixtures were corrected to follow the actual create → start workflow → Develop checkpoint contract. Subsequent runs exposed and corrected Ruff-formatting issues. Full validation for the final branch head is in progress; do not mark as passed until API SQLite and PostgreSQL, web, container and E2E jobs complete successfully.
+- **Production observations:** Render API readiness returned healthy for database/auth/Redis/webhooks and the Vercel sandbox adapter route, while the app's public readiness probe continued to report incomplete Vercel Sandbox provider credentials. Team OIDC token generation was enabled on the `oss-contributor-ai` Vercel project, but the deployed runtime has not yet demonstrated a successful sandbox create/execute/poll/delete smoke test. The user's connected GitHub account still lacks `public_repo` OAuth scope; no upstream PR can be submitted until reauthorization.
+- **Boundary:** no task retry, paid model call, external repository write, sandbox resource creation, secret read, database mutation, or auto-merge was performed. The existing diypets task remains blocked at Develop with no persisted patch. This branch improves recovery behavior; it is not a claim of production end-to-end acceptance.
+
+
+### [2026-12-20] ChatGPT → Project — free OpenRouter profile-free route and user diagnostics
+
+- **Branch:** `fix/reliable-free-model-coding-fallback`; follow-up to the Develop timeout, pause/resume and sandbox error-classification changes.
+- **Routing:** the built-in Coding registry role may use an account's validated OpenRouter credential only when the selected model is explicitly free (`:free` suffix or `openrouter/free`). It keeps that model primary and permits only the same-account `openrouter/free` router as its fallback. A saved paid model does not qualify unless the user configures and tests a Coding profile.
+- **Tests:** explicit free OpenRouter built-in selection succeeds; paid OpenRouter without a profile is rejected; model target resolver returns only the free primary and zero-price router.
+- **UX:** Develop preflight errors now enumerate the validated free OpenRouter option alongside FreeLLMAPI and custom Coding profiles.
+- **Verification:** latest branch head before this entry had Ruff, formatting and dependency audit passed on the earlier commit; its new tests are awaiting complete CI. Run the full checks on the final branch head before merge.
+- **Boundary:** no provider secret was read, no paid model invocation occurred, no sandbox job was started and no external GitHub write was made.
+
+
+### [2026-12-20] ChatGPT → Project — Vercel Sandbox runtime OIDC credential resolution
+
+- **Branch:** `fix/reliable-free-model-coding-fallback`.
+- **Root cause:** the Next.js sandbox adapter previously considered OIDC ready only when `VERCEL_OIDC_TOKEN` was present in process environment or the inbound request carried `x-vercel-oidc-token`. Calls from the Render worker carry the platform's `SANDBOX_RUNNER_TOKEN` bearer credential, not a Vercel OIDC token, so project-level OIDC enablement alone did not satisfy the health probe.
+- **Fix:** the Vercel Function now retrieves the short-lived runtime token using `getVercelOidcToken()` from `@vercel/oidc` inside the request handler when a static PAT or explicit token/header is absent. The token is not logged, persisted, returned, or passed through API responses. Added content-free health reporting and unit tests for successful token resolution and safe failure.
+- **Dependency:** declared `@vercel/oidc` directly (lockfile already contained version 4.0.0 transitively).
+- **Verification:** awaiting web tests/typecheck/build and complete API CI on the exact branch head. Production readiness must be rechecked after deployment; no sandbox create/execute request has yet been run.
+
+
+### [2026-12-20] ChatGPT → Project — increase built-in free-route timeout window
+
+- The built-in, profile-free provider route now permits up to 180 seconds total for model routing, bounded by the task's remaining wall-clock budget, rather than capping at 90 seconds. The 10-second validation reserve remains.
+- The timeout is split by the expected route candidate count: three for validated FreeLLMAPI, two for an explicit free OpenRouter model plus `openrouter/free`, and one when `openrouter/free` is selected directly. Custom Coding profile limits remain user-configured and unchanged.
+- Regression expectations updated for 180/90/60-second per-candidate limits. This provides more headroom than the historical 50-second OpenRouter timeout while preserving a total task wall-clock cap.
+- Full CI on the final branch head is required before merge.
+
+
+### [2026-12-20] ChatGPT → Project — preserve standard route timeout cap
+
+- The full SQLite run identified that widening `_model_time_limits` globally to 180 seconds violated an existing standard-route contract (which intentionally caps model routing at 90 seconds).
+- The helper now takes an explicit `max_total_seconds` parameter. Standard/custom-profile execution keeps the existing 90-second cap; only the built-in profile-free path opts into 180 seconds (still bounded by remaining task time and with ten seconds reserved for validation).
+- Tests cover both caps and reject invalid cap values. Latest check before this correction: 723 passed, 1 skipped, 2 failed due the two timeout expectation mismatches; web, container and dependency gates passed. Full CI must be rerun on this correction.

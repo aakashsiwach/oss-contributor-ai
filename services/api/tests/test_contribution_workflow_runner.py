@@ -9,7 +9,7 @@ import pytest
 from app import context_store, github_pr_service, review_service, task_store
 from app.models import ContributionTask, GitHubCredential, RepoContext, User
 from app.schemas import QualificationResponse
-from app.workflow_orchestrator import begin_stage, start_workflow
+from app.workflow_orchestrator import begin_stage, resume_workflow, start_workflow
 
 
 class _ModelResult:
@@ -354,6 +354,139 @@ def test_submit_pr_waits_for_github_write_scope_after_patch_approval(
     assert run.status == "queued"
     assert "public_repo write permission" in (run.error_detail or "")
     assert task.state == "approved"
+
+
+def test_develop_prerequisite_failure_pauses_without_spending_retry_budget(
+    db_session,
+) -> None:  # type: ignore[no-untyped-def]
+    from fastapi import HTTPException
+
+    from app import contribution_workflow_runner as runner
+
+    user = User(github_user_id=991190, github_login="blocked-provider-user")
+    db_session.add(user)
+    db_session.flush()
+    task = ContributionTask(
+        user_id=user.id,
+        repository_full_name="example/project",
+        issue_number=29,
+        github_url="https://github.com/example/project/issues/29",
+        pinned_commit_sha="b" * 40,
+        title="Resume after provider setup",
+        task_description="A missing AI provider must pause, not fail, the workflow.",
+        execution_plan={"files_likely_to_change": ["src/app.py"]},
+        scope_controls={"allowed_paths": ["src/app.py"]},
+    )
+    db_session.add(task)
+    db_session.commit()
+
+    workflow, created = start_workflow(
+        db_session,
+        task=task,
+        owner_id=user.id,
+        autonomy_policy="review_before_submit",
+    )
+    assert created is True
+    task.state = "awaiting_execution"
+    workflow.current_stage = "Develop"
+    workflow.retry_count = 1
+    db_session.commit()
+
+    run = begin_stage(
+        db_session,
+        workflow=workflow,
+        stage="Develop",
+        attempt=1,
+        input_data={"stage": "Develop"},
+    )
+    error = HTTPException(
+        status_code=409,
+        detail=(
+            "Connect and validate FreeLLMAPI or configure and test a compatible "
+            "Coding agent profile before running the Develop stage."
+        ),
+    )
+
+    runner.record_workflow_stage_failure(
+        db_session,
+        workflow=workflow,
+        run=run,
+        error=error,
+    )
+
+    assert workflow.status == "paused"
+    assert workflow.current_stage == "Develop"
+    assert workflow.retry_count == 1
+    assert run.status == "failed"
+    assert "Connect and validate FreeLLMAPI" in (workflow.last_error or "")
+    assert task.state == "awaiting_execution"
+
+    resumed = resume_workflow(db_session, workflow)
+    assert resumed.status == "queued"
+    assert resumed.current_stage == "Develop"
+
+
+def test_transient_sandbox_timeout_is_retryable_not_a_configuration_pause() -> None:
+    from app.contribution_workflow_runner import (
+        _is_develop_prerequisite_error,
+        is_retryable_stage_error,
+    )
+    from app.sandbox_http import SandboxUnavailableError
+
+    error = SandboxUnavailableError(
+        "Isolated sandbox runner request timed out.",
+        code="SANDBOX_TIMEOUT",
+    )
+    assert is_retryable_stage_error(error) is True
+    assert _is_develop_prerequisite_error(error, stage="Develop") is False
+
+
+def test_sandbox_prerequisite_http_503_pauses_develop_stage(db_session) -> None:  # type: ignore[no-untyped-def]
+    from fastapi import HTTPException
+
+    from app import contribution_workflow_runner as runner
+
+    user = User(github_user_id=991191, github_login="sandbox-prerequisite-user")
+    db_session.add(user)
+    db_session.flush()
+    task = ContributionTask(
+        user_id=user.id,
+        repository_full_name="example/project",
+        issue_number=30,
+        github_url="https://github.com/example/project/issues/30",
+        pinned_commit_sha="c" * 40,
+        title="Pause until sandbox is configured",
+        task_description="A missing runner must not consume a coding attempt.",
+        execution_plan={"files_likely_to_change": ["src/app.py"]},
+        scope_controls={"allowed_paths": ["src/app.py"]},
+    )
+    db_session.add(task)
+    db_session.commit()
+    workflow, _ = start_workflow(
+        db_session, task=task, owner_id=user.id, autonomy_policy="review_before_submit"
+    )
+    task.state = "awaiting_execution"
+    workflow.current_stage = "Develop"
+    db_session.commit()
+    run = begin_stage(
+        db_session,
+        workflow=workflow,
+        stage="Develop",
+        attempt=1,
+        input_data={"stage": "Develop"},
+    )
+
+    runner.record_workflow_stage_failure(
+        db_session,
+        workflow=workflow,
+        run=run,
+        error=HTTPException(503, "Isolated sandbox runner is unavailable or not configured."),
+    )
+
+    assert workflow.status == "paused"
+    assert workflow.current_stage == "Develop"
+    assert workflow.retry_count == 0
+    assert run.status == "failed"
 
 
 def test_develop_retry_replans_empty_stored_plan_without_consuming_coding_retry(

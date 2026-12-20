@@ -208,6 +208,50 @@ def test_agent_fallback_order_keeps_same_provider_free_router():
     ) == [primary]
 
 
+def test_free_openrouter_primary_gets_only_zero_cost_router_fallback_when_disabled():
+    primary = ModelTarget(
+        "openrouter",
+        "~recursive/flint-latest:free",
+        StubProvider("primary", error=ProviderConnectionError("openrouter", timed_out=True)),
+    )
+    free_router = ModelTarget("openrouter", "openrouter/free", StubProvider("free-router"))
+    other_paid_provider = ModelTarget("groq", "paid-backup", StubProvider("paid-backup"))
+
+    ordered = prioritize_agent_model_targets(
+        [primary, free_router, other_paid_provider],
+        primary_provider="openrouter",
+        primary_model="~recursive/flint-latest:free",
+        fallback_enabled=False,
+    )
+    assert ordered == [primary, free_router]
+
+    result = asyncio.run(
+        generate_with_fallback(
+            primary=ordered[0],
+            fallbacks=ordered[1:],
+            system_prompt="system",
+            user_payload={},
+            max_attempts=1,
+        )
+    )
+    assert result.model == "openrouter/free"
+    assert result.fallback_used is True
+    assert primary.adapter.calls == 1
+    assert free_router.adapter.calls == 1
+    assert other_paid_provider.adapter.calls == 0
+
+
+def test_disabled_paid_openrouter_profile_does_not_get_automatic_fallback():
+    primary = ModelTarget("openrouter", "provider/paid-model", StubProvider("primary"))
+    free_router = ModelTarget("openrouter", "openrouter/free", StubProvider("free-router"))
+    assert prioritize_agent_model_targets(
+        [primary, free_router],
+        primary_provider="openrouter",
+        primary_model="provider/paid-model",
+        fallback_enabled=False,
+    ) == [primary]
+
+
 def test_agent_fallback_order_matches_selected_provider_and_model():
     other_model = ModelTarget("openrouter", "other-model", StubProvider("other"))
     selected = ModelTarget("openrouter", "selected-model", StubProvider("selected"))
@@ -219,6 +263,101 @@ def test_agent_fallback_order_matches_selected_provider_and_model():
         primary_model="selected-model",
         fallback_enabled=True,
     ) == [selected, other_model, backup]
+
+
+def test_profile_free_builtin_route_uses_only_validated_free_openrouter_model(
+    session_factory,
+) -> None:
+    from app.ai_provider_store import UserAIProvider
+    from app.model_router import load_agent_model_targets
+    from app.models import User
+
+    class Cipher:
+        def decrypt(self, _value):
+            return "decrypted-openrouter-key"
+
+    with session_factory() as session:
+        user = User(
+            github_user_id=993301,
+            github_login="free-openrouter-route",
+            access_status="approved",
+        )
+        session.add(user)
+        session.flush()
+        session.add(
+            UserAIProvider(
+                user_id=user.id,
+                provider="openrouter",
+                encrypted_api_key="encrypted-key",
+                selected_model="~recursive/flint-latest:free",
+                enabled=True,
+                last_validation_status="valid",
+            )
+        )
+        session.commit()
+        targets = asyncio.run(
+            load_agent_model_targets(
+                session,
+                user_id=user.id,
+                cipher=Cipher(),
+                agent_role="coding",
+                primary_provider=None,
+                primary_model=None,
+                fallback_enabled=False,
+                timeout_seconds=25,
+            )
+        )
+
+    assert [(target.provider, target.model) for target in targets] == [
+        ("openrouter", "~recursive/flint-latest:free"),
+        ("openrouter", "openrouter/free"),
+    ]
+
+
+def test_profile_free_builtin_route_never_selects_paid_openrouter_model(
+    session_factory,
+) -> None:
+    from app.ai_provider_store import UserAIProvider
+    from app.model_router import load_agent_model_targets
+    from app.models import User
+
+    class Cipher:
+        def decrypt(self, _value):
+            return "decrypted-openrouter-key"
+
+    with session_factory() as session:
+        user = User(
+            github_user_id=993302,
+            github_login="paid-openrouter-route",
+            access_status="approved",
+        )
+        session.add(user)
+        session.flush()
+        session.add(
+            UserAIProvider(
+                user_id=user.id,
+                provider="openrouter",
+                encrypted_api_key="encrypted-key",
+                selected_model="provider/paid-coder",
+                enabled=True,
+                last_validation_status="valid",
+            )
+        )
+        session.commit()
+        targets = asyncio.run(
+            load_agent_model_targets(
+                session,
+                user_id=user.id,
+                cipher=Cipher(),
+                agent_role="coding",
+                primary_provider=None,
+                primary_model=None,
+                fallback_enabled=False,
+                timeout_seconds=25,
+            )
+        )
+
+    assert targets == []
 
 
 def test_disabled_fallback_does_not_load_or_append_free_gateway_models(monkeypatch):
@@ -331,6 +470,89 @@ def test_total_timeout_keeps_earlier_failures_and_names_the_running_target():
         "openrouter (paid-model): bad JSON; "
         "ollama (local-model): did not finish within the time limit"
     )
+
+
+def test_coding_model_target_limit_matches_the_actual_profile_free_route():
+    import uuid
+
+    from app.agent_profile_store import UserAgentProfile
+    from app.routes.tasks import _coding_model_target_limit
+
+    assert _coding_model_target_limit(agent_profile=None, free_gateway_available=True) == 3
+    assert (
+        _coding_model_target_limit(
+            agent_profile=None,
+            free_gateway_available=False,
+            profile_free_model="~recursive/flint-latest:free",
+        )
+        == 2
+    )
+    assert (
+        _coding_model_target_limit(
+            agent_profile=None,
+            free_gateway_available=False,
+            profile_free_model="openrouter/free",
+        )
+        == 1
+    )
+    assert (
+        _coding_model_target_limit(
+            agent_profile=UserAgentProfile(
+                user_id=uuid.uuid4(),
+                role="coding",
+                provider="openrouter",
+                model="~recursive/flint-latest:free",
+                fallback_enabled=False,
+            ),
+            free_gateway_available=False,
+        )
+        == 2
+    )
+    assert (
+        _coding_model_target_limit(
+            agent_profile=UserAgentProfile(
+                user_id=uuid.uuid4(),
+                role="coding",
+                provider="openrouter",
+                model="paid/model",
+                fallback_enabled=False,
+            ),
+            free_gateway_available=False,
+        )
+        == 1
+    )
+
+
+def test_coding_model_time_budget_only_splits_across_enabled_candidates():
+    from app.routes.tasks import _model_time_limits
+
+    total_one, per_target_one = _model_time_limits(600, 190, max_targets=1, max_total_seconds=180)
+    total_two, per_target_two = _model_time_limits(600, 190, max_targets=2, max_total_seconds=180)
+    total_three, per_target_three = _model_time_limits(
+        600, 190, max_targets=3, max_total_seconds=180
+    )
+    custom_total, custom_per_target = _model_time_limits(600, 180, max_targets=1)
+
+    assert total_one == total_two == total_three == 180
+    assert per_target_one == 180
+    assert per_target_two == 90
+    assert per_target_three == 60
+    # Standard/custom-profile routes keep the historical 90-second cap.
+    assert custom_total == custom_per_target == 90
+
+
+def test_coding_model_time_budget_rejects_invalid_total_limit():
+    from app.routes.tasks import _model_time_limits
+
+    with pytest.raises(ValueError, match="max_total_seconds"):
+        _model_time_limits(600, 180, max_total_seconds=0)
+
+
+def test_coding_model_time_budget_rejects_invalid_candidate_count():
+    from app.routes.tasks import _model_time_limits
+
+    with pytest.raises(ValueError, match="max_targets must be 1, 2 or 3"):
+        _model_time_limits(600, 180, max_targets=4)
 
 
 def test_missing_primary_stays_empty_for_configured_provider_policy():

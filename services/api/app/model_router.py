@@ -493,6 +493,20 @@ def prioritize_agent_model_targets(
     if primary is None:
         return []
     if not fallback_enabled:
+        # A profile explicitly selecting a free OpenRouter model may fall back only to
+        # OpenRouter's zero-price router. Do not broaden this exception to paid models
+        # or other providers; general fallback remains an explicit profile preference.
+        if primary.provider == "openrouter" and primary.model.endswith(":free"):
+            free_router = next(
+                (
+                    target
+                    for target in targets
+                    if target.provider == "openrouter" and target.model == "openrouter/free"
+                ),
+                None,
+            )
+            if free_router is not None and free_router is not primary:
+                return [primary, free_router]
         return [primary]
     return [primary, *(target for target in targets if target is not primary)]
 
@@ -539,6 +553,41 @@ async def load_agent_model_targets(
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> list[ModelTarget]:
     """Resolve the configured primary plus usage-ranked, catalog-confirmed free fallbacks."""
+    # The profile-free built-in route prefers FreeLLMAPI. If that is not configured,
+    # allow a validated OpenRouter connection only when the selected model is explicitly
+    # free; the exact model stays primary and the same-account free router is the only
+    # fallback. A saved paid model never becomes eligible by default.
+    gateway = session.scalar(
+        select(UserAIProvider).where(
+            UserAIProvider.user_id == user_id,
+            UserAIProvider.provider == "freellmapi",
+            UserAIProvider.enabled.is_(True),
+            UserAIProvider.last_validation_status == "valid",
+            UserAIProvider.encrypted_api_key.is_not(None),
+            UserAIProvider.base_url.is_not(None),
+        )
+    )
+    if primary_provider is None and gateway is None:
+        free_openrouter = session.scalars(
+            select(UserAIProvider)
+            .where(
+                UserAIProvider.user_id == user_id,
+                UserAIProvider.provider == "openrouter",
+                UserAIProvider.enabled.is_(True),
+                UserAIProvider.last_validation_status == "valid",
+                UserAIProvider.encrypted_api_key.is_not(None),
+                (
+                    (UserAIProvider.selected_model == "openrouter/free")
+                    | UserAIProvider.selected_model.like("%:free")
+                ),
+            )
+            .order_by(UserAIProvider.priority.asc(), UserAIProvider.provider.asc())
+        ).first()
+        if free_openrouter is not None:
+            primary_provider = "openrouter"
+            primary_model = free_openrouter.selected_model
+            fallback_enabled = False
+
     overrides = {primary_provider: primary_model} if primary_provider and primary_model else None
     configured = load_user_model_targets(
         session,
@@ -569,21 +618,13 @@ async def load_agent_model_targets(
         ),
         None,
     )
-    other_targets = (
-        [target for target in ordered if target is not primary] if fallback_enabled else []
-    )
+    # prioritize_agent_model_targets has already enforced the profile's fallback
+    # policy, including the narrowly scoped zero-cost OpenRouter free-model fallback.
+    other_targets = [target for target in ordered if target is not primary]
 
     free_targets: list[ModelTarget] = []
     catalog: list[dict[str, Any]] = []
     catalog_loaded = False
-    gateway = session.scalar(
-        select(UserAIProvider).where(
-            UserAIProvider.user_id == user_id,
-            UserAIProvider.provider == "freellmapi",
-            UserAIProvider.enabled.is_(True),
-            UserAIProvider.last_validation_status == "valid",
-        )
-    )
     if (
         (fallback_enabled or primary_provider is None)
         and gateway is not None

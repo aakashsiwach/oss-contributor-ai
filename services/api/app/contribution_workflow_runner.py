@@ -1,6 +1,7 @@
 """Worker-side adapter that drives the canonical eight-stage contribution lifecycle."""
 
 import os
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 
@@ -24,6 +25,7 @@ from app.qualifier import qualify_github_target
 from app.repo_inspector import inspect_repository
 from app.routes.contributions import create_task_pull_request
 from app.routes.tasks import execute_task, plan_task, validate_task
+from app.sandbox_http import SandboxUnavailableError
 from app.schemas import (
     CreatePullRequestRequest,
     TaskApprovalRequest,
@@ -876,6 +878,12 @@ def is_retryable_stage_error(error: BaseException) -> bool:
     """
     if isinstance(error, _TRANSIENT_ERRORS):
         return True
+    if isinstance(error, SandboxUnavailableError):
+        return getattr(error, "code", "") in {
+            "SANDBOX_TIMEOUT",
+            "SANDBOX_UNREACHABLE",
+            "SANDBOX_UPSTREAM_ERROR",
+        }
     if isinstance(error, DBAPIError) and error.connection_invalidated:
         return True
 
@@ -914,6 +922,43 @@ def _error_message(error: BaseException) -> str:
     return str(error) or type(error).__name__
 
 
+def _is_develop_prerequisite_error(error: BaseException, *, stage: str) -> bool:
+    """Identify account/server configuration blockers that should pause, not fail, a workflow."""
+    if stage != "Develop":
+        return False
+    detail = str(getattr(error, "detail", "") or error).lower()[:2000]
+    prerequisite_markers = (
+        "coding-agent execution is disabled in free_mode",
+        "ai-assisted develop is disabled in free_mode",
+        "connect and validate freellmapi",
+        "configure and test a compatible coding agent profile",
+        "no usable model is available for coding",
+        "user-scoped model routing currently requires the vercel sandbox",
+        "configured external openhands runtime does not support user-scoped model routing",
+    )
+    if any(marker in detail for marker in prerequisite_markers):
+        return True
+    # Pause for permanent sandbox configuration errors only. The sandbox HTTP client
+    # gives transient timeouts, reachability failures, and upstream 5xx their own
+    # retryable codes; do not turn those into owner-action pauses.
+    if isinstance(error, SandboxUnavailableError):
+        return getattr(error, "code", "") in {
+            "SANDBOX_UNAVAILABLE",
+            "SANDBOX_AUTH_REJECTED",
+            "SANDBOX_ENDPOINT_NOT_FOUND",
+            "SANDBOX_RUNNER_TOKEN_MISSING",
+            "SANDBOX_PROVIDER_CREDENTIALS_MISSING",
+        }
+    return (
+        getattr(error, "status_code", None) == 503
+        and "sandbox" in detail
+        and any(
+            marker in detail
+            for marker in ("not configured", "credentials", "missing", "token", "not found")
+        )
+    )
+
+
 def record_workflow_stage_failure(
     session: Session,
     *,
@@ -921,6 +966,24 @@ def record_workflow_stage_failure(
     run: WorkflowStageRun,
     error: Exception,
 ) -> None:
+    if not workflow.cancel_requested and _is_develop_prerequisite_error(
+        error, stage=run.stage_name
+    ):
+        # Missing account/server setup is not a coding defect and must not burn the
+        # workflow retry budget. Keep the checkpoint at Develop so the owner can fix
+        # provider/AI_MODE/sandbox settings and resume the same contribution task.
+        detail = _error_message(error)[:2000]
+        now = datetime.now(UTC)
+        run.status = "failed"
+        run.error_detail = detail
+        run.ended_at = now
+        workflow.last_error = detail
+        workflow.status = "paused"
+        workflow.pause_requested = False
+        workflow.ended_at = None
+        session.commit()
+        return
+
     rate_limit = _github_rate_limit(error)
     retryable = rate_limit is not None or is_retryable_stage_error(error)
     retry_stage: str | None = None

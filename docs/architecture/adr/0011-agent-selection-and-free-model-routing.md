@@ -19,7 +19,11 @@ The product specification requires provider-neutral agents, stable stage contrac
 4. When FreeLLMAPI is configured, discover its current model catalog during routing. Only catalog items with an explicit `free: true` value may be added as automatic free fallbacks. Missing pricing metadata is not evidence of zero cost.
 5. Rank free candidates using recent `ModelUsageEvent` outcomes for the same user and agent role: smoothed success rate first, then lower latency, then stable catalog order. Keep one primary and at most two fallbacks under the existing time/token/cost budgets.
 6. A model-not-found (404) response may advance to the next candidate. Authentication, permission, refusal, and malformed-request failures remain non-retryable.
-7. This is single-agent selection, not multi-agent delegation. The built-in profile-free path is enabled only for the existing Plan and Develop executors. Other logical agent definitions remain non-executable until a compatible executor is implemented and benchmarked. Starting a workflow without a ready custom Coding profile defaults to review-before-submit; gateway availability never grants PR submission autonomy.
+7. A Coding profile whose explicitly selected OpenRouter model ID ends in `:free` may use the same-account `openrouter/free` zero-price router as a resilience fallback even when general fallback is disabled. This exception must never include a paid model or a different provider; all broader fallback behavior remains explicitly opt-in.
+8. Divide the coding model timeout across the number of candidates the active profile can actually use (one, two or three), rather than always reserving three shares. Keep the existing overall model-time cap and reserve validation time.
+9. A profile-free built-in Coding agent may use the user's validated OpenRouter account only when its selected model ID explicitly ends in `:free` or equals `openrouter/free`. The primary must remain that free model, and any fallback is limited to the same-account `openrouter/free` zero-price router; a configured paid OpenRouter model does not qualify. FreeLLMAPI remains the preferred profile-free gateway when validated.
+10. Missing account/server prerequisites for Develop (AI_MODE, a validated Coding/FreeLLMAPI provider or explicitly free OpenRouter model, or the user-scoped sandbox adapter) pause the workflow at Develop without consuming retries. After configuration is corrected, the existing resume operation creates a fresh idempotent stage attempt from that checkpoint; provider timeouts remain bounded retryable failures.
+11. This is single-agent selection, not multi-agent delegation. The built-in profile-free path is enabled only for the existing Plan and Develop executors. Other logical agent definitions remain non-executable until a compatible executor is implemented and benchmarked. Starting a workflow without a ready custom Coding profile defaults to review-before-submit; gateway availability never grants PR submission autonomy.
 
 ## Consequences
 
@@ -42,3 +46,6 @@ The product specification requires provider-neutral agents, stable stage contrac
 - Routing is capped at three targets; auth/permission/refusal failures do not fall through.
 - Existing deterministic mode, FREE_MODE, single-agent execution, approval gates, and no-auto-merge policy remain unchanged.
 - API tests, SQLite/PostgreSQL migrations, web checks, lint, format, and relevant regression suites pass before PR review.
+
+
+12. The built-in, profile-free coding path may use up to 180 seconds of the task's remaining wall-clock budget for model routing (with 10 seconds reserved for validation). The total is split across the actual route shape: one, two or three candidates. Standard and custom-profile routes retain the existing 90-second global model-routing cap and their configured per-profile wall-clock limit; all calls remain inside the task's token/cost/wall-clock budget.

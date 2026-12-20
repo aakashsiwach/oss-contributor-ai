@@ -199,6 +199,22 @@ def select_agent_for_stage(
         )
         is not None
     )
+    free_openrouter_ready = (
+        session.scalar(
+            select(UserAIProvider.id).where(
+                UserAIProvider.user_id == user_id,
+                UserAIProvider.provider == "openrouter",
+                UserAIProvider.enabled.is_(True),
+                UserAIProvider.last_validation_status == "valid",
+                UserAIProvider.encrypted_api_key.is_not(None),
+                (
+                    (UserAIProvider.selected_model == "openrouter/free")
+                    | UserAIProvider.selected_model.like("%:free")
+                ),
+            )
+        )
+        is not None
+    )
     required = required_tools or set()
     ranked: list[tuple[int, int, float, int, dict[str, object], UserAgentProfile | None]] = []
     for index, definition in enumerate(agent_definitions_for_stage(stage, executor)):
@@ -225,7 +241,7 @@ def select_agent_for_stage(
             )
             if profile is None or not required.issubset(set(profile.allowed_tools or [])):
                 continue
-        elif not free_gateway_ready:
+        elif not (free_gateway_ready or free_openrouter_ready):
             continue
 
         recent_runs = session.scalars(

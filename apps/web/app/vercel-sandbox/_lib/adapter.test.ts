@@ -22,6 +22,7 @@ import {
   handleStopSandbox,
   parseAndValidateCommand,
   readAdapterEnv,
+  resolveVercelCredentials,
   sanitizeSandboxPath,
   validateSandboxImage,
   validateSourceRepo,
@@ -166,6 +167,37 @@ test("adapter rejects invalid or missing Bearer token with 401", async () => {
   assert.equal(resOk.status, 200);
   assert.equal(resOk.body.credentials_configured, true);
   assert.equal(resOk.body.default_image, DEFAULT_VERCEL_SANDBOX_IMAGE);
+});
+
+test("adapter resolves a runtime OIDC token when the worker request has no OIDC header", async () => {
+  const env = readAdapterEnv({
+    SANDBOX_RUNNER_TOKEN: AUTH_ENV.runnerToken,
+    VERCEL_SANDBOX_IMAGE: DEFAULT_VERCEL_SANDBOX_IMAGE,
+  });
+
+  const credentials = await resolveVercelCredentials(
+    env,
+    async () => "short-lived-vercel-oidc-token",
+  );
+
+  assert.deepEqual(credentials, {});
+  assert.equal(env.vercelOidcToken, "short-lived-vercel-oidc-token");
+});
+
+test("adapter reports missing OIDC without leaking resolver details", async () => {
+  const env = readAdapterEnv({
+    SANDBOX_RUNNER_TOKEN: AUTH_ENV.runnerToken,
+  });
+
+  await assert.rejects(
+    resolveVercelCredentials(env, async () => {
+      throw new Error("token detail must not escape");
+    }),
+    (error: unknown) =>
+      error instanceof Error &&
+      error.message.includes("Vercel Sandbox credentials missing") &&
+      !error.message.includes("token detail"),
+  );
 });
 
 test("adapter recognizes Vercel's per-request OIDC header when no static token is configured", async () => {
