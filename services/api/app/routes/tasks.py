@@ -777,8 +777,8 @@ async def execute_task(
             raise HTTPException(
                 status_code=409,
                 detail=(
-                    "Connect and validate FreeLLMAPI or configure and test a compatible "
-                    "Coding agent profile before running the Develop stage."
+                    "Connect and validate FreeLLMAPI, or select a validated OpenRouter "
+                    "model explicitly marked free, or configure and test a Coding agent profile."
                 ),
             )
         agent_definition, agent_profile = selection
@@ -849,7 +849,8 @@ async def execute_task(
                     409,
                     (
                         "No usable model is available for coding. Connect and validate "
-                        "FreeLLMAPI, or configure and test a Coding agent profile."
+                        "FreeLLMAPI, select a validated free OpenRouter model, or configure "
+                        "and test a Coding agent profile."
                     ),
                 )
             if settings.sandbox.effective_provider != "vercel":

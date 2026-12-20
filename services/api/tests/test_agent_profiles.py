@@ -436,9 +436,7 @@ def test_registry_coding_agent_uses_explicit_free_openrouter_model_without_custo
     session_factory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    user = _create_user(
-        session_factory, 92024, "registry-free-openrouter", scopes="read:user"
-    )
+    user = _create_user(session_factory, 92024, "registry-free-openrouter", scopes="read:user")
     definition = {
         "role": "coding",
         "stage": "Develop",
@@ -478,9 +476,7 @@ def test_registry_coding_agent_does_not_use_profile_free_paid_openrouter_model(
     session_factory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    user = _create_user(
-        session_factory, 92025, "registry-paid-openrouter", scopes="read:user"
-    )
+    user = _create_user(session_factory, 92025, "registry-paid-openrouter", scopes="read:user")
     definition = {
         "role": "coding",
         "stage": "Develop",
