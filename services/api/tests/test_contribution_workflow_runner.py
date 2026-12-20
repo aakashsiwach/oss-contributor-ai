@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from app import context_store, github_pr_service, review_service, task_store
-from app.models import ContributionTask, RepoContext, User
+from app.models import ContributionTask, GitHubCredential, RepoContext, User
 from app.schemas import QualificationResponse
 from app.workflow_orchestrator import begin_stage, start_workflow
 
@@ -34,6 +34,14 @@ def test_worker_runner_executes_all_eight_stages_and_never_merges(
 
     user = User(github_user_id=991177, github_login="contributor")
     db_session.add(user)
+    db_session.flush()
+    db_session.add(
+        GitHubCredential(
+            user_id=user.id,
+            access_token_encrypted="encrypted-test-token",
+            scopes="public_repo",
+        )
+    )
     db_session.flush()
 
     context = RepoContext(
@@ -272,6 +280,7 @@ def test_submit_pr_waits_for_github_write_scope_after_patch_approval(
     from app import contribution_workflow_runner as runner
     from app.models import ContributionTask, User
 
+    monkeypatch.setattr(runner, "TokenCipher", lambda keys: object())
     user = User(github_user_id=991179, github_login="reviewed-without-write-scope")
     db_session.add(user)
     db_session.flush()
