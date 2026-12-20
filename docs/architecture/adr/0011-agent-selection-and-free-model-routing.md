@@ -46,3 +46,6 @@ The product specification requires provider-neutral agents, stable stage contrac
 - Routing is capped at three targets; auth/permission/refusal failures do not fall through.
 - Existing deterministic mode, FREE_MODE, single-agent execution, approval gates, and no-auto-merge policy remain unchanged.
 - API tests, SQLite/PostgreSQL migrations, web checks, lint, format, and relevant regression suites pass before PR review.
+
+
+12. The built-in, profile-free coding path may use up to 180 seconds of the task's remaining wall-clock budget for model routing (with 10 seconds reserved for validation). The total is split across the actual route shape: one, two or three candidates. Custom Coding profiles continue to use their own configured `max_wall_seconds`; all calls remain inside the task's token/cost/wall-clock budget.

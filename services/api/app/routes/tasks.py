@@ -148,7 +148,7 @@ def _model_time_limits(
     if isinstance(max_targets, bool) or max_targets not in {1, 2, 3}:
         raise ValueError("max_targets must be 1, 2 or 3.")
     # Leave time for the sandbox check, which counts against the same budget.
-    total = max(10.0, min(90.0, task_seconds - 10, profile_seconds - 10))
+    total = max(10.0, min(180.0, task_seconds - 10, profile_seconds - 10))
     # Split only across candidates the current profile is actually allowed to use.
     # A single-model profile must not lose two thirds of its timeout to fallbacks
     # that are disabled; the outer router timeout still caps the total spend.
@@ -872,7 +872,7 @@ async def execute_task(
             )
             model_seconds, call_seconds = _model_time_limits(
                 remaining_wall_seconds,
-                agent_profile.max_wall_seconds if agent_profile else 90,
+                agent_profile.max_wall_seconds if agent_profile else 180,
                 max_targets=max_model_targets,
             )
             targets = await load_agent_model_targets(

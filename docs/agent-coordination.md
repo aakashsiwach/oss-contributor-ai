@@ -1272,3 +1272,11 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - **Fix:** the Vercel Function now retrieves the short-lived runtime token using `getVercelOidcToken()` from `@vercel/oidc` inside the request handler when a static PAT or explicit token/header is absent. The token is not logged, persisted, returned, or passed through API responses. Added content-free health reporting and unit tests for successful token resolution and safe failure.
 - **Dependency:** declared `@vercel/oidc` directly (lockfile already contained version 4.0.0 transitively).
 - **Verification:** awaiting web tests/typecheck/build and complete API CI on the exact branch head. Production readiness must be rechecked after deployment; no sandbox create/execute request has yet been run.
+
+
+### [2026-12-20] ChatGPT → Project — increase built-in free-route timeout window
+
+- The built-in, profile-free provider route now permits up to 180 seconds total for model routing, bounded by the task's remaining wall-clock budget, rather than capping at 90 seconds. The 10-second validation reserve remains.
+- The timeout is split by the expected route candidate count: three for validated FreeLLMAPI, two for an explicit free OpenRouter model plus `openrouter/free`, and one when `openrouter/free` is selected directly. Custom Coding profile limits remain user-configured and unchanged.
+- Regression expectations updated for 180/90/60-second per-candidate limits. This provides more headroom than the historical 50-second OpenRouter timeout while preserving a total task wall-clock cap.
+- Full CI on the final branch head is required before merge.

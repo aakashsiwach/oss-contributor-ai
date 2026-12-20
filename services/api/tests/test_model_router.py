@@ -530,10 +530,10 @@ def test_coding_model_time_budget_only_splits_across_enabled_candidates():
     total_two, per_target_two = _model_time_limits(600, 180, max_targets=2)
     total_three, per_target_three = _model_time_limits(600, 180, max_targets=3)
 
-    assert total_one == total_two == total_three == 90
-    assert per_target_one == 90
-    assert per_target_two == 45
-    assert per_target_three == 30
+    assert total_one == total_two == total_three == 180
+    assert per_target_one == 180
+    assert per_target_two == 90
+    assert per_target_three == 60
 
 
 def test_coding_model_time_budget_rejects_invalid_candidate_count():
