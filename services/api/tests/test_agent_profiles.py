@@ -491,14 +491,11 @@ def test_registry_selector_explores_untried_agent_before_reusing_known_agent(
     assert selection[1] is None
 
 
-
 def test_coding_stage_agent_selection_does_not_require_github_write_scope(
     session_factory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    user = _create_user(
-        session_factory, 92022, "coding-without-write-scope", scopes="read:user"
-    )
+    user = _create_user(session_factory, 92022, "coding-without-write-scope", scopes="read:user")
     definitions = [
         {
             "role": "coding",
