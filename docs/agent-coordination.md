@@ -1287,3 +1287,13 @@ Append new entries at the top of this section (newest first). Preserve earlier m
 - The full SQLite run identified that widening `_model_time_limits` globally to 180 seconds violated an existing standard-route contract (which intentionally caps model routing at 90 seconds).
 - The helper now takes an explicit `max_total_seconds` parameter. Standard/custom-profile execution keeps the existing 90-second cap; only the built-in profile-free path opts into 180 seconds (still bounded by remaining task time and with ten seconds reserved for validation).
 - Tests cover both caps and reject invalid cap values. Latest check before this correction: 723 passed, 1 skipped, 2 failed due the two timeout expectation mismatches; web, container and dependency gates passed. Full CI must be rerun on this correction.
+
+
+### [2026-12-25] ChatGPT → Project — Android Repair Assistant starter
+
+- **Branch:** `feat/android-repair-assistant`.
+- **Files:** `tools/android-repair/README.md`, `requirements.txt`, `device_diagnostics.py`, `app.py`, `mcp_server.py`, and `docs/android-repair-assistant.md`.
+- **Scope:** Free-first Windows GUI starter for read-only ADB/Fastboot device detection and diagnostic report generation; optional local stdio MCP exposes device listing/report tools. Initial target is OPPO A12.
+- **Security boundary:** no PIN guessing/cracking, authentication bypass, FRP bypass, arbitrary shell, factory reset, flashing, or destructive tool calls. Model output is not executed.
+- **ChatGPT/USB limitation:** cloud ChatGPT MCP cannot directly access a phone connected to a user's local Windows USB port. The stdio MCP server requires a local MCP-capable desktop/IDE host on that same PC; otherwise the report can be pasted into ChatGPT.
+- **Verification:** starter files were committed through GitHub connector; no local Python environment was available in this action to run GUI/import/tests. CI and hardware testing remain pending. No phone operation, unlock, data access, deployment, or merge occurred.
