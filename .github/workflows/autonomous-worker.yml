@@ -25,10 +25,13 @@ jobs:
   drain-queue-batch:
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    env:
+      # The API is hosted on Render; the Vercel frontend deployment does not expose
+      # the FastAPI /ready or worker-tick routes. Override with a repository variable
+      # WORKER_API_URL if the API host changes.
+      WORKER_API_URL: ${{ vars.WORKER_API_URL || 'https://oss-contributor-ai-api.onrender.com' }}
     steps:
       - name: Wait for the deployed API to become ready
-        env:
-          WORKER_API_URL: https://oss-contributor-ai.vercel.app
         run: |
           set -euo pipefail
           base="${WORKER_API_URL%/}"
@@ -53,8 +56,6 @@ jobs:
           exit 1
 
       - name: Drain a bounded batch of durable queue jobs
-        env:
-          WORKER_API_URL: https://oss-contributor-ai.vercel.app
         run: |
           set -euo pipefail
 
